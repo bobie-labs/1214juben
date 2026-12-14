@@ -36,6 +36,11 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
         {about:'票号',knowledge:'妹妹知道票号，未交代姐姐是否看见。',quote:'蓝漆的票是 71 号。'}]},
       {season:1,episode:2,recap:'妹妹藏起车票。',facts:[]},
     ]))
+    else if (calls.length === 11) {
+      assert.equal(input.slot,'backup')
+      output(JSON.stringify([{source:'蓝漆的票是 71 号。',reason:'这张蓝漆票的号码刚才是 71。',
+        before:'这张蓝漆票是 17 号。',after:'这张蓝漆票是 71 号。'}]))
+    } else if (calls.length === 12) output(JSON.stringify({场记:[],edits:[]}))
     else if (calls.length === 9) {
       output('报站声突然停住。')
       await holdScene.promise
@@ -192,6 +197,30 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
     assert.equal(await field.inputValue(),mine)
     assert.equal(credits.balance().balance,200_000_000-10*26)
+    await click('第 4 集')
+    await page.getByRole('heading',{name:'第 1 季 · 第 4 集'}).waitFor()
+    await field.fill('车站那根杆上系着父亲的领带。这张蓝漆票是 17 号。')
+    await page.locator('#save').click()
+    await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
+    await page.getByLabel('审稿线路').selectOption('backup')
+    await click('查本集穿帮 · 另计积分')
+    await page.locator('.review-note').filter({hasText:'这张蓝漆票的号码'}).waitFor()
+    await page.locator('[data-use]').waitFor()
+    assert.match(await field.inputValue(),/17 号/)
+    await shot(page,'review')
+    await page.locator('[data-use]').click()
+    await page.getByText('已保存 · 第 3 版',{exact:true}).waitFor()
+    assert.match(await field.inputValue(),/71 号/)
+    assert.equal(calls.length,11)
+    assert.equal(credits.balance().balance,200_000_000-11*26)
+    await click('查本集穿帮 · 另计积分')
+    await page.getByText(/这次没有可核实的改动建议/).waitFor()
+    assert.equal(await page.locator('.desk-input [role=alert]').textContent(),'')
+    assert.equal(calls.length,12)
+    assert.equal(credits.balance().balance,200_000_000-12*26)
+    assert.match(await field.inputValue(),/71 号/)
+    console.log('Journey verified: explicit no change ends review without a stream error or new draft')
+    console.log('Journey verified: cited review one call, preview keeps original until author adopts revision 3')
     console.log('Journey verified: Goal survives reload, streams early, saves 3 and 4 once, and preserves 1')
   } finally {
     resume()

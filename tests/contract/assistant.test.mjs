@@ -103,6 +103,21 @@ test('中途停止仍能取到作者输入和流过的字，但不能当成完�
   assert.equal(pages.size,0)
 })
 
+test('AG-UI 审稿明确没有改动时可正常结束。空正文、缺结果和跨项目仍报错',async()=>{
+  const req=request('review')
+  const events=[]
+  const emit=eventsFor(req,(event,id)=>events.push({id,event}))
+  emit.start()
+  emit.end('written')
+  const read=async input=>stream(input,()=>assert.fail('无正文'),null,async()=>new Response(
+    events.map(({id,event})=>'id: '+id+'\ndata: '+JSON.stringify(event)+'\n\n').join('')))
+  assert.equal(await read(req),'written')
+  await assert.rejects(read({...req,project:randomUUID()}))
+  await assert.rejects(read({...req,kind:'compose'}))
+  delete events.at(-1).event.result
+  await assert.rejects(read(req))
+})
+
 test('AG-UI 字节切开、重复帧、漏帧、串项目或缺尾事件分别处理', async () => {
   const req = request('talk')
   const frames = []

@@ -59,7 +59,7 @@ export async function prepareWriting({ key, project, request, read, history, met
     kind==='discuss' ? '只回答作者问题，给具体依据和选择，不声称已修改。' :
       '按本次指令写出目标整页，已有稿只改委托范围。直接输出完整纯文本，不加集号标题、Markdown、说明、待办或分析。别把任务要求写进正文，不足处可合理补充。',
   ]
-  return { target,base:current.revision,dependencies,
+  return { target,base:current.revision,dependencies,context,
     references:hints.map(({ id, version })=>({id,version})),
     messages:[
       { role:'system',content:guide.join('\n') },

@@ -1,4 +1,5 @@
 import { prepareConversation } from './conversation.mjs'
+import { inspectScene } from './review.mjs'
 import { prepareWriting } from './writing.mjs'
 import { eventsFor } from './events.mjs'
 
@@ -22,7 +23,7 @@ function authorText(text) {
   return text
 }
 
-const writing = ['compose','preview','discuss']
+const writing = ['compose','preview','discuss','review']
 
 export function studioAgent({ shelf, journal, write, research, methods, memory }) {
   const active = new Set()
@@ -48,6 +49,10 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     const request = { ...key, operation:operation(input.operation), kind, prompt:authorText(input.prompt),
       after:input.after == null ? null : operation(input.after) }
     const isWriting = writing.includes(kind)
+    if (kind==='review') {
+      request.reviewRoute = input.reviewRoute ?? 'primary'
+      requireThat(['primary','backup'].includes(request.reviewRoute))
+    }
     if (isWriting) {
       requireThat(input.part != null && Number.isSafeInteger(input.revision))
       request.part = input.part
@@ -72,8 +77,9 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
       const project = (await read({ action:'list' })).find(p => p.id === key.project)
       requireThat(project)
       const prepare = isWriting ? prepareWriting : prepareConversation
-      const { target, base, dependencies, messages, boards = [], references = [] } =
+      const { target, base, dependencies, context, messages, boards = [], references = [] } =
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory })
+      if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
       const exists = journal.begin({ ...request, target, base, dependencies,
         prompt:task ? task.title : request.prompt, input:JSON.stringify(request) })
       requireThat(!exists)
@@ -85,8 +91,9 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
       try {
         signal?.throwIfAborted()
         // A paused Goal discards late text but drains this one billed request for its receipt.
-        result = await write({ operation:request.operation, task:task?.id, messages, direct:true,
-          maxTokens:isWriting || kind === 'summary' ? 4500 : 1600, signal:task ? undefined : signal }, delta => {
+        const settings = { operation:request.operation, task:task?.id, messages, direct:true,
+          maxTokens:isWriting || kind === 'summary' ? 4500 : 1600, signal:task ? undefined : signal }
+        const deliver = delta => {
           if (signal?.aborted) return
           body += delta
           if (body.length - stored >= 64) {
@@ -94,14 +101,17 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
             stored = body.length
           }
           events.append(delta)
-        })
+        }
+        result = kind==='review' ? await inspectScene(write,{...settings,slot:request.reviewRoute},context,request.prompt,deliver) :
+          await write(settings,deliver)
       } catch (error) {
         journal.record(request.operation,signal?.aborted ? 'stopped' : 'interrupted',body,{ boards })
         throw error
       }
       const state = signal?.aborted ? 'stopped' : result.status
       journal.record(request.operation,state,body,{
-        boards, references, notSent:result.notSent, usage:result.usage, model:result.reported, elapsed:Date.now()-began,
+        boards, references, edits:result.edits, notSent:result.notSent, usage:result.usage,
+        route:result.slot, requested:result.requested, model:result.reported, elapsed:Date.now()-began,
       })
       events.end(state)
     } finally {
@@ -113,9 +123,10 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     const key = scope(input)
     const turn = journal.page(key,input.part).at(-1)
     requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
-    requireThat(turn.state === 'written' && ['brief','summary','compose','preview'].includes(turn.kind))
+    requireThat(turn.state === 'written' && ['brief','summary','compose','preview','review'].includes(turn.kind))
     const { target, operation:id, base } = turn
     const text = authorText(input.text)
+    if (turn.kind==='review') requireThat(!!turn.meta?.edits?.length && text===turn.body)
     const dependencies = turn.dependencies.map(dep=>dep.target ? dep : {
       target:{ ...key,document:dep.entry }, revision:dep,
     })

@@ -25,13 +25,29 @@ function composer(label, saved, episode) {
       </form>
       <div class="options"><button data-ask>只聊想法</button><button data-peek>先看一版</button>
         ${episode?'<button data-move="goal">连写多集</button>':''}</div>
+      ${saved && episode ? `<div class="check-scene"><select aria-label="审稿线路">
+        <option value="primary">主力复核</option><option value="backup">备用复核</option></select>
+        <button data-review>查本集穿帮 · 另计积分</button></div>` : ''}
       <small>${saved?'保留原稿，确认采用后才更新':'直接写会保存到空白页，预览不改稿'}</small>
     </div>`
 }
 
+function evidence(turn) {
+  if (!turn.meta?.edits?.length) return ''
+  return turn.meta.edits.map(({season,part,line,reason,source})=>{
+    const where = Number.isInteger(part) ? '第 '+season+' 季第 '+part+' 集' : labels[part] || part
+    return `<details class="review-note" open>
+      <summary>本集第 ${line} 行 · 核对依据</summary>
+      <p>${esc(reason)}</p><blockquote>${esc(where)}　「${esc(source)}」</blockquote></details>`
+  }).join('')
+}
+
 function turnView(t, saved) {
   const applied = t.operation === saved
-  const tail = t.state === 'written' ? applied ? '已保存' : t.kind === 'discuss' ? '讨论' : '候选稿' :
+  const tail = t.state==='unverified'?'建议没有对上原文，保留原稿':
+    t.kind==='review' && t.state==='truncated'?'审稿回复被截断，保留原稿':
+    t.state==='written' && t.kind==='review' && !t.body ? '这次没有可核实的改动建议' :
+    t.state === 'written' ? applied ? '已保存' : t.kind === 'discuss' ? '讨论' : '候选稿' :
     t.state === 'stopped' ? '已停止 · 保留片段' : t.state === 'running' ? '正在写' : '未写完 · 未替换原稿'
   const timing = t.meta?.elapsed ? ' · '+Math.ceil(t.meta.elapsed/1000)+' 秒' : ''
   const usage = t.meta?.usage
@@ -39,8 +55,8 @@ function turnView(t, saved) {
   const body = t.kind === 'discuss' ? `<p>${esc(t.body)}</p>` :
     t.body ? `<details><summary>回看这次的文字</summary><p>${esc(t.body)}</p></details>` : ''
   return `<section class="exchange">
-    <div class="instruction">${esc(t.prompt)}</div>${body}
-    <small>${creditNotice(t) ?? tail+timing+charge}</small></section>`
+    <div class="instruction">${esc(t.prompt)}</div>${evidence(t)}${body}
+    <small>${t.kind==='review' && t.meta?.route ? (t.meta.route==='backup'?'备用复核 · ':'主力复核 · '):''}${creditNotice(t) ?? tail+timing+charge}</small></section>`
 }
 
 export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update }) {
@@ -143,10 +159,11 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   async function ask(kind) {
     if (running || accepting) return
     if (dirty()) return fail(new Error('请先保存手上的修改，让编剧按新版继续。'))
-    const prompt = input.value.trim() || (kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
+    const prompt = input.value.trim() || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
       page.text ? '保住明确设定，给这页做一次有针对性的润色。' : '依据已定内容，写出'+label+'。')
     const operation = crypto.randomUUID()
     const request = { ...key,operation,prompt,kind,revision:page.revision.number,after:last?.operation }
+    if (kind==='review') request.reviewRoute = $('.check-scene select').value
     running = new AbortController()
     error.textContent = ''
     show.hidden = use.hidden = true
@@ -155,7 +172,8 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     feed.insertAdjacentHTML('beforeend',`<section class="exchange"><div class="instruction">${esc(prompt)}</div>
       <p></p><small>正在准备…</small></section>`)
     const tail = feed.lastElementChild
-    if (draft) compare('','正在准备'+label+'…')
+    if (draft && kind!=='review') compare('','正在准备'+label+'…')
+    else if (kind==='review') {preview.hidden=true;tail.querySelector('small').textContent='正在对照前文和这场戏…'}
     const pane = draft ? text : tail.querySelector('p')
     feed.scrollTop = feed.scrollHeight
     let complete = false
@@ -187,6 +205,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   inlineStop.onclick = stop.onclick = () => running?.abort()
   $('[data-peek]').onclick = () => ask('preview')
   $('[data-ask]').onclick = () => ask('discuss')
+  if ($('[data-review]')) $('[data-review]').onclick = () => ask('review')
   show.onclick = () => compare(last.body,'编剧草稿 · 未保存')
   approve.onclick = use.onclick = () => adopt(last)
   display(session.turns)

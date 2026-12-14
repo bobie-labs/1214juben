@@ -53,6 +53,27 @@ test('研究只供这次试稿。读取不计费，传手法和边界，示例�
   assert.ok(!JSON.stringify(messages[1]).includes(card.technique))
 })
 
+test('北美逆向选择须由作者选用，试写不泄露示范，撤回后旧窗口也不能用',async t=>{
+  const trial={market:'NA',task:'episode',query:'逆向选择'}
+  assert.deepEqual(selectMethods(trial),[])
+  assert.ok(!selectMethods({...trial,experiment:true,market:'CN'}).some(m=>m.id==='K05'))
+  const {ask,room,messages,records}=example(t,'NA')
+  const card=room().techniques.find(m=>m.id==='K05')
+  assert.ok(card)
+  assert.ok(selectMethods({...trial,experiment:true}).some(m=>m.id===card.id))
+  const method={id:card.id,version:card.version}
+  const operation=randomUUID()
+  await ask({operation,method})
+  const wire=JSON.stringify(messages[0])
+  assert.ok(wire.includes(card.technique) && wire.includes(card.avoid))
+  assert.ok(!wire.includes(card.example) && !wire.includes('GoodShort'))
+  assert.equal(room().turns[0].meta.references[0].source,card.source)
+  records.push({...records.find(m=>m.id===card.id),status:'withdrawn'})
+  assert.ok(!room().techniques.some(m=>m.id===method.id))
+  await assert.rejects(ask({after:operation,method}),RangeError)
+  assert.equal(messages.length,1)
+})
+
 test('不信浏览器提供的市场，过时、跨区、替换、撤回和非试稿都不能带入模型',async t=>{
   const {ask,room,messages,records}=example(t,'NA')
   assert.ok(!room().techniques.some(m=>m.id==='K04'))

@@ -52,6 +52,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     const request = { ...key, operation:operation(input.operation), kind, prompt:authorText(input.prompt),
       after:input.after == null ? null : operation(input.after) }
     const isWriting = writing.includes(kind)
+    if (kind === 'brief' && input.responded === true) request.responded = true
     if (input.method!==undefined) {
       const {id,version}=input.method ?? {}
       requireThat(kind==='preview' && Number.isSafeInteger(input.part) && typeof id==='string' && Number.isSafeInteger(version))
@@ -85,7 +86,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
       const project = (await read({ action:'list' })).find(p => p.id === key.project)
       requireThat(project)
       const prepare = isWriting ? prepareWriting : prepareConversation
-      const { target, base, dependencies, context, messages, boards = [], references = [] } =
+      const { target, base, briefBase, dependencies, context, messages, boards = [], references = [] } =
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory })
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
       const exists = journal.begin({ ...request, target, base, dependencies,
@@ -118,6 +119,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
       }
       const state = signal?.aborted ? 'stopped' : result.status
       journal.record(request.operation,state,body,{
+        ...(state === 'written' && briefBase ? { briefBase, offer:/^\s*创作简报[ \t]*\r?\n\s*\S/u.test(body) } : {}),
         boards, references, edits:result.edits, notSent:result.notSent, usage:result.usage,
         route:result.slot, requested:result.requested, model:result.reported, elapsed:Date.now()-began,
       })
@@ -131,8 +133,12 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     const key = scope(input)
     const turn = journal.page(key,input.part).at(-1)
     requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
-    requireThat(turn.state === 'written' && ['brief','summary','compose','preview','review'].includes(turn.kind))
-    const { target, operation:id, base } = turn
+    const asBrief = input.asBrief === true
+    requireThat(turn.state === 'written' && (asBrief ? turn.kind === 'talk' && turn.meta?.briefBase :
+      ['brief','summary','compose','preview','review'].includes(turn.kind)))
+    const { operation:id } = turn
+    const target = asBrief ? { ...key, document:'brief' } : turn.target
+    const base = asBrief ? turn.meta.briefBase : turn.base
     const text = authorText(input.text)
     if (turn.kind==='review') requireThat(!!turn.meta?.edits?.length && text===turn.body)
     const dependencies = turn.dependencies.map(dep=>dep.target ? dep : {

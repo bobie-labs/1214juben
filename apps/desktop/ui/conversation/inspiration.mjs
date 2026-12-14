@@ -119,27 +119,60 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
       jump()
       return
     }
-    if (last?.state === 'written' && ['brief','summary'].includes(last.kind)) {
-      const saved = await shelf('read',{ target:last.target })
+    const fromChat = last?.kind === 'talk' && !!last.meta?.briefBase
+    if (last?.state === 'written' && (fromChat || ['brief','summary'].includes(last.kind))) {
+      const target = fromChat ? { ...key, document:'brief' } : last.target
+      const saved = await shelf('read',{ target })
       if (!isHere()) return
       const confirmed = saved.receipt?.operation === last.operation
-      const brief = last.kind === 'brief'
+      const brief = target.document === 'brief'
       const output = list.lastElementChild.querySelector('.reply')
-      output.innerHTML = `<section class="proposal">
+      const body = output.textContent
+      const panel = document.createElement('section')
+      panel.className = 'proposal'
+      const author = brief && !confirmed ? session.turns
+        .filter(t => (t.kind === 'talk' || t.responded) && !notSent(t))
+        .map(t => esc(t.prompt)) : []
+      panel.innerHTML = `
         <strong>${brief ? '创作简报' : '灵感总结'} · ${confirmed ? '已保存' : '可直接修改'}</strong>
+        ${author.length ? '<details><summary>对照我的原话</summary><p>'+author.join('</p><p>')+'</p></details>' : ''}
         <textarea aria-label="${brief ? '编辑简报' : '编辑总结'}"></textarea>
+        ${brief && !confirmed ? '<small>确认后，没聊到的细节交给编剧补充。</small>' : ''}
         <button class="button">${brief ? '确认简报，写总结' : confirmed ? '打开灵感总结' : '采用这份总结'}</button>
-      </section>`
-      const draft = output.querySelector('textarea')
-      draft.value = confirmed ? saved.text : last.body
+      `
+      const draft = panel.querySelector('textarea')
+      const original = last.meta?.offer ? body.trimStart().split('\n').slice(1).join('\n').trimStart() : body
+      draft.value = confirmed ? saved.text : original
       draft.disabled = confirmed
-      draft.oninput = () => { unsaved = draft.value !== last.body; track() }
-      output.querySelector('button').onclick = async () => {
+      draft.oninput = () => { unsaved = draft.value !== original; track() }
+      output.after(panel)
+      if (fromChat && !confirmed) {
+        const toggleBrief = document.createElement('button')
+        toggleBrief.className = 'toggle-brief'
+        panel.after(toggleBrief)
+        function present(edit) {
+          panel.hidden = !edit
+          output.hidden = edit
+          toggleBrief.textContent = edit ? '继续聊' : '用这段做简报'
+        }
+        present(last.meta.offer)
+        toggleBrief.onclick = () => {
+          if (unsaved) {
+            problem.textContent = '简报有手改。先确认这版，或把改动放进下方对话。'
+            return
+          }
+          present(panel.hidden)
+          jump()
+          if (panel.hidden) input.focus()
+          else draft.focus()
+        }
+      } else output.hidden = true
+      panel.querySelector('button').onclick = async () => {
         if (busy || !draft.value.trim()) return
         problem.textContent = ''
         lock(true)
         try {
-          if (!confirmed) await accept({ ...key, operation:last.operation, text:draft.value })
+          if (!confirmed) await accept({ ...key, operation:last.operation, asBrief:fromChat, text:draft.value })
           unsaved = false
           if (!isHere()) return
           lock(false)
@@ -159,10 +192,11 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
       return
     }
     const words = kind === 'summary' ? '' : input.value.trim()
-    const prompt = [words,requests[kind]].filter(Boolean).join('\n')
+    const responded = kind === 'brief' && !!words
+    const prompt = responded ? words : [words,requests[kind]].filter(Boolean).join('\n')
     if (!prompt) return input.focus()
     const operation = crypto.randomUUID()
-    const request = { ...key, operation, after:last?.operation, kind, prompt }
+    const request = { ...key, operation, after:last?.operation, kind, prompt, responded }
     problem.textContent = ''
     running = new AbortController()
     list.insertAdjacentHTML('beforeend',turnHtml({ prompt, body:'', state:'running' }))

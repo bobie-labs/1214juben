@@ -16,8 +16,8 @@ export function openJournal(file) {
     VALUES(?,?,?,?,'running',?) ON CONFLICT(operation) DO NOTHING`)
   const update = db.prepare(`UPDATE turns SET state=?,body=?,meta=? WHERE operation=? AND state='running'`)
   function view({ operation, request, state, body, meta, created }) {
-    const { kind, prompt, base, target, dependencies } = JSON.parse(request)
-    return { operation, kind, prompt, base, target, dependencies, state, body, meta:JSON.parse(meta), created }
+    const { kind, prompt, base, target, dependencies, responded } = JSON.parse(request)
+    return { operation, kind, prompt, base, target, dependencies, responded, state, body, meta:JSON.parse(meta), created }
   }
   return {
     find: operation => {

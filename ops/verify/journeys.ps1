@@ -1,0 +1,17 @@
+$ErrorActionPreference = 'Stop'
+$dir = (Resolve-Path -LiteralPath $env:PREVIEW_DIR).Path
+$root = (Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path
+if ($dir -ne (Join-Path $root "target\preview-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT")) {
+    throw 'Use only this workflow run directory'
+}
+$env:TEMP = $env:TMP = $dir
+$env:npm_config_cache = Join-Path $dir 'npm-cache'
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $dir 'browsers'
+# Keep the dependency, any browser download and temporary browser profiles inside the disposable tree.
+Copy-Item -LiteralPath 'tests/journeys/package.json','tests/journeys/package-lock.json' -Destination $dir
+npm.cmd ci --prefix $dir --ignore-scripts --no-audit --no-fund --include=dev
+if ($LASTEXITCODE) { throw 'Journey dependency unavailable' }
+node "$dir/node_modules/playwright-core/cli.js" install --only-shell chromium
+if ($LASTEXITCODE) { throw 'Pinned browser unavailable' }
+node tests/journeys/writing.mjs $dir
+if ($LASTEXITCODE) { throw 'Window journey failed' }

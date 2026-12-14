@@ -16,6 +16,7 @@ enum Request {
         market: Market,
     },
     List,
+    Catalog,
     Read {
         target: Target,
     },
@@ -53,6 +54,7 @@ fn run() -> Result<Value, Error> {
     let response = match request {
         Request::Create { title, market } => json!(shelf.create(title, market)?),
         Request::List => json!(shelf.list()?),
+        Request::Catalog => json!(shelf.catalog()?),
         Request::Read { target } => json!(shelf.read(target)?),
         Request::History { target } => json!(shelf.history(target)?),
         Request::Lookup { target, operation } => json!(shelf.lookup(target, operation)?),

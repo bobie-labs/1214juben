@@ -240,6 +240,39 @@ fn unrelated_entries_keep_their_own_revision_and_order() {
     }
 }
 
+#[test]
+fn catalog_keeps_series_seasons_and_episodes_distinct() {
+    let shelf = Shelf::new();
+    let episode = shelf.create();
+    let id = &episode["project"];
+    let idea = json!({"project":id,"season":1,"document":"inspiration"});
+    let characters = json!({"project":id,"document":"characters"});
+    let stale = shelf.edit(&idea, "候选想法");
+    shelf.run(shelf.edit(&idea, "我想写一部悬疑漫剧"));
+    shelf.run(shelf.edit(&characters, "两姐妹"));
+    shelf.run(shelf.edit(&episode, "17"));
+    shelf.run(shelf.edit(&episode, "71"));
+    assert_eq!(shelf.call(stale, false)["code"], "edited");
+    let books = shelf.run(json!({"action":"catalog"}));
+    assert_eq!(books[0]["entries"], json!([episode, characters, idea]));
+    assert!(books[0]["updated_ms"].as_u64().unwrap() > 0);
+    assert_eq!(shelf.read(&idea)["text"], "我想写一部悬疑漫剧");
+    assert_eq!(shelf.read(&episode)["text"], "71");
+    let next = json!({"project":id,"season":2,"document":"inspiration"});
+    assert_eq!(shelf.read(&next)["status"], "empty");
+    for bad in [
+        json!({"project":id,"document":"inspiration"}),
+        json!({"project":id,"document":"characters","season":1}),
+        json!({"project":id,"season":1,"document":"outline","episode":1}),
+        json!({"project":id,"season":1,"document":"../bad"}),
+    ] {
+        assert_eq!(
+            shelf.call(json!({"action":"read","target":bad}), false)["code"],
+            "format"
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn redirected_text_directory_is_rejected_before_writing() {

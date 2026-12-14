@@ -43,6 +43,9 @@ try {
     if ($LASTEXITCODE) { throw 'Cargo unavailable' }
     node ops/verify/check.mjs
     if ($LASTEXITCODE) { throw 'Workspace checks failed' }
+    $preview = Join-Path $root $env:PREVIEW_DIR
+    New-Item -ItemType Directory -Path $preview | Out-Null
+    Copy-Item -LiteralPath "$work\out\debug\studio-local.exe" -Destination $preview
 } finally {
     if ((Resolve-Path -LiteralPath $work).Path -ne $work -or (Split-Path -Parent $work) -ne $root -or
         (Get-Item -LiteralPath $work).Attributes -band [IO.FileAttributes]::ReparsePoint) {

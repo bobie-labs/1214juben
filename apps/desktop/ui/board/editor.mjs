@@ -1,0 +1,192 @@
+import { app, dialog, events, modal, notice } from '../shell/common.mjs'
+import { shelf } from '../bridge/api.mjs'
+import { paper } from './paper.mjs'
+import { pointer } from '../shell/catalog.mjs'
+import { compare, versions } from './versions.mjs'
+
+const normalize = text => text.replace(/\r\n?/g,'\n')
+const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document
+
+export async function edit(book, start, home) {
+  let target = start
+  let page = await shelf('read', { target })
+  let season = target.season ?? book.entries.find(t => t.season)?.season ?? 1
+  let busy = false
+  let pending
+  let field
+  const id = book.project.id
+  const at = part => pointer(id, season, part)
+  const dirty = () => field.value !== normalize(page.text)
+  const $ = selector => app.querySelector(selector)
+
+  const listeners = new AbortController()
+  window.addEventListener('beforeunload', e => {
+    if (busy || dirty() || pending) { e.preventDefault(); e.returnValue = true }
+  }, { signal:listeners.signal })
+  window.addEventListener('keydown', e => {
+    if (dialog.open || e.isComposing) return
+    if (e.key === 'Escape') $('.book-room')?.classList.remove('expanded')
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault()
+      if (!$('#save').disabled) commit()
+    }
+  }, { signal:listeners.signal })
+
+  function refresh() {
+    const changed = dirty()
+    $('#state').textContent = busy ? '正在处理…' : pending ? '保存待核对' : changed ? '未保存' :
+      page.status === 'saved' ? '已保存 · 第 '+page.revision.number+' 版' : '尚无内容'
+    field.readOnly = busy || !!pending
+    $('#save').disabled = busy || (!pending && (!changed || !field.value.trim()))
+    const save = $('#save')
+    if (pending) save.textContent = '核对保存'
+    else if (save.textContent === '核对保存') save.textContent = target.document === 'inspiration' ? '保存灵感' : '保存'
+    if ($('#length')) $('#length').textContent = field.value.replace(/\s/g,'').length.toLocaleString('zh-CN')+' 字'
+    const history = $('[data-move="versions"]')
+    history.disabled = busy || !!pending || page.status !== 'saved'
+    history.hidden = page.status !== 'saved'
+  }
+
+  async function perform(fn) {
+    if (busy) return
+    busy = true
+    $('#problem').textContent = ''
+    refresh()
+    try { await fn() }
+    catch (e) { $('#problem').textContent = e.message }
+    finally {
+      busy = false
+      if (!listeners.signal.aborted) refresh()
+    }
+  }
+
+  function commit(from) {
+    return perform(async () => {
+      if (!pending) {
+        const data = { target, operation:crypto.randomUUID(), base:page.revision }
+        pending = from ? ['restore', { ...data, from }] : ['save', { ...data, text:field.value }]
+      }
+      let saved
+      try {
+        saved = await shelf(...pending)
+      } catch (e) {
+        if (e.code === 'edited') {
+          const [{ text }, current] = await Promise.all([
+            shelf('lookup', { target, operation:pending[1].operation }), shelf('read', { target }),
+          ])
+          pending = undefined
+          compare(current, text, chosen => {
+            page = current
+            render()
+            field.value = chosen
+            refresh()
+          })
+          return
+        }
+        if (e.code && e.code !== 'verify') pending = undefined
+        throw e
+      }
+      if (saved.status !== 'saved' || saved.receipt?.operation !== pending[1].operation)
+        throw new Error('还不能确认保存结果，请再核对一次。')
+      const latest = await shelf('read', { target })
+      if (saved.revision.number === latest.revision.number &&
+          (latest.receipt?.operation !== saved.receipt.operation || latest.text !== saved.text))
+        throw new Error('读回的版本和刚提交的内容不一致，已保留输入。')
+      pending = undefined
+      if (saved.revision.number !== latest.revision.number) {
+        page = latest
+        render()
+        notice('已保存，之后又有更新。你刚保存的内容可在历史版本中找到。')
+        return
+      }
+      page = saved
+      book.entries = [target, ...book.entries.filter(t => !same(t,target))]
+      const position = field.selectionStart
+      const scroll = field.scrollTop
+      render()
+      if (!from) {
+        field.setSelectionRange(position,position)
+        field.scrollTop = scroll
+      }
+      notice(from ? '恢复成功，原稿已留在历史版本里。' : '已保存到这台电脑')
+    })
+  }
+
+  function leave(next) {
+    if (busy) return
+    if (pending) return notice('上次保存还没核对，请先点「核对保存」。')
+    if (!dirty()) return next()
+    modal('这几句还没保存', '<p>留在这里可以继续修改。直接离开会放弃未保存的改动。</p><div class="choices"><button id="discard">放弃修改</button><button id="stay" autofocus class="button">继续编辑</button></div>')
+    dialog.querySelector('#discard').onclick = () => { dialog.close(); next() }
+    dialog.querySelector('#stay').onclick = () => dialog.close()
+  }
+
+  function go(to) {
+    if (same(target,to)) return $('.book-room')?.classList.remove('expanded')
+    leave(() => perform(async () => {
+      const fresh = await shelf('read', { target:to })
+      page = fresh
+      target = to
+      season = target.season ?? season
+      render()
+    }))
+  }
+
+  function jump(kind) {
+    const seasons = kind === 'season'
+    const unit = seasons ? '季' : '集'
+    const known = [...new Set(book.entries.flatMap(t => {
+      if (seasons) return t.season ? [t.season] : []
+      return t.season === season && t.episode ? [t.episode] : []
+    }))].sort((a,b) => a-b)
+    const next = (known.at(-1) ?? 0) + 1
+    modal('打开或新建一'+unit, `<form>
+      <label>第几${unit}<input name="number" autofocus type="number" required min="1" max="4294967295" value="${next}"></label>
+      <p class="muted">${known.length ? '已有第 '+known.slice(0,12).join('、')+(known.length>12?'…':'')+' '+unit+'。' : ''}填写新编号，保存内容后就会出现在目录里。</p>
+      <button class="button">打开</button></form>`)
+    const form = dialog.querySelector('form')
+    form.onsubmit = e => {
+      e.preventDefault()
+      dialog.close()
+      const n = form.elements.number.valueAsNumber
+      const latest = book.entries.find(t => t.season === n)
+      go(seasons ? latest ?? pointer(id,n,'inspiration') : at(n))
+    }
+  }
+
+  function render() {
+    document.title = book.project.title + ' · 漫剧工坊'
+    app.innerHTML = paper(book,target,season)
+    const room = app.firstElementChild
+    field = $('#text')
+    field.value = page.text
+    field.oninput = refresh
+    $('#save').onclick = () => commit()
+    events(room, 'doc', key => go(at(key)))
+    events(room, 'ep', n => go(at(Number(n))))
+    events(room, 'move', action => {
+      if (busy) return
+      if (action === 'home') leave(() => {
+        listeners.abort()
+        app.replaceChildren()
+        home()
+      })
+      if (action === 'board') go(book.entries.find(t => t.season === season && t.episode) ?? at(1))
+      if (action === 'versions') {
+        if (dirty()) return notice('请先保存手里的修改，再恢复旧稿。')
+        perform(() => versions(target,page.revision,commit))
+      }
+      if (action === 'season' || action === 'episode') jump(action)
+      if (action === 'menu') room.classList.toggle('expanded')
+      if (action === 'next') {
+        const last = book.entries.reduce((n,t)=>t.season === season ? Math.max(n,t.episode ?? 0) : n,0)
+        go(at(last+1))
+      }
+    })
+    refresh()
+    field.focus({ preventScroll:true })
+    $('.episodes [aria-pressed=true]')?.scrollIntoView({block:'nearest'})
+    window.scrollTo(0,0)
+  }
+  render()
+}

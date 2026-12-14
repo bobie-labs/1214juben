@@ -113,6 +113,13 @@ fn page(dir: &Path, change: &Change) -> Result<Page> {
     })
 }
 
+#[derive(Serialize)]
+pub struct Book {
+    pub project: Project,
+    pub updated_ms: u64,
+    pub entries: Vec<Target>,
+}
+
 pub struct Shelf {
     root: PathBuf,
 }
@@ -148,26 +155,42 @@ impl Shelf {
     }
 
     pub fn list(&self) -> Result<Vec<Project>> {
-        let mut projects = Vec::new();
+        let mut projects: Vec<_> = self.catalog()?.into_iter().map(|b| b.project).collect();
+        projects.sort_by(|a, b| a.title.cmp(&b.title).then(a.id.cmp(&b.id)));
+        Ok(projects)
+    }
+
+    pub fn catalog(&self) -> Result<Vec<Book>> {
+        let mut books = Vec::new();
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
             if let Ok(id) = Uuid::parse_str(name) {
                 if name == id.to_string() {
-                    projects.push(self.manifest(id)?.history.project);
+                    let history = self.manifest(id)?.history;
+                    let modified = fs::metadata(self.dir(id).join("project.json"))?.modified()?;
+                    let updated_ms = modified
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_err(|e| Error::new("clock", e.to_string()))?
+                        .as_millis() as u64;
+                    books.push(Book {
+                        entries: history.recent_entries(),
+                        project: history.project,
+                        updated_ms,
+                    });
                 }
             }
         }
-        projects.sort_by(|a, b| a.title.cmp(&b.title).then(a.id.cmp(&b.id)));
-        Ok(projects)
+        books.sort_by_key(|b| (std::cmp::Reverse(b.updated_ms), b.project.id));
+        Ok(books)
     }
 
     pub fn read(&self, target: Target) -> Result<Page> {
-        let book = self.manifest(target.project)?;
+        let book = self.manifest(target.project())?;
         let last = book.history.published(target).next_back();
         match last {
-            Some(change) => page(&self.dir(target.project), change),
+            Some(change) => page(&self.dir(target.project()), change),
             None => Ok(Page {
                 status: "empty",
                 revision: target.at(0),
@@ -179,7 +202,7 @@ impl Shelf {
 
     pub fn history(&self, target: Target) -> Result<Vec<Change>> {
         Ok(self
-            .manifest(target.project)?
+            .manifest(target.project())?
             .history
             .published(target)
             .cloned()
@@ -187,13 +210,13 @@ impl Shelf {
     }
 
     pub fn lookup(&self, target: Target, operation: Uuid) -> Result<Page> {
-        let book = self.manifest(target.project)?;
+        let book = self.manifest(target.project())?;
         let record = book
             .history
             .by_operation(operation)
             .filter(|c| c.target == target)
             .ok_or_else(|| Error::new("unknown", "没有找到本集的操作记录"))?;
-        page(&self.dir(target.project), record)
+        page(&self.dir(target.project()), record)
     }
 
     pub fn save(&self, target: Target, operation: Uuid, draft: Draft) -> Result<Page> {
@@ -207,13 +230,13 @@ impl Shelf {
         base: Revision,
         from: u64,
     ) -> Result<Page> {
-        let book = self.manifest(target.project)?;
+        let book = self.manifest(target.project())?;
         let source = book
             .history
             .published(target)
             .find(|c| c.base + 1 == from)
             .ok_or_else(|| Error::new("unknown", "没有找到本集的这个历史版本"))?;
-        let old = page(&self.dir(target.project), source)?;
+        let old = page(&self.dir(target.project()), source)?;
         self.commit(
             target,
             operation,
@@ -235,10 +258,10 @@ impl Shelf {
         if draft.text.trim().is_empty() {
             return Err(Error::new("empty", "空白内容未覆盖原稿"));
         }
-        let dir = self.dir(target.project);
+        let dir = self.dir(target.project());
         disk::folder(&dir)?;
         let _guard = disk::lock(&dir)?;
-        let mut book = self.manifest(target.project)?;
+        let mut book = self.manifest(target.project())?;
         let record = book.history.prepare(
             target,
             operation,

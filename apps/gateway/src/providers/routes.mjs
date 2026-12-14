@@ -1,0 +1,31 @@
+import { readFile } from 'node:fs/promises'
+
+function invalid() {
+  throw new Error('模型配置无效，请核对主力、备用两组地址、密钥和模型名')
+}
+
+function route(block) {
+  const lines = block.split('\n').map(line => line.trim())
+  const [base, key, model] = lines
+  if (lines.length !== 3 || !/^[!-~]+$/.test(key) || !/^[\w./:-]+$/.test(model)) invalid()
+  // Only the operator selects hosts. An incoming request can only pick a slot.
+  if (!URL.canParse(base)) invalid()
+  const url = new URL(base)
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+      !['/', '/v1', '/v1/'].includes(url.pathname)) invalid()
+  url.pathname = '/v1/chat/completions'
+  return { url, key, model }
+}
+
+export async function loadRoutes(path) {
+  if (!path) throw new Error('网关未指定模型配置文件')
+  let text
+  try {
+    text = await readFile(path, 'utf8')
+  } catch {
+    throw new Error('网关无法读取模型配置文件')
+  }
+  const [first, second, ...notes] = text.trim().replaceAll('\r\n', '\n').split(/\n[ \t]*\n+/)
+  if (!second || notes.some(note => /https?:\/\//i.test(note))) invalid()
+  return { primary: route(first), backup: route(second) }
+}

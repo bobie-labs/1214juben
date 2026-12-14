@@ -1,6 +1,6 @@
 # 1214juben　剧本创作工作台
 
-**让从没写过剧本的人，从一句灵感写到一部能跨季接着改的 AI 漫剧。** 已有本机作品库和离线验证入口，可创建作品、保存分集正文、重开和恢复历史。暂未接入图形界面或在线模型，尚无可供作者安装的桌面版。
+**让从没写过剧本的人，从一句灵感写到一部能跨季接着改的 AI 漫剧。** 已有本机作品库和离线验证入口，可创建作品、保存分集正文、重开和恢复历史。网关可单独用指定模型做流式试写。图形界面、账户结算与桌面安装仍待联调。
 
 ## 从这里继续
 
@@ -23,12 +23,14 @@
 ```sh
 git config --local core.hooksPath ops/hooks
 node ops/verify/repository.mjs
-node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify/repository.test.mjs tests/contract/studio.test.mjs
+node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify/repository.test.mjs "tests/contract/*.test.mjs"
 ```
 
 第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。托管 CI 用 `node ops/verify/check.mjs` 验证同一批样本，按锁取依赖后离线测试 Rust 核心。
 
 [本机作品验证](docs/检查表.md#offline)用独立进程和实际 Markdown 文件重放《末班车》。读到票号 71 后，恢复到 17 会新增一版，作者仍可再取回 71。测试只用合成作品。
+
+模型连接只在[网关进程](docs/设计/架构与目录.md#providers)配置。默认测试不联网。真实线路核对有用量，不能在共享机上带入个人文件。
 
 ## 这次把什么分开了
 

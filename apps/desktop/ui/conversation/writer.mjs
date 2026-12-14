@@ -3,7 +3,8 @@ import { icon, motif } from '../shell/graphics.mjs'
 import { esc, labels, modal, notice } from '../shell/common.mjs'
 import { tryTechnique, howWritten } from './techniques.mjs'
 import { compareDrafts } from './comparison.mjs'
-import { paperRange, anotherTake } from './retake.mjs'
+import { anotherTake } from './retake.mjs'
+import { paperRange, markedRange } from '../board/selection.mjs'
 import { highlight } from '../board/difference.mjs'
 import { creditNotice, notSent } from '../settings/credits.mjs'
 
@@ -37,18 +38,20 @@ function composer(label, saved, episode, methods) {
     </div>`
 }
 
-function evidence(turn,canRewrite) {
+function evidence(turn,current,enabled) {
   if (!turn.meta?.edits?.length) return ''
-  return turn.meta.edits.map(({season,part,line,reason,source},i)=>{
+  return turn.meta.edits.map(({season,part,line,before,reason,source},i)=>{
     const where = Number.isInteger(part) ? '第 '+season+' 季第 '+part+' 集' : labels[part] || part
     return `<details class="review-note" open>
       <summary>本集第 ${line} 行 · 核对依据</summary>
       <p>${esc(reason)}</p><blockquote>${esc(where)}　「${esc(source)}」</blockquote>
-      ${canRewrite?`<button class="mini" data-rewrite="${i}">这句另写</button>`:''}</details>`
+      <p>本集原句　「${esc(before)}」</p>
+      ${current?`<button class="mini" data-locate="${i}">回原稿改这句</button>`:''}
+      ${current && enabled?`<button class="mini" data-rewrite="${i}">这句另写</button>`:''}</details>`
   }).join('')
 }
 
-function turnView(t, saved, canRewrite) {
+function turnView(t, saved, current, enabled) {
   const applied = t.operation === saved
   const tail = t.state==='unverified'?'建议没有对上原文，保留原稿':
     t.kind==='review' && t.state==='truncated'?'审稿回复被截断，保留原稿':
@@ -61,7 +64,7 @@ function turnView(t, saved, canRewrite) {
   const body = t.kind === 'discuss' ? `<p>${esc(t.body)}</p>` :
     t.body ? `<details><summary>回看这次的文字</summary><p>${esc(t.body)}</p></details>` : ''
   return `<section class="exchange">
-    <div class="instruction">${esc(t.prompt)}</div>${evidence(t,canRewrite)}${body}${howWritten(t)}
+    <div class="instruction">${esc(t.prompt)}</div>${evidence(t,current,enabled)}${body}${howWritten(t)}
     <small>${t.kind==='review' && t.meta?.route ? (t.meta.route==='backup'?'备用复核 · ':'主力复核 · '):''}${creditNotice(t) ?? tail+timing+charge}</small></section>`
 }
 
@@ -127,7 +130,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   function locks() {
     const busy = !!running || accepting
     input.readOnly = busy
-    for (const b of panel.querySelectorAll('.desk-input button,[data-rewrite]')) b.disabled = busy
+    for (const b of panel.querySelectorAll('.desk-input button,.review-note button')) b.disabled = busy
     stop.disabled = false
     stop.hidden = !running
     inlineStop.hidden = !running || accepting
@@ -138,7 +141,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   function display(turns) {
     last = turns.at(-1)
     feed.innerHTML = turns.length ? turns.map(t=>turnView(t,page.receipt?.operation,
-      session.enabled && last===t && t.kind==='review' && t.base.number===page.revision.number)).join('') :
+      last===t && t.kind==='review' && t.base.number===page.revision.number,session.enabled)).join('') :
       `<div class="first"><h3>${page.text?'想听听我的看法？':'我们从哪里起笔？'}</h3>
         <p>${page.text?'可以找前后不一致的地方，也可以把这场戏换一种写法。':'你来定方向。我会先读这部作品已经写好的内容。'}</p></div>`
     feed.scrollTop = feed.scrollHeight
@@ -244,10 +247,18 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   }
   if ($('[data-retake]')) $('[data-retake]').onclick = () => rewrite(paperRange(root.querySelector('#text'),page.text))
   feed.onclick=e=>{
-    const b=e.target.closest('[data-rewrite]')
+    const b=e.target.closest('[data-rewrite],[data-locate]')
     if (!b || b.disabled) return
-    const {at,before}=last.meta.edits[Number(b.dataset.rewrite)]
-    if (page.text.startsWith(before,at)) rewrite({start:at,end:at+before.length})
+    if (dirty()) return notice('请先保存手上的修改，再按新稿核对。')
+    const edit=last.meta.edits[Number(b.dataset.locate ?? b.dataset.rewrite)]
+    const range=markedRange(page.text,edit)
+    if (!range) return notice('原句与稿纸对不上，请按新稿核对。')
+    if (b.hasAttribute('data-rewrite')) return rewrite({start:edit.at,end:edit.at+edit.before.length})
+    preview.hidden=true
+    panel.classList.remove('revealed')
+    const field=root.querySelector('#text')
+    field.setSelectionRange(range.start,range.end)
+    field.focus()
   }
   show.onclick = showDraft
   approve.onclick = use.onclick = () => adopt(last)

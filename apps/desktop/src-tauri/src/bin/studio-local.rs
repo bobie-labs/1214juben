@@ -17,6 +17,13 @@ enum Request {
     },
     List,
     Catalog,
+    Episodes {
+        project: Uuid,
+    },
+    Sources {
+        project: Uuid,
+        operations: Vec<Uuid>,
+    },
     Read {
         target: Target,
     },
@@ -57,6 +64,11 @@ fn run() -> Result<Value, Error> {
         Request::Create { title, market } => json!(shelf.create(title, market)?),
         Request::List => json!(shelf.list()?),
         Request::Catalog => json!(shelf.catalog()?),
+        Request::Episodes { project } => json!(shelf.episodes(project)?),
+        Request::Sources {
+            project,
+            operations,
+        } => json!(shelf.sources(project, operations)?),
         Request::Read { target } => json!(shelf.read(target)?),
         Request::History { target } => json!(shelf.history(target)?),
         Request::Lookup { target, operation } => json!(shelf.lookup(target, operation)?),

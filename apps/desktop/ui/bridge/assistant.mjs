@@ -8,6 +8,7 @@ async function request(path, data, signal) {
 }
 
 export const room = async data => (await request('room',data)).json()
+export const remember = async data => (await request('memory',data)).json()
 export const credits = async voucher => (await request('credits',{voucher})).json()
 export const accept = async data => (await request('accept',data)).json()
 

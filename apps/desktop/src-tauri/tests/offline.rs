@@ -63,6 +63,30 @@ impl Shelf {
     }
 }
 
+#[test]
+fn memory_reads_only_current_published_episodes_in_the_same_project() {
+    let shelf = Shelf::new();
+    let a = shelf.create();
+    let b = shelf.create();
+    let stale = shelf.edit(&a, "未采用的 23 号。");
+    let old = shelf.run(shelf.edit(&a, "票号 17。"));
+    shelf.call(stale.clone(), false);
+    let latest = shelf.run(shelf.edit(&a, "票号 71。"));
+    let foreign = shelf.run(shelf.edit(&b, "另一个项目。"));
+    let heads = shelf.run(json!({"action":"episodes","project":a["project"]}));
+    assert_eq!(heads, json!([latest["receipt"]]));
+    let read = |id: &Value| json!({"action":"sources","project":a["project"],"operations":[id]});
+    for id in [
+        &old["receipt"]["operation"],
+        &foreign["receipt"]["operation"],
+        &stale["operation"],
+    ] {
+        assert_eq!(shelf.call(read(id), false)["code"], "stale_inputs");
+    }
+    let pages = shelf.run(read(&latest["receipt"]["operation"]));
+    assert_eq!(pages[0], latest);
+}
+
 impl Drop for Shelf {
     fn drop(&mut self) {
         assert!(self

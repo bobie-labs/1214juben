@@ -5,7 +5,7 @@ import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { difference } from '../../apps/desktop/ui/board/difference.mjs'
 
-test('从已采用的前文取材，监视空白条目和已有稿的基线，隔开另一季和没采用的想法', async t => {
+test('前季只取已采用的总结，监视本季空白条目和已有稿，隔开同号分集和没采用的想法', async t => {
   const project = randomUUID()
   const messages = []
   const commits = []
@@ -20,6 +20,11 @@ test('从已采用的前文取材，监视空白条目和已有稿的基线，�
     if (cmd.action === 'list') return {ok:true,value:[{id:project,market:'CN',title:'末班车'}]}
     const {target}=cmd
     assert.equal(target.project,project)
+    if (target.season===1) {
+      assert.equal(cmd.action,'read')
+      assert.deepEqual(target,{project,season:1,document:'summary'})
+      return {ok:true,value:{text:'她上季没有回家',revision:{number:2}}}
+    }
     if (target.season) assert.equal(target.season,2)
     if (cmd.action === 'save') {
       commits.push(cmd)
@@ -34,13 +39,17 @@ test('从已采用的前文取材，监视空白条目和已有稿的基线，�
   await agent.run(req,()=>{})
   assert.match(messages[0][1].content,/手改 71/)
   assert.match(messages[0][1].content,/父亲已故/)
+  assert.match(messages[0][1].content,/前季灵感总结.*她上季没有回家/)
   assert.equal(agent.room({...key,part:1}).turns.length,0)
   assert.equal(agent.room(key).turns.length,0)
   const result = await agent.accept({...req,text:'妹妹翻过 71 号车票。'})
   assert.equal(result.value.code,'stale_inputs')
-  assert.equal(commits[0].dependencies.length,5)
-  assert.equal(commits[0].dependencies.at(-1).revision.number,3)
-  assert.equal(commits[0].dependencies.at(-1).target.episode,1)
+  assert.equal(commits[0].dependencies.length,6)
+  assert.equal(commits[0].dependencies.at(-2).revision.number,3)
+  assert.deepEqual(commits[0].dependencies.at(-2).target,{project,season:2,episode:1})
+  assert.deepEqual(commits[0].dependencies.at(-1),{
+    target:{project,season:1,document:'summary'},revision:{number:2},
+  })
   assert.equal(commits[0].target.episode,2)
   assert.equal(agent.room(req).turns[0].body,'妹妹翻过 71 号车票。')
   const discuss = { ...req, after:req.operation, operation:randomUUID(), kind:'discuss' }

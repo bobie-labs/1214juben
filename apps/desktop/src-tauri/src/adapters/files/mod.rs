@@ -193,6 +193,37 @@ impl Shelf {
         Ok(books)
     }
 
+    pub fn episodes(&self, project: Uuid) -> Result<Vec<Change>> {
+        let book = self.manifest(project)?;
+        Ok(book
+            .history
+            .latest()
+            .filter(|c| matches!(c.target, Target::Episode { .. }))
+            .cloned()
+            .collect())
+    }
+
+    pub fn sources(&self, project: Uuid, operations: Vec<Uuid>) -> Result<Vec<Page>> {
+        if operations.is_empty() || operations.len() > 32 {
+            return Err(Error::new("range", "请分批读取正文"));
+        }
+        let book = self.manifest(project)?;
+        let current: std::collections::HashMap<_, _> = book
+            .history
+            .latest()
+            .filter(|c| matches!(c.target, Target::Episode { .. }))
+            .map(|c| (c.operation, c))
+            .collect();
+        let dir = self.dir(project);
+        operations
+            .into_iter()
+            .map(|id| match current.get(&id) {
+                Some(change) => page(&dir, change),
+                None => Err(Error::new("stale_inputs", "原文已变动，请刷新后再读")),
+            })
+            .collect()
+    }
+
     pub fn read(&self, target: Target) -> Result<Page> {
         let book = self.manifest(target.project())?;
         let last = book.history.published(target).next_back();

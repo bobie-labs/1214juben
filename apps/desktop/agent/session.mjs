@@ -26,7 +26,7 @@ const writing = ['compose','preview','discuss']
 const onPage = (turn, part) => part == null ? !writing.includes(turn.kind) :
   writing.includes(turn.kind) && (turn.target.episode ?? turn.target.document) === part
 
-export function studioAgent({ shelf, journal, write, research, methods }) {
+export function studioAgent({ shelf, journal, write, research, methods, memory }) {
   const active = new Set()
   const running = session => session.project + '/' + session.season
 
@@ -75,7 +75,7 @@ export function studioAgent({ shelf, journal, write, research, methods }) {
       requireThat(project)
       const prepare = isWriting ? prepareWriting : prepareConversation
       const { target, base, dependencies, messages, boards = [], references = [] } =
-        await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods })
+        await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory })
       const exists = journal.begin({ ...request, target, base, dependencies, input:JSON.stringify(request) })
       requireThat(!exists)
       events.start()
@@ -124,5 +124,15 @@ export function studioAgent({ shelf, journal, write, research, methods }) {
     requireThat(saved.status === 'saved' && saved.receipt.operation === id && saved.text === text)
     return { ok:true, value:saved }
   }
-  return { room, run, accept }
+  async function remember(input,signal) {
+    if (!memory) throw new RangeError('当前没有连接前文索引。')
+    const {project} = scope(input)
+    const options = {project,query:input.query}
+    if (input.operations !== undefined) {
+      options.operation = operation(input.operation)
+      options.operations = input.operations
+    }
+    return memory.lookup(options,signal)
+  }
+  return { room, run, accept, remember }
 }

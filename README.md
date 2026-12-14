@@ -1,6 +1,6 @@
 # 1214juben　剧本创作工作台
 
-**让从没写过剧本的人，从一句灵感写到一部能跨季接着改的 AI 漫剧。** 仓库已经进入基础建设。当前可以验证模块边界和合成样本，尚无可供作者安装的桌面版。
+**让从没写过剧本的人，从一句灵感写到一部能跨季接着改的 AI 漫剧。** 已有本机作品库和离线验证入口，可创建作品、保存分集正文、重开和恢复历史。暂未接入图形界面或在线模型，尚无可供作者安装的桌面版。
 
 ## 从这里继续
 
@@ -26,7 +26,9 @@ node ops/verify/repository.mjs
 node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify/repository.test.mjs tests/contract/studio.test.mjs
 ```
 
-第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。托管 CI 用 `node ops/verify/check.mjs` 验证同一批样本并离线编译测试 Rust 核心。
+第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。托管 CI 用 `node ops/verify/check.mjs` 验证同一批样本，按锁取依赖后离线测试 Rust 核心。
+
+[本机作品验证](docs/检查表.md#offline)用独立进程和实际 Markdown 文件重放《末班车》。读到票号 71 后，恢复到 17 会新增一版，作者仍可再取回 71。测试只用合成作品。
 
 ## 这次把什么分开了
 

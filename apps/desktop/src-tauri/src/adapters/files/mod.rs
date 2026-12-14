@@ -1,0 +1,276 @@
+mod disk;
+
+use crate::work::history::{Change, History, Market, Project};
+use crate::work::{Conflict, Draft, Revision, Target};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+
+#[derive(Debug, Serialize)]
+pub struct Error {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl Error {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    fn uncertain(id: Uuid, reason: impl std::fmt::Display) -> Self {
+        Self::new(
+            "verify",
+            format!("保存结果待核对，请查询操作 {id}。{reason}"),
+        )
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        Self::new("storage", e.to_string())
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(e: serde_json::Error) -> Self {
+        Self::new("format", e.to_string())
+    }
+}
+
+impl From<Conflict> for Error {
+    fn from(c: Conflict) -> Self {
+        match c {
+            Conflict::Edited => Self::new(
+                "edited",
+                "原稿已经更新。本次文字另存为候选，请对照最新版本。",
+            ),
+            Conflict::DifferentEntry => Self::new("different_entry", "作品、季或集不匹配"),
+            Conflict::OperationReused => Self::new("operation_conflict", "同一操作号对应不同写入"),
+            Conflict::RevisionExhausted => Self::new("exhausted", "版本号已达上限"),
+            Conflict::InvalidHistory => Self::new("history", "作品版本记录不完整或身份不匹配"),
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    format: u32,
+    history: History,
+}
+
+impl Manifest {
+    fn load(dir: &Path, project: Uuid) -> Result<Self> {
+        disk::folder(dir)?;
+        let data: Manifest = serde_json::from_slice(&disk::read(&dir.join("project.json"))?)?;
+        if data.format != 1 {
+            return Err(Error::new("format", "无法识别的作品格式，已停止写入"));
+        }
+        data.history.validate(project)?;
+        Ok(data)
+    }
+}
+
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+#[derive(Serialize, Debug)]
+pub struct Page {
+    pub status: &'static str,
+    pub revision: Revision,
+    pub text: String,
+    pub receipt: Option<Change>,
+}
+
+fn page(dir: &Path, change: &Change) -> Result<Page> {
+    let bytes = disk::read_body(dir, change.operation)?;
+    if digest(&bytes) != change.sha256 {
+        return Err(Error::new(
+            "integrity",
+            "正文与保存时的摘要不符，已保留原文件",
+        ));
+    }
+    let text = String::from_utf8(bytes).map_err(|e| Error::new("format", e.to_string()))?;
+    let version = change.revision();
+    Ok(Page {
+        status: if version.is_some() {
+            "saved"
+        } else {
+            "candidate"
+        },
+        revision: version.unwrap_or_else(|| change.target.at(change.base)),
+        text,
+        receipt: Some(change.clone()),
+    })
+}
+
+pub struct Shelf {
+    root: PathBuf,
+}
+
+impl Shelf {
+    pub fn open(root: &Path) -> Result<Self> {
+        disk::folder(root)?;
+        Ok(Self {
+            root: root.canonicalize()?,
+        })
+    }
+
+    pub fn create(&self, title: String, market: Market) -> Result<Project> {
+        if title.trim().is_empty() {
+            return Err(Error::new("title", "请填写作品名称"));
+        }
+        let id = Uuid::new_v4();
+        let project = Project { id, title, market };
+        let manifest = Manifest {
+            format: 1,
+            history: History::new(project),
+        };
+        disk::initialize(&self.root, id, &serde_json::to_vec(&manifest)?)?;
+        Ok(self.manifest(id)?.history.project)
+    }
+
+    fn dir(&self, id: Uuid) -> PathBuf {
+        self.root.join(id.to_string())
+    }
+
+    fn manifest(&self, id: Uuid) -> Result<Manifest> {
+        Manifest::load(&self.dir(id), id)
+    }
+
+    pub fn list(&self) -> Result<Vec<Project>> {
+        let mut projects = Vec::new();
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if let Ok(id) = Uuid::parse_str(name) {
+                if name == id.to_string() {
+                    projects.push(self.manifest(id)?.history.project);
+                }
+            }
+        }
+        projects.sort_by(|a, b| a.title.cmp(&b.title).then(a.id.cmp(&b.id)));
+        Ok(projects)
+    }
+
+    pub fn read(&self, target: Target) -> Result<Page> {
+        let book = self.manifest(target.project)?;
+        let last = book.history.published(target).next_back();
+        match last {
+            Some(change) => page(&self.dir(target.project), change),
+            None => Ok(Page {
+                status: "empty",
+                revision: target.at(0),
+                text: String::new(),
+                receipt: None,
+            }),
+        }
+    }
+
+    pub fn history(&self, target: Target) -> Result<Vec<Change>> {
+        Ok(self
+            .manifest(target.project)?
+            .history
+            .published(target)
+            .cloned()
+            .collect())
+    }
+
+    pub fn lookup(&self, target: Target, operation: Uuid) -> Result<Page> {
+        let book = self.manifest(target.project)?;
+        let record = book
+            .history
+            .by_operation(operation)
+            .filter(|c| c.target == target)
+            .ok_or_else(|| Error::new("unknown", "没有找到本集的操作记录"))?;
+        page(&self.dir(target.project), record)
+    }
+
+    pub fn save(&self, target: Target, operation: Uuid, draft: Draft) -> Result<Page> {
+        self.commit(target, operation, draft, None)
+    }
+
+    pub fn restore(
+        &self,
+        target: Target,
+        operation: Uuid,
+        base: Revision,
+        from: u64,
+    ) -> Result<Page> {
+        let book = self.manifest(target.project)?;
+        let source = book
+            .history
+            .published(target)
+            .find(|c| c.base + 1 == from)
+            .ok_or_else(|| Error::new("unknown", "没有找到本集的这个历史版本"))?;
+        let old = page(&self.dir(target.project), source)?;
+        self.commit(
+            target,
+            operation,
+            Draft {
+                base,
+                text: old.text,
+            },
+            Some(from),
+        )
+    }
+
+    fn commit(
+        &self,
+        target: Target,
+        operation: Uuid,
+        draft: Draft,
+        from: Option<u64>,
+    ) -> Result<Page> {
+        if draft.text.trim().is_empty() {
+            return Err(Error::new("empty", "空白内容未覆盖原稿"));
+        }
+        let dir = self.dir(target.project);
+        disk::folder(&dir)?;
+        let _guard = disk::lock(&dir)?;
+        let mut book = self.manifest(target.project)?;
+        let record = book.history.prepare(
+            target,
+            operation,
+            &draft,
+            from,
+            digest(draft.text.as_bytes()),
+        )?;
+
+        if book.history.by_operation(operation).is_none() {
+            // An explicit restore can recover from a damaged current file.
+            // Its source was verified above. The damaged file is left untouched.
+            if from.is_none() {
+                if let Some(current) = book.history.published(target).next_back() {
+                    page(&dir, current)?;
+                }
+            }
+            disk::preserve(&dir, operation, draft.text.as_bytes())?;
+            book.history.append(record.clone());
+            disk::publish(&dir, &serde_json::to_vec(&book)?)
+                .map_err(|e| Error::uncertain(operation, e))?;
+        }
+
+        // Reopen through the normal read path, also on retries after a lost response.
+        let actual = self
+            .lookup(target, operation)
+            .map_err(|e| Error::uncertain(operation, e.message))?;
+        if actual.receipt.as_ref() != Some(&record) || actual.text != draft.text {
+            return Err(Error::uncertain(operation, "读回结果与预期不符"));
+        }
+        if record.project_version.is_none() {
+            return Err(Conflict::Edited.into());
+        }
+        Ok(actual)
+    }
+}

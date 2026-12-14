@@ -8,6 +8,7 @@ import { inspirationJourney } from './inspiration.mjs'
 import { openJourney } from './window.mjs'
 import { exportJourney } from './export.mjs'
 import { backupJourney } from './backup.mjs'
+import { longStoryJourney } from './long-story.mjs'
 
 const dir = resolve(process.argv[2])
 const { chromium } = createRequire(join(dir,'package.json'))('playwright-core')
@@ -167,6 +168,7 @@ try {
   await journey(page,shelf,server.origin)
   await inspirationJourney(page,shelf,shot,dir)
   await openJourney(page,dir)
+  await longStoryJourney(join(dir,'studio-local.exe'),dir)
   assert.deepEqual(errors,[])
 } catch (e) {
   if (page && !page.isClosed()) {

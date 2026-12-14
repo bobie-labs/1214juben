@@ -34,7 +34,7 @@ node ops/verify/repository.mjs
 node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify/repository.test.mjs ops/verify/source.test.mjs "tests/contract/*.test.mjs"
 ```
 
-第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。托管 CI 用 `node ops/verify/check.mjs` 验证 G01/G02、同一批合成测试和 Rust 核心（按锁取依赖后离线测试）。[Windows 工作任务](.github/workflows/windows.yml)通过 `ops/verify/windows.ps1` 使用独立工具链复验 Windows 文件、跨进程和窗口；源码包验收不替代这些 Git 检查、托管 CI 或 Windows 独立验证。
+第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心。[Windows 工作任务](.github/workflows/windows.yml)通过 `ops/verify/windows.ps1` 使用独立工具链运行这套全检，再复验 Windows 文件、跨进程和窗口。托管 Ubuntu 任务先在同一检出核对提交与原票，运行 `node ops/verify/repository.mjs` 检查 G01/G02，再用 `git archive HEAD` 导出到仓内 `tmp` 的全新目录，在确认没有 `.git` 的导出目录运行 `node ops/verify/source.mjs`，由它完成合成测试、按锁测试/编译与空库核验，不在同一任务重复跑同一批编译测试。源码包验收不替代这些 Git 检查、托管 CI 或 Windows 独立验证。
 
 ### GitHub 源码包换机验收
 

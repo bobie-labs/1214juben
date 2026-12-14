@@ -1,0 +1,433 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { createServer as createHttpServer, request as httpRequest } from 'node:http'
+import { once } from 'node:events'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
+import { startGateway } from '../../apps/gateway/src/http/server.mjs'
+import { newDeviceCredential, openGatewayClient } from '../../ops/preview/gateway-client.mjs'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const models = new URL('./model-slots.fixture', import.meta.url)
+const frame = value => 'data: ' + JSON.stringify(value) + '\n\n'
+const task = { operation: 'write-1', task: 'task-a', slot: 'primary', direct: true, maxTokens: 512,
+  messages: [{ role: 'user', content: '末班车' }] }
+
+function supplier() {
+  const calls = []
+  const waiting = []
+  const encoder = new TextEncoder()
+  function wake() {
+    for (const entry of [...waiting]) {
+      if (!calls[entry.index]) continue
+      waiting.splice(waiting.indexOf(entry), 1)
+      entry.resolve(calls[entry.index])
+    }
+  }
+  function transport(url, options) {
+    const signal = options.signal
+    let controller
+    let closed = false
+    const stream = new ReadableStream({
+      start(value) { controller = value },
+      cancel() { closed = true },
+    })
+    const call = {
+      url: url.href, options, body: JSON.parse(options.body), signal,
+      push(text) {
+        if (closed) throw new Error('supplier stream closed')
+        controller.enqueue(encoder.encode(frame({ model: 'writer-v2', choices: [{ delta: { content: text } }] })))
+      },
+      usage(value) {
+        if (closed) throw new Error('supplier stream closed')
+        controller.enqueue(encoder.encode(frame({ choices: [], usage: value })))
+      },
+      stop() {
+        if (closed) throw new Error('supplier stream closed')
+        controller.enqueue(encoder.encode(frame({ choices: [{ delta: {}, finish_reason: 'stop' }] })))
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+        closed = true
+        controller.close()
+      },
+      drop() {
+        closed = true
+        controller.error(new Error('secret upstream drop'))
+      },
+      aborted: new Promise(resolve => {
+        if (signal.aborted) resolve()
+        else signal.addEventListener('abort', resolve, { once: true })
+      }),
+    }
+    signal.addEventListener('abort', () => {
+      if (closed) return
+      closed = true
+      try { controller.error(new Error('supplier aborted')) } catch {}
+    }, { once: true })
+    calls.push(call)
+    wake()
+    return new Response(stream, { status: 200 })
+  }
+  return {
+    calls, transport,
+    waitCall(index = 0) {
+      if (calls[index]) return Promise.resolve(calls[index])
+      return new Promise(resolve => { waiting.push({ index, resolve }); wake() })
+    },
+  }
+}
+
+async function until(check, timeout = 2500) {
+  const started = Date.now()
+  for (;;) {
+    if (await check()) return
+    if (Date.now() - started > timeout) throw new Error('等待条件超时')
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+}
+
+async function withGateway(run, control = supplier()) {
+  mkdirSync(join(root, 'tmp'), { recursive: true })
+  const directory = mkdtempSync(join(root, 'tmp', 'gateway-'))
+  const file = join(directory, 'gateway.sqlite')
+  const ledger = openLedger(file)
+  let gateway
+  let closing
+  function close() {
+    return closing ??= (async () => {
+      try { await gateway?.close() } finally {
+        try { ledger.close() } catch {}
+        rmSync(directory, { recursive: true, force: true })
+      }
+    })()
+  }
+  try {
+    const provider = await openModels({ file: models, transport: control.transport })
+    gateway = await startGateway({ ledger, provider })
+    const credentialA = newDeviceCredential()
+    const credentialB = newDeviceCredential()
+    const clientA = openGatewayClient({ origin: gateway.origin, credential: credentialA })
+    const clientB = openGatewayClient({ origin: gateway.origin, credential: credentialB })
+    return await run({ directory, file, ledger, gateway, control, credentialA, credentialB, clientA, clientB, close })
+  } finally {
+    await close()
+  }
+}
+
+function raw(origin, { method = 'POST', path = '/v1/credits', headers = {}, body } = {}) {
+  const url = new URL(origin)
+  const payload = body === undefined ? undefined
+    : Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))
+  const has = name => Object.keys(headers).some(key => key.toLowerCase() === name)
+  const all = {
+    host: url.host,
+    ...headers,
+    ...(payload === undefined ? {} : { 'content-length': String(payload.length) }),
+    ...(payload !== undefined && !has('content-type') ? { 'content-type': 'application/json' } : {}),
+  }
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({
+      hostname: '127.0.0.1', port: Number(url.port), method, path, headers: all, agent: false,
+    }, response => {
+      const chunks = []
+      response.on('data', chunk => chunks.push(chunk))
+      response.on('end', () => resolve({
+        status: response.statusCode, headers: response.headers,
+        text: Buffer.concat(chunks).toString('utf8'),
+      }))
+      response.on('error', reject)
+    })
+    req.on('error', reject)
+    req.end(payload)
+  })
+}
+
+const auth = credential => ({ authorization: 'Bearer ' + credential })
+
+test('J79 两名独立客户端竞兑同码只绑定一方，同一设备重复兑换不再增加', async () => {
+  await withGateway(async ({ ledger, clientA, clientB }) => {
+    const code = ledger.issue()
+    const [first, second] = await Promise.allSettled([clientA.redeem(code), clientB.redeem(code)])
+    assert.equal([first, second].filter(item => item.status === 'fulfilled').length, 1)
+    const aWon = first.status === 'fulfilled'
+    const winner = aWon ? clientA : clientB
+    const loser = aWon ? clientB : clientA
+    const record = aWon ? first.value : second.value
+    assert.equal(record.added, 200_000_000)
+    assert.equal(record.balance, 200_000_000)
+    assert.equal(record.activated, true)
+    assert.match((aWon ? second : first).reason.message, /另一台/)
+
+    const repeated = await winner.redeem(code)
+    assert.equal(repeated.added, 0)
+    assert.equal(repeated.balance, 200_000_000)
+    assert.equal(repeated.activated, true)
+    const other = await loser.balance()
+    assert.equal(other.activated, false)
+    assert.equal(other.balance, 0)
+    await assert.rejects(loser.redeem(code), /另一台/)
+  })
+})
+
+test('J79 流式字先于结束，缓存计入用量，一次操作只扣一次，重连不重发也查不到他人任务', async () => {
+  await withGateway(async ({ ledger, gateway, control, credentialA, clientA, clientB }) => {
+    await clientA.redeem(ledger.issue())
+    await clientB.redeem(ledger.issue())
+    const order = []
+    const first = Promise.withResolvers()
+    let settled = false
+    const writing = clientA.write(task, text => {
+      order.push(text)
+      first.resolve()
+    })
+    writing.then(() => { settled = true }, () => { settled = true })
+    const call = await control.waitCall(0)
+    assert.equal(call.url, 'https://first.invalid/v1/chat/completions')
+    assert.equal(call.options.redirect, 'error')
+    assert.equal(call.options.headers.Authorization, 'Bearer sample-first')
+    assert.equal(call.body.model, 'writer')
+
+    call.push('第一段')
+    await first.promise
+    assert.deepEqual(order, ['第一段'])
+    assert.equal(settled, false)
+    const mid = await clientA.balance()
+    assert.equal(mid.pending, 'running')
+    assert.equal(mid.balance, 200_000_000)
+
+    call.push('第二段')
+    call.usage({
+      prompt_tokens: 1_000_000, completion_tokens: 100_000, total_tokens: 1_100_000,
+      prompt_tokens_details: { cached_tokens: 800_000 },
+    })
+    call.stop()
+    const result = await writing
+    order.push('receipt')
+    assert.deepEqual(order, ['第一段', '第二段', 'receipt'])
+    assert.deepEqual(result, {
+      status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2',
+      usage: { input: 1_000_000, output: 100_000 },
+    })
+
+    const balance = await clientA.balance()
+    assert.equal(balance.balance, 198_900_000)
+    assert.equal(balance.pending, undefined)
+    assert.equal(balance.last[0].state, 'settled')
+    assert.equal(balance.last[0].model, 'writer-v2')
+    assert.deepEqual({ ...await clientA.taskUsage('task-a') }, { tokens: 1_100_000, paid: 1_100_000, pending: 0 })
+    assert.equal(control.calls.length, 1)
+
+    const duplicate = await clientA.write(task, () => assert.fail('重复操作不得再次输出'))
+    assert.deepEqual(duplicate, { status: 'locked', notSent: true })
+    const reconnected = openGatewayClient({ origin: gateway.origin, credential: credentialA })
+    const replay = await reconnected.write(task, () => assert.fail('重连不得重发旧操作'))
+    assert.deepEqual(replay, { status: 'locked', notSent: true })
+    assert.equal(control.calls.length, 1)
+    assert.equal((await clientA.balance()).balance, 198_900_000)
+
+    assert.deepEqual({ ...await clientB.taskUsage('task-a') }, { tokens: 0, paid: 0, pending: 0 })
+    const other = await clientB.balance()
+    assert.equal(other.balance, 200_000_000)
+    assert.deepEqual(other.last, [])
+    await assert.rejects(clientB.write(task, () => assert.fail('不得冒用他人调用编号')), /调用归属冲突/)
+    assert.equal(control.calls.length, 1)
+  })
+})
+
+test('J79 供应商断流记为待核，不按零扣费，不自动重发', async () => {
+  await withGateway(async ({ ledger, gateway, control, credentialA, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    let text = ''
+    const writing = clientA.write({ ...task, operation: 'lost-1', task: 'task-lost' }, delta => { text += delta })
+    const call = await control.waitCall(0)
+    call.push('半句')
+    await until(() => text === '半句')
+    call.drop()
+    const result = await writing
+    assert.equal(text, '半句')
+    assert.equal(result.status, 'interrupted')
+    assert.equal(result.usage, null)
+    assert.equal(control.calls.length, 1)
+    assert.doesNotMatch(JSON.stringify(result), /secret|sample-first|first\.invalid/)
+
+    const status = await clientA.balance()
+    assert.equal(status.balance, 200_000_000)
+    assert.equal(status.pending, 'unknown')
+    assert.equal(status.last[0].state, 'unknown')
+    assert.deepEqual({ ...await clientA.taskUsage('task-lost') }, { tokens: 0, paid: 0, pending: 1 })
+
+    const reconnected = openGatewayClient({ origin: gateway.origin, credential: credentialA })
+    assert.deepEqual(await reconnected.write({ ...task, operation: 'lost-1', task: 'task-lost' }, () => {}),
+      { status: 'locked', notSent: true })
+    assert.deepEqual(await clientA.write({ ...task, operation: 'next-1', task: 'task-lost' }, () => {}),
+      { status: 'locked', notSent: true })
+    assert.equal(control.calls.length, 1)
+    const after = await clientA.balance()
+    assert.equal(after.balance, 200_000_000)
+    assert.equal(after.pending, 'unknown')
+  })
+})
+
+test('J79 客户端中途断开不当作零用量，重连旧号和新号都不再发送', async () => {
+  await withGateway(async ({ ledger, control, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    const abort = new AbortController()
+    let text = ''
+    const writing = clientA.write({ ...task, operation: 'stopped-1', task: 'task-stopped', signal: abort.signal }, delta => {
+      text += delta
+      abort.abort()
+    })
+    const call = await control.waitCall(0)
+    call.push('开头')
+    const result = await writing
+    assert.equal(text, '开头')
+    assert.equal(result.status, 'stopped')
+    await call.aborted
+    await until(async () => (await clientA.balance()).pending === 'unknown')
+    const status = await clientA.balance()
+    assert.equal(status.balance, 200_000_000)
+    assert.equal(status.pending, 'unknown')
+    assert.equal(control.calls.length, 1)
+
+    assert.deepEqual(await clientA.write({ ...task, operation: 'stopped-1', task: 'task-stopped' }, () => {}),
+      { status: 'locked', notSent: true })
+    assert.deepEqual(await clientA.write({ ...task, operation: 'again-1', task: 'task-stopped' }, () => {}),
+      { status: 'locked', notSent: true })
+    assert.equal(control.calls.length, 1)
+  })
+})
+
+test('J79 拒绝越权字段、端点注入和超长请求，敏感信息不进入响应、日志或账本', async () => {
+  await withGateway(async ({ directory, file, ledger, gateway, control, credentialA, credentialB }) => {
+    const code = ledger.issue()
+    const origin = gateway.origin
+    const bad = 'secret-bad-token'
+    const responses = []
+    const logs = []
+    const saved = { log: console.log, warn: console.warn, error: console.error, info: console.info, debug: console.debug }
+    for (const key of Object.keys(saved)) console[key] = (...args) => logs.push(args.map(String).join(' '))
+    try {
+      const send = async options => {
+        const response = await raw(origin, options)
+        responses.push(response.text)
+        return response
+      }
+      assert.equal((await send({ body: {} })).status, 401)
+      assert.equal((await send({ headers: { authorization: 'Bearer ' + bad }, body: {} })).status, 401)
+      assert.equal((await send({ headers: { ...auth(credentialA), host: 'evil.invalid' }, body: {} })).status, 403)
+      assert.equal((await send({ headers: { ...auth(credentialA), origin: origin }, body: {} })).status, 403)
+      assert.equal((await send({ headers: auth(credentialA), path: '/v1/admin', body: {} })).status, 404)
+      assert.equal((await send({ headers: auth(credentialA), path: '/v1/credits?owner=x', body: {} })).status, 404)
+      const get = await send({ method: 'GET', headers: auth(credentialA), body: undefined })
+      assert.equal(get.status, 405)
+      assert.equal(get.headers.allow, 'POST')
+      const options = await send({ method: 'OPTIONS', headers: { ...auth(credentialA), origin }, body: {} })
+      assert.equal(options.status, 405)
+      assert.equal(options.headers['access-control-allow-origin'], undefined)
+      assert.equal((await send({ headers: { ...auth(credentialA), 'content-type': 'text/plain' }, body: '{}' })).status, 415)
+      assert.equal((await send({ headers: auth(credentialA), body: '{' })).status, 400)
+      assert.equal((await send({ headers: auth(credentialA), body: '[]' })).status, 400)
+
+      for (const body of [
+        { voucher: code, owner: credentialB, balance: 999_999_999 },
+        { voucher: code, keyPath: '/secret/key', baseUrl: 'https://evil.invalid' },
+      ]) {
+        assert.equal((await send({ headers: auth(credentialA), body })).status, 400)
+      }
+      assert.equal((await send({
+        headers: auth(credentialA), path: '/v1/usage', body: { task: 'task-a', owner: credentialB },
+      })).status, 400)
+      assert.equal((await send({
+        headers: auth(credentialA), path: '/v1/usage', body: { task: '../secret' },
+      })).status, 400)
+      for (const body of [
+        { ...task, keyPath: '/secret/key', baseUrl: 'https://evil.invalid', usage: { input: 1 }, balance: 1, owner: credentialB },
+        { ...task, slot: 'https://evil.invalid' },
+        { ...task, maxTokens: 0 },
+        { ...task, messages: [{ role: 'user', content: '正文', path: '/secret/key' }] },
+        { ...task, operation: '../secret' },
+      ]) {
+        assert.equal((await send({ headers: auth(credentialA), path: '/v1/write', body })).status, 400)
+      }
+      assert.equal((await send({
+        headers: auth(credentialA), body: { voucher: 'a'.repeat(5000) },
+      })).status, 413)
+      assert.equal((await send({
+        headers: auth(credentialA), path: '/v1/write',
+        body: { ...task, messages: [{ role: 'user', content: '雨'.repeat(1_400_000) }] },
+      })).status, 413)
+      assert.equal(control.calls.length, 0)
+
+      const ok = await send({ headers: auth(credentialA), body: { voucher: code } })
+      assert.equal(ok.status, 200)
+      const account = JSON.parse(ok.text)
+      assert.equal(account.added, 200_000_000)
+      assert.equal(account.balance, 200_000_000)
+    } finally {
+      Object.assign(console, saved)
+    }
+    assert.deepEqual(logs, [])
+    const responseText = responses.join('\n')
+    const ownerA = createHash('sha256').update(credentialA).digest('hex')
+    for (const secret of [credentialA, credentialB, ownerA, code, bad, 'sample-first', 'first.invalid',
+      '/secret/key', 'https://evil.invalid', '../secret']) {
+      assert.equal(responseText.includes(secret), false, secret)
+    }
+    for (const path of [file, file + '-wal']) {
+      if (!existsSync(path)) continue
+      assert.equal(readFileSync(path).includes(Buffer.from(credentialA)), false)
+      assert.equal(readFileSync(path).includes(Buffer.from(credentialB)), false)
+    }
+    assert.equal(control.calls.length, 0)
+  })
+})
+
+test('J79 调用端只接受回环地址且不跟随重定向，网关停下后释放端口', async () => {
+  const credential = newDeviceCredential()
+  assert.match(credential, /^[0-9a-f]{64}$/)
+  assert.notEqual(newDeviceCredential(), credential)
+  for (const origin of [
+    'http://example.com:1234', 'https://127.0.0.1:1234', 'http://localhost:1234',
+    'http://127.0.0.1:1234/v1', 'http://user:pass@127.0.0.1:1234',
+  ]) {
+    assert.throws(() => openGatewayClient({ origin, credential }), /本机回环/)
+  }
+  assert.throws(() => openGatewayClient({ origin: 'http://127.0.0.1:1234', credential: 'short' }), /设备凭据/)
+
+  let hits = 0
+  const redirector = createHttpServer((req, res) => {
+    hits++
+    res.writeHead(302, { Location: 'http://127.0.0.1:' + redirector.address().port + '/v1/credits' })
+    res.end()
+  })
+  redirector.listen(0, '127.0.0.1')
+  await once(redirector, 'listening')
+  try {
+    const client = openGatewayClient({ origin: 'http://127.0.0.1:' + redirector.address().port, credential })
+    await assert.rejects(client.balance())
+    assert.equal(hits, 1)
+  } finally {
+    redirector.closeAllConnections()
+    await new Promise(resolve => redirector.close(resolve))
+  }
+
+  let port
+  await withGateway(async ({ gateway, clientA, close }) => {
+    assert.match(gateway.origin, /^http:\/\/127\.0\.0\.1:\d+$/)
+    port = Number(new URL(gateway.origin).port)
+    assert.equal((await clientA.balance()).activated, false)
+    await close()
+    const probe = createHttpServer()
+    await new Promise((resolve, reject) => {
+      probe.once('error', reject)
+      probe.listen(port, '127.0.0.1', resolve)
+    })
+    assert.equal(probe.address().port, port)
+    await new Promise(resolve => probe.close(resolve))
+    await assert.rejects(clientA.balance())
+  })
+  assert.ok(port > 0)
+})

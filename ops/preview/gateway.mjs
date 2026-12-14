@@ -1,0 +1,48 @@
+import { join } from 'node:path'
+import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
+import { RouteConfigError } from '../../apps/gateway/src/providers/routes.mjs'
+import { startGateway } from '../../apps/gateway/src/http/server.mjs'
+
+let ledger
+let gateway
+let stopping
+
+function stop() {
+  return stopping ??= (async () => {
+    try { await gateway?.close() } finally {
+      try { ledger?.close() } catch {}
+    }
+  })()
+}
+
+try {
+  const directory = process.env.STUDIO_CREDITS_DIR
+  if (!directory) throw new Error('网关未指定本机开发积分目录。')
+  ledger = openLedger(join(directory, 'gateway.sqlite'))
+  let provider
+  try { provider = await openModels() }
+  catch (error) {
+    if (error instanceof RouteConfigError) throw error
+    throw new Error('网关无法读取模型配置。')
+  }
+  gateway = await startGateway({ ledger, provider })
+  console.log('开发网关仅监听本机回环地址：' + gateway.origin)
+} catch (error) {
+  await stop()
+  console.error(error instanceof RouteConfigError ||
+    (error instanceof Error && error.message.startsWith('网关'))
+    ? error.message : '网关启动失败，请检查运行环境。')
+  process.exitCode = 1
+}
+
+if (gateway) {
+  let exiting = false
+  const shutdown = async () => {
+    if (exiting) return
+    exiting = true
+    await stop()
+  }
+  process.once('SIGINT', shutdown)
+  process.once('SIGTERM', shutdown)
+}

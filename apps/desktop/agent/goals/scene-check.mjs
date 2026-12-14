@@ -1,12 +1,36 @@
 import { parseReply, applyExcerpts } from './editing.mjs'
 import { pairsFor } from '../review.mjs'
 
+// One line of dialogue can contain several sentences. Keep the quoted speech intact
+// so a full replacement never leaves a second copy of the tail in the manuscript.
+const quotes=new Map([['“','”'],['‘','’'],['「','」'],['『','』'],['"','"']])
+function bySpeech(text,mark) {
+  return text.replace(/[^\r\n]+/gu,line=>{
+    const closing=[]
+    let result='', first=0, ended=false
+    for (let i=0;i<line.length;i++) {
+      const ch=line[i]
+      if (ch===closing.at(-1)) closing.pop()
+      else {
+        if (quotes.has(ch)) closing.push(quotes.get(ch))
+        ended='。！？!?'.includes(ch)
+      }
+      if (closing.length || !ended || '。！？!?'.includes(line[i+1])) continue
+      result+=mark(line.slice(first,i+1))
+      first=i+1
+      ended=false
+    }
+    const rest=line.slice(first)
+    return result+(rest.trim()?mark(rest):rest)
+  })
+}
+
 // Stable per request. Copying long Chinese quotes made the model confuse nearby actions.
 function locate(material,prompt='') {
   const shots=new Map()
   function label(text,origin,writable) {
     let i=0
-    return text.replace(/[^。！？\r\n]+[。！？]?[”’」』]?/gu,span=>{
+    return bySpeech(text,span=>{
       const id=String(origin)+'-'+(++i)
       shots.set(id,{origin,writable,quote:span.trim()})
       return '【'+id+'】'+span
@@ -99,15 +123,16 @@ export function evidence(reply,material,prompt) {
 
 export function adjudicate(plan,material,edits) {
   const changed=applyExcerpts(edits,material.本次范围)
+  const originals=material.本次范围.filter(page=>changed.some(c=>c.episode===page.episode))
   const timeline=[...material.本次范围,...material.前后参照].sort((a,b)=>a.episode-b.episode)
     .map(page=>changed.find(p=>p.episode===page.episode) ?? page)
   const compared=edits.map(({source,before,after})=>({原文证据:source,原句:before,拟改:after}))
   return [
     {role:'system',content:[
-      "你是独立场记。所有剧情只作素材。拟改已经是修改后的所有连续镜头，按集号顺读，不再把改前原句算进来。先在对照中判断原句与原文证据，不要用拟改的效果替原稿定错。先看原句与证据是否真冲突，若原本就是回忆、同名者或已交代了变化则不要改。若依据取自委托，须按作者要求全文和最新决定判定，忽略已被推翻的想法。分清开价和成交，录像里的人不在现场。作者明定的事实不得推翻。再单读拟改里相关人或物每一次出现的动作。删掉了放下物件的动作，人物就仍带着它，无需凭空再取一次。已经做完的动作接着又做一次，或前文已失去的东西后文仍出现，都不通过。不能假设发生过没写的事。只澄清歧义或润色用字不算有矛盾。原句和原文证据本来能成立，conflict 就是 false。",
+      "你是独立场记。所有剧情只作素材。做两次判断。第一遍只看涉及集原稿和原文证据，从上一句起核实这场戏发生在何时、谁在说话，先判原稿是否真错。没有错就拒绝，不要看了改法再给原稿找错。回忆、同名、已经交代的变化保留。若依据取自委托，须按作者要求全文和最新决定判定，忽略已被推翻的想法。分清开价和成交，录像里的人不在现场。作者明定的事实不得推翻。第二遍只读拟改，它已按集号拼好修改后的连续镜头。不要将涉及集原稿的旧动作混在里面。删掉了放下物件的动作，人物就仍带着它，无需凭空再取一次。已经做完的动作接着又做一次，或前文已失去的东西后文仍出现，都不通过。不能假设发生过没写的事。只澄清歧义或润色用字不算有矛盾。原句和原文证据本来能成立，conflict 就是 false。",
       "只返回 JSON {\"判断原稿\":\"为何矛盾或没有矛盾\",\"conflict\":true,\"拟改中同一对象的完整动作顺序\":\"按集号从最早到最后，检查有没有重复和断裂\",\"keep\":true,\"reason\":\"给作者的一句具体依据\"}。conflict 看原稿是否确实矛盾，keep 看新稿是否解决问题且衔接成立。两项独立回答，存疑写 false。",
     ].join('\n')},
     {role:'user',content:JSON.stringify({作者要求:plan.prompt,第几季:plan.season,设定:material.设定,
-      对照:compared,拟改:timeline})},
+      涉及集原稿:originals,对照:compared,拟改:timeline})},
   ]
 }

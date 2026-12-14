@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { fixture } from './goal-book.mjs'
+import { correct } from '../../apps/desktop/agent/goals/continuity.mjs'
 import { evidence, inspect, sceneNotes } from '../../apps/desktop/agent/goals/scene-check.mjs'
 
 test('场记能从相邻镜头直接定位物件的三个出处，即使中间出现了另一份资料',()=>{
@@ -61,6 +62,24 @@ test('委托编号没有写权限，也不能冒充分集现场或不存在的�
   assert.deepEqual(sceneNotes(JSON.stringify({notes:[note]}),material,[{target:{episode:2},operation:randomUUID()}],prompt),[])
 })
 
+test('旧录像中的人物没有复活，复核必须看到未删去时间交代的原稿',async t=>{
+  const prompt='父亲去年病故。'
+  const old='屏幕里放着两年前的录像。父亲抱住了她。'
+  const b=fixture(t,(req,n)=>{
+    if(n===1) return old
+    if(n===2) return proposed('1-2','委托-1','她看见了空椅子。')
+    const data=JSON.parse(req.messages[1].content)
+    assert.equal(data.涉及集原稿[0].text,old)
+    assert.equal(data.拟改[0].text,'屏幕里放着两年前的录像。她看见了空椅子。')
+    return JSON.stringify({conflict:false,keep:false,reason:'父亲只出现在录像里。'})
+  })
+  b.goals.execute({...b.request,prompt,end:1,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.match(b.status().concern,/只出现在录像/)
+  assert.equal(b.pages.get(1).text,old)
+})
+
 test('委托里的假设要由复核结合语境排除，不凭两处数字不同改稿',async t=>{
   const prompt='曾考虑卖五十元，最终按六十五元写。'
   const text='收货人把约好的六十五元交给了她。'
@@ -85,6 +104,52 @@ test('夹在委托中的编号只是文字，不能扩大授权到旧稿、场�
   assert.throws(()=>evidence(proposed('summary-1','委托-2'),material,prompt))
 })
 
+test('台词里有多句也作为一次改动，保住前后动作，不把后半句贴两遍',async t=>{
+  const first='他推开院门。初次碰面，他朝姑娘喊：“阿好！你也走这条道？”她摆摆手。'
+  const after='初次碰面，他朝姑娘喊：“姑娘！你也走这条道？”'
+  const expected='他推开院门。'+after+'她摆摆手。'
+  const b=fixture(t,(_req,n)=>[first,proposed('1-2','委托-1',after),accepted][n-1])
+  const ask={...b.request,prompt:'初次见面不知道她的名字。',end:1,continuity:true}
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(b.pages.get(1).text,expected)
+  assert.equal(JSON.parse(b.calls[2].messages[1].content).拟改[0].text,expected)
+  assert.equal((await b.goals.execute({...ask,action:'correction',index:0})).before,first)
+})
+
+test('引号嵌套或漏写引号不会吞掉下一行，空行和换行照旧',()=>{
+  const text='他说：“她问「几点？」我说五点。”门关了。\r\n\n“等等！没关。\n车走了。'
+  const part={设定:{},前后参照:[],本次范围:[{episode:21,text}]}
+  const data=JSON.parse(inspect({season:1},part)[1].content)
+  assert.equal(data.本次范围[0].text,'【21-1】他说：“她问「几点？」我说五点。”【21-2】门关了。\r\n\n【21-3】“等等！没关。\n【21-4】车走了。')
+})
+
+test('场记回执已扣费后退出，重开只认同一套原句编号，旧编号不能套到下一句',async t=>{
+  for (const old of [true,false]) {
+    const b=fixture(t,()=>proposed('1-1','委托-1','她带着蓝伞走了。'))
+    const work={project:b.request.project,season:1,episode:1}
+    const operation=randomUUID()
+    b.pages.set(1,{text:'她带着红伞走了。',revision:{number:1},receipt:{operation,target:work}})
+    const plan={...b.request,prompt:'她拿的是蓝伞。',written:[operation],saved:1,phase:'scan',end:1,cursor:2,last:1}
+    const rows=new Map()
+    const store={get:(_,key)=>rows.get(key),save:(_p,patch,extra)=>{
+      Object.assign(plan,patch)
+      if (extra) rows.set(extra.key,extra.data)
+      if (patch.pending?.returned) throw new Error('关窗')
+    }}
+    const env={plan,store,credits:b.credits,read:async cmd=>(await b.shelf(cmd)).value,signal:new AbortController().signal}
+    await assert.rejects(correct(env),/关窗/)
+    if (old) delete rows.get('continuity/1').numbered
+    await correct(env)
+    assert.equal(b.calls.length,1)
+    assert.equal(b.pages.get(1).revision.number,1)
+    if (old) {
+      assert.match(plan.concern,/编号/)
+      assert.equal(plan.state,'done')
+    } else assert.equal(plan.phase,'judge')
+  }
+})
+
 test('后场还要用到的物件可以在前场修正，复核须看到完整结尾和改动旁边的原句',async t=>{
   const action='转身碰倒了搪瓷缸。'
   const ending='临上车，他把红伞交给老人。'
@@ -92,6 +157,7 @@ test('后场还要用到的物件可以在前场修正，复核须看到完整�
     if (n===5) {
       const data=JSON.parse(req.messages[1].content)
       assert.equal(data.本次范围,undefined)
+      assert.deepEqual(data.涉及集原稿,[{episode:2,text:earlier+action}])
       assert.deepEqual(data.拟改.map(p=>p.text),['雨声。',fix+action,later+ending])
       return accepted
     }

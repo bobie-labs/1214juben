@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { afterWriting } from './step.mjs'
 import { basics, doCall, readGroup, unableToCall } from './section.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
@@ -105,7 +105,13 @@ export async function correct(env) {
   const {material,dependencies,collect}=group
   const scanning=plan.phase==='scan'
   const messages=scanning ? inspect(plan,material,collect.map(h=>h.target.episode)) : adjudicate(plan,material,record.edits)
-  if (!record) store.save(plan,{}, {key,data:{dependencies}})
+  if (scanning) {
+    // A paid reply from an earlier build may refer to different sentence boundaries.
+    const numbered=createHash('sha256').update(messages[1].content).digest('hex')
+    if (plan.pending?.returned && record?.numbered!==numbered)
+      return note('上次核对的原文编号与现在不同，保留原稿，不再扣费。')
+    if (!plan.pending) store.save(plan,{}, {key,data:{dependencies,numbered}})
+  }
   const reply=await doCall(plan,store,credits,messages)
   if (!reply) return store.save(plan,{state:'paused',pending:null,message:'核对没有收到完整结果。已写的集已保存，继续会再核这一步。'})
   let next

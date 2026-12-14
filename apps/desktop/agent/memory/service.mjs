@@ -3,9 +3,9 @@ import { organize } from './notes.mjs'
 
 const location = p => ({project:p.project,season:p.season,episode:p.episode})
 export function storyMemory(index, write) {
-  async function context({ project, season, episode, prompt, recent }) {
+  async function context({ project, season, episode, prompt, recent, current }) {
     const pages = await index.pages(project)
-    const result = recall(pages,{season,episode,prompt,recent})
+    const result = recall(pages,{season,episode,prompt,recent,current})
     if (!result) return
     await index.confirm(project,result.used)
     return {

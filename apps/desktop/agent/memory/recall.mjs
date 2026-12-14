@@ -58,7 +58,7 @@ export function search(pages, query) {
   }))
 }
 
-export function recall(pages, { season, episode, prompt, recent }) {
+export function recall(pages, { season, episode, prompt, recent, current = '' }) {
   const older = pages.filter(p=>before(p,season,episode) && (p.season!==season || !episode || p.episode<episode-3))
   if (!older.length) return
   const used = new Map()
@@ -66,7 +66,8 @@ export function recall(pages, { season, episode, prompt, recent }) {
     used.set(p.operation,p)
     return ref(p)
   }
-  const focus = rank(older,prompt).slice(0,4)
+  const focus = rank(older,prompt).slice(0,current ? 2 : 4)
+  if (current) focus.push(...rank(older,current).slice(0,2))
   const implicit = rank(older,recent.slice(-180)).slice(0,3)
   const sources = []
   for (const {page,term} of [...focus,...implicit]) {

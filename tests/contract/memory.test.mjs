@@ -53,6 +53,8 @@ test('P05 千集跨季按原文回查，改一集只补一集，写第 150 集�
   assert.equal(seen[0],1)
   assert.match(fresh.memory.sources[0].text,/71/)
   assert.doesNotMatch(fresh.memory.sources[0].text,/17/)
+  const review = await memory.context({...input,prompt:'请检查前后是否连贯',current:'她掏出蓝漆纸票。'})
+  assert.equal(review.memory.sources[0].episode,30)
   const season = await memory.context({...input,season:2,episode:1})
   assert.ok(season.dependencies.every(d=>d.target.season===1))
   assert.ok(season.memory.overview.length<=12)

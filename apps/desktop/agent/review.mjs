@@ -1,4 +1,4 @@
-import { indexShots, shotId } from './shots.mjs'
+import { indexShots, independentShots, proofsUnchanged, shotId } from './shots.mjs'
 
 function checked(ok) {
   if (!ok) throw new RangeError('建议与原文无法对齐')
@@ -29,11 +29,11 @@ export function compareReview(reply,context) {
   const parsed = JSON.parse(reply.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))
   const changes = Array.isArray(parsed) ? parsed : parsed?.edits
   checked(Array.isArray(changes))
-  const edits = changes.map(change=>{
+  const rows = changes.map(change=>{
     const {after,reason}=change ?? {}
     const target=shots.get(shotId(change?.change))
     const proof=shots.get(shotId(change?.proof))
-    checked(target?.writable && proof && target!==proof && proof.quote.length>1)
+    checked(target?.writable && independentShots(target,proof))
     checked(typeof after==='string' && after.trim() && typeof reason==='string' && reason.trim())
     checked(!/【[^【】]*-\d+】/u.test(after))
     const before=target.quote,source=proof.quote
@@ -41,8 +41,10 @@ export function compareReview(reply,context) {
     checked(before && current.startsWith(before,at) && before!==after)
     const {season,part}=pages[proof.origin]
     const line = current.slice(0,at).split(/\r\n?|\n/).length
-    return {before,after,source,reason,at,season,part,line}
-  }).sort((a,b)=>a.at-b.at)
+    return {before,after,source,reason,at,season,part,line,target,proof}
+  })
+  checked(proofsUnchanged(rows))
+  const edits = rows.map(({target,proof,...edit})=>edit).sort((a,b)=>a.at-b.at)
   let end = 0
   let draft = ''
   for (const edit of edits) {

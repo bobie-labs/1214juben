@@ -38,6 +38,19 @@ test('S4 复核引用可以追到跨季原文，伪造引用、重复与重叠�
   assert.throws(()=>apply({source,before:'今天清晨。',reason:fix.reason,after:fix.after}))
 })
 
+test('S4 同句前后出现两次，按场记编号只定位和修改第二处，保留行首缩进与换行',()=>{
+  const line='他举起车票。'
+  const lead='🎬 回忆。'+line+'\r\n他刚把唯一的车票交了。\r\n　'
+  const after='他摊开空手。'
+  const ref={...fix,change:'0-4',proof:'0-3',after}
+  const scene={...context,current:lead+line+'  \r\n'}
+  const {edits,draft}=compareReview(JSON.stringify([ref]),scene)
+  assert.equal(edits[0].at,lead.length)
+  assert.equal(edits[0].line,3)
+  assert.equal(draft,lead+after+'  \r\n')
+  assert.throws(()=>compareReview(JSON.stringify([ref,ref]),scene))
+})
+
 test('人物的感知限制可以作证。对白留完整，引用和替换都从原稿取',async()=>{
   const fact='守灯人听不到海湾对岸的说话声。'
   const issue='他说：“我听见了！她让我们回去。”'

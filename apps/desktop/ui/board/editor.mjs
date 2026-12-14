@@ -1,6 +1,7 @@
 import { app, dialog, events, modal, notice } from '../shell/common.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { paper } from './paper.mjs'
+import { paperText } from './selection.mjs'
 import { pointer } from '../shell/catalog.mjs'
 import { compare, versions } from './versions.mjs'
 import { inspiration } from '../conversation/inspiration.mjs'
@@ -10,7 +11,6 @@ import { goalPanel } from './goal.mjs'
 import { linkedEdit } from './linked.mjs'
 import { deliver } from './delivery.mjs'
 
-const normalize = text => text.replace(/\r\n?/g,'\n')
 const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document
 
 export async function edit(book, start, home) {
@@ -23,7 +23,7 @@ export async function edit(book, start, home) {
   let field
   const id = book.project.id
   const at = part => pointer(id, season, part)
-  const dirty = () => field.value !== normalize(page.text)
+  const dirty = () => field.value !== paperText(page.text)
   const $ = selector => app.querySelector(selector)
 
   const listeners = new AbortController()

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { paperText, paperRange, markedRange } from '../../apps/desktop/ui/board/selection.mjs'
 
 const head='  拍了拍窗。🍃\r\n　'
 const old='小妹背对他，却读出了他的唇语。'
@@ -10,6 +11,19 @@ const tail=' \r\n拍了拍窗。  '
 const page=head+old+tail
 const cut={start:head.length,end:head.length+old.length}
 const prompt='让小妹继续等。'
+test('审稿定位和选段另写往返保留同句位置、表情与不同换行，拒绝过期坐标',()=>{
+  const prefix=old+'\r'+head
+  const source=prefix+old+tail
+  const mark={at:prefix.length,before:old}
+  const {start,end}=markedRange(source,mark)
+  assert.equal(paperText(source).slice(start,end),old)
+  assert.equal(start,paperText(prefix).length)
+  assert.deepEqual(paperRange({selectionStart:start,selectionEnd:end},source),
+    {start:prefix.length,end:prefix.length+old.length})
+  assert.equal(markedRange('改过了。'+source,mark),null)
+  for(const at of [null,-1,1.5,undefined,source.length]) assert.equal(markedRange(source,{...mark,at}),null)
+})
+
 function desk(t,text=page,replacement='她还在等。',status='written') {
   const journal=openJournal(':memory:')
   t.after(journal.close)

@@ -1,6 +1,7 @@
 import { app, dialog, esc, events, modal, notice } from './common.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { icon } from './graphics.mjs'
+import { marketDesk } from './market.mjs'
 import { library } from './library.mjs'
 import { edit } from '../board/editor.mjs'
 import { wallet } from '../settings/credits.mjs'
@@ -75,6 +76,7 @@ function create() {
 }
 
 events(document, 'guide', key => {
+  if (key==='market') return marketDesk(filters.region)
   if (key === 'wallet') return wallet()
   if (key === 'storage') {
     modal('本机作品库', '<p>稿件和历史版本保存在这台电脑上。每次保存后，工坊从磁盘重新读取内容。请在看到「已保存」后再关窗。</p><p>历史版本可以恢复。离开这台电脑前，请另外备份作品文件夹。</p>')

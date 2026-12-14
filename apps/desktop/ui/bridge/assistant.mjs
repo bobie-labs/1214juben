@@ -7,6 +7,7 @@ async function request(path, data, signal) {
   return response
 }
 
+export const research = async refresh => (await request('research',{refresh})).json()
 export const room = async data => (await request('room',data)).json()
 export const goal = async data => (await request('goal',data)).json()
 export const remember = async data => (await request('memory',data)).json()

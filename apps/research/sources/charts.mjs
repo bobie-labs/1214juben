@@ -32,15 +32,19 @@ function edition(today, month, day) {
   return result
 }
 
-function field(value, limit = 100) {
+export function field(value, limit = 100) {
   if (typeof value !== 'string' || !value.trim() || value.length > limit ||
     /[\x00-\x1f<>\u202a-\u202e\u2066-\u2069]/.test(value)) throw new Error('榜单字段异常')
   return value.trim().replaceAll('&amp;', '&').replaceAll('&#8217;', '’').replaceAll('&#039;', "'")
 }
 
+export function structured(html) {
+  return [...html.matchAll(/<script[^>]+type="application\/ld\+json"[^>]*>([^<]+)<\/script>/g)]
+    .map(m => JSON.parse(m[1]))
+}
+
 function hongguo({ name, url }, html, today) {
-  const lists = [...html.matchAll(/<script[^>]+type="application\/ld\+json"[^>]*>([^<]+)<\/script>/g)]
-    .map(m => JSON.parse(m[1])).filter(item => item['@type'] === 'ItemList')
+  const lists = structured(html).filter(item => item['@type'] === 'ItemList')
   const list = lists[0]
   const stamp = html.match(/(\d{1,2})月(\d{1,2})日已更新/)
   if (lists.length !== 1 || list.url !== url || list.name !== name || !stamp ||

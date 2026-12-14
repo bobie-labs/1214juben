@@ -61,7 +61,8 @@ export function library(books, filters, open, create) {
   app.innerHTML = `<div class="desk">
     <nav>${brand}<div class="menu">${sections.map(([id, glyph, title]) =>
       `<button data-section="${id}" title="${title}">${icon(glyph)}<span>${title}</span></button>`).join('')}</div>
-      <div class="utility"><button data-guide="storage">${icon('monitor')}<span>本机存储</span></button>
+      <div class="utility"><button data-guide="market" title="市场情报">${icon('chart')}<span>市场情报</span></button>
+      <button data-guide="storage">${icon('monitor')}<span>本机存储</span></button>
       <button data-guide="help">${icon('help')}<span>使用帮助</span></button></div>
     </nav>
     <div class="canvas">

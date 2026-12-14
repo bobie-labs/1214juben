@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { sampleDesk, exploreMarket } from './market.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
@@ -64,10 +65,15 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const memory=storyMemory(index,credits.write)
   const agent = studioAgent({ shelf, journal, write:credits.write, memory })
   agent.goals = openGoals({file:':memory:',journal,agent,shelf,credits,memory})
+  agent.desk=sampleDesk
   const host = await startPreview({ shelf, agent, credits })
   const click = name => page.getByRole('button',{name,exact:true}).click()
   try {
     await page.goto(host.origin)
+    await click('市场情报')
+    await page.locator('.market-view .chart-list button').first().waitFor()
+    assert.equal(await page.locator('.market-view [data-topic]').count(),0)
+    await click('关闭')
     await click('新建作品')
     await page.getByLabel('作品名称').fill('车票上的海')
     await page.getByLabel('中国',{exact:true}).check()
@@ -75,6 +81,9 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     const input = page.getByLabel('说说你的想法')
     await input.waitFor()
     await shot(page,'conversation')
+    await exploreMarket(page,shot,click)
+    assert.equal(calls.length,0)
+    console.log('Journey verified: chart provenance, empty US chart, editable question and zero model calls')
     await input.fill('姐妹俩坐末班车，妹妹手里拿着 71 号票。')
     await click('发送')
     await page.getByText(/请先绑定这台电脑/).waitFor()

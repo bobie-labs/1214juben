@@ -20,6 +20,8 @@
 .turn :is(small,details),.composer small { color:var(--muted);font-size:12px }
 .turn summary { width:fit-content;cursor:pointer }
 .turn details { margin:10px 0 }
+.turn .idea-source { font-size:12px;background:#ffedc9;color:#704608;padding:6px 12px;border-radius:12px;margin:4px 0 12px;width:fit-content }
+.turn details a { color:var(--ink);text-underline-offset:3px;text-decoration-color:#acacad }
 .turn details p { padding-left:12px;border-left:2px solid #a8adb1;margin-top:12px }
 .shortcuts { gap:9px;flex-wrap:wrap;margin:12px 0 }
 .shortcuts button { gap:6px;background:#ffffffa6;padding:8px 14px;border-radius:30px;font-size:13px }

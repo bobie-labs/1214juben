@@ -1,5 +1,6 @@
 import { dialog, esc, market, modal, notice } from '../shell/common.mjs'
 import { icon, motif } from '../shell/graphics.mjs'
+import { marketDesk } from '../shell/market.mjs'
 import { room, stream, accept } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { creditNotice, notSent } from '../settings/credits.mjs'
@@ -10,14 +11,25 @@ const requests = {
   summary:'照刚才确认的简报写灵感总结，没说到的地方可以自由发挥。',
 }
 
+function sourceLines(board) {
+  const stamp=board.status==='current' ? esc(board.day) : '没有可用近期榜期'
+  const link=(url,label)=>/^https:\/\//.test(url) ?
+    `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : esc(label)
+  const rows=board.titles?.map(t=>`<br>${t.rank}. ${link(t.source,t.title)}`).join('') ?? ''
+  return `<p>${link(board.url,board.name)} · ${stamp}<br>${esc(board.scope)}${rows}</p>`
+}
+
 function turnHtml(turn) {
   const boards = turn.meta?.boards
+  const gap=boards?.length && !boards.some(b=>b.status==='current')
+  const note=gap || (turn.kind==='ideas' && boards && !boards.length) ?
+    '<p class="idea-source">这次没有可核实的本地市场榜单，下面的建议仅供构思。</p>' : ''
   const sources = boards?.length ? `<details><summary>这次参考了什么</summary>
-    ${boards.map(b => `<p>${esc(b.name)} · ${b.status === 'current' ? esc(b.day) : '没有可用近期榜期'}<br>${esc(b.scope)}</p>`).join('')}</details>` : ''
+    ${boards.map(sourceLines).join('')}</details>` : ''
   const stopped = turn.state === 'running' ? '正在写…' : turn.state === 'stopped' ? '已停止，片段留在这里。' :
     turn.state === 'written' ? '' : '这次没写完。你说的话已保留，没有自动重试。'
   return `<article class="turn"><div class="mine">${esc(turn.prompt)}</div>
-    <div class="author">${icon('pencil')} 编剧</div><div class="reply">${esc(turn.body)}</div>
+    <div class="author">${icon('pencil')} 编剧</div>${note}<div class="reply">${esc(turn.body)}</div>
     <small>${creditNotice(turn) ?? stopped}</small>${sources}</article>`
 }
 
@@ -43,6 +55,7 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
     <div class="composer">
       <p role="alert"></p>
       <div class="shortcuts"><button data-kind="ideas">${icon('idea')} 帮我找方向</button>
+        <button data-charts>${icon('chart')} 看市场</button>
         <button data-kind="brief">${icon('outline')} 聊完了，整理简报</button></div>
       <form class="paper"><textarea aria-label="说说你的想法" rows="2" placeholder="随便说说，故事可以从这里开始…"></textarea>
         <button class="button">发送 ${icon('arrow')}</button><button type="button" class="button stop" hidden>停一下</button>
@@ -60,6 +73,12 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
   let last, busy = false, unsaved = false, running
   const jump = () => { feed.scrollTop = feed.scrollHeight }
   function track() { onDraft(!!input.value || unsaved || busy) }
+  $('[data-charts]').onclick = () => marketDesk(project.market,text=>{
+    if (!isHere() || busy) return
+    input.value+=(input.value?'\n':'')+text
+    track()
+    input.focus()
+  })
   function switchPane(showChat) {
     if (showChat && dirty()) return
     chat.hidden = !showChat

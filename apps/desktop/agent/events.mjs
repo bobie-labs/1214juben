@@ -3,7 +3,7 @@ export function eventsFor({ operation, project, season, kind }, send) {
   let sequence = 0
   let opened = false
   const run = { threadId:project + '/' + season, runId:operation }
-  const messageId = operation
+  let messageId = operation
   const emit = (type, fields) => send({ type, ...fields }, ++sequence)
   return {
     start: () => emit('RUN_STARTED', run),
@@ -14,6 +14,12 @@ export function eventsFor({ operation, project, season, kind }, send) {
         opened = true
       }
       emit('TEXT_MESSAGE_CONTENT', { messageId, delta })
+    },
+    second() {
+      if (!opened || messageId!==operation) throw new RangeError('第一版还未写完。')
+      emit('TEXT_MESSAGE_END',{messageId})
+      opened=false
+      messageId=operation+'/2'
     },
     end(state) {
       if (opened) emit('TEXT_MESSAGE_END', { messageId })

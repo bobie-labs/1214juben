@@ -62,6 +62,7 @@ export async function serveAssistant(path, request, agent, res, reply) {
     if (path === '/api/room') return reply(res,200,agent ?
       { ...agent.room(request), offline:agent.offline } : { enabled:false, turns:[] })
     if (!agent) return reply(res,409,{ message:'当前可以手写，暂未连接编剧。' })
+    if (path === '/api/comparison') return reply(res,200,await agent.comparison(request))
     if (path === '/api/goal') {
       if (!agent.goals) return reply(res,409,{message:'这次未连接连续写作。'})
       return reply(res,200,await agent.goals.execute(request))
@@ -85,6 +86,6 @@ export async function serveAssistant(path, request, agent, res, reply) {
   } catch (error) {
     if (res.headersSent) return res.end()
     if (!(error instanceof RangeError)) throw error
-    reply(res,409,{ message:['/api/goal','/api/linked'].includes(path) ? error.message : '这部作品有新的内容。请重新打开，核对后再继续。' })
+    reply(res,409,{ message:['/api/goal','/api/linked','/api/comparison'].includes(path) ? error.message : '这部作品有新的内容。请重新打开，核对后再继续。' })
   }
 }

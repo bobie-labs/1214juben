@@ -1,0 +1,21 @@
+dialog:has(.tryouts) {width:min(1020px,95vw);background:radial-gradient(ellipse at 85% 0,#f6dfad,transparent 52%),#eeeff0}
+.tryouts {font-size:14px;line-height:1.65}
+.tryouts label {display:block;margin:12px 0}
+.tryouts textarea {display:block;background:white;border:1px solid #ddd;border-radius:16px;width:100%;margin:8px 0;padding:12px 16px;font:inherit;font-size:15px;resize:vertical;line-height:1.6}
+.tryouts small {font-size:12px;color:#54565b}
+.pair-title {display:flex;gap:10px 20px;align-items:baseline;flex-wrap:wrap}
+.pair-title strong {font-size:17px}
+.pair-title span,.tryouts p {overflow-wrap:anywhere;white-space:pre-wrap}
+.two-sheets {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(315px,100%),1fr));gap:14px;margin:14px 0}
+.two-sheets article {padding:17px;background:#fff;border-radius:22px;min-width:0}
+.two-sheets header {display:flex;align-items:center;gap:10px;font-weight:550;flex-wrap:wrap}
+.two-sheets header strong {background:#17181a;border-radius:50%;color:white;width:30px;height:30px;text-align:center;line-height:30px}
+.two-sheets small {margin-left:auto;font-weight:400}
+.two-sheets article>div {min-height:96px;max-height:40vh;white-space:pre-wrap;font-size:16px;line-height:1.9;overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere;margin-top:12px}
+.pair-options,.craft footer {display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.craft footer {margin:0 8px 8px;justify-content:flex-start}
+.craft footer .button {margin:0}
+.pair-options button,.craft [data-compare],.craft [data-replay] {background:white;border:1px solid #d2d5d7;color:#202226;border-radius:24px;font-size:13px;padding:9px 15px}
+.pair-options button:hover,.craft [data-compare]:hover,.craft [data-replay]:hover {background:var(--ink);color:white}
+.craft [data-replay] {margin-top:14px}
+.tryouts .choices small {flex:1 1 190px}

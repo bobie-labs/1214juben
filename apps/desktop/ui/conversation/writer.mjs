@@ -2,6 +2,7 @@ import { room, stream, accept } from '../bridge/assistant.mjs'
 import { icon, motif } from '../shell/graphics.mjs'
 import { esc, labels, notice } from '../shell/common.mjs'
 import { tryTechnique, howWritten } from './techniques.mjs'
+import { compareDrafts } from './comparison.mjs'
 import { highlight } from '../board/difference.mjs'
 import { creditNotice, notSent } from '../settings/credits.mjs'
 
@@ -209,7 +210,16 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   inlineStop.onclick = stop.onclick = () => running?.abort()
   if ($('[data-technique]')) $('[data-technique]').onclick = () => {
     if (dirty()) return fail(new Error('先保存手上的修改，编剧才能试写。'))
-    tryTechnique(session.techniques,!!input.value.trim(),method=>ask('preview',method))
+    tryTechnique(session.techniques,!!input.value.trim(),method=>ask('preview',method),method=>compareDrafts({
+      key,prompt:input.value.trim() || (page.text?'按原稿的设定和结局，换个写法。':'依据已定内容，写出'+label+'。'),
+      after:last?.operation,revision:page.revision.number,
+      save(saved) {
+        if (!root.isConnected) return
+        if (dirty() || accepting || running) return notice('试写已保存，请留好手里的文字，重新打开核对。')
+        update(saved,input.value)
+        notice(label+'已保存，原稿可以从历史版本找回。')
+      },
+    },method))
   }
   $('[data-peek]').onclick = () => ask('preview')
   $('[data-ask]').onclick = () => ask('discuss')

@@ -1,0 +1,16 @@
+dialog:has(.craft) {width:min(920px,94vw);background:radial-gradient(ellipse at 92% 0,#f6dfad,transparent 48%),#eeeff0}
+dialog:has(.craft) header {margin-bottom:4px}
+.craft>p {font-size:14px;margin:0}
+.craft-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px;margin:20px 0 14px}
+.craft article {display:flex;flex-direction:column;background:#fff;padding:8px;border-radius:24px;align-items:flex-start}
+.craft article>div {padding:18px;border-radius:18px;min-height:168px;align-self:stretch}
+.craft h3 {font-size:17px;letter-spacing:-.035em;line-height:1.45}
+.craft article p,.method-used p {font-size:13px;line-height:1.75}
+.craft details {padding:14px 9px;font-size:12px;margin-bottom:auto;line-height:1.7}
+.craft summary {cursor:pointer}
+.craft .button {margin:4px 8px 8px}
+.craft small {display:block;font-size:12px;line-height:1.6;color:#57585b}
+.craft details small {margin-top:9px}
+.writer .options {flex-wrap:wrap;row-gap:8px}
+.writer .method-used {background:#fef5e1;padding:10px 13px;border-radius:16px}
+.method-used small {display:block;margin-top:10px}

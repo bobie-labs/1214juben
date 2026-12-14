@@ -12,10 +12,13 @@ const fix = {before:'父亲走到车库，递给妹妹一张旧票。',after:'�
 const context = {current,season:2,part:17,material:[{name:'summary',text:source}],
   memory:{sources:[{season:1,episode:30,text:'妹妹把票夹回书里。',facts:[{quote:'姐姐没有看见。'}]}]}}
 
-test('S4 相邻镜头用上一集最后一次与这一集第一次出场对照。交接已解释也只提供原文',()=>{
+test('S4 相邻镜头同时给出上集最后、本集首次和末次出场。交接已解释也只提供原文',()=>{
   const previous='田婶拿回小茶缸。田婶把小茶缸留在车上。'
   const current='小茶缸已经摆在桌上。有人指着小茶缸。'
-  assert.deepEqual(pairsFor(current,previous),[{上次:'田婶把小茶缸留在车上。',现在:'小茶缸已经摆在桌上。'}])
+  assert.deepEqual(pairsFor(current,previous),[{上次:'田婶把小茶缸留在车上。',现在:'小茶缸已经摆在桌上。',本集最后:'有人指着小茶缸。'}])
+  const other=Array.from({length:12},(_,i)=>'证物'+i+'号。').join('')
+  const [hit]=pairsFor(current+other+'他收起了小茶缸。',previous+other)
+  assert.equal(hit.本集最后,'他收起了小茶缸。')
   const result=compareReview(JSON.stringify({场记:[],edits:[fix]}),context)
   assert.equal(result.edits[0].source,source)
 })

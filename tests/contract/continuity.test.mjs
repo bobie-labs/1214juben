@@ -2,7 +2,16 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { fixture } from './goal-book.mjs'
-import { evidence } from '../../apps/desktop/agent/goals/scene-check.mjs'
+import { evidence, inspect } from '../../apps/desktop/agent/goals/scene-check.mjs'
+
+test('场记能从相邻镜头直接定位物件的三个出处，即使中间出现了另一份资料',()=>{
+  const [,task]=inspect({season:1},{设定:{},前后参照:[],本次范围:[
+    {episode:2,text:'她还回了登记簿。'},
+    {episode:3,text:'她攥着登记簿。他把名单给她。她将登记簿放进背包。'},
+  ]})
+  const [row]=JSON.parse(task.content).相邻镜头
+  assert.equal(row.后续,'【3-3】她将登记簿放进背包。')
+})
 
 const earlier='门童把红伞放进柜子。'
 const later='门童撑着红伞出门。'

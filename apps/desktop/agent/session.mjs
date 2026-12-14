@@ -24,7 +24,7 @@ function authorText(text) {
   return text
 }
 
-const writing = ['compose','preview','discuss','review']
+const writing = ['compose','preview','discuss','review','retake']
 
 export function studioAgent({ shelf, journal, write, research, methods, memory }) {
   const active = new Set()
@@ -76,6 +76,12 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
       requireThat(kind==='preview' && Number.isSafeInteger(input.part) && typeof id==='string' && Number.isSafeInteger(version))
       request.method={id,version}
     }
+    if (kind==='retake') {
+      const {start,end}=input.cut ?? {}
+      requireThat(Number.isSafeInteger(input.part) && Number.isSafeInteger(start) && Number.isSafeInteger(end) &&
+        start>=0 && start<end && end<=48_000)
+      request.cut={start,end}
+    }
     if (kind==='review') {
       request.reviewRoute = input.reviewRoute ?? 'primary'
       requireThat(['primary','backup'].includes(request.reviewRoute))
@@ -90,7 +96,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     if (previous) {
       requireThat(previous.input === JSON.stringify(request))
       events.start()
-      events.append(previous.turn.body)
+      events.append(previous.turn.meta?.fragment ?? previous.turn.body)
       events.end(previous.turn.state)
       return
     }
@@ -104,7 +110,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
       const project = (await read({ action:'list' })).find(p => p.id === key.project)
       requireThat(project)
       const prepare = isWriting ? prepareWriting : prepareConversation
-      const { target, base, briefBase, dependencies, context, messages, boards = [], references = [] } =
+      const { target, base, briefBase, dependencies, context, messages, assemble, boards = [], references = [] } =
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory,
           idea:task?.idea })
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
@@ -136,10 +142,16 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
         journal.record(request.operation,signal?.aborted ? 'stopped' : 'interrupted',body,{ boards, references })
         throw error
       }
-      const state = signal?.aborted ? 'stopped' : result.status
+      let state = signal?.aborted ? 'stopped' : result.status
+      let fragment
+      if (assemble && state==='written') {
+        const page=assemble(body)
+        if (page) { fragment=body; body=page }
+        else state='unverified'
+      }
       journal.record(request.operation,state,body,{
         ...(state === 'written' && briefBase ? { briefBase, offer:/^\s*创作简报[ \t]*\r?\n\s*\S/u.test(body) } : {}),
-        boards, references, edits:result.edits, notSent:result.notSent, usage:result.usage,
+        boards, references, fragment, edits:result.edits, notSent:result.notSent, usage:result.usage,
         route:result.slot, requested:result.requested, model:result.reported, elapsed:Date.now()-began,
       })
       events.end(state)
@@ -154,12 +166,13 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
     const asBrief = input.asBrief === true
     requireThat(turn.state === 'written' && (asBrief ? turn.kind === 'talk' && turn.meta?.briefBase :
-      ['brief','summary','compose','preview','review'].includes(turn.kind)))
+      ['brief','summary','compose','preview','review','retake'].includes(turn.kind)))
     const { operation:id } = turn
     const target = asBrief ? { ...key, document:'brief' } : turn.target
     const base = asBrief ? turn.meta.briefBase : turn.base
     const text = authorText(input.text)
     if (turn.kind==='review') requireThat(!!turn.meta?.edits?.length && text===turn.body)
+    if (turn.kind==='retake') requireThat(text===turn.body)
     const dependencies = turn.dependencies.map(dep=>dep.target ? dep : {
       target:{ ...key,document:dep.entry }, revision:dep,
     })

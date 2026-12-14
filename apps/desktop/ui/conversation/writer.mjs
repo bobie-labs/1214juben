@@ -3,6 +3,7 @@ import { icon, motif } from '../shell/graphics.mjs'
 import { esc, labels, notice } from '../shell/common.mjs'
 import { tryTechnique, howWritten } from './techniques.mjs'
 import { compareDrafts } from './comparison.mjs'
+import { paperRange, anotherTake } from './retake.mjs'
 import { highlight } from '../board/difference.mjs'
 import { creditNotice, notSent } from '../settings/credits.mjs'
 
@@ -26,6 +27,7 @@ function composer(label, saved, episode, methods) {
         <button class="button pause" type="button" hidden>停一下</button>
       </form>
       <div class="options"><button data-ask>只聊想法</button><button data-peek>先看一版</button>
+        ${saved && episode?'<button data-retake>选段另写</button>':''}
         ${methods?.length?'<button data-technique>换个写法</button>':''}
         ${episode?'<button data-move="goal">连写多集</button>':''}</div>
       ${saved && episode ? `<div class="check-scene"><select aria-label="审稿线路">
@@ -35,17 +37,18 @@ function composer(label, saved, episode, methods) {
     </div>`
 }
 
-function evidence(turn) {
+function evidence(turn,canRewrite) {
   if (!turn.meta?.edits?.length) return ''
-  return turn.meta.edits.map(({season,part,line,reason,source})=>{
+  return turn.meta.edits.map(({season,part,line,reason,source},i)=>{
     const where = Number.isInteger(part) ? '第 '+season+' 季第 '+part+' 集' : labels[part] || part
     return `<details class="review-note" open>
       <summary>本集第 ${line} 行 · 核对依据</summary>
-      <p>${esc(reason)}</p><blockquote>${esc(where)}　「${esc(source)}」</blockquote></details>`
+      <p>${esc(reason)}</p><blockquote>${esc(where)}　「${esc(source)}」</blockquote>
+      ${canRewrite?`<button class="mini" data-rewrite="${i}">这句另写</button>`:''}</details>`
   }).join('')
 }
 
-function turnView(t, saved) {
+function turnView(t, saved, canRewrite) {
   const applied = t.operation === saved
   const tail = t.state==='unverified'?'建议没有对上原文，保留原稿':
     t.kind==='review' && t.state==='truncated'?'审稿回复被截断，保留原稿':
@@ -58,7 +61,7 @@ function turnView(t, saved) {
   const body = t.kind === 'discuss' ? `<p>${esc(t.body)}</p>` :
     t.body ? `<details><summary>回看这次的文字</summary><p>${esc(t.body)}</p></details>` : ''
   return `<section class="exchange">
-    <div class="instruction">${esc(t.prompt)}</div>${evidence(t)}${body}${howWritten(t)}
+    <div class="instruction">${esc(t.prompt)}</div>${evidence(t,canRewrite)}${body}${howWritten(t)}
     <small>${t.kind==='review' && t.meta?.route ? (t.meta.route==='backup'?'备用复核 · ':'主力复核 · '):''}${creditNotice(t) ?? tail+timing+charge}</small></section>`
 }
 
@@ -110,10 +113,12 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   const inlineStop = preview.querySelector('[data-stop]')
   const approve = preview.querySelector('[data-approve]')
   let last, running, accepting = false
-  function compare(body, title) {
-    if (page.text && body) {
+  function compare(body, title, fragment=false) {
+    if (page.text && body && !fragment) {
       highlight(text,page.text,body)
       title = body === page.text ? '和当前稿相同' : '对照 · 红色为原文，绿色为建议'
+      const insertion=text.querySelector('ins')
+      if (insertion) requestAnimationFrame(()=>insertion.scrollIntoView({block:'center'}))
     } else text.textContent = body
     preview.querySelector('strong').textContent = title
     preview.hidden = false
@@ -122,7 +127,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   function locks() {
     const busy = !!running || accepting
     input.readOnly = busy
-    for (const b of panel.querySelectorAll('.desk-input button')) b.disabled = busy
+    for (const b of panel.querySelectorAll('.desk-input button,[data-rewrite]')) b.disabled = busy
     stop.disabled = false
     stop.hidden = !running
     inlineStop.hidden = !running || accepting
@@ -132,13 +137,14 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   }
   function display(turns) {
     last = turns.at(-1)
-    feed.innerHTML = turns.length ? turns.map(t=>turnView(t,page.receipt?.operation)).join('') :
+    feed.innerHTML = turns.length ? turns.map(t=>turnView(t,page.receipt?.operation,
+      session.enabled && last===t && t.kind==='review' && t.base.number===page.revision.number)).join('') :
       `<div class="first"><h3>${page.text?'想听听我的看法？':'我们从哪里起笔？'}</h3>
         <p>${page.text?'可以找前后不一致的地方，也可以把这场戏换一种写法。':'你来定方向。我会先读这部作品已经写好的内容。'}</p></div>`
     feed.scrollTop = feed.scrollHeight
     const ready = last && last.kind !== 'discuss' && last.body && last.operation !== page.receipt?.operation
     show.hidden = !ready
-    use.hidden = !ready || last.state !== 'written' || last.body === page.text
+    use.hidden = !ready || last.state !== 'written' || last.body === page.text || last.base.number!==page.revision.number
     preview.hidden = true
   }
   function fail(e) {
@@ -154,20 +160,21 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       const saved = await accept({ ...key,operation:turn.operation,text:turn.body })
       if (root.isConnected && !dirty()) {
         onDraft(false)
-        update(saved)
+        update(saved,input.value)
         notice(label+'已保存，已从本机读回。')
       }
     } catch (e) { fail(e) }
     finally { accepting = false; locks() }
   }
-  async function ask(kind,method) {
+  async function ask(kind,method,selection) {
     if (running || accepting) return
     if (dirty()) return fail(new Error('请先保存手上的修改，让编剧按新版继续。'))
-    const prompt = input.value.trim() || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
+    const prompt = selection?.prompt || input.value.trim() || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
       page.text ? '保住明确设定，给这页做一次有针对性的润色。' : '依据已定内容，写出'+label+'。')
     const operation = crypto.randomUUID()
     const request = { ...key,operation,prompt,kind,revision:page.revision.number,after:last?.operation }
     if (method) request.method=method
+    if (selection) request.cut=selection.cut
     if (kind==='review') request.reviewRoute = $('.check-scene select').value
     running = new AbortController()
     error.textContent = ''
@@ -187,7 +194,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
         if (!root.isConnected) return
         const scroller = draft ? text : feed
         const follow = scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight < 80
-        if (draft) preview.querySelector('strong').textContent = '正在写'+label+' · 尚未保存'
+        if (draft) preview.querySelector('strong').textContent = selection?'正在另写这一段 · 尚未保存':'正在写'+label+' · 尚未保存'
         tail.querySelector('small').textContent = draft ? '正在写稿…' : '正在回答…'
         pane.append(delta)
         if (follow) scroller.scrollTop = scroller.scrollHeight
@@ -198,8 +205,8 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       if (!root.isConnected) return
       display(fresh.turns)
       if (last?.operation !== operation) return
-      if (!notSent(last)) input.value = ''
-      if (draft && last.body) compare(last.body,last.state === 'written' ? '草稿 · 未采用' : '保留的片段 · 未保存')
+      if (!selection && !notSent(last)) input.value = ''
+      if (draft && last.body) showDraft()
       if (draft && complete && !running.signal.aborted && last.state === 'written' &&
         kind === 'compose' && page.status === 'empty') await adopt(last)
     } catch (e) { fail(e) }
@@ -224,7 +231,22 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   $('[data-peek]').onclick = () => ask('preview')
   $('[data-ask]').onclick = () => ask('discuss')
   if ($('[data-review]')) $('[data-review]').onclick = () => ask('review')
-  show.onclick = () => compare(last.body,'编剧草稿 · 未保存')
+  function showDraft() {
+    const partial=last.state!=='written'
+    compare(last.body,partial?'保留的片段 · 未保存':'草稿 · 未采用',partial && last.kind==='retake')
+  }
+  function rewrite(range) {
+    if (dirty()) return fail(new Error('请先保存手上的修改，再选段另写。'))
+    anotherTake(page,range,selection=>{if(root.isConnected) ask('retake',undefined,selection)})
+  }
+  if ($('[data-retake]')) $('[data-retake]').onclick = () => rewrite(paperRange(root.querySelector('#text'),page.text))
+  feed.onclick=e=>{
+    const b=e.target.closest('[data-rewrite]')
+    if (!b || b.disabled) return
+    const {at,before}=last.meta.edits[Number(b.dataset.rewrite)]
+    if (page.text.startsWith(before,at)) rewrite({start:at,end:at+before.length})
+  }
+  show.onclick = showDraft
   approve.onclick = use.onclick = () => adopt(last)
   display(session.turns)
   locks()

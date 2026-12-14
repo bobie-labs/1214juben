@@ -72,21 +72,27 @@ export async function startPreview({ shelf, agent, credits }) {
     const { ok, value } = await shelf(request)
     reply(res, ok ? 200 : 409, value)
   }
+  const active = new Set()
   const server = createServer((req, res) => {
-    route(req, res).catch(error => {
+    const job = route(req, res).catch(error => {
       console.error('Preview request failed', error.code ?? error.name)
       if (!res.headersSent) reply(res, 503, { message:'作品库暂时无法响应。请保留文字，重新连接后核对。' })
       else res.destroy()
-    })
+    }).finally(()=>active.delete(job))
+    active.add(job)
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   host = '127.0.0.1:' + server.address().port
   return {
     origin: 'http://' + host,
-    close: () => new Promise(resolve => {
-      server.close(resolve)
-      server.closeAllConnections()
-    }),
+    async close() {
+      await new Promise(resolve => {
+        server.close(resolve)
+        server.closeAllConnections()
+      })
+      // A disconnected writer can still be recording its partial response and usage.
+      await Promise.all(active)
+    },
   }
 }

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { openShelf } from '../../ops/preview/shelf.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { inspirationJourney } from './inspiration.mjs'
+import { openJourney } from './window.mjs'
 
 const dir = resolve(process.argv[2])
 const { chromium } = createRequire(join(dir,'package.json'))('playwright-core')
@@ -158,6 +159,7 @@ try {
   page.on('pageerror', e => errors.push(e.message))
   await journey(page,shelf,server.origin)
   await inspirationJourney(page,shelf,shot,dir)
+  await openJourney(page,dir)
   assert.deepEqual(errors,[])
 } catch (e) {
   if (page && !page.isClosed()) {

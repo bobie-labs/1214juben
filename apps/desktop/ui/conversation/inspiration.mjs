@@ -1,4 +1,4 @@
-import { dialog, esc, market, modal } from '../shell/common.mjs'
+import { dialog, esc, market, modal, notice } from '../shell/common.mjs'
 import { icon, motif } from '../shell/graphics.mjs'
 import { room, stream, accept } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
@@ -26,6 +26,7 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
   const note = root.querySelector('.idea-body')
   const isHere = () => root.isConnected
   const initial = await room(key)
+  if (isHere() && initial.offline) notice(initial.offline)
   if (!isHere() || (!initial.enabled && !initial.turns.length)) return
   const toggle = document.createElement('button')
   toggle.className = 'switch-note'

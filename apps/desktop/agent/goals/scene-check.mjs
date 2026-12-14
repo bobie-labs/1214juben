@@ -1,6 +1,6 @@
 import { parseReply, applyExcerpts } from './editing.mjs'
 import { pairsFor, perspective } from '../review.mjs'
-import { indexShots, shotId } from '../shots.mjs'
+import { indexShots, independentShots, proofsUnchanged, shotId } from '../shots.mjs'
 
 function locate(material,prompt='') {
   const {shots,label}=indexShots()
@@ -33,7 +33,7 @@ export function inspect(plan,material,episodes=[]) {
       "先找想保住的最后动作，往回推中间哪一步多做了或没做。挑一件最明确的矛盾修到首尾都成立。只改本次范围。只替换标出的那一句，前后原句都会保留，别把它们再写一遍。用场内动作修正，不把委托里的说明塞进台词或旁白。上场交出东西下场还要用，若上场能改，可直接删掉交出去那一下，保留手里的东西及其他动作。不要重复做前文刚做过的事。也不要换物件、换说法或制造巧合。不能留新问题给下次。",
       perspective,
       "分别核实名字、金额、人物所知与生死。逐句对照设定和最新委托，设定有明确事实就引用设定编号。若依据来自委托，取对应的【委托-序号】作 proof。放弃的想法、问句、还没到时点的安排都不算。分清开价与成交、画面中的过去与现场、人物误信与真相。原稿成立时不要改。",
-      "每句的【集号-句号】是唯一索引，设定也有索引。change 和 proof 各填一个编号，禁止引号里的编号之外带任何字。change 只能来自本次范围。proof 取另一集、设定或作者委托中能证明冲突的一句。示例格式 {\"核对\":[{\"依据\":\"设定或作者原句编号\",\"事实\":\"本人能知道什么、事实限制\",\"本集\":\"人物的具体反应是否有来路\"}],\"场记\":[{\"对象\":\"名称\",\"前场\":\"最后动作\",\"后场\":\"首次和最后的动作\"}],\"edits\":[{\"change\":\"2-4\",\"proof\":\"3-1\",\"reason\":\"冲突起因和怎样接到最后\",\"after\":\"只替换 change 的完整一句新正文\"}]}。请按此格式输出 JSON。没有硬伤就给空 edits。",
+      "每句的【集号-句号】是唯一索引，设定也有索引。change 和 proof 各填一个编号，禁止引号里的编号之外带任何字。change 只能来自本次范围。proof 取原稿里另一处能证明冲突的一句，可以是本集别句、另一集、设定或作者委托，不能填 change 那一句自证；同批要改的句子也不能拿来作证。示例格式 {\"核对\":[{\"依据\":\"设定或作者原句编号\",\"事实\":\"本人能知道什么、事实限制\",\"本集\":\"人物的具体反应是否有来路\"}],\"场记\":[{\"对象\":\"名称\",\"前场\":\"最后动作\",\"后场\":\"首次和最后的动作\"}],\"edits\":[{\"change\":\"2-4\",\"proof\":\"3-1\",\"reason\":\"冲突起因和怎样接到最后\",\"after\":\"只替换 change 的完整一句新正文\"}]}。请按此格式输出 JSON。没有硬伤就给空 edits。",
       ...(episodes.length ? [
         '核对完，在同一对象里加 "notes":[{"episode":集号,"recap":"本集起因与结果","facts":[{"about":"原稿里的人、物或伏笔","alias":"作者另外约定的叫法","knowledge":"最后在谁手上、谁知道或谁误信","proof":"集号-句号"}]}]。只记新写集号，每集挑一到两个重要变化。proof 必须指向该集原稿中的一句。不把回忆当现在，不把想法当事实。没有依据宁可不记。',
         '这是给编剧的私密索引。先读作者要求，若有暗号、代称或只准场记使用的别名，须在对应物件出现的各集记下该对象，alias 逐字填写作者给出的称呼，不加引号。即使正文不能揭示也要在索引中保留。没有另称就省略 alias，不能自行起名。',
@@ -71,19 +71,21 @@ export function evidence(reply,material,prompt) {
   const raw=parseReply(reply)
   if (!Array.isArray(raw?.edits)) throw new RangeError('未收到核实结果。')
   const {shots}=locate(material,prompt)
-  const edits=raw.edits.map(item=>{
+  const rows=raw.edits.map(item=>{
     const {reason}=item ?? {}
-    const change=shotId(item?.change),target=shots.get(change),prior=shots.get(shotId(item?.proof))
+    const change=shotId(item?.change),target=shots.get(change),proof=shots.get(shotId(item?.proof))
     const tag='【'+change+'】'
     const rawAfter=typeof item?.after==='string' ? item.after.trim() : ''
     const after=rawAfter.startsWith(tag) ? rawAfter.slice(tag.length).trimStart() : rawAfter
-    if (!target?.writable || !prior || target.origin===prior.origin || prior.quote.length<2 ||
+    if (!target?.writable || !independentShots(target,proof) ||
         ![reason,after].every(s=>typeof s==='string' && s.trim().length>=2) ||
         /【[^】]*-\d+】/u.test(after) || after===target.quote)
-      throw new RangeError('需要来自不同原文的两个镜头。')
-    return {episode:target.origin,before:target.quote,after,source:prior.quote,
-      reason:reason.replace(/【([^【】]+)】/gu,(label,key)=>shots.has(key)?'「'+shots.get(key).quote+'」':label)}
+      throw new RangeError('需要另一处原文作证，不能用同一句自证。')
+    return {target,proof,reason,after}
   })
+  if (!proofsUnchanged(rows)) throw new RangeError('不能改动用来作证的原文。')
+  const edits=rows.map(({target,proof,reason,after})=>({episode:target.origin,before:target.quote,after,source:proof.quote,
+    reason:reason.replace(/【([^【】]+)】/gu,(label,key)=>shots.has(key)?'「'+shots.get(key).quote+'」':label)}))
   applyExcerpts(edits,originals)
   return edits
 }

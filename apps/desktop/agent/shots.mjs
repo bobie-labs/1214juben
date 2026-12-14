@@ -38,3 +38,9 @@ export function indexShots() {
 }
 
 export const shotId=s=>typeof s==='string' ? (s.match(/^【([^【】]+)】$/u)?.[1] ?? s) : undefined
+
+// One shot cannot vouch for itself. Any other indexed shot, in this episode or another, can.
+export const independentShots=(target,proof)=>Boolean(target && proof && target!==proof && proof.quote.length>1)
+
+// A batch must not edit the shot another edit in the same batch relies on as proof.
+export const proofsUnchanged=rows=>rows.every(({proof})=>!rows.some(row=>row.target===proof))

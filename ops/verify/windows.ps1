@@ -9,6 +9,7 @@ $archives = [ordered]@{
     'cargo'      = '6b228f43fa104def6da0772e44435a18ee7dc84e49e025fe9f42f232f7766a95'
     'rust-std'   = '89b1d14935beac2d0b13c790e259aec7a691d90b95d1b4c956763cdbb0b47403'
     'rust-mingw' = '1747f669f9dd4604a1efc0eef76f86d1782b571875559f2d298bd6ad65ea70b9'
+    'llvm-tools' = '86a2bbb36571bd3002d923edb0a5f9c51fed58a72d6b1783441c5c99d8faf1ff'
 }
 
 # Own just this run's toolchain, Cargo downloads and build output.
@@ -17,21 +18,23 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     foreach ($pkg in $archives.Keys) {
         $name = "$pkg-1.93.1-$triple"
-        $component = if ($pkg -eq 'rust-std') { "$pkg-$triple" } else { $pkg }
         $file = Join-Path $work "$pkg.tar.gz"
         Write-Output "Fetching $name"
         curl.exe --fail --silent --show-error --max-time 240 --output $file "https://static.rust-lang.org/dist/2026-02-12/$name.tar.gz"
         if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $archives[$pkg]) {
             throw "Unverified Rust component: $pkg"
         }
-        tar.exe -xzf $file -C $work --strip-components 2 "$name/$component"
+        tar.exe -xzf $file -C $work --strip-components 2
         if ($LASTEXITCODE) { throw "Cannot extract $pkg" }
     }
 
-    # raw-dylib imports need dlltool during compilation, before the final link.
-    $mingw = Join-Path $work "lib\rustlib\$triple\bin\self-contained"
-    if (-not (Test-Path -LiteralPath "$mingw\dlltool.exe" -PathType Leaf)) { throw 'Missing bundled dlltool' }
-    $env:Path = "$work\bin;$mingw;$env:Path"
+    # GNU dlltool also needs as.exe. LLVM's multi-call binary selects its
+    # integrated dlltool driver by executable name (llvm-ar.cpp, dlltoolDriverMain).
+    $tools = Join-Path $work "lib\rustlib\$triple\bin"
+    Copy-Item -LiteralPath "$tools\llvm-ar.exe" -Destination "$tools\llvm-dlltool.exe"
+    $env:Path = "$work\bin;$tools;$env:Path"
+    $env:RUSTFLAGS = '-C dlltool=llvm-dlltool.exe'
+    $env:TEMP = $env:TMP = $work
     $env:CARGO_HOME = Join-Path $work 'cargo-home'
     $env:CARGO_TARGET_DIR = Join-Path $work 'out'
     & "$work\bin\rustc.exe" --version --verbose

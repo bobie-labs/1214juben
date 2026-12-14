@@ -28,7 +28,10 @@ try {
         if ($LASTEXITCODE) { throw "Cannot extract $pkg" }
     }
 
-    $env:Path = "$work\bin;$env:Path"
+    # raw-dylib imports need dlltool during compilation, before the final link.
+    $mingw = Join-Path $work "lib\rustlib\$triple\bin\self-contained"
+    if (-not (Test-Path -LiteralPath "$mingw\dlltool.exe" -PathType Leaf)) { throw 'Missing bundled dlltool' }
+    $env:Path = "$work\bin;$mingw;$env:Path"
     $env:CARGO_HOME = Join-Path $work 'cargo-home'
     $env:CARGO_TARGET_DIR = Join-Path $work 'out'
     & "$work\bin\rustc.exe" --version --verbose

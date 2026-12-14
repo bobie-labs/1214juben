@@ -26,6 +26,7 @@ const progress = plan => {
     <section class="excerpt" tabindex="0"></section>
     <div class="choices">
       ${last?`<button class="mini" data-view="${last}">看第 ${last} 集</button>`:''}
+      ${state==='done'?'<button class="mini" data-deliver>导出本季</button>':''}
       ${state==='running'?'<button class="button" data-action="stop">暂停写作</button>':''}
       ${state==='paused'?'<button data-action="end">结束委托</button><button class="button" data-action="resume">继续写</button>':''}
       ${state==='done'||state==='ended'?'<button class="button" data-next>新委托</button>':''}
@@ -33,7 +34,7 @@ const progress = plan => {
     ${aftercare(plan)}`
 }
 
-export function goalPanel(key,next,idea,{open,start:onStart,blocked}) {
+export function goalPanel(key,next,idea,{open,start:onStart,blocked,exportSeason}) {
   modal('连续写作 · 第 '+key.season+' 季','<div class="goal"><section></section><p role="alert"></p></div>')
   const root = dialog.querySelector('.goal')
   const area = root.querySelector('section')
@@ -115,6 +116,14 @@ export function goalPanel(key,next,idea,{open,start:onStart,blocked}) {
         },warn)
         const view = area.querySelector('[data-view]')
         if (view) view.onclick = ()=>{dialog.close();open(plan.last)}
+        const take=area.querySelector('[data-deliver]')
+        if (take) take.onclick=()=>{
+          if (blocked()) {
+            warn.textContent='请先保存手里的修改，再导出正式稿。'
+            return
+          }
+          exportSeason()
+        }
         const again = area.querySelector('[data-next]')
         if (again) again.onclick = ()=>{request=null;settings(Math.max(next,plan.cursor))}
       }

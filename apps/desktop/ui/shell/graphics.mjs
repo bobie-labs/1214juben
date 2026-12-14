@@ -20,6 +20,7 @@ const paths = {
   menu: 'M4 6h16M4 12h16M4 18h16',
   chat: 'M21 11a9 9 0 0 1-9 9c-2 0-3 0-5-1l-5 2 2-5a9 9 0 1 1 17-5ZM8 10h8m-8 4h5',
   save: 'M3 4h14l4 4v13H3zM7 4v6h9V4M7 21v-7h10v7',
+  export: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
 }
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`
 export const brand = `<span class="brand"><svg viewBox="0 0 36 36" aria-hidden="true">

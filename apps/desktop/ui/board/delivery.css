@@ -1,0 +1,15 @@
+dialog:has(.delivery) {width:min(490px,94vw);background:#f2f3f4}
+.delivery {display:grid;gap:15px}
+.delivery-cover {background:radial-gradient(ellipse at 87% 0%,#ffe7a7,transparent 73%),linear-gradient(132deg,#eaad76,#f9dca8);border-radius:21px;padding:20px}
+.delivery-cover h3 {font-size:23px;line-height:1.4;letter-spacing:-.04em;margin:8px 0 15px;overflow-wrap:anywhere}
+.delivery-cover [data-count] {display:inline-block;background:white;border-radius:99px;padding:5px 11px;font-size:12px}
+.delivery small,.delivery p,.delivery details {line-height:1.7;font-size:13px;color:#51545a}
+.delivery-cover small {color:#402a17}
+.delivery details {background:#fff1dd;color:#512e13;border-radius:14px;padding:10px 15px}
+.delivery details p {max-height:15vh;overflow:auto}
+.delivery summary {cursor:pointer}
+.delivery .formats {display:flex;flex-wrap:wrap;gap:10px}
+.delivery .mini {color:var(--ink);background:white;min-height:40px;font-size:14px}
+.delivery .mini:hover {background:#e2e4ea}
+.delivery p {margin-top:0}
+.delivery [role=status] {font-size:12px}

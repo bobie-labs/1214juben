@@ -88,7 +88,7 @@ test('同日订正只算一期，7/30 天按实际观察报告，后续错误不
 })
 
 test('试验资料有反例与可查版本，检索正文；撤回、跨区和无关场次都不选', () => {
-  const request = { market:'NA', task:'episode', query:'只能看到什么' }
+  const request = { market:'NA', task:'episode', query:'只给观众看的镜头' }
   assert.deepEqual(selectMethods(request),[])
   const trial = { ...request, experiment:true }
   assert.deepEqual(selectMethods(trial), [methods[1]])

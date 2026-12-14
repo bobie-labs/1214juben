@@ -69,3 +69,22 @@ test('不信浏览器提供的市场，过时、跨区、替换、撤回和非�
   assert.equal(messages.length,0)
   assert.deepEqual(room().turns,[])
 })
+
+test('旧知情写法不能再开新稿，保存过的试稿按原版回看',async t=>{
+  const {ask,room,messages,records}=example(t,'NA')
+  const current=room().techniques.find(m=>m.id==='K02')
+  assert.ok(current.version>=2)
+  const prior={...current,version:1,technique:'旧版的观察角度',tasks:['episode'],markets:['NA'],status:'candidate'}
+  records.splice(records.findIndex(m=>m.id===current.id),1,prior)
+  const first=randomUUID()
+  await ask({operation:first,method:prior})
+  records.push(methods.find(m=>m.id===current.id))
+  await assert.rejects(ask({after:first,method:prior}),RangeError)
+  await ask({after:first,method:current})
+  assert.equal(messages.length,2)
+  const snapshot=room().turns.map(t=>t.meta.references[0])
+  assert.deepEqual(snapshot.map(t=>t.technique),[prior.technique,current.technique])
+  const stored=JSON.parse(messages[1][1].content.split('\n').at(-1))
+  assert.equal(stored.optional[0].technique,current.technique)
+  assert.ok(!JSON.stringify(messages[1]).includes(prior.technique))
+})

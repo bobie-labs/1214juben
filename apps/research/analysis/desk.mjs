@@ -2,6 +2,7 @@ import { localDay } from '../sources/charts.mjs'
 import { seasonProfile, detailURL } from '../sources/season.mjs'
 import { readPublicPage } from '../sources/public-page.mjs'
 import { evidence, refresh } from './observations.mjs'
+import { submission, updateNotices } from '../policy/watch.mjs'
 
 const chinaDay = at=>localDay('Asia/Shanghai',at)
 const key = id=>'season/'+id
@@ -58,7 +59,8 @@ export function dailyDesk(archive,{now=()=>new Date(),load}={}) {
   function update(force=false) {
     if (stop.signal.aborted || active) return active
     problem=undefined
-    active=collect(archive,{now,load,force,signal:stop.signal}).catch(e=>{
+    const options={now,load,force,signal:stop.signal}
+    active=collect(archive,options).then(()=>updateNotices(archive,options)).catch(e=>{
       if (!stop.signal.aborted) {
         problem='市场资料暂时无法更新。仍可继续写作。'
         console.warn(problem,e.code ?? e.name)
@@ -81,7 +83,16 @@ export function dailyDesk(archive,{now=()=>new Date(),load}={}) {
   return {
     update, sample,
     view() {
-      const markets=['CN','NA','EN'].map(sample)
+      const markets=['CN','NA','EN'].map(region=>{
+        const market=sample(region)
+        if (!market) return
+        try { market.guidance=submission(archive,region,now()) }
+        catch (error) {
+          if (!(error instanceof SyntaxError || error.code==='ERR_SQLITE_ERROR')) throw error
+          market.guidance={problem:'本机投稿资料无法读取。请重新检查更新。'}
+        }
+        return market
+      })
       return { updating:Boolean(active),problem,markets:markets.every(Boolean) ? markets : undefined }
     },
     async close() {

@@ -88,7 +88,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await shot(page,'conversation')
     await exploreMarket(page,shot,click)
     assert.equal(calls.length,0)
-    console.log('Journey verified: chart provenance, empty US chart, editable question and zero model calls')
+    console.log('Journey verified: chart provenance, empty US chart, reviewed submission guidance, editable question and zero model calls')
     await input.fill('姐妹俩坐末班车，妹妹手里拿着 71 号票。')
     await click('发送')
     await page.getByText(/请先绑定这台电脑/).waitFor()

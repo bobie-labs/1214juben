@@ -1,0 +1,657 @@
+﻿旧编号,旧件性质,旧状态,旧模块标注,正文主题命中（检索用）,本次引用关系,旧库相对路径,Git对象（固定提交）
+U-2026-09-03-001,user_requirement_excerpt,有效,creation / inspiration,其他,见原话摘录,docs/用户需求/U-2026-09-03-001.md,a0f2274649ddc349749208245695f28bde21587a
+U-2026-09-07-001,user_requirement_excerpt,有效,characters / outline,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-07-001.md,2e5cd957007b6b7cdb7f875e38fa6834b99c32a2
+U-2026-09-07-002,user_requirement_excerpt,有效,creation,其他,见原话摘录,docs/用户需求/U-2026-09-07-002.md,dc6ad5c08ce79658da6672e368a3388368b3142d
+U-2026-09-07-003,user_requirement_excerpt,有效,inspiration / desktop,其他,旧记录，仅供追溯,docs/用户需求/U-2026-09-07-003.md,af27117cd7c7ef99e2172804e169f5d3d592bec8
+U-2026-09-07-004,user_requirement_excerpt,有效,knowledge / writer,知识与市场 / 交付与治理,见原话摘录,docs/用户需求/U-2026-09-07-004.md,1687ea6ebff289289ad96d1674bcc0685c9e7ba4
+U-2026-09-07-005,user_requirement_excerpt,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-09-07-005.md,ddc4099a6a84d08ca712ffd54e958b0807e62816
+U-2026-09-07-006,user_requirement_excerpt,有效,creation / writer,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-07-006.md,2952ae6d1461fd22a48ffc9f42e78fd41984d01f
+U-2026-09-07-007,user_requirement_excerpt,有效,knowledge / governance,知识与市场 / 写作与连续性 / 恢复与改稿,旧记录，仅供追溯,docs/用户需求/U-2026-09-07-007.md,9762357022a610b02504dcd042b26236172d07f2
+U-2026-09-08-001,user_requirement_excerpt,有效,inspiration,其他,旧记录，仅供追溯,docs/用户需求/U-2026-09-08-001.md,55de2bff5e45127931017f44e34da1ec04a8b71d
+U-2026-09-09-001,user_requirement_excerpt,有效,inspiration / delivery,其他,旧记录，仅供追溯,docs/用户需求/U-2026-09-09-001.md,8190deae95fc91da2e49fc588fd0830e0c5ca086
+U-2026-09-12-001,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-12-001.md,d9a989e11cbcc43424951814e1c7a6abee4246e2
+U-2026-09-12-002,user_requirement_excerpt,有效,knowledge / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-12-002.md,73478290f954a4d66261d9f033c4beaaf647261b
+U-2026-09-12-003,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-12-003.md,385aa2d8613116c8629ce099aa35a7e73d5764bf
+U-2026-09-12-004,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-12-004.md,5acdf0a75e8792d47edb7bd1333b2963350d31fb
+U-2026-09-12-005,user_requirement_excerpt,有效,episodes / knowledge / desktop / governance,灵感与立项 / 知识与市场 / 交付与治理,见原话摘录,docs/用户需求/U-2026-09-12-005.md,b882c0cbc5d8ac61b00ec819a7daa40981426c71
+U-2026-09-12-006,user_requirement_excerpt,有效,episodes / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-12-006.md,c77bc9529a2b02697083c67c9e555652d7ee7e48
+U-2026-09-12-007,user_requirement_excerpt,有效,desktop / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-12-007.md,46ed911ae9be8912e36e4849f1e7732f8815f4e7
+U-2026-09-12-008,user_requirement_excerpt,有效,inspiration / characters / desktop,灵感与立项 / 恢复与改稿,见原话摘录,docs/用户需求/U-2026-09-12-008.md,e97385bf9c776d400a57b89240f1efa08cf012a8
+U-2026-09-13-001,user_requirement_excerpt,有效,governance / desktop / creation,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-13-001.md,dccf2e550a1a66e549a9b70b07e08abfc0f6bf79
+U-2026-09-14-001,user_requirement_excerpt,有效,episodes / desktop / governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-09-14-001.md,aba1b717b4860efac5a0b5e41f758eb68070a552
+U-2026-09-14-002,user_requirement_excerpt,有效,episodes / desktop / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-14-002.md,e76320c5b84f17fc446b0554c5b8b5e70b0a7782
+U-2026-09-14-003,user_requirement_excerpt,有效,governance / knowledge / inspiration,其他,旧记录，仅供追溯,docs/用户需求/U-2026-09-14-003.md,9b37fd6cc2e46d09c43ff6589f1dfb492a1dcfb6
+U-2026-09-14-004,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-14-004.md,2353639f61af6c33927810e386a6a647ae5e82c9
+U-2026-09-17-001,user_requirement_excerpt,有效,governance / delivery,其他,旧记录，仅供追溯,docs/用户需求/U-2026-09-17-001.md,86e40cf884c842fbc2f9710d483ff4cd7367bcd1
+U-2026-09-20-001,user_requirement_excerpt,有效,episodes / governance,恢复与改稿,旧记录，仅供追溯,docs/用户需求/U-2026-09-20-001.md,d204e01a40311c0e64285678d80019b700d7a25b
+U-2026-09-20-002,user_requirement_excerpt,有效,delivery,恢复与改稿,旧记录，仅供追溯,docs/用户需求/U-2026-09-20-002.md,ee40aa75ff39529cd3f36740f4b5d3950a642047
+U-2026-09-21-001,user_requirement_excerpt,有效,delivery,恢复与改稿,旧记录，仅供追溯,docs/用户需求/U-2026-09-21-001.md,9c222ac4ad0d3c8cb33a738d55a2ef3e9d0fac97
+U-2026-09-21-002,user_requirement_excerpt,有效,delivery / episodes,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-21-002.md,cf4daec37a8ce6cb11ccbfcc2fa4347bd362af63
+U-2026-09-21-003,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-21-003.md,af41d177cc2c928405d8f3bfc335041931a97ad8
+U-2026-09-24-001,user_requirement_excerpt,有效,episodes / writer / governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-24-001.md,9774787489bb3f76b2c1932611702548b260451e
+U-2026-09-24-002,user_requirement_excerpt,有效,knowledge / desktop / governance,知识与市场 / 交付与治理,见原话摘录,docs/用户需求/U-2026-09-24-002.md,1c637fa428be02fd53bbb26673c530d496f906c7
+U-2026-09-24-003,user_requirement_excerpt,有效,creation / desktop,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-24-003.md,3cf60314c9388e4895cbeaf64834ccfd2257cb96
+U-2026-09-25-001,user_requirement_excerpt,有效,creation / desktop / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-25-001.md,707dc0cba86a24dc6d1d5c5d627d43831a925188
+U-2026-09-27-001,user_requirement_excerpt,有效,governance / creation / knowledge,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-09-27-001.md,5a9145a8fd70376b912486e55a3344d0112b1a88
+U-2026-09-30-001,user_requirement_excerpt,有效,inspiration / characters / outline / episodes / writer / delivery / creation / desktop,灵感与立项 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-09-30-001.md,fa3992826f306605dd2306cd88673576dae6edf7
+U-2026-10-03-001,user_requirement_excerpt,有效,creation / inspiration / knowledge / desktop,灵感与立项 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-03-001.md,2dfd0c7a56a8d27bb78267120b0c89ce14a104c8
+U-2026-10-05-001,user_requirement_excerpt,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-05-001.md,7efb610892c8bef40c94fbdbfcbed4d75b579c25
+U-2026-10-05-002,user_requirement_excerpt,有效,governance / desktop / writer,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-05-002.md,2a4e4c53f5213fd2f64f582c8536d65b2c94cd24
+U-2026-10-05-003,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-05-003.md,58ccc1465cb18e8fc931a834dd13cb50b3c6660e
+U-2026-10-05-004,user_requirement_excerpt,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-05-004.md,5f23d7a853051cb4a845fb2ddc0e4a0fd9c75e9c
+U-2026-10-05-005,user_requirement_excerpt,有效,knowledge,其他,见原话摘录,docs/用户需求/U-2026-10-05-005.md,599464b2f918f07471198940ba591d97eb0355db
+U-2026-10-05-006,user_requirement_excerpt,有效,knowledge,知识与市场,见原话摘录,docs/用户需求/U-2026-10-05-006.md,1af9a2b4fd9be947c31d0fd2a71509065f9e8e96
+U-2026-10-06-001,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-06-001.md,6beb9f22ee1120f3ea150b83c8acc9c3fc962106
+U-2026-10-06-002,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-06-002.md,64fa6f9c722579f1e856b509ba4d36badbdd5860
+U-2026-10-06-003,user_requirement_excerpt,有效,governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-06-003.md,6ecb3873fc1f5f94a13710998b9af2c7cac56c89
+U-2026-10-06-004,user_requirement_excerpt,有效,knowledge,知识与市场 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-06-004.md,30a3760efcf71f71263c902803064711d2107357
+U-2026-10-06-005,user_requirement_excerpt,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-06-005.md,39917e6c351f29c876614bdf2bb17866e34582a9
+U-2026-10-06-006,user_requirement_excerpt,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-06-006.md,f39a8a96d69bdb66023bca6a1e2e7edd98f4ca12
+U-2026-10-06-007,user_requirement_excerpt,有效,,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-06-007.md,d6d0132019db53338381c1db70e153cd80ae0dd1
+U-2026-10-07-001,user_requirement_excerpt,有效,knowledge,工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-07-001.md,c0b0e6746692792dabd94fed471f10272d507570
+U-2026-10-07-002,user_requirement_excerpt,有效,knowledge,工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-07-002.md,ddf38453758b2aaafe02df43efdb873ecda27e5b
+U-2026-10-07-003,user_requirement_excerpt,有效,knowledge,工作台,旧记录，仅供追溯,docs/用户需求/U-2026-10-07-003.md,e7dcfc025866402383cb48170b72a379515fdc11
+U-2026-10-07-004,user_requirement_excerpt,有效,knowledge,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-07-004.md,38a9266fb3bca3bee694c96f1d75c45098b20280
+U-2026-10-07-005,user_requirement_excerpt,有效,knowledge,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-07-005.md,fe06096a78f724e1eca61974f78763b6dd3277c2
+U-2026-10-07-006,user_requirement_excerpt,有效,knowledge,知识与市场 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-07-006.md,ef0ecb89452dffa3fd2e1691f734221432a46c51
+U-2026-10-07-007,user_requirement_excerpt,有效,knowledge,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-07-007.md,b17c81cc72fcf0072ea266ae129981315efcc638
+U-2026-10-07-008,user_requirement_excerpt,有效,knowledge,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-07-008.md,7607196adea5c2764e434a06759feb93e6b98df8
+U-2026-10-07-009,user_requirement_excerpt,有效,knowledge,知识与市场 / 写作与连续性 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-07-009.md,fb9946104f62329888f796fc4175a1c907b2f353
+U-2026-10-07-010,user_requirement_excerpt,有效,knowledge,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-07-010.md,1b918379f0af627df1ee251d96e70ac73ad3356e
+U-2026-10-07-011,user_requirement_excerpt,有效,,工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-07-011.md,a2e276534c8cff5d97efb224ca073edd8fb79653
+U-2026-10-08-001,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-08-001.md,4a6e1c604146261c83a0a2d8558dc6aec2f89460
+U-2026-10-08-002,user_requirement_excerpt,有效,knowledge / market-intelligence,知识与市场,见原话摘录,docs/用户需求/U-2026-10-08-002.md,684c4ed392b286aa7e92a8b1b9935ce6ac51dd40
+U-2026-10-08-003,user_requirement_excerpt,有效,writer,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-08-003.md,3e64f5ea592acc1e3c555a578a0fab5742617d6b
+U-2026-10-08-004,user_requirement_excerpt,有效,,知识与市场,旧记录，仅供追溯,docs/用户需求/U-2026-10-08-004.md,aa3c06657ab1f20c9f1c37c5e4160067bed8f97d
+U-2026-10-08-005,user_requirement_excerpt,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-08-005.md,184dcf5c7e4929a70aa663992daa88655637981d
+U-2026-10-09-001,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-09-001.md,27f162342727c9320a372653c4aca0ae324562fe
+U-2026-10-09-002,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-09-002.md,cd323d44bf1ab1566aafec498f87d9f02e203339
+U-2026-10-09-003,user_requirement_excerpt,有效,desktop,恢复与改稿,旧记录，仅供追溯,docs/用户需求/U-2026-10-09-003.md,2061c406000d05ea87ee4ce716914206ef2875e3
+U-2026-10-09-004,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-09-004.md,7bc46bbaccb792c6d5476ad84e6887f641441472
+U-2026-10-09-005,user_requirement_excerpt,有效,desktop / gateway,灵感与立项 / 知识与市场 / 写作与连续性,旧记录，仅供追溯,docs/用户需求/U-2026-10-09-005.md,f24307ef02b041f2e4b34daa3cd55e121a1dd40a
+U-2026-10-09-006,user_requirement_excerpt,有效,desktop / gateway,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-09-006.md,fea1f2507d6914b474797870454f302c3b6dd225
+U-2026-10-09-007,user_requirement_excerpt,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-09-007.md,c06b8f8470376b69dd80fd3a399d5554f062a29a
+U-2026-10-10-001,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-10-001.md,24dcb7303b6948096a041ee75233cc47873c1e08
+U-2026-10-10-002,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-10-002.md,f655fc814aaaf570c698cc5ca62cf3ebdb0b7607
+U-2026-10-10-003,user_requirement_excerpt,有效,desktop,写作与连续性 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-10-003.md,da460e1e2dcef4149feb9d5d3e2ee5419edb1961
+U-2026-10-10-004,user_requirement_excerpt,有效,market-intelligence / gateway / delivery,知识与市场 / 恢复与改稿,见原话摘录,docs/用户需求/U-2026-10-10-004.md,5beb0aa74e9b4d52dbd06ed8df133fe7f79eea04
+U-2026-10-10-005,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-10-005.md,d0f114111bfe8d99b4d1d0359847a943cc2d2a66
+U-2026-10-10-006,user_requirement_excerpt,有效,governance,工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-10-006.md,c62eaa90f3fac6bde40b02b3d3e4731cfb885e6c
+U-2026-10-10-007,user_requirement_excerpt,有效,market-intelligence / creation,其他,见原话摘录,docs/用户需求/U-2026-10-10-007.md,3b8d707cee99c08f488958c8630e97b27d195914
+U-2026-10-10-008,user_requirement_excerpt,有效,,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-10-008.md,e6ba637a10894f7a93191ee29e95e4e2f1f3c8de
+U-2026-10-10-009,user_requirement_excerpt,有效,creation / governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-10-009.md,8f6a32b95105c412a4aed35582ef98a5945f5dc7
+U-2026-10-11-001,user_requirement_excerpt,有效,creation / governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-11-001.md,91b96f0c65f3e49fcb795c25bb56eefb24633607
+U-2026-10-11-002,user_requirement_excerpt,有效,creation / governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-11-002.md,f8c5ac53cdb4eac0a1980b747ef4edadcb8fd5c8
+U-2026-10-11-003,user_requirement_excerpt,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-11-003.md,27e27ba9425fde4e571e7efca8e5d77968198497
+U-2026-10-11-004,user_requirement_excerpt,有效,creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-11-004.md,171d5d45134278f008cee6f1c32943e29631980e
+U-2026-10-11-005,user_requirement_excerpt,有效,creation,写作与连续性 / 恢复与改稿 / 工作台,旧记录，仅供追溯,docs/用户需求/U-2026-10-11-005.md,60e6b6cc0d535c6c8dc42f7cbbbd6b9a3c294782
+U-2026-10-11-006,user_requirement_excerpt,有效,gateway / delivery / desktop,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-11-006.md,70598ee719e2c371699686eb18057f9b1b75287a
+U-2026-10-11-007,user_requirement_excerpt,有效,gateway / delivery,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-11-007.md,b55ee73dad28d285c6988b109613f05017e7a02a
+U-2026-10-12-001,user_requirement_excerpt,有效,creation / inspiration,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-12-001.md,a352554b2373de8d0d80de908e3e1fdd72dd57c2
+U-2026-10-12-002,user_requirement_excerpt,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-12-002.md,83af94cce31c2ad8214dae43160185bed2740094
+U-2026-10-12-003,user_requirement_excerpt,有效,desktop / governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-12-003.md,381669b99fa6d3bad5c8e593e04d6638ba38c93c
+U-2026-10-14-001,user_requirement,有效,creation / episodes / writer / desktop / governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-14-001.md,f5a749999cae46e3f39ff4acbd9dc7b6a2fb2cdb
+U-2026-10-14-002,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-14-002.md,e79905b60abfb5941ab01fce4b03cb7bee51d5b8
+U-2026-10-14-003,user_requirement_excerpt,有效,creation / knowledge,灵感与立项 / 知识与市场 / 写作与连续性 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-14-003.md,22015522f5d841f57a5fca068af9b3d2a525e574
+U-2026-10-14-004,user_requirement_excerpt,有效,creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-14-004.md,8b05ae979b66f68c9340c6b0702ef55555a1d0de
+U-2026-10-14-005,user_requirement_excerpt,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-14-005.md,eb02209c2339461148206744871d0b689e12f239
+U-2026-10-14-006,user_requirement_excerpt,有效,creation / desktop / governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-14-006.md,19f33edf829c7aeec211e4fdfd0d1b9084778631
+U-2026-10-15-001,user_requirement,有效,governance,知识与市场 / 恢复与改稿,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-001.md,0c1b771ed48781fc570a9aec5b60132f92004f19
+U-2026-10-15-002,user_requirement,有效,governance,知识与市场,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-002.md,83580907ad04b7523e4475a58bb239e2c7e8b3a9
+U-2026-10-15-003,user_requirement,有效,governance,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-003.md,bbcc4d69585344e1fce44ebb3888d010949df063
+U-2026-10-15-004,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-004.md,7c3925cc7c72cddceafb931ca16d3f8ff1b213e2
+U-2026-10-15-005,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-005.md,0db2119c0b8ec2e71e63b46f09e2f9cd61807c28
+U-2026-10-15-006,user_requirement,有效,governance,知识与市场 / 恢复与改稿,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-006.md,eb85be69f6871ae81f231b6cce2764c1f7806919
+U-2026-10-15-007,user_requirement,有效,governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-007.md,494ff917dfce032a34263a1985fc952bcd1c92f0
+U-2026-10-15-008,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-008.md,efb4e26a4fbce00ef75697d3e94940cbf6b5ff34
+U-2026-10-15-009,user_requirement,有效,governance,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-009.md,3c0d09f18e501edcfb20660b6332ddf558a324d9
+U-2026-10-15-011,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-011.md,1bb95664c57d3971af941d896f3c4c864962aed4
+U-2026-10-15-012,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-012.md,1ed55d5eb680781784a719635e55d90205620c13
+U-2026-10-15-013,user_requirement,有效,governance,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-013.md,63331c0a80093987d9e37e419c552c938ac38796
+U-2026-10-15-014,user_requirement,有效,governance,写作与连续性,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-014.md,a4af63581a958782f95d8ff24b251a3f821b7d4c
+U-2026-10-15-015,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-015.md,effcc6ec7813cc2875c3576572179580477b0455
+U-2026-10-15-016,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-016.md,c204dcefdcc664419023b7c60c0339d835fed8f8
+U-2026-10-15-017,user_requirement,有效,governance,知识与市场 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-017.md,ff6561eef12c5679b00a08fdeb0aeda85b69c6a3
+U-2026-10-15-018,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-018.md,d616fc79a0a87f0d4565023272625e831fe94ea4
+U-2026-10-15-019,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-019.md,d28c33343e8abbd52c227135eb3f309cf901d78c
+U-2026-10-15-020,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-020.md,b5d511159320252b11de7d209ee2b25acb0be35a
+U-2026-10-15-021,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-021.md,38c0e429d42a2a059ee8f3fc9da66fb47ba3cfa0
+U-2026-10-15-022,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-022.md,a9f6b3c2d89da6566ba1bead86ea4550b63778f2
+U-2026-10-15-023,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-023.md,e37219bbe6b3ffea928b12b69691a41edc7d8357
+U-2026-10-15-024,user_requirement_excerpt,有效,creation / knowledge,灵感与立项 / 知识与市场 / 写作与连续性 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-15-024.md,b5dd44d8015b4852f99edd2f9be38b34672a904e
+U-2026-10-15-025,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-025.md,40c0c4de8706d94b008cd004644f2f722dedc20b
+U-2026-10-15-026,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-026.md,672b3e9ad34fbbd256a64e43a8f3304f0e959bcc
+U-2026-10-15-027,user_requirement,有效,creation / desktop,灵感与立项 / 写作与连续性,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-027.md,eaef7273dc15901431f49cb4770ff3c76c333964
+U-2026-10-15-028,user_requirement,有效,creation,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-028.md,95ce634dfec57eba1376515fb9a1cdd026402c87
+U-2026-10-15-031,user_requirement,有效,governance,知识与市场 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-031.md,7c872caaa9c84215ff2dcd0e9fe32e119645f15c
+U-2026-10-15-032,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-032.md,35d03377cfd851712828e11c264f3420b60ac947
+U-2026-10-15-033,user_requirement,被替代,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-033.md,a5c1729d327e794a3442795d0208b0288b07a899
+U-2026-10-15-034,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-034.md,f3fbc30e1f6b46f40d2add1db1af17a557f43154
+U-2026-10-15-035,user_requirement,待澄清,governance,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-035.md,9daa292599cde0edb46f03a00dfdff83599dd2fa
+U-2026-10-15-036,user_requirement,有效,governance,知识与市场 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-036.md,64f679e942434cea1513bb36f6de853b8019916d
+U-2026-10-15-037,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-037.md,524e003c09aa3a78ddb52f3f24213a86588a3d3d
+U-2026-10-15-038,user_requirement,有效,governance,恢复与改稿,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-038.md,24322790846c2289952ce4500ce23bbade80a3ac
+U-2026-10-15-039,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-039.md,7c790fa8e58207a566ad1e936b5377c70ff9c5b5
+U-2026-10-15-040,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-040.md,9390ebab4b46e743443d95d8e63cf8f4b0a5b580
+U-2026-10-15-041,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-041.md,713cfe9d0b9b74305407c89c0773cdad10a2b7f5
+U-2026-10-15-042,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-042.md,50a70b94a75f830aaf74f69e530dd30266257993
+U-2026-10-15-043,user_requirement,有效,knowledge,知识与市场 / 写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-043.md,0304667c92e065837e411868f89395ed9433a570
+U-2026-10-15-044,user_requirement,有效,knowledge,知识与市场,见原话摘录,docs/用户需求/U-2026-10-15-044.md,c8c616cee90c61214f844a374192ed4fc993df72
+U-2026-10-15-045,user_requirement,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-15-045.md,556f05d673c7f7007716627f65b468acc1d959ff
+U-2026-10-16-001,user_requirement_excerpt,有效,,知识与市场 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-001.md,3695709b99e72354f5e48987acbb067e3e12dc19
+U-2026-10-16-002,external_reference,有效,,其他,外部转述，排除,docs/用户需求/U-2026-10-16-002.md,929e612cf0383e37cec20f280e635e6f7e24e7ca
+U-2026-10-16-003,user_requirement_excerpt,有效,,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-003.md,91796bcdceec5bcfb969e59bca4dd39e2dc9757c
+U-2026-10-16-004,user_requirement,有效,,工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-004.md,bfe4bf8062e242af12052a783cbb86dc7d1ab200
+U-2026-10-16-005,user_requirement,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-005.md,c4fb08b335dd30ea33c29d14149ec83425faf8e5
+U-2026-10-16-006,user_requirement,有效,,知识与市场 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-006.md,726dd6cd7a1f260b7e9877bcc84c341859169a1a
+U-2026-10-16-007,user_requirement,有效,,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-007.md,c7e8d87374a8991830058d6fdad6a7568bf4e7fb
+U-2026-10-16-008,user_requirement,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-008.md,4eae647486a09c31437056df069a6bce8501442c
+U-2026-10-16-009,user_requirement,有效,,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-009.md,a11f2ba7943e6308614d21ab960b77436cc9ae4a
+U-2026-10-16-010,user_requirement,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-010.md,6c227ba8784cd21f6a2806dcedaaca6041e0f59f
+U-2026-10-16-011,user_requirement,有效,,知识与市场 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-011.md,a3f8754c6e9ff22b55421ed68a6496eaaeac41c7
+U-2026-10-16-012,user_requirement,有效,,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-012.md,241453c5390972d98315489359e6673b8de4eb05
+U-2026-10-16-013,user_requirement,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-013.md,56e607e6c0c8c7d534f675c7dbc0e55656b07850
+U-2026-10-16-014,user_requirement,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-014.md,108057eb71fcdffe9cb715fa2036cb9677d90423
+U-2026-10-16-015,user_requirement,有效,,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-015.md,2f03c0bac73f743e97fb8119fbe8ebe306eb1057
+U-2026-10-16-016,user_requirement,有效,,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-16-016.md,53b622f72ea1f699c5dfa9d665167c584f0e72e3
+U-2026-10-16-017,user_requirement,有效,creation / knowledge,灵感与立项 / 知识与市场 / 写作与连续性 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-16-017.md,f66af43140e332fcd334302591bbe0fd70373cf9
+U-2026-10-16-018,user_requirement,有效,creation / knowledge,灵感与立项 / 知识与市场 / 写作与连续性 / 工作台,见原话摘录,docs/用户需求/U-2026-10-16-018.md,74221d2f2fca61e39bb51ba1ec26f066e2caa3aa
+U-2026-10-17-001,user_requirement,有效,governance / creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-001.md,c3251515db9ac3e8c9a3ef936cbf0320ab8ca320
+U-2026-10-17-002,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-002.md,fa2643ead072817d9db0c9b960495bcb88fad478
+U-2026-10-17-003,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-003.md,c85b6b4705c605faecdd16149b9e420590ce56d8
+U-2026-10-17-004,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-004.md,2bc9859a17c9af2b4397f1edc5794493a416f2e3
+U-2026-10-17-005,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-005.md,96a1acff07599d8fc85dbaa460ae8e1964c5c617
+U-2026-10-17-006,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-006.md,a8b647e1d714939784316ddea718af104b83525a
+U-2026-10-17-007,user_requirement,有效,governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-007.md,d15c7ec53de2ede1fcd0a25b53f120577f419291
+U-2026-10-17-008,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-008.md,1829e69092c318570f86d76c1ccd6cf9ffc4a2fb
+U-2026-10-17-009,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-009.md,e3ad5ec5329d297856824e9f8dbe3837a0669baf
+U-2026-10-17-010,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-010.md,e0294a9551453467b2acdd7de7c2a06c5c66bcc7
+U-2026-10-17-011,user_requirement,有效,governance / creation,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-011.md,edd0e37550749bbe3775397e9449e64cfd02b595
+U-2026-10-17-012,user_requirement,有效,governance / creation,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-012.md,d75b74d27195af95cfa77a0c7a338f51517fd26f
+U-2026-10-17-013,user_requirement,有效,governance / creation,写作与连续性 / 恢复与改稿 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-17-013.md,7f2f6cdfedd88d1e93a3ead038e9e30d49f80606
+U-2026-10-17-014,user_requirement,有效,governance / creation,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-014.md,770108016cedac32ff454f39d7ade0efcf279cb8
+U-2026-10-17-015,user_requirement,有效,governance / creation,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-015.md,c968153367c6699d4b9c03769d31ee730fe48a4c
+U-2026-10-17-016,user_requirement,有效,governance / creation,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-17-016.md,15828c04da463502441474e14b420e037203a509
+U-2026-10-18-001,user_requirement,有效,governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-18-001.md,f2c2fba57581bd8accb670d2b402ecaff2073ed5
+U-2026-10-18-002,user_requirement,有效,governance / collaboration / creation / desktop,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-18-002.md,d8752eb0df0c46a3189193057b4c29bbdf452056
+U-2026-10-18-003,user_requirement,有效,governance / collaboration,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-18-003.md,1f78c28960db54fc79b986413cc08c128a19a1f6
+U-2026-10-18-004,user_requirement,有效,governance / creation-memory,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-18-004.md,58cc99dcf045dbcf34a990eaa8d15276b4fd7086
+U-2026-10-18-005,user_requirement,有效,model-routing / creation-pipeline,其他,旧记录，仅供追溯,docs/用户需求/U-2026-10-18-005.md,977fc89e11022bd18a6b7480a8e22a23434f58cc
+U-2026-10-18-006,user_requirement,有效,governance / collaboration,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-18-006.md,c48a8ef116084021354709c05deb7726194b8df2
+U-2026-10-18-007,user_requirement,有效,governance / creation-memory,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-18-007.md,93e35042f213d17a49fe0bad7db494f515c6deca
+U-2026-10-19-001,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-19-001.md,f2b52d8148a4bcb78b6c928e059547a2062140db
+U-2026-10-19-002,user_requirement,有效,governance / creation-memory,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-19-002.md,1f5f210a8b21829f60034c5e3a37314d0d44a1bb
+U-2026-10-19-003,user_requirement,有效,governance / creation-pipeline,灵感与立项 / 写作与连续性 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-19-003.md,d82e15afea1ae4d7ff58400c210a52a3bb5957c3
+U-2026-10-19-004,user_requirement,有效,governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-19-004.md,1953a131812c24be8a654bd6e65b47e3604c5a1e
+U-2026-10-19-005,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-19-005.md,d9077d1f9ac7c98a6f0f1a0f1d7ec99ff4e508ff
+U-2026-10-19-006,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-19-006.md,ef7c542848e0e68fbb4d81df7d107e5797586de4
+U-2026-10-19-007,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-19-007.md,3b385f37be8c772e2772c93548e784edda291990
+U-2026-10-20-001,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-20-001.md,8c6da8df1871bce2120e7c77b514cf36129adc14
+U-2026-10-20-002,user_requirement,有效,creation / characters,知识与市场 / 写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-20-002.md,5de7067f2d42be880a22aca70c2ca2c9610dcba4
+U-2026-10-20-003,user_requirement,有效,collaboration,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-20-003.md,5710f033e3c905b4d80521850d896f7ee053862e
+U-2026-10-20-004,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-20-004.md,c902d5232ee31ee7fc1e660766b128c2f9154bd9
+U-2026-10-20-005,user_requirement,有效,collaboration,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-20-005.md,9c2322c10180c21738be1b7f9214bb375bb90d65
+U-2026-10-21-001,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-21-001.md,e48b092000ab06fa5d347c9114cc6c244aec6e77
+U-2026-10-22-001,user_requirement,有效,governance,知识与市场 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-22-001.md,5f37a97deda465786379204b40ee4d7fbbe16d4f
+U-2026-10-22-002,user_requirement,有效,creation / desktop,写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-22-002.md,58cb182ef85e479e191cc5e69884526b0c1b2739
+U-2026-10-22-003,user_requirement,有效,creation / knowledge / desktop,知识与市场 / 恢复与改稿 / 工作台,旧记录，仅供追溯,docs/用户需求/U-2026-10-22-003.md,c8639239aa4ea439a20ce8b3716146fae5a3487c
+U-2026-10-22-004,user_requirement,有效,creation / desktop,恢复与改稿 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-22-004.md,6bde05e91bfd882cd1567c7f52a6994011718fff
+U-2026-10-22-005,user_requirement,有效,creation / desktop,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-22-005.md,8829bccd431e9cd86d170bc64b5a5a93e7b0c2ec
+U-2026-10-22-006,user_requirement,有效,creation / desktop,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-22-006.md,d05e4ecd13218f806df0c74966c90b987fbac891
+U-2026-10-22-007,user_requirement,有效,creation / desktop,写作与连续性,旧记录，仅供追溯,docs/用户需求/U-2026-10-22-007.md,a21d199e0b9e1cabf31b46072777386f77d2d460
+U-2026-10-22-008,user_requirement,有效,creation / desktop,写作与连续性 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-22-008.md,09c1a1c0f02afcd91908f4827d796abe580b0250
+U-2026-10-22-009,user_requirement,有效,creation / desktop,写作与连续性,旧记录，仅供追溯,docs/用户需求/U-2026-10-22-009.md,557476ade7efc5744bb970b0c81a61e5b770e1cf
+U-2026-10-22-010,user_requirement,有效,creation / desktop,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-22-010.md,9a256f7fea2f249348e9c6d190de539c389a0357
+U-2026-10-22-011,user_requirement,有效,creation / desktop,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-22-011.md,581e97c81d1cb9e681ae90d0506e6eeeb8bd2f2f
+U-2026-10-23-001,user_requirement,有效,creation / desktop,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-23-001.md,d2a58df8a312a39c34b9467a554deee6da065739
+U-2026-10-23-002,user_requirement,有效,creation / desktop,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-23-002.md,a96e315dcd5c2d577fb253a4433144158f008885
+U-2026-10-23-003,user_requirement,有效,governance / desktop,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-23-003.md,510ae6ec0317f49f7eacbe626f417cd63ddd8e88
+U-2026-10-24-001,user_requirement,有效,governance / market-intelligence,灵感与立项 / 知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-24-001.md,b81319ad724a297effca0056676d85fcc4aac840
+U-2026-10-24-002,user_requirement,有效,desktop / creation / governance,灵感与立项 / 知识与市场 / 恢复与改稿 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-24-002.md,b224b59ad9d5309375168d7b5e933977e39ac889
+U-2026-10-24-003,user_requirement,有效,creation / desktop / governance,灵感与立项 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-24-003.md,f0ce11797db40c44e6914d06985c78122d60f8bb
+U-2026-10-24-004,user_requirement,有效,governance / creation,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-24-004.md,1585f51e6b8c7e8e7d5d554a99cc027cbc927bf7
+U-2026-10-24-005,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-24-005.md,cb07157d299ca18c2848c28ca6328a42c8eaf15a
+U-2026-10-25-001,user_requirement,有效,creation / governance / delivery,知识与市场 / 恢复与改稿,见原话摘录,docs/用户需求/U-2026-10-25-001.md,69a01403d6c2cff8c9efe79f17f13e470bba1dd8
+U-2026-10-25-002,user_requirement,有效,creation / delivery / desktop,写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-25-002.md,96274ecea39965662680a0e7625d38afe545054f
+U-2026-10-25-003,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-25-003.md,0a9258c3aafa5ca1bb85011b94b2f2eab7b348b1
+U-2026-10-25-004,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-25-004.md,71cd9409613a8f55e20a027128aeacc73546374e
+U-2026-10-25-005,user_requirement,有效,desktop / delivery / governance,交付与治理,见原话摘录,docs/用户需求/U-2026-10-25-005.md,92209cf0a85d14759fdb592822238a009669f3d8
+U-2026-10-26-001,user_requirement,有效,governance / delivery,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-26-001.md,b8146d292dc5aa4f9a37b6ff45756a5a1a8497d0
+U-2026-10-26-002,user_requirement,有效,desktop / delivery,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-26-002.md,29b9aea9dac66c5387517c6911af53b045d2c7a6
+U-2026-10-26-003,user_requirement,有效,governance / delivery,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-26-003.md,b21aec638a0c7918fccb0c48d53995c9458ccf9c
+U-2026-10-26-004,user_requirement,有效,creation / quality / governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-26-004.md,0da9ae58b4b05f6b280843c9056576a723926545
+U-2026-10-26-005,user_requirement,有效,creation / quality / governance / delivery,写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-10-26-005.md,f6852607e2cdc1a46f24a59e545fda6979b237ee
+U-2026-10-27-001,user_requirement,有效,governance / collaboration / desktop / quality,工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-27-001.md,f9aa11a17ea459701de330384042f85ca336814e
+U-2026-10-27-002,user_requirement,有效,governance / creation / market-intelligence,知识与市场 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-27-002.md,08871cfc7dbc2518e7fd673798140b68e78c93d7
+U-2026-10-28-001,user_requirement,部分替代,governance,工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-28-001.md,94591f3512759c2552178d24194709e74fc4a4e2
+U-2026-10-28-002,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-28-002.md,740e345be8856002f4ebff6a52c2ce3d5755e655
+U-2026-10-29-001,user_requirement,有效,governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-29-001.md,ace6e747fce06a069a61f1680bf5833e4beb5c73
+U-2026-10-29-002,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-29-002.md,dca8de321e63779859422977ea4f5000deb7fd73
+U-2026-10-29-003,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-10-29-003.md,32e390216cea214db2d3506451f2293a21a6c421
+U-2026-11-03-001,user_requirement,有效,desktop / delivery / governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-03-001.md,d2b1ca4426bcb97c71f973748fc78c771ee02141
+U-2026-11-03-002,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-03-002.md,07f43610f40b1bacdf761de6f449e887da02adb8
+U-2026-11-03-003,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-03-003.md,5aabcc0a4c8d31b2a2fea9d75d6dcfccb6d87a67
+U-2026-11-03-004,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-03-004.md,b8a84cd33394391f868536d4e33a93389436aa70
+U-2026-11-03-005,user_requirement,有效,desktop / delivery,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-03-005.md,0c73d6ead6aafef3bb0365cf0f02ba50baa760c7
+U-2026-11-03-006,user_requirement,有效,governance / desktop,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-03-006.md,97dd9f39b9529a10818f601ef64df743a91291e0
+U-2026-11-03-007,user_requirement,有效,market-intelligence / desktop,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-03-007.md,1a841ec878ea4d8e8124451afe1dd4d863ded1f2
+U-2026-11-04-001,user_requirement,有效,market-intelligence / desktop / creation,知识与市场,见原话摘录,docs/用户需求/U-2026-11-04-001.md,a9cdda9d139d42e90b26a528b3ee4c4ac623c8fe
+U-2026-11-05-001,user_requirement,有效,delivery / governance / desktop,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-05-001.md,38b0ae6f97775c8782ad50cbdc9ca45d142e4fc6
+U-2026-11-05-002,user_requirement,有效,governance / delivery,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-05-002.md,d82d666b1cade42580afdbe4ce3129cdc739ab8f
+U-2026-11-05-003,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-05-003.md,849db8b2c66d68312a326b70051456d023e54cd2
+U-2026-11-05-004,user_requirement,有效,delivery / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-05-004.md,d62ea7686d38ceb7f50b3bbcb052fe4912dfea49
+U-2026-11-05-005,user_requirement,有效,delivery / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-05-005.md,48a66fa3c2f3ff0995eb85711eda62d32eb5d83e
+U-2026-11-05-006,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-05-006.md,baba1d063d17b61c7464f4ebbb1cd47bf62faec4
+U-2026-11-05-007,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-05-007.md,598f547426e23f793f7aec236d6280b6ae245cc0
+U-2026-11-05-008,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-05-008.md,3f6c237c917d798815a9eff64f70a77f8cc691cb
+U-2026-11-06-001,user_requirement,有效,market-intelligence / gateway,灵感与立项 / 知识与市场 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-06-001.md,57c9f5f73ee28a152f95222bc8c0fa7d46e29c52
+U-2026-11-06-002,user_requirement,有效,market-intelligence / creation,知识与市场 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-06-002.md,bc7187725aef99af80df2e969a2d8af97a1fd3aa
+U-2026-11-06-003,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-06-003.md,de0a0627fec09f35e383b68c5a2a6aae0a988780
+U-2026-11-07-001,user_requirement,有效,creation / desktop / market-intelligence,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-07-001.md,a483e1d5083e470088e249eae1d8ef37a2f2f9be
+U-2026-11-07-002,user_requirement,有效,governance / creation / desktop,知识与市场 / 写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-07-002.md,1a4176cd2f389365d7bd9a70476adc4576a7a360
+U-2026-11-07-003,user_requirement,有效,governance / creation / delivery,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-07-003.md,e7008d699071612e9189de853de93bba9128c71d
+U-2026-11-07-004,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-07-004.md,3c8bc546b06f762aa47e8fbeee04bd0f72fc4ae8
+U-2026-11-07-005,user_requirement,有效,creation / delivery,灵感与立项 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-07-005.md,1eb08caefbc16446b9d1c2e7e3bf0e651ef20504
+U-2026-11-08-001,user_requirement,有效,governance / delivery / creation,灵感与立项 / 知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-08-001.md,14f4815acadea8d069b4715ead032c935d7eac95
+U-2026-11-08-002,user_requirement,有效,creation / governance,灵感与立项 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-08-002.md,dd33144a1c3f24557546cf1b201a42c220d879fd
+U-2026-11-12-001,user_requirement,有效,delivery / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-12-001.md,898ee29fd926bebbe048cb442191432cb76f0ece
+U-2026-11-13-001,user_requirement,有效,governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-13-001.md,de0fb1e85dfc39ab63dac286f28b3718dbb3659a
+U-2026-11-13-002,user_requirement,有效,governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-13-002.md,bebf750f07e2957f796c755396a1a372fc8e354a
+U-2026-11-13-003,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-13-003.md,3f1c4b0b9e8f9cf867814629ae4408f330d8d3bc
+U-2026-11-13-004,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-13-004.md,6603bf3a08984cf43b76c49d031fdf5a4dbb6253
+U-2026-11-13-005,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-13-005.md,dcf337946e89c252768df55993bc87f7a4233b67
+U-2026-11-14-001,user_requirement,有效,creation / governance,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-14-001.md,986aecdccc6276784eab270542aa797162a46cbb
+U-2026-11-14-002,user_requirement,有效,governance / creation,知识与市场 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-14-002.md,e810cf9c505ff6e6796d43fee5163ab901589d21
+U-2026-11-14-003,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-14-003.md,23606ee700e66f2c3d81525b527fdf797035d6fa
+U-2026-11-14-004,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-14-004.md,5c010ab32413736fbe29a4b1dc3827b3e9874900
+U-2026-11-14-005,user_requirement,有效,governance / quality,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-14-005.md,fd936c21485424866d38cdb710089cacf1077a1d
+U-2026-11-14-006,user_requirement,有效,governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-14-006.md,4a6eee5fe0cee96028c5b708f679d90d60d88ce9
+U-2026-11-15-001,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-15-001.md,9770b1d4bae3e485ee4e9b3af5ea2c79fb19507c
+U-2026-11-15-002,user_requirement,有效,governance,知识与市场 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-15-002.md,f7cf8e582c0741c87727b9affa26cdfbd6f0e6fb
+U-2026-11-15-003,user_requirement,有效,creation / collaboration,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-15-003.md,8f9a1a662480f1858fed6b707607cfd9eb92be21
+U-2026-11-15-004,user_requirement,有效,creation / collaboration,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-15-004.md,5c8c9b13b1db36bf200ea3d6869dccbf6ad5184b
+U-2026-11-15-005,user_requirement,有效,creation / collaboration,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-15-005.md,912a0500a6d855b833835fa15da04837e307cf0f
+U-2026-11-15-006,user_requirement,有效,governance,知识与市场 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-15-006.md,53fbddd4984005f61de282bd4e99266de0ffc8ec
+U-2026-11-15-007,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-15-007.md,978cdaf64900f904db75cfa0db79134629a7156d
+U-2026-11-15-008,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-15-008.md,e87e8dd30d0ec2b5d11e218c463b99a75466e46f
+U-2026-11-15-009,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-15-009.md,c0d98c5c2618346888dabf319eadeee4b4056dd4
+U-2026-11-16-001,user_requirement,有效,creation / collaboration,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-16-001.md,8801f3cde9c707db5a55aa3e7ca6ff23023d4627
+U-2026-11-16-002,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-16-002.md,480f2c80c6b33570edef2b6d2446416ab0b15130
+U-2026-11-16-003,user_requirement,有效,creation / collaboration,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-16-003.md,f883fb42101938fd38d4351c4737611b72ad44cc
+U-2026-11-16-004,user_requirement,有效,creation / collaboration,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-16-004.md,a0be0f9f1a3a0c4ca028fa10ac67839c4d54e7e0
+U-2026-11-16-005,user_requirement,有效,creation / collaboration,灵感与立项 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-16-005.md,8b3e341ea05e3d3fdeb960d7efaac885af69fd9d
+U-2026-11-17-001,user_requirement,有效,creation / collaboration,灵感与立项 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-001.md,ed1732c2a111ea447512d90362845f5dbd5da64c
+U-2026-11-17-002,user_requirement,有效,creation / governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-002.md,21fa35a37d9067a7d3fdd79402f1033dfb124fb6
+U-2026-11-17-003,user_requirement,有效,creation / collaboration,灵感与立项 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-003.md,c58bc74329c744fb6d5e93a6959c81af458e9e4e
+U-2026-11-17-004,user_requirement,有效,creation / collaboration,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-004.md,5095d108c298a09459875e807dfe5cd6ca3cbe2e
+U-2026-11-17-005,user_requirement,有效,governance,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-005.md,311ad86e5ffc5a086619b5af05664bc69a42b081
+U-2026-11-17-006,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-006.md,c90c6246df1e9cf0fb5fb32a717b38452d386446
+U-2026-11-17-007,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-007.md,7115f40457b9d2142b938649ff40f13dd6208541
+U-2026-11-17-008,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-008.md,f177d7397445a4c8d559aab1ad4aed2377694f3c
+U-2026-11-17-009,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-009.md,65db1574d6ddb25f3b01aa8f4854acfcbd4c945e
+U-2026-11-17-010,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-010.md,9487596c1e7b97d99a1bd7f67dfc61d6707b6a2e
+U-2026-11-17-011,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-011.md,0a40a09e9a3c085380f087ed749b71482eb137fa
+U-2026-11-17-012,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-012.md,05bd25350a5d76015d7c653cd3a246cc04a3a9d0
+U-2026-11-17-013,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-17-013.md,176bac17011c197bdb43983a354f259acbd1598f
+U-2026-11-18-001,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-001.md,e7147dc2d0ba8cc27a5c8d3785c59f19071f58ea
+U-2026-11-18-002,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-002.md,132371a8a188e27a409f244f520495ca32fcccef
+U-2026-11-18-003,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-003.md,6d364d724c25c10d0121edaf853b9279adb93ed4
+U-2026-11-18-004,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-18-004.md,552314f9aeb83313fcfec446a92df09166a3bd03
+U-2026-11-18-005,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-005.md,7af7473595dab29564e3871b934f518fa5d87ec4
+U-2026-11-18-006,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-006.md,d157de33d75b0b91f91d62e6da3442d29bf5870d
+U-2026-11-18-007,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-007.md,dffbe4d3192495c5dcd6e0bde7e879ef8c7265b8
+U-2026-11-18-008,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-008.md,952810e687f9f3a07f119ba840f834275a82943d
+U-2026-11-18-009,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-009.md,74159c5093c821fe621353168416922e4f96cfc7
+U-2026-11-18-010,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-010.md,7d341a1ebac9800ce7c96b1ec7576294845452fa
+U-2026-11-18-011,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-011.md,84e26c6d65c1a752b0b3e56da985a534eae947e2
+U-2026-11-18-012,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-012.md,563c05dcb6f840aafac73c0495f07086bfe9a5fb
+U-2026-11-18-013,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-013.md,0e6feb3b8b18c0a20c5050d8b3f156d1ddb52d34
+U-2026-11-18-014,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-014.md,8e282923f34a0b19e72808405f3da4dd5aa23c41
+U-2026-11-18-015,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-015.md,ea95bdeee574df79eab98891891c544dce97bba0
+U-2026-11-18-016,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-016.md,11b73f725ceec3526351f6b412b054b69efdf576
+U-2026-11-18-017,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-017.md,601709c5923cafbfb9b4b2825a4e7e455232e30c
+U-2026-11-18-018,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-018.md,24333b6bb7246a8c2dfcdf7bce86705eb843a315
+U-2026-11-18-019,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-019.md,dca389872ec2ead5d5faebb30169c487e99f143d
+U-2026-11-18-020,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-020.md,dc9666d3f3cb2781e96fc0dac88a9f512ffefdec
+U-2026-11-18-021,user_requirement,有效,governance,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-021.md,4fe22f29daa6de6d2bfc577c1e7401243325526f
+U-2026-11-18-022,user_requirement,有效,governance,写作与连续性,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-022.md,636c971ec31df93bc228736d5323ad8e322f9d38
+U-2026-11-18-023,user_requirement,有效,governance,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-023.md,9f824d395be2bc8ade9aa00eac06c280c2c0f90a
+U-2026-11-18-024,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-024.md,ef97d1a75b60c41a22bd85bd8f9aba953335e9de
+U-2026-11-18-025,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-025.md,2ce255f4a35447c81113aaef15bd505cdba8a6df
+U-2026-11-18-026,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-026.md,7516850326949740fda7fe8493ad9e9bc3106a7b
+U-2026-11-18-027,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-18-027.md,4628c323032d2eb77359839f7ca53caedc5bb603
+U-2026-11-19-001,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-19-001.md,ef9669160d3aaca3cbbcbbba255b64a4e4a0ebdb
+U-2026-11-19-002,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-19-002.md,e318e5534b383b654243913c6d3f864f60f019b9
+U-2026-11-19-003,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-19-003.md,3fa4312d8727691992d5349e394acafb53b02a87
+U-2026-11-19-004,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-19-004.md,d406af841f496ba8c1550826c1a73e0fa178d137
+U-2026-11-19-005,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-19-005.md,cbf616ee8ba2a37e471e29f683c0ab5d1e327c08
+U-2026-11-19-006,user_requirement,有效,governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-19-006.md,9b717fa971a89060c5ac59c73cd33ac2668a66c8
+U-2026-11-19-007,user_requirement,有效,creation / delivery / governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-19-007.md,ddbe0a317de5f3f3fea17b2f06fef218bd4bb350
+U-2026-11-19-008,user_requirement,有效,creation / delivery / governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-19-008.md,33cddbc6ff76b75de785503bfd93137d61c9d5c0
+U-2026-11-19-009,user_requirement,有效,creation / delivery,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-19-009.md,dbe0e6a35b7c7366d35eafe7fe7c40246a031a47
+U-2026-11-19-010,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-19-010.md,78f71cd5de01db4f3d89dfde18f3b338a9ae12d3
+U-2026-11-19-011,user_requirement,有效,creation / delivery,写作与连续性 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-19-011.md,76663664a0acfdb12fffc0b0d3a413a323cb7efb
+U-2026-11-19-012,user_requirement,有效,creation / delivery,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-19-012.md,cf553a5048d1ab74966e490761b60076e1141a49
+U-2026-11-20-001,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-001.md,40adcc3f54ae6b2810f787e1d1e026e47b152467
+U-2026-11-20-002,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-002.md,6519afb3f2e459f2abde2f7fb3e7245a8fb888a9
+U-2026-11-20-003,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-003.md,519adfadf39a466c193afd0fb8474a1df47060f2
+U-2026-11-20-004,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-004.md,e4b352344a9fe544c5629cf3ccec5fbba427b806
+U-2026-11-20-005,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-005.md,07712bd3ee7d38adfa4f514739c3723fa14e6e2f
+U-2026-11-20-006,user_requirement,有效,governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-006.md,53bceca75d6047976600b0274eefee1c49b0767d
+U-2026-11-20-007,user_requirement,有效,governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-007.md,b4610872fe0f1322ac2181c3aa184e1033149d82
+U-2026-11-20-008,user_requirement,有效,governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-008.md,8941f186282ccbdde18a42fb682a0d8d48ac5867
+U-2026-11-20-009,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-009.md,9cdb4f411556bdff6286bff878b9963309ff8c6e
+U-2026-11-20-010,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-010.md,e36a9f3940b74d81803f5807b7d0a10f61b2b910
+U-2026-11-20-011,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-011.md,d00f945c6918d060cb4ca43bf92247f40baa2f60
+U-2026-11-20-012,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-012.md,9214c186dc054b2dde33e1d7f761f26801dec569
+U-2026-11-20-013,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-013.md,b38546bc83b933b7c0e5898ab50d187323318604
+U-2026-11-20-014,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-014.md,a142434d23f24487a3479413237a56abab998755
+U-2026-11-20-015,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-015.md,eb07fcdd8e98a902091450a8ce01f0d97a09d459
+U-2026-11-20-016,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-016.md,642a572207070e05d6a2318b2fb9e27a68aa1ae7
+U-2026-11-20-017,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-017.md,216b91ca41d4d5044347c17d61068adadaac2f46
+U-2026-11-20-018,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-018.md,b911c4faa143bf3ba15e245cf77712c8688c50a2
+U-2026-11-20-019,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-019.md,34b7ef591381b36026bdebb60fbf0b3a5280a3ef
+U-2026-11-20-020,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-020.md,e21e5277344bfec655db59cd582f227802f1b988
+U-2026-11-20-021,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-021.md,fa0e2e56037165485ee4ea648fbae55b31fc533e
+U-2026-11-20-022,user_requirement,有效,governance,灵感与立项 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-022.md,4561451676c69ede6721a9c77263383fe43b4b21
+U-2026-11-20-023,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-023.md,3d0a0f5b22dbfd6cef58aae204890c6ef7823e30
+U-2026-11-20-024,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-024.md,e35f35ef9b809057b7c13137380c8f0342c9b7f8
+U-2026-11-20-025,user_requirement,有效,governance,知识与市场 / 写作与连续性 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-20-025.md,979cc0fcad936862b025977e26eb2eda235c6987
+U-2026-11-20-026,user_requirement,有效,governance,写作与连续性 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-20-026.md,52686cc9b0c2795d43945b0d149085e148d02c55
+U-2026-11-20-027,user_requirement,有效,governance,灵感与立项 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-20-027.md,95ac1b0fe064ed2ad0fe2d26cca7dd95b9a858a0
+U-2026-11-20-028,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-028.md,44613e8eaa1d33c4536b8cf2f2a308465b9b01bd
+U-2026-11-20-029,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-029.md,0134b07550cf60bc444e699ba0aeed443d836ecf
+U-2026-11-20-030,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-030.md,febe104cdba40f6a6374c708f91ebd8326fddd08
+U-2026-11-20-031,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-031.md,b311e36fe362af53ff9680161761dbbfbe48d1ba
+U-2026-11-20-032,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-20-032.md,cc99ceb5e0d76405e120f142b9e10f044540ce3e
+U-2026-11-21-001,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-001.md,94401486c968f24e5088ec7a6d8ecadde1f2cbb8
+U-2026-11-21-002,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-002.md,82d5f0067594f67ecb265f7b90edbc40a6dda745
+U-2026-11-21-003,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-003.md,b5410c3a7e51cc637029d3bf2051ef79fc8e30f2
+U-2026-11-21-004,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-004.md,d2e713ece4315716522cefbe3e5e0b36a9d362cb
+U-2026-11-21-005,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-005.md,34a858609a64e3c5bb7c33e8fd8e623518b84510
+U-2026-11-21-006,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-006.md,2a7dcaf189e80f631b4e40380f272872d69381d3
+U-2026-11-21-007,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-007.md,c4c27e7317f35b5f70bffac08bd1ccb32712a787
+U-2026-11-21-008,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-008.md,cd57eb6ae5c7ceb881b872bc34654354c9c17714
+U-2026-11-21-009,user_requirement,有效,governance / creation,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-009.md,9f1f471a86d4fd862642623f13f1d4c588b70218
+U-2026-11-21-010,user_requirement,有效,governance / creation,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-010.md,8154905904e3d0eedfe15d2a361d9a5079383820
+U-2026-11-21-011,user_requirement,有效,governance / creation,恢复与改稿,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-011.md,639ce027d6af238d16e2b7e00583f7115802cbef
+U-2026-11-21-012,user_requirement,有效,governance / creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-21-012.md,6abcfc6ddd3461646d6bccc6ffb865ff27b23783
+U-2026-11-22-001,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-001.md,ddf19697c08f52cb0a9057271986ee9b8e8c7942
+U-2026-11-22-002,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-002.md,182b17a5042e61cf658cd0f0f7006dccbb664761
+U-2026-11-22-003,user_requirement,有效,governance,工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-003.md,4a6090f2917ecf9ebfbdbb988ab1e6534029d510
+U-2026-11-22-004,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-004.md,d46223913f27c52233d47cb5f18207c07a6de811
+U-2026-11-22-005,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-005.md,b3beb4bdaa38ada8dc49f747d4879a918ec5b364
+U-2026-11-22-006,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-006.md,d9cf9386797fb82518e562599e19b1917c419d6a
+U-2026-11-22-007,user_requirement,有效,governance / creation,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-007.md,f152847cbe077a2a37af5ff5c4304b9b78344db4
+U-2026-11-22-008,user_requirement,有效,governance / creation,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-008.md,62f0ee6046aabe5c7b3e9e0fa3e102f76ba10ba4
+U-2026-11-22-009,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-009.md,32509679f8b2b4e2fde34a2997fa510800c85c12
+U-2026-11-22-010,user_requirement,有效,governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-010.md,53179d379d5a9f787f95c43a68b63f233acc35b7
+U-2026-11-22-011,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-011.md,3221df9176c1221fdb85c208ca9a57f7787290af
+U-2026-11-22-012,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-012.md,b78cd4765b65c4a62e95764b441a5177deed78d8
+U-2026-11-22-013,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-013.md,ea50205c1efd6899a9a8bc8050d14734e127eca3
+U-2026-11-22-014,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-014.md,f5f871918362519070eef580f06e3f6d1d47b443
+U-2026-11-22-015,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-22-015.md,c1a3958529a6c86e787ea69c407e21e2eb548642
+U-2026-11-23-001,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-23-001.md,4e46a5c220b7db83706eb599934324046e74a741
+U-2026-11-23-002,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-23-002.md,b60555133472353b88987539e97ca924e1f2a31d
+U-2026-11-23-003,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-23-003.md,d436e5b23d0cc3f8c69e75a1d06410260606f691
+U-2026-11-23-004,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-23-004.md,320835b24b368a65e69f4d092f531d6c08d12a02
+U-2026-11-24-001,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-24-001.md,48114614d7ba782008203901a93fea2021624b9c
+U-2026-11-24-002,user_requirement,有效,governance,恢复与改稿 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-24-002.md,675f906e52afc386027a9e98ef4778ae37359fd4
+U-2026-11-24-003,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-24-003.md,04d3c879c9a1890a83a32ab494b8f46decc477bb
+U-2026-11-24-004,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-24-004.md,d9f5c1ecd88fe51a1c192ff624f97d6e48c3ce34
+U-2026-11-24-005,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-24-005.md,c47bc9f58cb7b32b5433ac3ad6e288644e7c7c80
+U-2026-11-24-006,user_requirement,有效,governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-24-006.md,51195f09aba0914b14451887ea09c3ae46fa372c
+U-2026-11-24-007,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-24-007.md,27986dd64c038c9d11ee3f74ac125c4c6516cee4
+U-2026-11-24-008,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-24-008.md,3c28176c10e2b9724c33e6c5bd90ba48367c9dc1
+U-2026-11-24-009,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-24-009.md,30af415e4d6f9ec5d3d8dd5e4ca7782a3ee65741
+U-2026-11-24-010,user_requirement,有效,governance,灵感与立项 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-24-010.md,9ec3807e9a698abe5ff3ed402d3d72ee7a1b7db2
+U-2026-11-25-001,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-001.md,30743700637e63e940a7e0eb9eea89bccc2503db
+U-2026-11-25-002,user_requirement,有效,governance / creation / desktop,知识与市场 / 写作与连续性 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-25-002.md,eb35baad7560950a8a692880f2c9dc9b720e55ed
+U-2026-11-25-003,user_requirement,有效,creation / desktop / governance,知识与市场 / 写作与连续性 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-003.md,8334d94682a6c0cd0ea93aef5eb74a87c51c772a
+U-2026-11-25-004,user_requirement,有效,creation / desktop / governance,写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-25-004.md,1f923a97e39587e5610d10e6c317c0ed7ddf45ce
+U-2026-11-25-005,user_requirement,有效,creation / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-005.md,08aeb457601a46a7f34c1c88fbdc03d1c5c5df94
+U-2026-11-25-006,user_requirement,有效,creation / desktop / governance,灵感与立项 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-006.md,b77a9436dc7eee24a32a14c7a93e60d99d8eeb00
+U-2026-11-25-007,user_requirement,有效,creation / desktop / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-007.md,3dae2a473c397bf9deac17583546b2f95d370819
+U-2026-11-25-008,user_requirement,有效,creation / desktop / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-008.md,5d0fd1fc06ec3cc7e8c84d9b05973329a5a88da0
+U-2026-11-25-009,user_requirement,有效,creation / desktop / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-009.md,75e11fa301df5576dad983742ee6d38dc5f8260b
+U-2026-11-25-010,user_requirement,有效,creation / desktop / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-010.md,ab85576f386c0e78f8dd0662c63e99618d4ef016
+U-2026-11-25-011,user_requirement,有效,creation / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-011.md,273288503c494cb26798a04898e929c4d11917b7
+U-2026-11-25-012,user_requirement,有效,creation / governance,其他,见原话摘录,docs/用户需求/U-2026-11-25-012.md,e32b53a1d9915f0c01301e5e866079be891f2956
+U-2026-11-25-013,user_requirement,有效,governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-013.md,62ce61a2ee773c6f72e3d1041fefd4e0825f7f2d
+U-2026-11-25-014,user_requirement,有效,governance,灵感与立项 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-014.md,91f9ee3525d6ceb70c72c956a695f8ab7e6e16ce
+U-2026-11-25-015,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-015.md,bcd840382fcf9ed68f6d3db1719090f82baa9c28
+U-2026-11-25-016,user_requirement,有效,governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-016.md,d362269bb5f95fba74585abb141850a5693a5849
+U-2026-11-25-017,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-017.md,7d5672f6168ecf391b77e61e4fedceb097202781
+U-2026-11-25-018,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-018.md,179c18a6685c94e921017112fbd0844e61036e2b
+U-2026-11-25-019,user_requirement,有效,governance,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-019.md,31140d53ffc567e2a7e4013e24b54e0a308d2515
+U-2026-11-25-020,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-25-020.md,17b03af2868f7441844dd3aff33eb5a240677690
+U-2026-11-26-001,user_requirement,有效,creation / governance,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-001.md,44ba223da3fcfa9f2084cfab2b794e406bcff622
+U-2026-11-26-002,user_requirement,有效,creation / governance,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-002.md,f6bf4209bfec40b630e75154cc2c62627829b32b
+U-2026-11-26-003,user_requirement,有效,creation / governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-003.md,8a0fd1b58a214af234e46432f140830962b1c66c
+U-2026-11-26-004,user_requirement,有效,creation / governance,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-004.md,f267c3e22ba4de69d24b9e796dd577c91a70f74f
+U-2026-11-26-005,user_requirement,有效,creation / governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-005.md,d7f203e0735cc05bd615bec56d89fa83f2bf65ae
+U-2026-11-26-006,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-006.md,d4e07d009d0e3fdf0abe37d1e14e9eaf1c9cf6e1
+U-2026-11-26-007,user_requirement,有效,creation / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-007.md,1becff23f45315c8ce21fac6f0f0bea33618423a
+U-2026-11-26-008,user_requirement,有效,creation / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-008.md,3a075386fc2ca92d0a5ffc32e5e9e21717808e64
+U-2026-11-26-009,user_requirement,有效,creation / governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-009.md,45e573c694557b7de518a47e88e6d99b2ce48d56
+U-2026-11-26-010,user_requirement,有效,creation / governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-010.md,3418fd9d58e5a273c203bdaa2daa7528c2260e6e
+U-2026-11-26-011,user_requirement,有效,governance / creation,恢复与改稿 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-011.md,eae0684429e2a6bb3a61545e6eb2fa524999ba6c
+U-2026-11-26-012,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-012.md,9651f3796e61b6a855a877c0a32a27e8d71f1f8f
+U-2026-11-26-013,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-013.md,17db19687eabdab06d8781910451cb44bb98160a
+U-2026-11-26-014,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-014.md,535923f3b1a4ab20236abe3ada32cc118add63ea
+U-2026-11-26-015,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-015.md,1de54e927e22f20408c3cee80946b5242da56f09
+U-2026-11-26-016,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-016.md,41edf55cf6bb17f4bb5ca78d4cdfe857e77716ae
+U-2026-11-26-017,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-017.md,0d0304399d770bbed35e13d073f82030834a2d51
+U-2026-11-26-018,user_requirement,有效,governance / creation,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-018.md,cbf105136fd8c7f138a246fcbbd4769059e13d62
+U-2026-11-26-019,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-019.md,a33febac7a56208d9633a44725eaee900b149d9b
+U-2026-11-26-020,user_requirement,有效,governance / desktop,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-020.md,44aaaa4d689f658ec048132bfd0b9a4685d172c2
+U-2026-11-26-021,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-26-021.md,a672d9ece647de5b9b457c16138b3351312cd40d
+U-2026-11-27-001,user_requirement,有效,governance / desktop / creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-001.md,ced5313c546304fe230f457668e12b79c4fb592c
+U-2026-11-27-002,user_requirement,有效,governance / desktop / creation / episodes,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-27-002.md,1961f858945fc16f51a16698d8bec0a5387d17ba
+U-2026-11-27-003,user_requirement,有效,governance / desktop / creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-003.md,6010254e48d4c873845ebcc2ee4757751f55ff63
+U-2026-11-27-004,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-004.md,e6b011a5f5372f116a90802e7cff444eef0e3286
+U-2026-11-27-005,user_requirement,有效,governance / desktop / creation,知识与市场 / 写作与连续性 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-005.md,33ee209d1f73c2935403ba0d26d32364fb0dd212
+U-2026-11-27-006,user_requirement,有效,creation / desktop,知识与市场 / 写作与连续性 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-11-27-006.md,894a428181f64b4ae8e08d068e88f757f9caa0a7
+U-2026-11-27-007,user_requirement,有效,creation / desktop,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-007.md,eef5dd66da9c57aadb9f32ea095571096d6d6fa0
+U-2026-11-27-008,user_requirement,有效,creation / desktop,知识与市场 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-008.md,8ee306b3f3961c9a5cc41dbbbe64202274dc9c05
+U-2026-11-27-009,user_requirement,有效,creation / desktop,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-009.md,9084bb488ba199af066ef2514517436f9ae11554
+U-2026-11-27-010,user_requirement,有效,creation / desktop,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-010.md,89a4c0c3ead8df279f2fbf1aba0260088f4fee7b
+U-2026-11-27-011,user_requirement,有效,creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-011.md,9df31e951503add349393c51817c64222dd8be05
+U-2026-11-27-012,user_requirement,有效,creation / desktop,写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-012.md,47d6b19608f8f993e33232fcffd811a04472104b
+U-2026-11-27-013,user_requirement,有效,creation,其他,见原话摘录,docs/用户需求/U-2026-11-27-013.md,9a064e9b896b8c1b3f1d7555e95ce8c7bbb3158e
+U-2026-11-27-014,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-014.md,a198bf4ecaa9b8cea1fc86447ddc46cbedeb5041
+U-2026-11-27-015,user_requirement,有效,creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-015.md,a4458fbcffeb525fedb803f63af29a2270ed7143
+U-2026-11-27-016,user_requirement,有效,creation,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-016.md,633fcb5ac16278fb86e2f4cc1c9b48e4473f41c0
+U-2026-11-27-017,user_requirement,有效,creation,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-017.md,68ee456043e9166eb36982bb634e4b68ddda31c9
+U-2026-11-27-018,user_requirement,有效,creation,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-018.md,214abda2649e2e50fb9248fed93a410cc2f2b8dd
+U-2026-11-27-019,user_requirement,有效,creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-019.md,17fa6949c5acb39c40e128ce43b5a5ba5799f08d
+U-2026-11-27-020,user_requirement,有效,creation,交付与治理,见原话摘录,docs/用户需求/U-2026-11-27-020.md,3a63a6e51136cac1d769498eca79be824b7855aa
+U-2026-11-27-021,user_requirement,有效,governance / creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-27-021.md,0dba5cdc89cedc962c055073c93bfad2666b1098
+U-2026-11-28-001,user_requirement,有效,governance / creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-28-001.md,61419c06bce8114463a22b761ef143d57e417124
+U-2026-11-28-002,user_requirement,有效,governance / creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-28-002.md,4c722c243646a900099cb59a8d20b052f75248c8
+U-2026-11-28-003,user_requirement,有效,governance / creation,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-28-003.md,0b9b4414d0fb724878e53f006066e56b43a9dfee
+U-2026-11-28-004,user_requirement,有效,governance,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-28-004.md,21fdc22a78ff35af9b31333d35ec092da114ecdc
+U-2026-11-28-005,user_requirement,有效,governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-28-005.md,5f2d30a7f304dc12dce2ce01ef1217eec4eae427
+U-2026-11-28-006,user_requirement,有效,governance,知识与市场 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-28-006.md,86fd2b77eee9bdae7751ca9e2e0c237d30d68c59
+U-2026-11-29-001,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-29-001.md,1997a21b78911d303702e9769b5f49a797cbe781
+U-2026-11-29-002,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-29-002.md,d80686014550c9e8a07344190e41848ebfc57c61
+U-2026-11-29-003,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-11-29-003.md,16fb77d2d48b833c294d5e3da523e5e8e4b1dd9a
+U-2026-11-30-001,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-11-30-001.md,5753999fe85de64e30ea960cf79f3fd4bd95b867
+U-2026-12-01-001,user_requirement,有效,creation / inspiration / creation-pipeline / collaboration,灵感与立项 / 交付与治理,见原话摘录,docs/用户需求/U-2026-12-01-001.md,aaf7fb96c5b066eb6da34f4abb537123b2ddff00
+U-2026-12-01-002,user_requirement,有效,collaboration / governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-12-01-002.md,5306bc5d8ada8fa8790ad19763281cf20cb1fc5f
+U-2026-12-01-003,user_requirement,有效,governance / collaboration,写作与连续性 / 恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-01-003.md,93dc19e7ab75ce8f511c60919117e5bdf4ba88d5
+U-2026-12-02-001,user_requirement,有效,governance,恢复与改稿 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-02-001.md,744917f1fa032e55ce60d776b34ffabddc4c9837
+U-2026-12-04-001,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-04-001.md,a280c201a835950ddc640ab7525cfa18fce0695a
+U-2026-12-04-002,user_requirement,有效,knowledge / creation,知识与市场 / 交付与治理,见原话摘录,docs/用户需求/U-2026-12-04-002.md,031b3b34bd27cb66898fed342877e44df4ecfe0e
+U-2026-12-05-001,user_requirement,有效,governance,写作与连续性,旧记录，仅供追溯,docs/用户需求/U-2026-12-05-001.md,5df5fecb396ec724fe484db60f9b79bcbd970a06
+U-2026-12-05-002,user_requirement,有效,governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-12-05-002.md,4285323e9de4b238b04afb57b6e37ce6b42d8725
+U-2026-12-05-003,user_requirement,有效,governance,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-05-003.md,6de76510240b80c9f3bf63f87d2893eb5f7ae634
+U-2026-12-06-002,user_requirement,有效,creation / governance,其他,旧记录，仅供追溯,docs/用户需求/U-2026-12-06-002.md,8c0c461df40e56eee720e8d3aafcad076508293e
+U-2026-12-06-003,user_requirement,有效,creation / governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-06-003.md,50ee855e08b8dc228665498c10b2dbe32a9a3a26
+U-2026-12-06-004,user_requirement,有效,creation / model-routing,写作与连续性,旧记录，仅供追溯,docs/用户需求/U-2026-12-06-004.md,8112b68a35840a011b264257efe562b0462cd816
+U-2026-12-06-005,user_requirement,有效,governance / collaboration,其他,旧记录，仅供追溯,docs/用户需求/U-2026-12-06-005.md,122388a34a423fc0cf85a4180feaeb91cbd7bbd1
+U-2026-12-07-002,user_requirement,有效,governance / collaboration,写作与连续性 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-07-002.md,bf48b38555fa83c7a8622c1a2451f146134e0835
+U-2026-12-07-004,user_requirement,有效,governance / collaboration,灵感与立项 / 写作与连续性 / 工作台 / 交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-07-004.md,ed93f6cb8a3627e3a80322f51c1823b5d7a66b97
+U-2026-12-07-005,user_requirement,有效,governance / collaboration,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-07-005.md,0eaf9ee86d46c95dea3c9426a2480ca61af140d0
+U-2026-12-07-006,user_requirement,有效,governance / collaboration,其他,旧记录，仅供追溯,docs/用户需求/U-2026-12-07-006.md,0e68faf8673b90f8f9eb50847089e40dfe6b5438
+U-2026-12-08-001,user_requirement,有效,governance / collaboration,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-08-001.md,bb6ca3fb4e411045c281d22ca826909971a9a3ec
+U-2026-12-08-002,user_requirement,有效,governance / collaboration,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-08-002.md,d35121f8a7cf260a5f5e27d6dedfc5a5c06fd17a
+U-2026-12-09-001,user_requirement,有效,governance,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,见原话摘录,docs/用户需求/U-2026-12-09-001.md,11cca430c130b4dd8008fd9d7f0e362302d5fc90
+U-2026-12-09-002,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-09-002.md,1bc79822846f7ed2b5e2535b719061e1b5316f85
+U-2026-12-12-001,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-12-001.md,b6e39439151df63f24e749e845969f42c0be05cb
+U-2026-12-12-002,user_requirement,有效,governance,交付与治理,旧记录，仅供追溯,docs/用户需求/U-2026-12-12-002.md,5954e69d888e3aaab720c1d58845811d4063786f
+U-2026-12-13-001,user_requirement,有效,governance,恢复与改稿 / 交付与治理,见原话摘录,docs/用户需求/U-2026-12-13-001.md,34db424b9c241cef353e26432e6bf9a4d2ef3c10
+D-001,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-001.md,cc889782a6d2f9400deb1b86f706e1ba8ec678a0
+D-002,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-002.md,b6524531cb476a8d6288612209297b5bd426a112
+D-003,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-003.md,351384825dc93b68943cd17df39266a204ca3b6a
+D-004,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-004.md,d881278b60cc8e4c784a4316178e344523153bb7
+D-005,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-005.md,cf95b37ceb03fd5a5def537f65235d3fca56007c
+D-006,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-006.md,1cdfc3b7399318dbec74695b6dab6854017b88c7
+D-007,旧决定材料,有效,,灵感与立项 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-007.md,34a1c673e68605389412ff4e6f25a2eef74adb82
+D-008,旧决定材料,有效,,灵感与立项 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-008.md,ccab48ab2cd2f4c95ac260f5cc036d9f1922a201
+D-009,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-009.md,24a5e2a548b9e96a9611c231b701773f48352b63
+D-010,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-010.md,a85e9415b840a3ec803b94e40c41344093d96bc9
+D-011,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-011.md,0158bf649c1cd877d2041bff77bc140e839aadf9
+D-012,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-012.md,1842fbdb7b2aaaadeeebcd5e55ffebc1e3154bf9
+D-013,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-013.md,af9571b979b00103231f6b94f72bb11d2587be43
+D-014,旧决定材料,部分被替代,,知识与市场 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-014.md,530eb0022710dfa134f9ef68c4231d991db5a040
+D-015,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-015.md,0c149e1285440020af4556d397a8f38a29be1e2b
+D-016,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-016.md,e27d528979d146d0fd2190fe0bfe048c2722125c
+D-017,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-017.md,611056854c9899429ed441b9b9a4baba85b2ad99
+D-018,旧决定材料,部分被替代,,灵感与立项 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-018.md,91df87389d45b8baa70d05e63671de00a91f6266
+D-019,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-019.md,36ed53ca9aab373754a59a02850267bd5f779f72
+D-020,旧决定材料,部分被替代,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-020.md,638ff03dad43c2266bda553a70abab62b7c6af59
+D-021,旧决定材料,部分被替代,,知识与市场 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-021.md,32dc045495f4a37b1561adbae154362e2ec7a620
+D-022,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-022.md,1b8e7df74d289f2a1a95ec28635c356d7c7b0423
+D-023,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-023.md,4c83586f63c8e03a2980aa27a499186ee182f357
+D-024,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-024.md,1722c735667ce0c33811511431ef4f92dca962ef
+D-025,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-025.md,2668608a4699f1792c13e7311a5457a8f5ff8a7d
+D-026,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-026.md,88a4af7a52c4a7ebe6268dcef67a9526de0453da
+D-027,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-027.md,1cf4f43da153cc45eba8b05825c2f1a7dc1e1ada
+D-028,旧决定材料,部分被替代,,交付与治理,辅助对照，非本轮指令,docs/决策/D-028.md,e97608949a0781ffc76b0294d2066421817f1c42
+D-029,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-029.md,ec13ab931dc4f9b168313748b0191346ec4a6d36
+D-030,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-030.md,c3296427c182f4e410b77ad19c117c657d63604c
+D-031,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-031.md,d3217d38cc1884cfb3d2138cda3dbd5d3a58d27e
+D-032,旧决定材料,有效,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-032.md,a59c290af0c9e420bcf346c2bfe997ad74f4d653
+D-033,旧决定材料,有效,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-033.md,5dbc04cc7bd97b2c6dacfc9f7326e4249f5a15a8
+D-034,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-034.md,62804133ac11671a5b737f983888f7fa160573b1
+D-035,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-035.md,835a423d3388af3ecf894d1e50388a6b4bfd0cff
+D-036,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-036.md,987c294560bb9f82df705a04a20f09f97bc81209
+D-037,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-037.md,21193a5f169501ad7ec71fa4538988a0244f5a45
+D-038,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-038.md,078f5adbd571d7953d2e47a316e8a31e278a6dda
+D-039,旧决定材料,部分被替代,,写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-039.md,737cbc2d8f62ccb62d028b7352230c8995924154
+D-040,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-040.md,039777176ee46b3d8e0e9e76940dc31bcdea8782
+D-041,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-041.md,b8e052e8c927436dbc0bdc10416f44a06d5face6
+D-042,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-042.md,a910754ae45cb5e6f9f5d06e91a57ec5eacd46ee
+D-043,旧决定材料,有效,,灵感与立项 / 写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-043.md,872060eda74f55a4d75ffaea4127911f43535101
+D-044,旧决定材料,有效,,写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-044.md,ee7e42255bada9697a3498101b275c3527aa6a2b
+D-045,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-045.md,0ff526972dd1decae3885bd46c7ad7c06b873948
+D-046,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-046.md,cc234f586b020080333cf11bca55f852f3efcf31
+D-047,旧决定材料,有效,,写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-047.md,6d6295942aab62f61a94437ec1c9b6fd01a268ca
+D-048,旧决定材料,有效,,灵感与立项 / 写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-048.md,677a67f01cee8c308968f8df4486dd0ede900453
+D-049,旧决定材料,有效,,灵感与立项 / 恢复与改稿,辅助对照，非本轮指令,docs/决策/D-049.md,f65c182fdf700f81d68d8982ce3aefe0548a754f
+D-050,旧决定材料,有效,,其他,辅助对照，非本轮指令,docs/决策/D-050.md,86fe0fd393d054d7326d985619d6e7f493ed53ac
+D-051,旧决定材料,有效,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-051.md,60ca5ba3b1da5638da5c09fcf1f3c147214803f0
+D-052,旧决定材料,被替代,,灵感与立项 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-052.md,b1ef59112a7dab248e7d622796540f97c5240484
+D-053,旧决定材料,部分被替代,,灵感与立项 / 写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-053.md,e9167b097302b4845dcf4f40c768d3ab37ecc663
+D-054,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-054.md,22658a3b8b6b2a5062789dac8e618e7524f0e3e7
+D-055,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-055.md,e6f745c2436965c1a6a0f2ee357567e1ee2d5473
+D-056,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-056.md,233963a887840e3d0cbb641ef73ed54375df4c79
+D-057,旧决定材料,有效,,灵感与立项 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-057.md,f44316abe86a5486a40a4071a4f546262203d473
+D-058,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-058.md,0b2a30cd40adfd4807fe078d48fca6e7576eeec4
+D-059,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-059.md,564fb9b99fe7ca8afedb6930cda0d1b027af3aee
+D-060,旧决定材料,有效,,知识与市场 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-060.md,f7728e3cabe98df429f6754b23fe97c6c9aa644f
+D-061,旧决定材料,有效,,灵感与立项 / 知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-061.md,9303d1d27ea4505dffeeb1846f1a84bd19251313
+D-062,旧决定材料,有效,,灵感与立项 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-062.md,1caaa7b71142e78e2a78e6c6ea0be4bce6ea8398
+D-063,旧决定材料,有效,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-063.md,56961ac3c74f1b76cbf66866f65912419b94ce7f
+D-064,旧决定材料,有效,,灵感与立项 / 写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-064.md,0cb95878b27ca315440e7e605b5d22522a27a982
+D-065,旧决定材料,部分被替代,,写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-065.md,b8e7de77abb275ba0ec0f4102263c844e3383bbe
+D-066,旧决定材料,有效,,灵感与立项 / 写作与连续性 / 工作台 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-066.md,243ba13477d0e92876ffcbaf53324b2dadb43f8c
+D-067,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-067.md,529f0335f14b31406e66ad2d2ba23b6dac30210d
+D-068,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-068.md,b6ce1e783c4d152b8c5f2e9fa189d67cb2a4b47a
+D-069,旧决定材料,有效,,知识与市场 / 写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-069.md,3a5524ef351713cc558f336f50664384dd06799d
+D-070,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-070.md,49f28e080e48b42e7890b4860718fad8c9a0e022
+D-071,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-071.md,daf86cdfc58d1b42a4b092f3e842c54d49f6a89e
+D-072,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-072.md,2bf1494955591296b753fb30fbcd947b0806b7bb
+D-073,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-073.md,5b944457b60ec4c95bc517400eb12ee66fbb290c
+D-074,旧决定材料,有效,,灵感与立项 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-074.md,eb071fc1efde487ae56136fec766ada03e76c087
+D-075,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-075.md,6328b12578b4452b57e9a875ecec1a137dad0b18
+D-076,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-076.md,ea4feb0934ef8e95c6f6be531bf7aa83852fa9e8
+D-077,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-077.md,f9ba03cdcb66b2b8ca0cc60ace811b50bd19f989
+D-078,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-078.md,4cb3f0ce2f7dd9de87d01ca3f2c4231ffac45eb5
+D-079,旧决定材料,有效,,恢复与改稿,辅助对照，非本轮指令,docs/决策/D-079.md,2845ca6e533ab26ca6d8e46dc6992952494eb291
+D-080,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-080.md,23b0db16c501cfcc5d5199e84d39ffadbd7437ae
+D-081,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-081.md,c09012c9784a2721dfa2767499bc19c87af62c55
+D-082,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-082.md,5f02db875ae9341bca538ec4debefa5acc760313
+D-083,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-083.md,653b803169cd91728a2aee8df5d9d627f775595c
+D-084,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-084.md,7d36ab59ac75e9c0aec1e0893450832f392d92f1
+D-085,旧决定材料,有效,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-085.md,a0d4b61085ca7644dfd169d7173016bedf02072d
+D-086,旧决定材料,有效,,灵感与立项 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-086.md,d2c9693f1a8733f67ee99786669656647d5adb01
+D-087,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-087.md,d6bbbbce5dd4c61a493c1ff2903a74b92fdf6708
+D-088,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-088.md,2634a4d4c0557336f5f880fdc8d0544e525a4fea
+D-089,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-089.md,baf4d6308486cb2585a870307acbf80400c99ce5
+D-090,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-090.md,559a52ebb1945161c03fad74455e12acbe4ac2c9
+D-091,旧决定材料,部分被替代,,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-091.md,1e640daf0661a09366ab79cd65f338b1425cc76d
+D-092,旧决定材料,有效,,灵感与立项 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-092.md,4522410ca2ffeb19ebef37af1ad4fd32b94e1864
+D-093,旧决定材料,有效,,灵感与立项 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-093.md,8a174b7297f835cb859a9b926c55101e6ae3b9cd
+D-094,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-094.md,f4975cbf3797d9788bdb371523ff67804d86615b
+D-095,旧决定材料,有效,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-095.md,bed254a33a68dd5033f93ec432df7f1b894168e0
+D-096,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-096.md,699d68b41c1db29e22b30ab02a0b880464baa130
+D-097,旧决定材料,有效,,知识与市场 / 工作台 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-097-作品生命周期与套路收口-分季身份与逐张判定.md,9e022d3c7bddd20a94d3c58e457016f4d1350e01
+D-098,旧决定材料,有效,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-098-知识库迭代而非累加-取代关系与需求全量覆盖.md,6232b75137c2993b2cfad02986da837cd407a369
+D-099,旧决定材料,有效,,写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-099-AOCI降级为可选辅助.md,e3763ec1d58466cb2c0010b97592331af5781cb8
+D-100,旧决定材料,有效,,写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-100-2026-10-06用户原话归档.md,fd395106a561ef1edbf2af56294b2865d0570397
+D-101,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-101-原话归档完整度70%.md,94be3250ebd9223e720b9864b4a9fcc75935b4d7
+D-102,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-102-文案优化边界-只去噪不改写.md,e68b12ca3379f324e0dfcde006ca54457f8d74f9
+D-103,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-103-原话定期回顾-提炼新原则.md,54366f2ae8bf59933af8f36366fb1f78c75d424d
+D-104,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-104-新原话覆盖旧原话-显式supersedes.md,68fc7493ecdcf9a5e5bc8b436d519b150b80c31b
+D-105,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-105-任务卡-新驾驶舱-带原话字段.md,2a7c8a8b6272643f6e68d208dd5dbdd3c4b4bbe9
+D-106,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-106-任务卡完结即归档-按次不汇总.md,623b0f6904c3b724b223fd3e36d365513aae7351
+D-107,旧决定材料,有效,,写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-107-驾驶舱退役-任务卡承担总览.md,5f64923687d20fc1c0679713b9d36e1e746aa6ca
+D-108,旧决定材料,被替代,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-108-CLAUDE删减冗余-去索引去反向.md,0d9add29c4e1ed1772aaea0c550f955a4c0e891a
+D-109,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-109-README与地图瘦身-不砍不归档.md,7d0977b57452007cfa111615495d8c2584f137fa
+D-110,旧决定材料,被替代,,交付与治理,辅助对照，非本轮指令,docs/决策/D-110-AGENTS现状-一行指向已成立.md,dba654e286bbf9095d6f903349174407d7525971
+D-111,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-111-严禁打补丁-顺藤摸瓜找根因.md,a9f7112a3e36aee950520219ec5f03433990ef31
+D-112,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-112-根因评估3问-不送审.md,418c76be804a5c3412a2f8e45db432eee46b7770
+D-113,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-113-OpenCode不碰打包与拉取.md,e28e4bccf32f6c1563bb93445a9bfced47b18006
+D-114,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-114-只打NSIS不打MSI.md,5450fc4c785b58a32eb7c6c4feba91805a2690dd
+D-115,旧决定材料,有效,,写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-115-甲乙方关系-用户甲方不懂技术.md,0b1116b8b326ccc3b73c9557f5acc920b164cc71
+D-117,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-117-Agent乙方职责与提问纪律-行为总章.md,5c3036dd71fc0052083107b863187df20895190f
+D-118,旧决定材料,部分被替代,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-118-合流前先rebase-分支落后不回退他端提交.md,a5d15b7328fd5fb64fa80f5f94ab3ea23a4ba1c3
+D-119,旧决定材料,有效,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-119-不做展示用权重分-事实层现算判断层交给AI.md,639c0349c4c035630407ba88a7508b958f6ade72
+D-120,旧决定材料,有效,,知识与市场 / 工作台 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-120-知识字段与消费合同-先定唯一owner再补字段.md,5708e288ccd7a8e5aece430fcfb5a450a4fbe0e2
+D-121,旧决定材料,有效,,工作台 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-121-禁抄门槛方案B-条件必填.md,d910f82ffc8782942a4ee5e3efe02760a34088bb
+D-122,旧决定材料,有效,,知识与市场 / 写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-122-缺口3六条归属-术工程保留与K322候选.md,76b7697eb413b414a3549a6905a2300e4a8820c2
+D-123,旧决定材料,有效,,交付与治理,辅助对照，非本轮指令,docs/决策/D-123-缺口1四字段只约束教学候选.md,21483d9f34d25ac5db485064b8c08a171deedb62
+D-124,旧决定材料,被替代,,知识与市场 / 写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-124-手写CLAUDE规则作为对齐依据.md,a5c78068eeea61294454b1f81971f263dd6d604c
+D-125,旧决定材料,被替代,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-125-道法术例十二问保守方案.md,e3aaa6f7cf14edf4d5078e440862755a81629ec8
+D-126,旧决定材料,被替代,,写作与连续性 / 工作台 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-126-成员手册作为角色职责唯一来源.md,b8dcaad8a19d1cb7600eb15ae1d3d27312f3daac
+D-127,旧决定材料,有效,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-127-三市场保留北美优先.md,e712b846cc2b606986b0604677cf1d360ad69fa8
+D-128,旧决定材料,被替代,,写作与连续性 / 工作台 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-128-角色职责由用户每次开始时提供.md,b427a3e96de6f8672144b00574df2231db72af0f
+D-129,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-129-按token用量扣积分并审计计费复杂机制.md,4a3188bc4e9e58c7661772c207f0b68a31b31099
+D-130,旧决定材料,部分替代,,写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-130-起栈命令由非opencode的Agent执行.md,c4c16a1da3516b21ab68e65a39f709488bed5b87
+D-131,旧决定材料,有效,,写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-131-第一集竖切片优先与证据分层.md,b5957df188ac8ee7acf9c2b1046e42ad84ea056b
+D-132,旧决定材料,有效,,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-132-过程可见-速度硬指标-文档精简授权.md,8a5163d6508ae31a1aca541f6a1b768a8ca5ad12
+D-133,旧决定材料,有效,,灵感与立项 / 知识与市场 / 写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-133-道层进知识库运行时-解除冻结.md,f93c58da613b2f40500c6d531c900b3a2a4f5d9c
+D-134,旧决定材料,有效,,知识与市场 / 写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-134-writer-规则卡内容审批人与发布执行人.md,4e01e590004e3879c2d9a2760a8d3c85f4acdb7a
+D-135,旧决定材料,有效,,写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-135-第九轮后九条收口裁定.md,6b4456bc9021e0d76a009a249eebf01ab6f19faa
+D-136,旧决定材料,有效,,知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-136-每集长度600-800与人物卡要素强制.md,97383387ca42d5afe45b7663f06082b6d0a6d8aa
+D-137,旧决定材料,有效,,灵感与立项 / 写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-137.md,c4cefd4bb20678c22b9be0953453796b934514a8
+D-2026-10-27-002,旧决定材料,有效,,知识与市场 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-2026-10-27-002.md,2c887525c666fbeb7f313b25dce481197f65f5ef
+D-2026-10-28-001,旧决定材料,部分替代,,交付与治理,辅助对照，非本轮指令,docs/决策/D-2026-10-28-001.md,61726586fac10238e9a4da9500e0d2e70e507edb
+D-2026-10-28-002,旧决定材料,部分替代,,工作台 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-2026-10-28-002.md,7e207fb090300c7dc39e51e570bb4ed22bcbc432
+D-2026-11-17-writers-room-four-role-stage-pipeline,旧决定材料,有效,,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-2026-11-17-writers-room-four-role-stage-pipeline.md,48de40eb8351336e426b3eb9df6f69332741e4d7
+D-2026-11-18-creation-chat-stay-and-report,旧决定材料,有效,,写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-2026-11-18-creation-chat-stay-and-report.md,9c2772c3f4763caf98f811a7bedcbb4d23e8d9a1
+D-20261006-doc-closeout,旧决定材料,有效,,写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-20261006-doc-closeout.md,c8f6864ae70e182cf5ec142675a100a754e33abd
+D-20261024,旧决定材料,有效,,知识与市场,辅助对照，非本轮指令,docs/决策/D-20261024-市场资料以豆包情报为准.md,95ae29542ff4dd0fc36fa835c08b7a4cce4105c4
+D-20261027-ui-craft-plan,旧决定材料,有效,,写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-20261027-UI规范化方案.md,69fbfd16b393412c0f41d91b6a88fd4ece416d5e
+D-20261103-advisor-main,旧决定材料,有效,,灵感与立项 / 知识与市场 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-20261103-advisor-main.md,d453d51a03ea186b3df189e6d43501b78748c0ce
+D-20261113-shared-foundation,旧决定材料,有效,,知识与市场 / 写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-20261113-shared-foundation.md,400ce408202f02aae8f2f572f1789717ea8ce866
+D-20261116-writers-room-three-roles,旧决定材料,部分被替代,,灵感与立项 / 知识与市场 / 写作与连续性 / 恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-20261116-writers-room-three-roles.md,3fa30d6641faf9829665c950d4fd86fcf56da874
+D-20261125-delivery-definition,旧决定材料,有效,,恢复与改稿 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-20261125-交付定义-真相与规则迭代.md,229b9d82c6104ffed8ad68f003c8c58eca901364
+D-20261204-weknora-knowledge-base,旧决定材料,有效,,知识与市场 / 写作与连续性 / 恢复与改稿 / 工作台 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-20261204-weknora-knowledge-base.md,72e068437dd643a64a376ae8afe1f2548dbb2bc4
+D-agnes-creation-thinking,旧决定材料,有效,,知识与市场,辅助对照，非本轮指令,docs/决策/D-agnes-creation-thinking.md,152e46d8891deb927c2e7b23124df2d690324eac
+D-DOMESTIC-RESEARCH,旧决定材料,被替代,,知识与市场 / 写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-DOMESTIC-RESEARCH.md,c29d30675146582a080a88968ee10ea077c5caa7
+D-MEMORY-APPROVAL,旧决定材料,有效,,知识与市场 / 写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-MEMORY-APPROVAL.md,f9b3d655592ddd456b5441494632ac1d15d8785d
+D-PRODUCTION-SOLO,旧决定材料,有效,,写作与连续性 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-PRODUCTION-SOLO.md,d1bcd5fc733819f3f974cd1f70ff692ee4f83c88
+D-RESEARCH-SOURCES,旧决定材料,有效,,知识与市场 / 交付与治理,辅助对照，非本轮指令,docs/决策/D-RESEARCH-SOURCES.md,51c34b680538dbd15d8f5363d9d2f9d9e5da8229

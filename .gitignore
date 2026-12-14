@@ -1,0 +1,22 @@
+# 本机资料及凭据
+/private/
+/data/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.p12
+
+# 仓内工作副本、运行与编译产物
+/.worktrees/
+/tmp/
+node_modules/
+target/
+dist/
+coverage/
+*.log
+__pycache__/
+.DS_Store
+Thumbs.db

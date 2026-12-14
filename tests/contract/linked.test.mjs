@@ -8,10 +8,7 @@ import { readLinks, splitPages } from '../../apps/desktop/agent/goals/linked-pag
 const pause = () => new Promise(resolve => setTimeout(resolve, 5))
 
 function book(t,answer) {
-  const project=randomUUID()
-  const text=['父亲留了17号票。','她乘17路车。','她把17号票带回家。']
-  const pages=text.map((text,i)=>({text,status:'saved',revision:{number:2},
-    receipt:{operation:randomUUID(),target:i?{project,season:i,episode:1}:{project,document:'characters'}}}))
+  const projects=new Map()
   const commits=[],calls=[],journal=openJournal(':memory:')
   t.after(()=>journal.close())
   const credits={balance:()=>({activated:true,balance:20000}),taskUsage:()=>({paid:calls.length*75,pending:0}),write:async(req,send)=>{
@@ -24,7 +21,9 @@ function book(t,answer) {
     return {status:'written'}
   }}
   const shelf=async q=>{
-    assert.equal(q.project,project)
+    const entry=projects.get(q.project)
+    assert.ok(entry,'unknown project')
+    const {text,pages}=entry
     if(q.action==='manuscripts') return {ok:true,value:pages.map(p=>p.receipt).reverse()}
     if(q.action==='sources') return {ok:true,value:q.operations.map(op=>pages.find(p=>p.receipt.operation===op))}
     assert.equal(q.action,'revise')
@@ -40,9 +39,16 @@ function book(t,answer) {
     return {ok:true,value:q.edits}
   }
   const open=()=>linkDesk({shelf,journal,credits})
-  const request={project,operation:randomUUID(),action:'propose',basis:pages.at(-1).receipt.operation,
-    prompt:'票号从17改为71，车次不变。'}
-  return {request,open,pages,commits,calls,credits}
+  const addProject=(project=randomUUID())=>{
+    const text=['父亲留了17号票。','她乘17路车。','她把17号票带回家。']
+    const pages=text.map((text,i)=>({text,status:'saved',revision:{number:2},
+      receipt:{operation:randomUUID(),target:i?{project,season:i,episode:1}:{project,document:'characters'}}}))
+    projects.set(project,{text,pages})
+    return {project,pages,request:{project,operation:randomUUID(),action:'propose',basis:pages.at(-1).receipt.operation,
+      prompt:'票号从17改为71，车次不变。'}}
+  }
+  const first=addProject()
+  return {request:first.request,open,pages:first.pages,commits,calls,credits,journal,addProject}
 }
 
 test('同号分集和人物只改票号，预览不改稿，重开复用提案，整组采用与撤回不调模型',async t=>{
@@ -173,5 +179,109 @@ test('联动异步余额不足先停，网关异常如实报出，不冒充未�
       assert.match(view.message,/请核对积分/)
     }
     assert.equal(calls.length,0)
+  }
+})
+
+test('同项目同时提案只占一次，等余额时重入被拒，放行后只登记和调用一次',{timeout:2000},async t=>{
+  const {open,request,credits,calls,commits,journal}=book(t)
+  const sync=credits.balance
+  const reached=Promise.withResolvers()
+  const gate=Promise.withResolvers()
+  let balanceCalls=0
+  credits.balance=()=>{
+    balanceCalls++
+    reached.resolve()
+    return gate.promise.then(()=>sync())
+  }
+  const desk=open()
+  const first=desk(request)
+  await reached.promise
+  const second=desk({...request,operation:randomUUID()})
+  const settled=Promise.allSettled([first,second])
+  gate.resolve()
+  const [a,b]=await settled
+  const turns=journal.page({project:request.project,season:1},'linked')
+  assert.deepEqual(
+    {balanceCalls,calls:calls.length,turns:turns.length,writes:commits.length,second:b.status},
+    {balanceCalls:2,calls:1,turns:1,writes:0,second:'rejected'})
+  assert.match(b.reason?.message ?? '',/正在准备修改建议/)
+  assert.equal(a.status,'fulfilled')
+  assert.equal(a.value.state,'proposed')
+  assert.equal(a.value.changes.length,2)
+})
+
+test('等待余额时其他项目不受占用影响',async t=>{
+  const {open,request,addProject,credits,calls,commits,journal}=book(t)
+  const other=addProject()
+  const sync=credits.balance
+  const reached=Promise.withResolvers()
+  const gate=Promise.withResolvers()
+  let balanceCalls=0
+  credits.balance=()=>{
+    balanceCalls++
+    if (balanceCalls===1) {
+      reached.resolve()
+      return gate.promise.then(()=>sync())
+    }
+    return Promise.resolve(sync())
+  }
+  const desk=open()
+  const pending=desk(request)
+  await reached.promise
+  const parallel=await desk(other.request)
+  assert.equal(parallel.state,'proposed')
+  assert.equal(calls.length,1)
+  gate.resolve()
+  const view=await pending
+  assert.equal(view.state,'proposed')
+  assert.equal(calls.length,2)
+  assert.equal(commits.length,0)
+  assert.equal(journal.page({project:request.project,season:1},'linked').length,1)
+  assert.equal(journal.page({project:other.project,season:1},'linked').length,1)
+})
+
+test('早停、余额异常、未激活和正常结束都释放项目占用',{timeout:2000},async t=>{
+  for (const mode of ['stop','error','inactive','done']) {
+    const {open,request,credits,calls,commits,journal}=book(t)
+    const sync=credits.balance
+    let reads=0
+    const desk=open()
+    if (mode==='stop') {
+      const abort=new AbortController()
+      const gate=Promise.withResolvers()
+      credits.balance=()=>{
+        reads++
+        return reads===1?gate.promise.then(()=>sync()):Promise.resolve(sync())
+      }
+      const first=desk(request,abort.signal)
+      assert.equal(reads,1)
+      abort.abort()
+      assert.deepEqual(await first,{state:'stopped'})
+      const view=await desk({...request,operation:randomUUID()})
+      assert.equal(view.state,'proposed')
+      assert.equal(calls.length,1)
+      assert.equal(journal.page({project:request.project,season:1},'linked').length,1)
+    } else if (mode==='done') {
+      credits.balance=async()=>{reads++;await pause();return sync()}
+      assert.equal((await desk(request)).state,'proposed')
+      assert.equal((await desk({...request,operation:randomUUID()})).state,'proposed')
+      assert.equal(calls.length,2)
+      assert.equal(commits.length,0)
+      assert.equal(journal.page({project:request.project,season:1},'linked').length,2)
+    } else {
+      credits.balance=async()=>{
+        reads++
+        if (reads===1) {
+          if (mode==='error') throw new Error('gateway offline')
+          return {activated:false,balance:0}
+        }
+        return sync()
+      }
+      await assert.rejects(desk(request),mode==='error'?/gateway offline/:/请先连接编剧/)
+      const view=await desk({...request,operation:randomUUID()})
+      assert.equal(view.state,'proposed')
+      assert.equal(calls.length,1)
+      assert.equal(journal.page({project:request.project,season:1},'linked').length,1)
+    }
   }
 })

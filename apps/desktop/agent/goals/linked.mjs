@@ -50,11 +50,11 @@ export function linkDesk({shelf,journal,credits}) {
     check(typeof prompt==='string' && prompt.trim() && prompt.length<=8000)
     check(!running.has(project),'这部剧正在准备修改建议。')
     check(credits?.write,'请先连接编剧。')
-    const first=await balanceOf(credits,signal)
-    if (signal?.aborted) return {state:'stopped'}
-    check(first?.activated,'请先连接编剧。')
     running.add(project)
     try {
+      const first=await balanceOf(credits,signal)
+      if (signal?.aborted) return {state:'stopped'}
+      check(first?.activated,'请先连接编剧。')
       const {scope,groups}=await collect(project,query)
       check(scope.requests && basis===scope.basis,'稿件已变化，请重新查看范围。')
       if (signal?.aborted) return {state:'stopped'}

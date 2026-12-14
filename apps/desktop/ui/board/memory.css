@@ -1,0 +1,17 @@
+dialog:has(.recall) {width:min(600px,95vw)}
+.recall form {display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
+.recall form .button {margin:0}
+.recall [role=status] {font-size:13px;color:#555b61}
+.matches {max-height:42vh;overflow:auto}
+.matches article {padding:13px 16px;background:white;border:1px solid #e5e5e5;border-radius:17px;margin-bottom:10px}
+.matches .source {display:grid;width:100%;align-items:center;grid-template-columns:1fr auto;gap:9px;text-align:left}
+.matches .source span:first-child {font-weight:600;font-size:14px}
+.matches .source small {color:#596166}
+.matches .source span:last-child,.matches blockquote {grid-column:1/-1;line-height:1.6;overflow-wrap:anywhere}
+.matches .source:hover span:first-child {text-decoration:underline}
+.matches details {border-top:1px solid #e5e5e5;margin-top:12px;padding:9px 0 0;font-size:14px;line-height:1.7}
+.matches summary {cursor:pointer}
+.matches blockquote {padding-left:10px;margin:5px 0;border-left:3px solid #edc490;color:#525552}
+.arrange:not(:empty) {padding:14px 18px;background:linear-gradient(135deg,#f7e4c8,#f3efec);border-radius:18px;margin-top:10px}
+.arrange p {margin:0 0 8px;font-size:14px}
+.arrange .button {display:block;margin:10px 0 0}

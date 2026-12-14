@@ -5,6 +5,8 @@ import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
+import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
+import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 
 // No provider credentials on CI. Pause after the first delta to prove it appears before completion.
 export async function inspirationJourney(page, shelf, shot, deviceDir) {
@@ -27,10 +29,16 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     else if (calls.length === 4) output('窗玻璃一晃。她手里的票，是 17 号。')
     else if (calls.length === 5) output('窗玻璃一晃。她手里的票，是 18 号。')
     else if (calls.length === 6) output('会更紧张，但姐姐还不知道。')
+    else if (calls.length === 8) output(JSON.stringify([
+      {season:1,episode:1,recap:'妹妹保留着蓝漆票。',facts:[
+        {about:'票号',knowledge:'妹妹知道票号，未交代姐姐是否看见。',quote:'蓝漆的票是 71 号。'}]},
+      {season:1,episode:2,recap:'妹妹藏起车票。',facts:[]},
+    ]))
     else output('妹妹把 71 号票夹回本子。')
     return { status:'written', usage:{input:20,output:6}, reported:'fixture' }
   })
-  const agent = studioAgent({ shelf, journal, write:credits.write })
+  const index = openIndex(':memory:',shelf)
+  const agent = studioAgent({ shelf, journal, write:credits.write, memory:storyMemory(index,credits.write) })
   const host = await startPreview({ shelf, agent, credits })
   const click = name => page.getByRole('button',{name,exact:true}).click()
   try {
@@ -133,12 +141,29 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('积分与兑换')
     await page.getByText('1,999.99818',{exact:true}).waitFor()
     await shot(page,'wallet')
+    await click('关闭')
+    await page.locator('.cover').filter({hasText:'车票上的海'}).click()
+    await click('查前文')
+    await page.getByLabel('在全剧已保存的正文里搜索').fill('蓝漆')
+    await click('查找')
+    await page.locator('.matches .source').filter({hasText:'蓝漆'}).waitFor()
+    assert.equal(calls.length,7)
+    await click('整理这 2 集 · 消耗积分')
+    await page.locator('.matches summary').filter({hasText:'蓝漆'}).click()
+    await page.locator('.matches blockquote').filter({hasText:'蓝漆的票是 71 号'}).waitFor()
+    assert.equal(calls.length,8)
+    await shot(page,'memory')
+    await page.locator('.matches .source').filter({hasText:'蓝漆'}).click()
+    await page.getByRole('heading',{name:'第 1 季 · 第 1 集'}).waitFor()
+    assert.equal(await field.inputValue(),mine)
+    console.log('Journey verified: search local text, trace notes to exact source, reopen the revised episode')
     console.log('Journey verified: device identity, no unpaid send, redeem twice, seven real UI calls billed once')
     console.log('Journey verified: write, compare, discuss, edit, reload, continue from 71, keep first episode')
   } finally {
     resume()
     await host.close()
     journal.close()
+    index.close()
     ledger.close()
   }
 }

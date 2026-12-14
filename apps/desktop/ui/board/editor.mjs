@@ -5,6 +5,7 @@ import { pointer } from '../shell/catalog.mjs'
 import { compare, versions } from './versions.mjs'
 import { inspiration } from '../conversation/inspiration.mjs'
 import { writer } from '../conversation/writer.mjs'
+import { findScenes } from './memory.mjs'
 
 const normalize = text => text.replace(/\r\n?/g,'\n')
 const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document
@@ -206,6 +207,7 @@ export async function edit(book, start, home) {
         perform(() => versions(target,page.revision,commit))
       }
       if (action === 'season' || action === 'episode') jump(action)
+      if (action === 'memory') findScenes(id,season,go)
       if (action === 'menu') room.classList.toggle('expanded')
       if (action === 'next') {
         const last = book.entries.reduce((n,t)=>t.season === season ? Math.max(n,t.episode ?? 0) : n,0)

@@ -6,6 +6,8 @@ import { openArchive } from '../../apps/research/adapters/archive.mjs'
 import { evidence } from '../../apps/research/analysis/observations.mjs'
 import { selectMethods } from '../../apps/research/knowledge/select.mjs'
 import { connectCredits } from './credits.mjs'
+import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
+import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 
 // Development only. The browser receives neither key material nor the operator's paths.
 export async function openAssistant(shelf, root, researchDir) {
@@ -13,8 +15,11 @@ export async function openAssistant(shelf, root, researchDir) {
   const credits = connectCredits(process.env.STUDIO_CREDITS_DIR, provider)
   const archive = researchDir && openArchive(researchDir)
   const journal = openJournal(join(root, 'conversation.sqlite'))
-  const agent = studioAgent({ shelf, journal, write:credits.write, methods:selectMethods, research:archive && (market => evidence(archive,market)) })
-  return { agent, credits, close() { journal.close(); archive?.close(); credits.close?.() } }
+  const index = openIndex(join(root,'story-index.sqlite'),shelf)
+  const memory = storyMemory(index,credits.write)
+  const agent = studioAgent({ shelf, journal, write:credits.write, memory, methods:selectMethods,
+    research:archive && (market => evidence(archive,market)) })
+  return { agent, credits, close() { journal.close(); index.close(); archive?.close(); credits.close?.() } }
 }
 
 export async function serveAssistant(path, request, agent, res, reply) {
@@ -27,6 +32,7 @@ export async function serveAssistant(path, request, agent, res, reply) {
     }
     const stop = new AbortController()
     res.once('close', () => { if (!res.writableEnded) stop.abort() })
+    if (path === '/api/memory') return reply(res,200,await agent.remember(request,stop.signal))
     await agent.run(request,(event,sequence) => {
       if (!res.headersSent) res.writeHead(200, { 'Content-Type':'text/event-stream; charset=utf-8' })
       res.write(`id: ${sequence}\ndata: ${JSON.stringify(event)}\n\n`)

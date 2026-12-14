@@ -93,14 +93,16 @@ impl History {
             .filter(move |c| c.target == target && c.project_version.is_some())
     }
 
-    pub fn recent_entries(&self) -> Vec<Target> {
+    pub fn latest(&self) -> impl Iterator<Item = &Change> {
         let mut seen = HashSet::new();
         self.changes
             .iter()
             .rev()
-            .filter(|c| c.project_version.is_some() && seen.insert(c.target))
-            .map(|c| c.target)
-            .collect()
+            .filter(move |c| c.project_version.is_some() && seen.insert(c.target))
+    }
+
+    pub fn recent_entries(&self) -> Vec<Target> {
+        self.latest().map(|c| c.target).collect()
     }
 
     pub fn prepare(

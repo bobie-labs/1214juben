@@ -1,4 +1,6 @@
+mod batch;
 mod disk;
+pub use batch::Edit;
 
 use crate::work::history::{Change, History, Market, Project};
 use crate::work::{Conflict, Draft, Revision, Target};
@@ -75,6 +77,31 @@ struct Manifest {
 }
 
 impl Manifest {
+    fn source(&self, dir: &Path, target: Target, from: u64) -> Result<Page> {
+        let source = self
+            .history
+            .published(target)
+            .find(|c| c.base + 1 == from)
+            .ok_or_else(|| Error::new("unknown", "没有找到本集的这个历史版本"))?;
+        page(dir, source)
+    }
+
+    fn check_inputs(&self, dir: &Path, dependencies: &[Dependency]) -> Result<()> {
+        for dep in dependencies {
+            if dep.target.project() != self.history.project.id {
+                return Err(Conflict::DifferentEntry.into());
+            }
+            let current = match self.history.published(dep.target).next_back() {
+                Some(change) => page(dir, change)?.revision,
+                None => dep.target.at(0),
+            };
+            if current != dep.revision {
+                return Err(Error::new("stale_inputs", "创作依据已有更新，保留候选。"));
+            }
+        }
+        Ok(())
+    }
+
     fn load(dir: &Path, project: Uuid) -> Result<Self> {
         disk::folder(dir)?;
         let data: Manifest = serde_json::from_slice(&disk::read(&dir.join("project.json"))?)?;
@@ -275,12 +302,7 @@ impl Shelf {
         from: u64,
     ) -> Result<Page> {
         let book = self.manifest(target.project())?;
-        let source = book
-            .history
-            .published(target)
-            .find(|c| c.base + 1 == from)
-            .ok_or_else(|| Error::new("unknown", "没有找到本集的这个历史版本"))?;
-        let old = page(&self.dir(target.project()), source)?;
+        let old = book.source(&self.dir(target.project()), target, from)?;
         self.commit(
             target,
             operation,
@@ -319,18 +341,7 @@ impl Shelf {
         if book.history.by_operation(operation).is_none() {
             // Validate inputs under the same project lock as publication. A replay of
             // an already accepted operation must still return its original receipt.
-            for dep in dependencies {
-                if dep.target.project() != target.project() {
-                    return Err(Conflict::DifferentEntry.into());
-                }
-                let current = match book.history.published(dep.target).next_back() {
-                    Some(change) => page(&dir, change)?.revision,
-                    None => dep.target.at(0),
-                };
-                if current != dep.revision {
-                    return Err(Error::new("stale_inputs", "创作依据已有更新，保留候选。"));
-                }
-            }
+            book.check_inputs(&dir, dependencies)?;
             // An explicit restore can recover from a damaged current file.
             // Its source was verified above. The damaged file is left untouched.
             if from.is_none() {

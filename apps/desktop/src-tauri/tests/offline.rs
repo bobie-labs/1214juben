@@ -64,6 +64,53 @@ impl Shelf {
 }
 
 #[test]
+fn polish_switches_all_or_nothing_and_restores_without_rewriting_history() {
+    let shelf = Shelf::new();
+    let a = shelf.create();
+    let project = &a["project"];
+    let b = json!({"project":project,"season":1,"episode":2});
+    let one = shelf.run(shelf.edit(&a, "前文的 17 号。"));
+    let two = shelf.run(shelf.edit(&b, "后来也是 17 号。"));
+    let edit = |t: &Value, x: &Value, what: Value| {
+        json!({
+            "target":t, "operation":Uuid::new_v4(), "base":x["revision"], "replacement":what
+        })
+    };
+    let revise = |rows: Value| json!({"action":"revise","project":project,"edits":rows});
+    let change_a = edit(&a, &one, json!({"text":"前文的 71 号。"}));
+    let stale_b = edit(&b, &two, json!({"text":"后来也是 71 号。"}));
+    let manual = shelf.run(shelf.edit(&b, "作者保留的句子。后来是 17 号。"));
+    let conflict = revise(json!([change_a, stale_b]));
+    assert_eq!(shelf.call(conflict, false)["code"], "stale_inputs");
+    assert_eq!(shelf.read(&a), one);
+    assert_eq!(shelf.read(&b), manual);
+    shelf.call(revise(json!([change_a, change_a])), false);
+    let change_b = edit(
+        &b,
+        &manual,
+        json!({"text":"作者保留的句子。后来是 71 号。"}),
+    );
+    let apply = revise(json!([change_a, change_b]));
+    let out = shelf.run(apply.clone());
+    assert_eq!(out, shelf.run(apply.clone()));
+    let new_a = shelf.read(&a);
+    let new_b = shelf.read(&b);
+    assert_eq!(new_a["text"], "前文的 71 号。");
+    assert_eq!(new_b["text"], "作者保留的句子。后来是 71 号。");
+    let undo = revise(json!([
+        edit(&a, &new_a, json!({"restore":1})),
+        edit(&b, &new_b, json!({"restore":2}))
+    ]));
+    let back = shelf.run(undo.clone());
+    assert_eq!(back, shelf.run(undo));
+    assert_eq!(out, shelf.run(apply));
+    assert_eq!(shelf.read(&a)["text"], one["text"]);
+    assert_eq!(shelf.read(&b)["text"], manual["text"]);
+    assert_eq!(shelf.read(&a)["revision"]["number"], 3);
+    assert_eq!(shelf.read(&b)["revision"]["number"], 4);
+}
+
+#[test]
 fn memory_reads_only_current_published_episodes_in_the_same_project() {
     let shelf = Shelf::new();
     let a = shelf.create();

@@ -41,6 +41,12 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
       output(JSON.stringify([{source:'蓝漆的票是 71 号。',reason:'这张蓝漆票的号码刚才是 71。',
         before:'这张蓝漆票是 17 号。',after:'这张蓝漆票是 71 号。'}]))
     } else if (calls.length === 12) output(JSON.stringify({场记:[],edits:[]}))
+    else if (calls.length === 13) output(JSON.stringify({items:[{episode:3,work:'让声音留下悬念。'},{episode:4,work:'用画面表现风。'}]}))
+    else if (calls.length === 14) output(JSON.stringify({edits:[
+      {episode:3,before:'报站声突然停住。',after:'报站声卡在半个字上。'},
+      {episode:4,before:'车站那根杆上系着父亲的领带。',after:'父亲的领带缠在站杆上，迎风拧了两圈。'},
+    ]}))
+    else if (calls.length === 15) output(JSON.stringify({keep:true,reason:'动作承接不变。'}))
     else if (calls.length === 9) {
       output('报站声突然停住。')
       await holdScene.promise
@@ -220,6 +226,24 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(credits.balance().balance,200_000_000-12*26)
     assert.match(await field.inputValue(),/71 号/)
     console.log('Journey verified: explicit no change ends review without a stream error or new draft')
+    await click('连续写作')
+    await page.locator('[data-polish="deep"]').click()
+    await page.locator('[data-diff] ins').filter({hasText:'卡在半个字'}).waitFor()
+    assert.equal(calls.length,15)
+    await page.getByLabel('比较打磨前后').selectOption('4')
+    await page.locator('[data-diff] ins').filter({hasText:'迎风拧了两圈'}).waitFor()
+    await shot(page,'polish')
+    await page.getByText('恢复打磨前整组原稿',{exact:true}).click()
+    await click('确认恢复整组')
+    await page.getByText(/已恢复到本次打磨前/).waitFor()
+    await click('看第 4 集')
+    await page.getByText('已保存 · 第 5 版',{exact:true}).waitFor()
+    assert.match(await field.inputValue(),/车站那根杆上系着父亲的领带/)
+    await click('第 3 集')
+    await page.getByText('已保存 · 第 3 版',{exact:true}).waitFor()
+    assert.match(await field.inputValue(),/报站声突然停住/)
+    assert.equal(credits.balance().balance,200_000_000-15*26)
+    console.log('Journey verified: one finite pass, scene differences, one-click grouped restore, no extra charge')
     console.log('Journey verified: cited review one call, preview keeps original until author adopts revision 3')
     console.log('Journey verified: Goal survives reload, streams early, saves 3 and 4 once, and preserves 1')
   } finally {

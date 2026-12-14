@@ -1,4 +1,7 @@
 import { planStore, requirePlan } from './store.mjs'
+import { finishStep } from './polish.mjs'
+import { compareVersion } from './sets.mjs'
+import { requireLevel } from './editing.mjs'
 import { step } from './step.mjs'
 
 function alive(pid) {
@@ -15,6 +18,8 @@ export function openGoals({file,journal,agent,shelf,credits}) {
   let closed = false
   async function read(request) {
     const r = await shelf(request)
+    if (!r.ok && r.value?.code==='stale_inputs')
+      throw new RangeError('创作依据已有修改。已暂停，保留原稿。')
     if (!r.ok) throw new Error('作品无法读回')
     return r.value
   }
@@ -29,11 +34,14 @@ export function openGoals({file,journal,agent,shelf,credits}) {
       try {
         while (plan.state==='running' && !signal.aborted) {
           runner.text=''
-          await step({plan,store,journal,agent,read,credits,signal,stream})
+          const advance=plan.phase && plan.phase!=='write' ? finishStep : step
+          await advance({plan,store,journal,agent,read,credits,signal,stream})
         }
       } catch (error) {
         if (!signal.aborted) store.save(plan,{state:'paused',message:error instanceof RangeError ?
-          '稿件或对话有变化，已暂停，请检查本集。':'已暂停。请检查本机连接和最近用量，已收到的文字保留在本集。'})
+          plan.level && plan.phase!=='write' ? '创作依据已有变化。请结束本次委托，再按新稿打磨。' :
+            '稿件或对话有变化，已暂停，请检查本集。' :
+          '已暂停，请检查本机连接和最近用量。继续时会先核对保存结果。'})
       } finally {
         if (signal.aborted && !['done','ended'].includes(plan.state))
           store.save(plan,{state:'paused',message:'已经停下。重新开始前会先核对已保存的集数。'})
@@ -42,22 +50,35 @@ export function openGoals({file,journal,agent,shelf,credits}) {
     })()
   }
   function execute(input) {
-    const { project,season,start,end,prompt,id,action } = input ?? {}
+    const { project,season,start,end,prompt,id,action,level } = input ?? {}
     requirePlan(!closed && identifier(project) && number(season),'需要有效的作品和季。')
     let plan = store.current(input)
+    const onlyPolish = input.onlyPolish===true
+    if (action==='compare') {
+      requirePlan(plan?.state==='done' && id===plan.id && plan.modified?.includes(input.episode),'请重新查看本次改稿。')
+      return compareVersion(plan,store,read,input.episode)
+    }
     if (plan && ['running','stopping'].includes(plan.state) && live?.plan.id!==plan.id && !alive(plan.pid))
       store.save(plan,{state:'paused',message:'上次运行中断，续写前会核对稿件和用量。'})
     if (action==='start' && (!plan || plan.id!==id)) {
       requirePlan(!live,'还有一份计划正在执行。')
+      if (input.from!==undefined) requirePlan(onlyPolish && input.from===plan?.id && plan.state==='done' &&
+        plan.start===start && plan.end===end && input.fromVersion===plan.version,'请重新查看最新委托。')
       requirePlan(identifier(id) && number(start) && number(end) && start<=end &&
         typeof prompt==='string' && prompt.trim() && prompt.length<=8000,'请填清起止集数和写作要求。')
-      plan = store.create({project,season,start,end,prompt,requestId:id})
+      if (level!=null || onlyPolish) requireLevel(level)
+      plan = store.create({project,season,start,end,prompt,requestId:id,level,onlyPolish})
       launch(plan)
     } else if (action==='start') {
-      requirePlan(plan.start===start && plan.end===end && plan.prompt===prompt,'这份委托已登记，要求变更请先核对原计划。')
+      requirePlan(plan.start===start && plan.end===end && plan.prompt===prompt && plan.level===level && !!plan.onlyPolish===onlyPolish,'这份委托已登记，要求变更请先核对原计划。')
     } else if (action!=='status') {
       requirePlan(plan && plan.id===id,'请先查看最新委托。')
-      if (action==='stop') {
+      if (action==='restore') {
+        requirePlan(!live && plan.state==='done' && plan.modified?.length && plan.phase==='complete' &&
+          plan.version===input.version,'请先查看最新版本。')
+        store.save(plan,{state:'running',phase:'restoring',pid:process.pid,message:null})
+        launch(plan)
+      } else if (action==='stop') {
         if (plan.state==='running') {
           requirePlan(live?.plan.id===id,'请回到启动委托的窗口停止。')
           plan = live.plan
@@ -74,7 +95,7 @@ export function openGoals({file,journal,agent,shelf,credits}) {
       }
     }
     if (!plan) return {state:'idle'}
-    const { pid, pending, ...view } = plan
+    const { pid, pending, written, ...view } = plan
     return {...view, usage:credits?.taskUsage?.(plan.id), text:plan.id===live?.plan.id ? live.text:''}
   }
   return {

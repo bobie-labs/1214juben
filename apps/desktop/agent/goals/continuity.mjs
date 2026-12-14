@@ -97,7 +97,8 @@ export async function correct(env) {
       throw error
     }
   }
-  const block=unableToCall(plan,credits)
+  const block=await unableToCall(plan,credits,signal)
+  if (signal.aborted) return
   if (block) return store.save(plan,{state:'paused',pending:null,message:block})
   const group=await frame(env)
   if (signal.aborted) return

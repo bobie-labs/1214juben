@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { readDecision, direction, applyExcerpts } from '../../apps/desktop/agent/goals/editing.mjs'
 
+const pause = () => new Promise(resolve => setTimeout(resolve, 5))
+
 function book(t,count=50) {
   const project=randomUUID(),season=1
   const key={project,season}, list=[], iterations=[]
@@ -47,7 +49,7 @@ function book(t,count=50) {
   const app=openGoals({file:':memory:',shelf,credits})
   t.after(()=>app.close())
   const status=()=>app.execute({...key,action:'status'})
-  return {app,calls,iterations,plan,opts,status}
+  return {app,calls,iterations,plan,opts,status,credits}
 }
 
 test('P11 五十集分段列计划，三档各做一遍。审读追加意见不续费，整批可恢复',async t=>{
@@ -134,4 +136,17 @@ test('旧卡片的追加指令不能覆盖最新交卷或恢复结果',async t=>
   await app.wait()
   assert.throws(()=>app.execute(add))
   assert.equal(calls.length,3)
+})
+
+test('打磨复用异步账本，等回余额与任务用量',async t=>{
+  const {app,calls,plan,status,credits}=book(t,3)
+  const sync={balance:credits.balance,taskUsage:credits.taskUsage}
+  credits.balance=async()=>{await pause();return sync.balance()}
+  credits.taskUsage=async task=>{await pause();return sync.taskUsage(task)}
+  await app.execute(plan)
+  await app.wait()
+  const view=await status()
+  assert.equal(view.state,'done')
+  assert.equal(calls.length,3)
+  assert.deepEqual({...view.usage},{paid:225})
 })

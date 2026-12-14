@@ -36,7 +36,8 @@ export async function sketch(env) {
     messages=context.messages
     store.save(plan,{},{key:'arc-basis',data:context.dependencies})
   }
-  const block=unableToCall(plan,credits)
+  const block=await unableToCall(plan,credits,signal)
+  if (signal.aborted) return
   if (block) return store.save(plan,{state:'paused',pending:null,message:block})
   const arc=await doCall(plan,store,credits,messages)
   if (!arc?.trim()) return finish({arcNotice:'没收到完整构思，后续直接按你的要求写，不重复请求构思。'})

@@ -108,7 +108,10 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
     }
     if (!plan) return {state:'idle'}
     const { pid, pending, written, corrections, ...view } = plan
-    return {...view, corrections:corrections?.map(({episode})=>({episode})), usage:credits?.taskUsage?.(plan.id), text:plan.id===live?.plan.id ? live.text:''}
+    const text=plan.id===live?.plan.id ? live.text:''
+    const usage=credits?.taskUsage?.(plan.id)
+    const shape=tally=>({...view, corrections:corrections?.map(({episode})=>({episode})), usage:tally, text})
+    return usage && typeof usage.then==='function' ? usage.then(shape) : shape(usage)
   }
   return {
     execute,

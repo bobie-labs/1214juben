@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { fixture } from './goal-book.mjs'
 
+const pause = () => new Promise(resolve => setTimeout(resolve, 5))
+
 function existing(project,episode,text,number=1) {
   return {status:'saved',text,revision:{number},receipt:{operation:randomUUID(),target:{project,season:1,episode}}}
 }
@@ -96,4 +98,34 @@ test('只有思考消耗、未交完整构思时不把残稿喂给作者的分�
   assert.equal(status().usage.paid,120)
   assert.match(status().arcNotice,/没收到完整构思/)
   for (const req of calls.slice(1)) assert.doesNotMatch(JSON.stringify(req.messages),/缺结尾的构思/)
+})
+
+test('构思复用异步账本，等回余额与任务用量',async t=>{
+  const sketch='老人认出旧车铃。只有季末才让弟弟带回车票。'
+  const {goals,request,calls,pages,status,credits}=fixture(t,async(_req,n)=>n===1?sketch:undefined)
+  const sync={balance:credits.balance,taskUsage:credits.taskUsage}
+  credits.balance=async()=>{await pause();return sync.balance()}
+  credits.taskUsage=async task=>{await pause();return sync.taskUsage(task)}
+  pages.set(1,existing(request.project,1,'末班车要报废了。'))
+  const ask={...request,planAhead:true}
+  await goals.execute(ask)
+  await goals.wait()
+  const view=await status()
+  assert.equal(view.state,'done')
+  assert.equal(view.arc,sketch)
+  assert.equal(calls.length,3)
+  assert.equal(view.usage.paid,90)
+  assert.equal(pages.get(1).text,'末班车要报废了。')
+})
+
+test('构思遇到网关异常暂停在连接提示，不冒充未激活',async t=>{
+  const {goals,request,calls,status,credits}=fixture(t,async(_req,n)=>n===1?'从废车内找到钥匙。':undefined)
+  credits.balance=async()=>{await pause();throw new Error('gateway offline')}
+  await goals.execute({...request,planAhead:true})
+  await goals.wait()
+  const view=await status()
+  assert.equal(view.state,'paused')
+  assert.match(view.message,/连接|核对/)
+  assert.doesNotMatch(view.message,/兑换|用完/)
+  assert.equal(calls.length,0)
 })

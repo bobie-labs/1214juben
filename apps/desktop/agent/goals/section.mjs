@@ -26,11 +26,23 @@ export async function readGroup(plan,read,baselines,group,nearby) {
   return {inputs,material:{设定:material,本次范围:all.slice(0,group.length),前后参照:all.slice(group.length)}}
 }
 
-export function unableToCall(plan,credits) {
+export async function balanceOf(credits, signal) {
+  if (signal?.aborted) return
+  const value = credits?.balance?.()
+  if (!value || typeof value.then !== 'function') return value
+  if (!signal) return value
+  let stop
+  const aborted = new Promise(resolve => signal.addEventListener('abort', stop = () => resolve(), {once:true}))
+  try { return await Promise.race([value, aborted]) }
+  finally { signal.removeEventListener('abort', stop) }
+}
+
+export async function unableToCall(plan,credits,signal) {
   if (plan.pending?.returned) return
   if (plan.pending) return '上次中断的回复尚未保存，已保留此前进度。请先核对最近用量，继续会重新提交未完成的这一步。'
   if (!credits?.write) return '编剧不在线，原稿可直接阅读。'
-  const account=credits.balance()
+  const account=await balanceOf(credits,signal)
+  if (signal?.aborted) return
   if (account.pending) return '上次用量待核实，已保留进度。'
   if (!account.balance) return '请先兑换积分。已完成的清单会保留。'
 }

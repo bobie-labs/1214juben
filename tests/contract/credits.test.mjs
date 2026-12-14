@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { serveCredits } from '../../ops/preview/credits.mjs'
+import { startPreview } from '../../ops/preview/host.mjs'
 
 const A = 'a'.repeat(64)
 const B = 'b'.repeat(64)
@@ -55,7 +56,7 @@ test('P09 创作与评审分笔算，缓存不打折，只信提供方用量', a
   const first = {operation:'write-1', slot:'primary', task:'book', owner:B, usage:{ input:0,output:0 }}
   assert.equal((await gateway.write(first)).status,'inactive')
   assert.equal(count,0)
-  const record = serveCredits(gateway,{owner:B,voucher:db.issue()})
+  const record = await serveCredits(gateway,{owner:B,voucher:db.issue()})
   assert.equal(record.balance,200_000_000)
   assert.equal(db.status(B).activated,false)
   const {usage} = await gateway.write(first)
@@ -96,4 +97,72 @@ test('P09 中断待核，独立连接互斥，补回执一次清账，余额到�
   assert.equal((await provider.write({operation:'end'})).status,'exhausted')
   assert.equal(provider.redeem(db.issue()).balance,200_000_000)
   assert.equal(db.finish(A,'lost',receipt).balance,200_000_000)
+})
+
+const pause = () => new Promise(resolve => setTimeout(resolve, 5))
+
+test('S5 兑换与余额等回异步同形回执，未激活、重放和错码都不冒充成功', async t=>{
+  const db = openLedger(':memory:')
+  t.after(db.close)
+  const owner = 'c'.repeat(64)
+  const gateway = bindDevice(db,owner,async()=>({status:'written',usage:{input:1000,output:0}}))
+  const sync = { balance:gateway.balance, redeem:gateway.redeem, taskUsage:gateway.taskUsage }
+  gateway.balance = async()=>{ await pause(); return sync.balance() }
+  gateway.redeem = async code=>{ await pause(); return sync.redeem(code) }
+  gateway.taskUsage = async task=>{ await pause(); return sync.taskUsage(task) }
+  assert.deepEqual(await serveCredits({},{}),{enabled:false})
+  const fresh = await serveCredits(gateway,{})
+  assert.equal(fresh.enabled,true)
+  assert.equal(fresh.activated,false)
+  assert.equal(fresh.balance,0)
+  const code = db.issue()
+  const paid = await serveCredits(gateway,{voucher:code})
+  assert.equal(paid.enabled,true)
+  assert.equal(paid.activated,true)
+  assert.equal(paid.added,200_000_000)
+  assert.equal(paid.balance,200_000_000)
+  const replay = await serveCredits(gateway,{voucher:code})
+  assert.equal(replay.added,0)
+  assert.equal(replay.balance,200_000_000)
+  await assert.rejects(serveCredits(gateway,{voucher:'not-a-code'}),/兑换码/)
+  const single = await gateway.write({operation:'single-1',slot:'primary',task:'single'})
+  assert.equal(single.status,'written')
+  assert.deepEqual({...await gateway.taskUsage('single')},{tokens:1000,paid:1000,pending:0})
+  assert.equal((await serveCredits(gateway,{})).balance,199_999_000)
+})
+
+test('S5 预览兑换接口等回异步余额与兑换，网关异常如实报错', async t=>{
+  t.mock.method(console,'error',()=>{})
+  const service = {
+    async balance() {
+      await pause()
+      return {activated:true,balance:150_000_000,last:[]}
+    },
+    async redeem(code) {
+      await pause()
+      if (code==='down') throw new Error('gateway offline')
+      if (code!=='good') throw new RangeError('没有找到这个兑换码。')
+      return {activated:true,balance:350_000_000,added:200_000_000,last:[]}
+    },
+  }
+  const host = await startPreview({ shelf:async()=>({ok:true,value:{}}), credits:service })
+  t.after(host.close)
+  const post = body => fetch(host.origin+'/api/credits',{method:'POST',
+    headers:{Origin:host.origin,'Content-Type':'application/json','X-Studio-Request':'desktop'},
+    body:JSON.stringify(body)})
+  const current = await post({})
+  assert.equal(current.status,200)
+  assert.deepEqual(await current.json(),{enabled:true,activated:true,balance:150_000_000,last:[]})
+  const paid = await post({voucher:'good'})
+  assert.equal(paid.status,200)
+  const record = await paid.json()
+  assert.deepEqual([record.enabled,record.balance,record.added],[true,350_000_000,200_000_000])
+  const missing = await post({voucher:'missing'})
+  assert.equal(missing.status,409)
+  assert.equal((await missing.json()).message,'没有找到这个兑换码。')
+  const down = await post({voucher:'down'})
+  assert.equal(down.status,503)
+  const notice = await down.json()
+  assert.equal(notice.enabled,undefined)
+  assert.match(notice.message,/暂时无法响应/)
 })

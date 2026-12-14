@@ -3,6 +3,7 @@ import { readFile, realpath } from 'node:fs/promises'
 import { extname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { once } from 'node:events'
+import { serveAssistant } from './assistant.mjs'
 
 const ui = fileURLToPath(new URL('../../apps/desktop/ui/', import.meta.url))
 const types = { '.mjs':'text/javascript', '.css':'text/css', '.html':'text/html' }
@@ -38,7 +39,7 @@ async function receive(req) {
   return JSON.parse(Buffer.concat(parts))
 }
 
-export async function startPreview({ shelf }) {
+export async function startPreview({ shelf, agent }) {
   const root = await realpath(ui)
   let host
   async function route(req, res) {
@@ -52,13 +53,14 @@ export async function startPreview({ shelf }) {
     if (req.method !== 'POST' || req.headers.origin !== 'http://' + host ||
         req.headers['x-studio-request'] !== 'desktop' ||
         req.headers['content-type']?.split(';')[0] !== 'application/json') return reply(res, 403, {})
-    if (req.url !== '/api/shelf') return reply(res, 404, {})
+    if (!['/api/shelf','/api/room','/api/write','/api/accept'].includes(req.url)) return reply(res, 404, {})
     let request
     try {
       request = await receive(req)
     } catch (e) {
       return reply(res, e instanceof RangeError ? 413 : 400, { message:'无法读取提交内容，当前文字已留在页面。' })
     }
+    if (req.url !== '/api/shelf') return serveAssistant(req.url,request,agent,res,reply)
     const { ok, value } = await shelf(request)
     reply(res, ok ? 200 : 409, value)
   }

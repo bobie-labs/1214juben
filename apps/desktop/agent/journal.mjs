@@ -1,0 +1,39 @@
+import { DatabaseSync } from 'node:sqlite'
+
+export function openJournal(file) {
+  const db = new DatabaseSync(file)
+  db.exec(`PRAGMA busy_timeout=3000;
+    CREATE TABLE IF NOT EXISTS turns (
+      operation TEXT PRIMARY KEY, project TEXT NOT NULL, season INTEGER NOT NULL, request TEXT NOT NULL,
+      state TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', meta TEXT, created INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS by_season ON turns(project,season,created);`)
+  const get = db.prepare('SELECT * FROM turns WHERE operation=?')
+  const list = db.prepare('SELECT * FROM turns WHERE project=? AND season=? ORDER BY rowid')
+  const start = db.prepare(`INSERT INTO turns(operation,project,season,request,state,created)
+    VALUES(?,?,?,?,'running',?) ON CONFLICT(operation) DO NOTHING`)
+  const update = db.prepare(`UPDATE turns SET state=?,body=?,meta=? WHERE operation=? AND state='running'`)
+  function view({ operation, request, state, body, meta, created }) {
+    const { kind, prompt, base, target, dependencies } = JSON.parse(request)
+    return { operation, kind, prompt, base, target, dependencies, state, body, meta:JSON.parse(meta), created }
+  }
+  return {
+    find: operation => {
+      const row = get.get(operation)
+      return row && { input: JSON.parse(row.request).input, turn:view(row) }
+    },
+    recent: ({project,season}) => list.all(project,season).map(view),
+    begin(request) {
+      const input = JSON.stringify(request)
+      if (start.run(request.operation,request.project,request.season,input,Date.now()).changes) return null
+      const row = get.get(request.operation)
+      if (row.request !== input) throw new Error('操作编号与内容不符')
+      return view(row)
+    },
+    record(operation, state, body, meta = null) {
+      if (!update.run(state,body,JSON.stringify(meta),operation).changes)
+        throw new Error('此操作已结束')
+    },
+    close: () => db.close(),
+  }
+}

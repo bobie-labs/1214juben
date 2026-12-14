@@ -1,0 +1,51 @@
+async function request(path, data, signal) {
+  const response = await fetch('/api/' + path,{
+    method:'POST', headers:{ 'Content-Type':'application/json', 'X-Studio-Request':'desktop' },
+    body:JSON.stringify(data), signal,
+  })
+  if (!response.ok) throw new Error((await response.json()).message || '操作未完成。')
+  return response
+}
+
+export const room = async data => (await request('room',data)).json()
+export const accept = async data => (await request('accept',data)).json()
+
+export async function stream(input, onText, signal, send = request) {
+  const response = await send('write',input,signal)
+  let pending = ''
+  let state = 'waiting'
+  let expected = 1
+  let result
+  const check = valid => {
+    if (!valid) throw new Error('这段文字没有收全，正在核对本机记录。')
+  }
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    pending += chunk
+    const frames = pending.split(/\r?\n\r?\n/)
+    pending = frames.pop()
+    for (const frame of frames) {
+      const fields = frame.split(/\r?\n/)
+      const id = Number(fields.find(line => line.startsWith('id:'))?.slice(3))
+      check(Number.isSafeInteger(id) && id > 0)
+      if (id < expected) continue
+      check(id === expected++ && !result)
+      const event = JSON.parse(fields.find(line => line.startsWith('data:'))?.slice(5))
+      const matches = event.messageId === input.operation
+      const run = event.runId === input.operation && event.threadId === input.project+'/'+input.season
+      switch (event.type) {
+        case 'RUN_STARTED': check(run && state === 'waiting'); state = 'active'; break
+        case 'TEXT_MESSAGE_START': check(matches && event.role === 'assistant' && state === 'active'); state = 'writing'; break
+        case 'TEXT_MESSAGE_CONTENT':
+          check(matches && state === 'writing' && typeof event.delta === 'string' && event.delta)
+          onText(event.delta)
+          break
+        case 'TEXT_MESSAGE_END': check(matches && state === 'writing'); state = 'ended'; break
+        case 'RUN_ERROR': check(state !== 'waiting'); result = 'unfinished'; break
+        case 'RUN_FINISHED': check(run && state === 'ended'); result = 'written'; break
+        default: check(false)
+      }
+    }
+  }
+  check(result && !pending.trim())
+  return result
+}

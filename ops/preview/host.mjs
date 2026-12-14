@@ -1,0 +1,82 @@
+import { createServer } from 'node:http'
+import { readFile, realpath } from 'node:fs/promises'
+import { extname, join, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { once } from 'node:events'
+
+const ui = fileURLToPath(new URL('../../apps/desktop/ui/', import.meta.url))
+const types = { '.mjs':'text/javascript', '.css':'text/css', '.html':'text/html' }
+
+function reply(res, status, data, type = 'application/json') {
+  if (res.destroyed) return
+  res.writeHead(status, { 'Content-Type': type + '; charset=utf-8' })
+  res.end(type === 'application/json' ? JSON.stringify(data) : data)
+}
+
+async function asset(req, res, root) {
+  const path = req.url === '/' ? '/index.html' : req.url
+  const type = types[extname(path)]
+  if (type && /^\/(?:[a-z-]+\/)*[a-z-]+\.(html|mjs|css)$/.test(path)) {
+    try {
+      const file = await realpath(join(root, path))
+      if (file.startsWith(root + sep)) return reply(res, 200, await readFile(file), type)
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e
+    }
+  }
+  reply(res, 404, {})
+}
+
+async function receive(req) {
+  const parts = []
+  let size = 0
+  for await (const part of req) {
+    size += part.length
+    if (size > 4 * 1024 ** 2) throw new RangeError()
+    parts.push(part)
+  }
+  return JSON.parse(Buffer.concat(parts))
+}
+
+export async function startPreview({ shelf }) {
+  const root = await realpath(ui)
+  let host
+  async function route(req, res) {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'")
+    if (req.headers.host !== host) return reply(res, 403, {})
+    if (req.method === 'GET') return asset(req, res, root)
+    if (req.method !== 'POST' || req.headers.origin !== 'http://' + host ||
+        req.headers['x-studio-request'] !== 'desktop' ||
+        req.headers['content-type']?.split(';')[0] !== 'application/json') return reply(res, 403, {})
+    if (req.url !== '/api/shelf') return reply(res, 404, {})
+    let request
+    try {
+      request = await receive(req)
+    } catch (e) {
+      return reply(res, e instanceof RangeError ? 413 : 400, { message:'无法读取提交内容，当前文字已留在页面。' })
+    }
+    const { ok, value } = await shelf(request)
+    reply(res, ok ? 200 : 409, value)
+  }
+  const server = createServer((req, res) => {
+    route(req, res).catch(error => {
+      console.error('Preview request failed', error.code ?? error.name)
+      if (!res.headersSent) reply(res, 503, { message:'作品库暂时无法响应。请保留文字，重新连接后核对。' })
+      else res.destroy()
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  host = '127.0.0.1:' + server.address().port
+  return {
+    origin: 'http://' + host,
+    close: () => new Promise(resolve => {
+      server.close(resolve)
+      server.closeAllConnections()
+    }),
+  }
+}

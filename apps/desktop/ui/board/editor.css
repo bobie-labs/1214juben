@@ -1,0 +1,71 @@
+.idea-room {max-width:1450px;margin:auto;padding:24px var(--edge)}
+.idea-room>header {min-height:40px}
+.back,.history,.sheet .info,.choices,footer {display:flex;align-items:center;gap:8px}
+.back,.history {flex:none;font-size:13px;color:#393c42}
+.back:hover,.history:hover:not(:disabled) {color:black;text-decoration:underline}
+.history[hidden] {display:none}
+.history .icon {width:16px}
+.book-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.idea-body {max-width:760px;margin:clamp(38px,10vh,138px) auto 0}
+.idea-body>p {font-size:16px;line-height:1.8;margin:18px 0 24px;color:#3c4046}
+.idea-body h1 {margin-top:10px;line-height:1.38;overflow-wrap:anywhere}
+.idea-body .paper {padding:20px 24px 16px;background:#ffffffeb}
+.spark {width:52px;height:52px;border-radius:18px;display:grid;place-items:center;margin-bottom:20px}
+.spark svg {width:80px;margin-left:-14px;height:40px}
+#text {display:block;color:#17181a;border:0;background:transparent;outline:none;resize:none;padding:0;width:100%;
+  line-height:1.85;font-size:18px;letter-spacing:.02em;caret-color:#111318;overflow-wrap:anywhere;tab-size:2}
+#text::placeholder {color:#787b7e}
+.idea-body #text {height:clamp(108px,19vh,210px)}
+footer {margin-top:14px;color:#52575a;font-size:12px;justify-content:space-between;flex-wrap:wrap}
+#state {font-size:12px;color:var(--muted)}
+.idea-body footer #state {margin-right:auto}
+.idea-body footer .button {margin-left:8px}
+.choices {justify-content:end;gap:16px;margin-top:22px;flex-wrap:wrap}
+.version-text {max-height:32vh;overflow:auto;font-size:15px;font-family:inherit;line-height:1.75;white-space:pre-wrap;
+  overflow-wrap:anywhere;border-radius:15px;background:#f0f1f1;color:#303337;padding:16px}
+dialog h3 {margin-top:16px}
+.book-room {
+  padding:18px 22px 18px 14px;display:grid;height:100dvh;gap:20px;
+  grid-template-columns:clamp(192px,17vw,270px) minmax(0,1fr);max-width:1520px;margin:auto;
+}
+#directory {display:flex;flex-direction:column;overflow:auto;padding-bottom:12px;scrollbar-width:thin}
+#directory .brand {align-self:start;margin:6px 10px 14px}
+#directory h2 {margin:17px 12px 5px;overflow-wrap:anywhere}
+#directory .eyebrow {margin:3px 12px 14px}
+#directory button {padding:9px 13px;min-height:38px;display:flex;align-items:center;gap:10px;border-radius:32px;text-align:left;width:100%;flex:none}
+#directory button:hover {background:#fff9}
+#directory button[aria-pressed=true] {background:var(--ink);color:white}
+#directory .season {justify-content:space-between;background:#ffffff8c;font-weight:bold;margin:14px 0 7px}
+#directory .season span,#directory header button {font-size:12px;font-weight:400;color:#45474b;width:auto}
+#directory header {padding-left:12px;margin-top:12px}
+.episodes {overflow:auto;min-height:79px;scrollbar-width:thin}
+.sheet {background:#fff;min-width:0;min-height:0;display:flex;flex-direction:column;padding:0}
+.sheet>header {padding:18px 24px;border-bottom:1px solid var(--line)}
+.sheet .info {margin-left:auto;gap:18px}
+.sheet #problem {padding:12px 24px;background:#fde6df}
+.menu-open {display:none}
+.writing {flex:1;min-height:0;display:flex;flex-direction:column;width:min(100%,880px);margin:auto;padding:clamp(30px,5dvh,64px) clamp(24px,5vw,68px) 24px}
+.writing h1 {font-size:30px;margin:8px 0 24px}
+.writing #text {flex:1;min-height:0}
+.writing footer {border-top:1px solid var(--line);padding-top:14px}
+@media (max-width:950px) {
+  .book-room {display:block;padding:10px}
+  #directory {display:none;position:fixed;inset:0 auto 0 0;width:min(280px,74vw);padding:20px;background:#e4e6e7;box-shadow:0 10px 70px #1f232866;z-index:2}
+  .expanded #directory {display:flex}
+  .expanded .menu-open {position:fixed;right:18px;top:17px;z-index:3}
+  .menu-open {display:flex}
+  .sheet {height:100%}
+  .sheet>header {padding:12px 16px}
+}
+@media (max-width:610px) {
+  .idea-body h1 {font-size:28px}
+  .sheet>header {gap:8px;flex-wrap:wrap}
+  .sheet .info {gap:8px}
+  .sheet .book-name {order:4;width:100%;font-size:12px}
+  .sheet .button {padding:0 12px}
+  .writing {padding:20px}
+  .writing h1 {font-size:23px;margin-bottom:18px}
+  #text {font-size:17px}
+  .idea-body .paper {padding:14px}
+  .idea-room footer {gap:12px}
+}

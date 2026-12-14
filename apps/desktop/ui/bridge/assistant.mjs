@@ -8,6 +8,7 @@ async function request(path, data, signal) {
 }
 
 export const research = async refresh => (await request('research',{refresh})).json()
+export const comparison = async data => (await request('comparison',data)).json()
 export const room = async data => (await request('room',data)).json()
 export const goal = async data => (await request('goal',data)).json()
 export const linked = async (data,signal) => (await request('linked',data,signal)).json()
@@ -18,6 +19,7 @@ export const accept = async data => (await request('accept',data)).json()
 export async function stream(input, onText, signal, send = request) {
   const response = await send('write',input,signal)
   let pending = ''
+  let alternative=0
   let state = 'waiting'
   let expected = 1
   let result
@@ -35,18 +37,23 @@ export async function stream(input, onText, signal, send = request) {
       if (id < expected) continue
       check(id === expected++ && !result)
       const event = JSON.parse(fields.find(line => line.startsWith('data:'))?.slice(5))
-      const matches = event.messageId === input.operation
+      if (input.kind==='compare' && state==='ended' && alternative===0 && event.type==='TEXT_MESSAGE_START') {
+        alternative=1
+        state='active'
+      }
+      const matches = event.messageId === (alternative?input.operation+'/2':input.operation)
       const run = event.runId === input.operation && event.threadId === input.project+'/'+input.season
       switch (event.type) {
         case 'RUN_STARTED': check(run && state === 'waiting'); state = 'active'; break
         case 'TEXT_MESSAGE_START': check(matches && event.role === 'assistant' && state === 'active'); state = 'writing'; break
         case 'TEXT_MESSAGE_CONTENT':
           check(matches && state === 'writing' && typeof event.delta === 'string' && event.delta)
-          onText(event.delta)
+          onText(event.delta,alternative)
           break
         case 'TEXT_MESSAGE_END': check(matches && state === 'writing'); state = 'ended'; break
         case 'RUN_ERROR': check(state !== 'waiting'); result = 'unfinished'; break
         case 'RUN_FINISHED':
+          check(input.kind!=='compare' || alternative===1)
           check(run && (state === 'ended' ||
             (state === 'active' && input.kind === 'review' && event.result?.changed === false)))
           result = 'written'

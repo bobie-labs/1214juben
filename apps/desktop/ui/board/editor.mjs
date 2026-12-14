@@ -199,10 +199,10 @@ export async function edit(book, start, home) {
       writer({ root:room, book, season, target, page, keptInput, dirty:()=>dirty() || busy || !!pending,
         open:part=>go(at(part)),
         onDraft(value) { if (room.isConnected) chatDraft = value },
-        update(saved) {
+        update(saved,keep) {
           page = saved
           book.entries = [target, ...book.entries.filter(t => !same(t,target))]
-          render()
+          render(keep)
         }
       }).then(() => { if (room.isConnected) refresh() }).catch(() => {
         if (room.isConnected) notice('暂时没能连接编剧。已保存的正文仍可阅读和修改。')

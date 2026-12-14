@@ -42,6 +42,11 @@ export function openJournal(file) {
       if (!update.run(state,body,JSON.stringify(meta),operation).changes)
         throw new Error('此操作已结束')
     },
+    decide(operation,choice) {
+      const change=db.prepare(`UPDATE turns SET state='decided', meta=json_set(meta,'$.decision',json(?))
+        WHERE operation=? AND state='written' AND json_extract(request,'$.kind')='compare'`)
+      return change.run(JSON.stringify(choice),operation).changes===1
+    },
     close: () => db.close(),
   }
 }

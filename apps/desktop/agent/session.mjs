@@ -1,6 +1,7 @@
 import { prepareConversation } from './conversation.mjs'
 import { inspectScene } from './review.mjs'
 import { prepareWriting } from './writing.mjs'
+import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
 
 function requireThat(valid) {
@@ -35,8 +36,16 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     return result.value
   }
 
+  const trials=comparisons({journal,read,shelf,write,methods,memory})
+  function comparison(input) {
+    const key=scope(input)
+    requireThat(input.action==='status' || !active.has(running(key)))
+    return trials.control(key,input)
+  }
+
   function room(input) {
     const key = scope(input)
+    requireThat(input.part==null || Number.isInteger(input.part) || ['world','characters','outline','summary','brief'].includes(input.part))
     const turns = journal.page(key,input.part)
     const techniques=Number.isInteger(input.part) && input.market && methods ?
       methods({market:input.market,task:'episode',experiment:true})
@@ -48,9 +57,18 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
   async function run(input, send, signal, task) {
     const key = scope(input)
     const { kind } = input
-    requireThat(['talk','ideas','brief','summary',...writing].includes(kind))
+    requireThat(['talk','ideas','brief','summary','compare',...writing].includes(kind))
     const request = { ...key, operation:operation(input.operation), kind, prompt:authorText(input.prompt),
       after:input.after == null ? null : operation(input.after) }
+    if (kind==='compare') {
+      const channel=running(key)
+      requireThat(input.part>0 && Number.isSafeInteger(input.revision) && !active.has(channel))
+      active.add(channel)
+      try {
+        const {part,revision,method}=input
+        return await trials.draft(key,{...request,part,revision,method:{id:method?.id,version:method?.version}},send,signal)
+      } finally { active.delete(channel) }
+    }
     const isWriting = writing.includes(kind)
     if (kind === 'brief' && input.responded === true) request.responded = true
     if (input.method!==undefined) {
@@ -161,5 +179,5 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     }
     return memory.lookup(options,signal)
   }
-  return { room, run, accept, remember }
+  return { room, run, accept, remember, comparison }
 }

@@ -4,6 +4,25 @@ import { once } from 'node:events'
 import { setImmediate } from 'node:timers/promises'
 import { startPreview } from '../../ops/preview/host.mjs'
 
+test('跨季备份可超过单次稿纸限制，普通保存仍使用较小的上限',async()=>{
+  const received=[]
+  const host=await startPreview({shelf:async({action})=>{
+    received.push(action)
+    return {ok:true,value:{}}
+  }})
+  const body='雨'.repeat(1_401_000)
+  const post=action=>fetch(host.origin+'/api/shelf',{
+    method:'POST',headers:{Origin:host.origin,'Content-Type':'application/json','X-Studio-Request':'desktop'},
+    body:JSON.stringify({action,backup:body}),
+  })
+  try {
+    assert.equal((await post('save')).status,413)
+    assert.equal((await post('inspect_backup')).status,200)
+    assert.equal((await post('import_copy')).status,200)
+    assert.deepEqual(received,['inspect_backup','import_copy'])
+  } finally { await host.close() }
+})
+
 test('关窗时仍要等正在写的回执记完，其他网站无法在后台触发写稿',{timeout:4000},async()=>{
   const steps=[]
   const agent={

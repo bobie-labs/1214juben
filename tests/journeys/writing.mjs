@@ -7,6 +7,7 @@ import { startPreview } from '../../ops/preview/host.mjs'
 import { inspirationJourney } from './inspiration.mjs'
 import { openJourney } from './window.mjs'
 import { exportJourney } from './export.mjs'
+import { backupJourney } from './backup.mjs'
 
 const dir = resolve(process.argv[2])
 const { chromium } = createRequire(join(dir,'package.json'))('playwright-core')
@@ -148,6 +149,7 @@ async function journey(page, shelf, origin) {
   await page.reload()
   await page.locator('.cover').nth(5).waitFor()
   await shot(page,'long-title')
+  await backupJourney(page,button,shot,call,book.project,revision)
   console.log('Journey verified: six covers, region, no result, narrow view, season and long title')
 }
 

@@ -31,13 +31,17 @@ async function asset(req, res, root) {
 
 async function receive(req) {
   const parts = []
+  // A full archive plus the new title travels only between this device and its shelf.
+  const limit = (req.url==='/api/shelf' ? 65 : 4) * 1024 ** 2
   let size = 0
   for await (const part of req) {
     size += part.length
-    if (size > 4 * 1024 ** 2) throw new RangeError()
+    if (size > limit) throw new RangeError()
     parts.push(part)
   }
-  return JSON.parse(Buffer.concat(parts))
+  const value = JSON.parse(Buffer.concat(parts))
+  if (size > 4 * 1024 ** 2 && !['inspect_backup','import_copy'].includes(value?.action)) throw new RangeError()
+  return value
 }
 
 export async function startPreview({ shelf, agent, credits }) {

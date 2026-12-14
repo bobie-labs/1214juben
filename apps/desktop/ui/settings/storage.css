@@ -1,0 +1,16 @@
+.store-tools {display:grid;gap:14px}
+.store-tools h3 {font-size:17px;letter-spacing:-.4px}
+.store-tools p,.store-tools small,.store-choice {margin:5px 0 0;font-size:13px;line-height:1.65}
+.store-tools small {color:var(--muted);display:block;margin:0}
+.store-tools [role=status]:empty {display:none}
+.store-card {padding:18px 20px;border-radius:20px;background:linear-gradient(125deg,#aedcd2,#f6e8bf)}
+.store-card span {display:flex;gap:6px;align-items:center;font-size:12px}
+.store-card h3 {font-size:22px;font-weight:600;margin:12px 0 3px}
+.store-choice {margin:0;min-width:0}
+.store-choice select {overflow:hidden;text-overflow:ellipsis}
+.store-choice .button {margin-top:12px;width:100%}
+.store-restore {padding-top:15px;border-top:1px solid #dedfe0}
+.store-restore .load-book {display:flex;align-items:center;gap:5px;font-size:13px;border:1px solid #d1d1d6;border-radius:24px;padding:9px 16px;margin-top:10px}
+.store-restore .load-book:hover {background:#eee}
+.store-preview form {margin-top:14px;padding:14px;border-radius:18px;background:#edf0f4}
+.store-preview label {margin-top:10px}

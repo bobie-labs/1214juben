@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { sampleDesk, exploreMarket } from './market.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { selectMethods } from '../../apps/research/knowledge/select.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
@@ -51,6 +52,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     else if (calls.length === 17) output('门童撑着红伞出门。')
     else if (calls.length === 18) output(JSON.stringify({edits:[{change:'5-2',proof:'6-1',
       reason:'门童手里需要有伞。',after:'门童把红伞夹在腋下。'}]}))
+    else if (calls.length === 20) output('门童把红伞往身后一藏，说没有见过客人。')
     else if (calls.length === 19) output(JSON.stringify({conflict:true,keep:true,reason:'红伞一直有交代。'}))
     else if (calls.length === 15) output(JSON.stringify({keep:true,reason:'动作承接不变。'}))
     else if (calls.length === 9) {
@@ -63,7 +65,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   })
   const index = openIndex(':memory:',shelf)
   const memory=storyMemory(index,credits.write)
-  const agent = studioAgent({ shelf, journal, write:credits.write, memory })
+  const agent = studioAgent({ shelf, journal, write:credits.write, memory, methods:selectMethods })
   agent.goals = openGoals({file:':memory:',journal,agent,shelf,credits,memory})
   agent.desk=sampleDesk
   const host = await startPreview({ shelf, agent, credits })
@@ -278,6 +280,25 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.match(await field.inputValue(),/把红伞夹在腋下/)
     assert.equal(calls.length,19)
     assert.equal(credits.balance().balance,200_000_000-19*26)
+    await prompt.fill('别说破谁借了伞。')
+    await click('换个写法')
+    const cards=page.locator('.craft article')
+    await cards.first().waitFor()
+    assert.equal(await cards.count(),3)
+    await shot(page,'techniques')
+    await click('关闭')
+    assert.equal(calls.length,19)
+    assert.equal(await prompt.inputValue(),'别说破谁借了伞。')
+    await click('换个写法')
+    await cards.filter({hasText:'手上护着另一件'}).getByRole('button',{name:'试写一版'}).click()
+    await page.locator('.preview ins').first().waitFor()
+    assert.ok(calls[19].some(m=>m.content.includes('不合常理的在意')))
+    assert.equal(credits.balance().balance,200_000_000-20*26)
+    await click('回到原稿')
+    assert.match(await field.inputValue(),/把红伞夹在腋下/)
+    await page.locator('.method-used summary').click()
+    await page.locator('.method-used p').filter({hasText:'不合常理的在意'}).waitFor()
+    console.log('Journey verified: read method cards for free, try one version, keep the original and inspect the source')
     console.log('Journey verified: one cited correction after a second read, first draft recoverable, billed once')
     console.log('Journey verified: one finite pass, scene differences, one-click grouped restore, no extra charge')
     console.log('Journey verified: cited review one call, preview keeps original until author adopts revision 3')

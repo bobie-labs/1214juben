@@ -1,6 +1,7 @@
 import { room, stream, accept } from '../bridge/assistant.mjs'
 import { icon, motif } from '../shell/graphics.mjs'
 import { esc, labels, notice } from '../shell/common.mjs'
+import { tryTechnique, howWritten } from './techniques.mjs'
 import { highlight } from '../board/difference.mjs'
 import { creditNotice, notSent } from '../settings/credits.mjs'
 
@@ -12,7 +13,7 @@ function summaryLinks(book, season) {
     <button class="next-sheet" data-jump="${last+1}">${icon('film')} 第 ${last+1} 集稿纸 ${icon('arrow')}</button>`
 }
 
-function composer(label, saved, episode) {
+function composer(label, saved, episode, methods) {
   return `<div class="dialogue"></div>
     <div class="desk-input">
       <div class="writing-actions">
@@ -24,6 +25,7 @@ function composer(label, saved, episode) {
         <button class="button pause" type="button" hidden>停一下</button>
       </form>
       <div class="options"><button data-ask>只聊想法</button><button data-peek>先看一版</button>
+        ${methods?.length?'<button data-technique>换个写法</button>':''}
         ${episode?'<button data-move="goal">连写多集</button>':''}</div>
       ${saved && episode ? `<div class="check-scene"><select aria-label="审稿线路">
         <option value="primary">主力复核</option><option value="backup">备用复核</option></select>
@@ -55,14 +57,14 @@ function turnView(t, saved) {
   const body = t.kind === 'discuss' ? `<p>${esc(t.body)}</p>` :
     t.body ? `<details><summary>回看这次的文字</summary><p>${esc(t.body)}</p></details>` : ''
   return `<section class="exchange">
-    <div class="instruction">${esc(t.prompt)}</div>${evidence(t)}${body}
+    <div class="instruction">${esc(t.prompt)}</div>${evidence(t)}${body}${howWritten(t)}
     <small>${t.kind==='review' && t.meta?.route ? (t.meta.route==='backup'?'备用复核 · ':'主力复核 · '):''}${creditNotice(t) ?? tail+timing+charge}</small></section>`
 }
 
 export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update }) {
   const part = target.episode ?? target.document
   const key = { project:target.project,season,part }
-  const session = await room(key)
+  const session = await room({...key,market:book.project.market})
   if (root.isConnected && session.offline) notice(session.offline)
   if (!root.isConnected || (!session.enabled && !session.turns.length)) return
   const links = part === 'summary' || part === 'brief'
@@ -73,7 +75,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   panel.innerHTML = `<header><div class="spark tint-4">${motif(4)}</div>
       <div><h2>创作搭档</h2><small>${links?'接着创作':label}</small></div>
       <button class="close-panel circle" aria-label="收起编剧">${icon('close')}</button></header>
-    ${links?summaryLinks(book,season):composer(label,page.status==='saved',target.episode)}`
+    ${links?summaryLinks(book,season):composer(label,page.status==='saved',target.episode,session.techniques)}`
   root.append(panel)
   const summon = document.createElement('button')
   summon.className = 'mini summon'
@@ -157,13 +159,14 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     } catch (e) { fail(e) }
     finally { accepting = false; locks() }
   }
-  async function ask(kind) {
+  async function ask(kind,method) {
     if (running || accepting) return
     if (dirty()) return fail(new Error('请先保存手上的修改，让编剧按新版继续。'))
     const prompt = input.value.trim() || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
       page.text ? '保住明确设定，给这页做一次有针对性的润色。' : '依据已定内容，写出'+label+'。')
     const operation = crypto.randomUUID()
     const request = { ...key,operation,prompt,kind,revision:page.revision.number,after:last?.operation }
+    if (method) request.method=method
     if (kind==='review') request.reviewRoute = $('.check-scene select').value
     running = new AbortController()
     error.textContent = ''
@@ -204,6 +207,10 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   input.oninput = locks
   $('form').onsubmit = e => { e.preventDefault(); ask('compose') }
   inlineStop.onclick = stop.onclick = () => running?.abort()
+  if ($('[data-technique]')) $('[data-technique]').onclick = () => {
+    if (dirty()) return fail(new Error('先保存手上的修改，编剧才能试写。'))
+    tryTechnique(session.techniques,!!input.value.trim(),method=>ask('preview',method))
+  }
   $('[data-peek]').onclick = () => ask('preview')
   $('[data-ask]').onclick = () => ask('discuss')
   if ($('[data-review]')) $('[data-review]').onclick = () => ask('review')

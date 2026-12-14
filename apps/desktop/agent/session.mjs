@@ -38,7 +38,10 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
   function room(input) {
     const key = scope(input)
     const turns = journal.page(key,input.part)
-    return { enabled:Boolean(write), turns:turns.map(t => t.state === 'running' && !active.has(running(key))
+    const techniques=Number.isInteger(input.part) && input.market && methods ?
+      methods({market:input.market,task:'episode',experiment:true})
+        .map(({id,version,title,technique,example,avoid,source})=>({id,version,title,technique,example,avoid,source})) : []
+    return { enabled:Boolean(write), techniques, turns:turns.map(t => t.state === 'running' && !active.has(running(key))
       ? { ...t, state:'interrupted' } : t) }
   }
 
@@ -49,6 +52,11 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     const request = { ...key, operation:operation(input.operation), kind, prompt:authorText(input.prompt),
       after:input.after == null ? null : operation(input.after) }
     const isWriting = writing.includes(kind)
+    if (input.method!==undefined) {
+      const {id,version}=input.method ?? {}
+      requireThat(kind==='preview' && Number.isSafeInteger(input.part) && typeof id==='string' && Number.isSafeInteger(version))
+      request.method={id,version}
+    }
     if (kind==='review') {
       request.reviewRoute = input.reviewRoute ?? 'primary'
       requireThat(['primary','backup'].includes(request.reviewRoute))
@@ -97,7 +105,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
           if (signal?.aborted) return
           body += delta
           if (body.length - stored >= 64) {
-            journal.record(request.operation,'running',body,{ boards })
+            journal.record(request.operation,'running',body,{ boards, references })
             stored = body.length
           }
           events.append(delta)
@@ -105,7 +113,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
         result = kind==='review' ? await inspectScene(write,{...settings,slot:request.reviewRoute},context,request.prompt,deliver) :
           await write(settings,deliver)
       } catch (error) {
-        journal.record(request.operation,signal?.aborted ? 'stopped' : 'interrupted',body,{ boards })
+        journal.record(request.operation,signal?.aborted ? 'stopped' : 'interrupted',body,{ boards, references })
         throw error
       }
       const state = signal?.aborted ? 'stopped' : result.status

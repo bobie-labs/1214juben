@@ -24,9 +24,9 @@ export function inspect(files) {
     if (/(?:[A-Z]:[\\/]Users[\\/]|\/Users\/[^/]+\/)/i.test(body)) report(path, 'G02', '请隐去个人目录')
     const prose = body.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, '')
     for (const [, ref] of prose.matchAll(/\]\(([^)]+)\)/g)) {
-      if (/^https?:\/\//.test(ref)) {
-        if (!path.startsWith('docs/依据/') && /^https?:\/\/github\.com\/bobie-labs\/agentxinjuben(?:[\/#]|$)/i.test(ref)) {
-          report(path, 'G01', '历史仓链接只能放在依据目录 ' + ref)
+      if (/^https?:\/\//i.test(ref)) {
+        if (/^https?:\/\/github\.com\/bobie-labs\/agentxinjuben(?:\.git)?(?:[\/?#]|$)/i.test(ref)) {
+          report(path, 'G01', '旧远端已退出，请引用本机历史编号或固定提交 ' + ref)
         }
         continue
       }

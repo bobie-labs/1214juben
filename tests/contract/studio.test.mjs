@@ -33,6 +33,8 @@ test('S5 命中缓存照计一次，重复回执不加价，独立审稿单算',
 
 test('S5 缺失或矛盾的用量要核对', () => {
   const [write] = sample.receipts
+  assert.throws(() => summarize([]), /待核对/)
+  assert.deepEqual(summarize([{ id: 'zero', input: 0, output: 0 }]), { tokens: 0, points: 0 })
   assert.throws(() => summarize([{ ...write, input: null }]), /待核对/)
   assert.throws(() => summarize([write, { ...write, output: 1 }]), /冲突/)
 })

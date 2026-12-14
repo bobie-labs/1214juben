@@ -15,5 +15,6 @@ export function summarize(receipts) {
     tokens += input + output
     if (!Number.isSafeInteger(tokens)) throw new RangeError('累计用量超出安全整数范围')
   }
+  if (calls.size === 0) throw new Error('未收到调用回执，用量待核对')
   return { tokens, points: tokens / 100_000 }
 }

@@ -27,7 +27,8 @@ export function stageView(plan) {
 export function aftercare(plan) {
   if (plan.state!=='done') return ''
   const changes=plan.modified
-  return `${changes?.length?`<section class="batch-diff">
+  return `${plan.retained?`<details><summary>为什么保留原稿</summary><p>${esc(plan.retained)}</p></details>`:''}
+    ${changes?.length?`<section class="batch-diff">
     <label>查看改动 <select aria-label="比较打磨前后">${changes.map(n=>`<option value="${n}">第 ${n} 集</option>`).join('')}</select></label>
     <p data-why></p><div data-diff></div>
     ${plan.phase==='complete'?`<details><summary>恢复打磨前整组原稿</summary>

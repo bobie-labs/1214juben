@@ -5,9 +5,11 @@ function rows(plan,store) {
   const freeze=store.get(plan.id,'snapshot')
   const map=new Map(freeze.list.map(item=>[item.episode,item]))
   const selected=[]
+  const retained=[]
   const inputs=new Map()
   for (let n=0;n<plan.groups;n++) {
     const section=store.get(plan.id,'section/'+n)
+    if (section.audit?.keep===false) retained.push(section.audit.reason)
     for (const input of section.inputs) inputs.set(input.target.episode,input)
     for (const proposal of section.changes ?? []) {
       const old=map.get(proposal.episode)
@@ -16,11 +18,11 @@ function rows(plan,store) {
       selected.push({proposal,old,label})
     }
   }
-  return {pages:freeze.pages,inputs,selected}
+  return {pages:freeze.pages,inputs,selected,retained}
 }
 
 export async function publish(plan,store,read,signal) {
-  const {pages,inputs,selected}=rows(plan,store)
+  const {pages,inputs,selected,retained}=rows(plan,store)
   const restoring=plan.phase==='restoring'
   if (selected.length) {
     const edits=selected.map(({proposal,old})=>{
@@ -36,8 +38,9 @@ export async function publish(plan,store,read,signal) {
       throw new Error('改稿保存结果待核实。')
   }
   const message=restoring?'已恢复到本次打磨前。打磨稿仍在历史版本中。':
+    retained.length ? (selected.length?'已保存通过复核的改稿。其他段落仍用原稿。':'这次改法没有通过复核，已保留原稿。') :
     selected.length?'已按清单打磨一遍。原稿和新版都能打开。':'已完成这次检查，保留原稿，没有另存重复版本。'
-  store.save(plan,{state:'done',phase:restoring?'restored':'complete',finished:Date.now(),message,
+  store.save(plan,{state:'done',phase:restoring?'restored':'complete',finished:Date.now(),message,retained:restoring?undefined:retained[0],
     modified:selected.map(r=>r.old.episode),last:selected.at(-1)?.old.episode ?? plan.last})
 }
 

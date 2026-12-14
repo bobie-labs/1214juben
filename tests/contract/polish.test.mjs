@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
-import { readDecision } from '../../apps/desktop/agent/goals/editing.mjs'
+import { readDecision, direction, applyExcerpts } from '../../apps/desktop/agent/goals/editing.mjs'
 
 function book(t,count=50) {
   const project=randomUUID(),season=1
@@ -83,6 +83,8 @@ test('停止时记下本次已返回的清单，再续不重做，审读拒绝�
   assert.equal(calls.length,3)
   assert.equal(status().state,'done')
   assert.equal(iterations.length,0)
+  assert.match(status().message,/没有通过复核/)
+  assert.equal(status().retained,'保留了此前的知情范围。')
 })
 
 test('手改发生在打磨途中，整组不能误报交稿',async t=>{
@@ -102,4 +104,34 @@ test('无清单、越界、重复引文与格式不明确的复核均不能替�
   assert.throws(()=>parse(2,'她走了。她走了。'))
   assert.throws(()=>readDecision('outline','{}',raw))
   assert.throws(()=>readDecision('audit','{"keep":"true"}',raw))
+})
+
+test('分散的镜头按原文位置一次拼合。复核读到整集和参照，编剧的改稿理由不进入判断',()=>{
+  const old=[{episode:3,text:'还攥着考勤本。灯晃了一下。她把考勤本塞回去。'}]
+  const edits=[{episode:3,before:'她把考勤本塞回去。',after:'她把票塞回去。'},
+    {episode:3,before:'还攥着考勤本。',after:'还攥着票。'}]
+  const items=[{episode:3,work:'认为一定更好。'}]
+  const checked=readDecision('edit',JSON.stringify({edits}),old,items)
+  const material={本次范围:old,前后参照:[{episode:2,text:'她把考勤本还了。'}]}
+  const messages=direction({level:'deep',season:1,prompt:'检查道具。'},{stage:'audit',edits:checked,items},material)
+  const data=JSON.parse(messages[1].content)
+  assert.equal(data.清单,undefined)
+  assert.deepEqual(data.本次范围,old)
+  assert.deepEqual(data.前后参照,material.前后参照)
+  assert.deepEqual(data.拟改,[{episode:3,text:'还攥着票。灯晃了一下。她把票塞回去。'}])
+  const overlap=[...edits,{episode:3,before:'考勤本塞回去。',after:'另一个动作。'}]
+  assert.throws(()=>applyExcerpts(overlap,old))
+  assert.throws(()=>readDecision('edit',JSON.stringify({edits:overlap}),old,items))
+})
+
+test('旧卡片的追加指令不能覆盖最新交卷或恢复结果',async t=>{
+  const {app,calls,plan,status}=book(t,1)
+  app.execute(plan)
+  await app.wait()
+  const done=status()
+  const add={...plan,id:randomUUID(),from:done.id,fromVersion:done.version}
+  app.execute({...done,action:'restore'})
+  await app.wait()
+  assert.throws(()=>app.execute(add))
+  assert.equal(calls.length,3)
 })

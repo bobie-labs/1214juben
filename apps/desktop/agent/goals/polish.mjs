@@ -1,6 +1,6 @@
 import { publish } from './sets.mjs'
 import { randomUUID } from 'node:crypto'
-import { direction, readDecision } from './editing.mjs'
+import { applyExcerpts, direction, readDecision } from './editing.mjs'
 import { manuscript } from '../writing.mjs'
 
 // Save only references to the authoritative revisions. No second copy of the manuscript.
@@ -52,14 +52,6 @@ async function context(plan,freeze,read,section) {
   return {inputs,material:{设定:material,本次范围:all.slice(0,group.length),前后参照:all.slice(group.length)}}
 }
 
-function changed(section,originals) {
-  return section.edits.map(({episode,before,after})=>{
-    const page=originals.find(p=>p.episode===episode)
-    const at=page.text.indexOf(before)
-    check(at>=0 && at===page.text.lastIndexOf(before))
-    return {episode,text:page.text.slice(0,at)+after+page.text.slice(at+before.length)}
-  })
-}
 
 async function doCall(plan,store,credits,messages) {
   if (plan.pending?.returned) return store.get(plan.id,'receipt/'+plan.pending.operation).reply
@@ -114,8 +106,9 @@ export async function finishStep({plan,store,credits,read,signal}) {
   }
   const current={key:stageKey,data:section}
   if (phase==='outline') {
-    section.items=decision
-    if (decision.length) return store.save(plan,{pending:null,phase:'edit',work:decision.map(t=>'第 '+t.episode+' 集 · '+t.work)},current)
+    section.items=decision.tasks
+    section.notes=decision.notes
+    if (decision.tasks.length) return store.save(plan,{pending:null,phase:'edit',work:decision.tasks.map(t=>'第 '+t.episode+' 集 · '+t.work)},current)
   }
   if (phase==='edit') {
     section.edits=decision
@@ -124,7 +117,7 @@ export async function finishStep({plan,store,credits,read,signal}) {
   if (phase==='audit') {
     section.audit=decision
     if (decision.keep) {
-      section.changes=changed(section,material.本次范围).map(c=>({...c,operation:randomUUID(),back:randomUUID()}))
+      section.changes=applyExcerpts(section.edits,material.本次范围).map(c=>({...c,operation:randomUUID(),back:randomUUID()}))
     }
   }
   const next=plan.section+1

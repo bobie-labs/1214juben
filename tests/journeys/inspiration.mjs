@@ -50,7 +50,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     else if (calls.length === 17) output('门童撑着红伞出门。')
     else if (calls.length === 18) output(JSON.stringify({edits:[{change:'5-2',proof:'6-1',
       reason:'门童手里需要有伞。',after:'门童把红伞夹在腋下。'}]}))
-    else if (calls.length === 19) output(JSON.stringify({keep:true,reason:'红伞一直有交代。'}))
+    else if (calls.length === 19) output(JSON.stringify({conflict:true,keep:true,reason:'红伞一直有交代。'}))
     else if (calls.length === 15) output(JSON.stringify({keep:true,reason:'动作承接不变。'}))
     else if (calls.length === 9) {
       output('报站声突然停住。')

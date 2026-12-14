@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterWriting } from './step.mjs'
 import { basics, doCall, readGroup, unableToCall } from './section.mjs'
-import { applyExcerpts, readDecision } from './editing.mjs'
+import { applyExcerpts, parseReply } from './editing.mjs'
 import { inspect, evidence, adjudicate } from './scene-check.mjs'
 
 export const checking=plan=>['scan','judge','repair'].includes(plan.phase)
@@ -111,8 +111,10 @@ export async function correct(env) {
       if (!edits.length) return complete(plan,store)
       next={dependencies,edits}
     } else {
-      const verdict=readDecision('audit',reply)
-      if (!verdict.keep) return note('有一处改法未采用。'+verdict.reason)
+      const verdict=parseReply(reply)
+      if (typeof verdict?.conflict!=='boolean' || typeof verdict.keep!=='boolean' ||
+          typeof verdict.reason!=='string' || !verdict.reason.trim()) throw new RangeError('复核缺少判断依据。')
+      if (!verdict.conflict || !verdict.keep) return note('有一处改法未采用。'+verdict.reason.slice(0,1200))
       next=submit(group,record.edits)
     }
   } catch (error) {

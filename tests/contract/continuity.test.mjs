@@ -19,7 +19,7 @@ const fix='门童把红伞抱在胸口。'
 const proposed=(change='2-1',proof='3-1',after=fix)=>JSON.stringify({
   edits:[{change,proof,reason:'柜里的伞不能凭空回来。',after}],
 })
-const accepted='{"keep":true,"reason":"红伞一直在他手里。"}'
+const accepted='{"conflict":true,"keep":true,"reason":"红伞一直在他手里。"}'
 const scenes=['雨声。',earlier,later,proposed(),accepted]
 const launch=b=>b.goals.execute({...b.request,continuity:true})
 
@@ -29,8 +29,8 @@ test('后场还要用到的物件可以在前场修正，复核须看到完整�
   const b=fixture(t,(req,n)=>{
     if (n===5) {
       const data=JSON.parse(req.messages[1].content)
-      assert.equal(data.本次范围.at(-1).text,later+ending)
-      assert.deepEqual(data.拟改,[{episode:2,text:fix+action}])
+      assert.equal(data.本次范围,undefined)
+      assert.deepEqual(data.拟改.map(p=>p.text),['雨声。',fix+action,later+ending])
       return accepted
     }
     return ['雨声。',earlier+action,later+ending,proposed()][n-1]
@@ -49,7 +49,8 @@ test('S4 从第 150 集回查第 30 集，修第 148 集后再写完。模拟两
     const data=JSON.parse(req.messages[1].content.replace(/^.*\n/,''))
     if (data.拟改) {
       judges++
-      assert.equal(data.拟改[0].text,right)
+      assert.equal(data.拟改.find(p=>p.episode===148).text,right)
+      assert.equal(data.拟改.find(p=>p.episode===30).text,dead)
       assert.deepEqual(data.对照,[{原文证据:dead,原句:wrong,拟改:right}])
       assert.ok(!JSON.stringify(data).includes('柜里的伞不能凭空回来'))
       return accepted
@@ -107,7 +108,7 @@ test('暂停时收好建议，继续只复核。整个修改已写但响应丢�
 
 test('回忆与同名误判被否决、写入撞手改，原稿仍在且交卷不追加审读',async t=>{
   for (const conflict of [true,false]) {
-    const b=fixture(t,(_req,n)=>!conflict && n===5 ? '{"keep":false,"reason":"是回忆，同名不同人。"}':scenes[n-1])
+    const b=fixture(t,(_req,n)=>!conflict && n===5 ? '{"conflict":false,"keep":true,"reason":"是回忆，同名不同人。"}':scenes[n-1])
     b.options.conflict=conflict
     launch(b)
     await b.goals.wait()

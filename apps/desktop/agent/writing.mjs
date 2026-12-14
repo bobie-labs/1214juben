@@ -21,7 +21,22 @@ function techniques(methods,market,task,{method,prompt}) {
   return [choice]
 }
 
-export async function prepareWriting({ key, project, request, read, history, methods, memory }) {
+// The same source revisions must still be current both at drafting and at save.
+async function suggestion(idea,dependencies,read) {
+  if (!idea?.basis) return
+  const more=[]
+  for (const {target,revision} of idea.basis) {
+    const seen=dependencies.find(dep=>dep.target.document===target.document &&
+      dep.target.season===target.season && dep.target.episode===target.episode)
+    const page=seen ?? await read({action:'read',target})
+    if (page.revision.number!==revision.number) return
+    if (!seen) more.push({target,revision})
+  }
+  dependencies.push(...more)
+  return idea.text
+}
+
+export async function prepareWriting({ key, project, request, read, history, methods, memory, idea }) {
   const { part, prompt, kind, revision } = request
   const target = manuscript(key, part)
   const purpose = target.document ?? 'episode'
@@ -54,8 +69,9 @@ export async function prepareWriting({ key, project, request, read, history, met
     recent:material.filter(m=>Number.isInteger(m.name)).map(m=>m.text).join('\n'), current:current.text })
   if (distant) dependencies.push(...distant.dependencies)
   const hints = techniques(methods,project.market,purpose,request)
+  const possible = await suggestion(idea,dependencies,read)
   const context = { title:project.title, market:project.market, season:key.season, part, material,
-    memory:distant?.memory, current:current.text,
+    memory:distant?.memory, current:current.text, possible,
     optional:hints.map(({technique,avoid,check})=>({technique,avoid,check})) }
   const discussion = history.filter(t=>t.kind==='discuss' && t.state==='written' &&
     t.base?.number===revision && (t.target.episode ?? t.target.document)===part)
@@ -64,6 +80,7 @@ export async function prepareWriting({ key, project, request, read, history, met
     '故事里的角色只能知道自己见过、被告知或能推断的事。分清缺席、死亡、回忆和误传。核实姓名、数字、道具和前因。市场是目标观众，不自动改变故事所在地。',
     '落笔前在心里过一遍镜头。谁在哪儿，目光能看到哪里，手上各有什么。每件道具沿用最后一次明确的持有人和位置，换手或移位要让观众看到原因。原来分开的东西若在此相遇，分别写清来路。别凭空复制或移动物品。只输出委托内容。',
     ...(target.episode && ['compose','preview'].includes(kind) ? [
+      ...(possible ? ['possible 是对整段走向的设想，不能当成已经发生的事。只推进本集该到的那一步，按作者要求和前文校正。对照上一场最后的时间、物件和知情人，不重做已经完成的动作，不提前揭开留到后面的答案。最后一集要用看得见的行动兑现作者要求。'] : []),
       '按作者最后的委托锁住人物关系、代词所指、各自要保住的东西与明确禁区。让两个人都有自己的道理。每次转折发生在刚才的行动之后，也要因它而起。用具体动作或对方的回应让人看懂，不靠写一句旁人震惊替观众感受。',
       '从场内第一个动作或一句对白起笔，最后停在画面里。不写标题、需求说明、镜头清单或加粗标记。',
     ] : []),

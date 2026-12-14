@@ -8,6 +8,7 @@ const progress = plan => {
   const {state,cursor,start,end,saved,skipped,last,message,usage} = plan
   const title = state==='done'?'已交稿':state==='ended'?'已结束':state==='paused'?'已暂停':
     state==='stopping'?'正在停止…':
+    plan.phase==='sketch'?'正在构思铺垫和落点':
     plan.phase==='scan'?'正在核对前文':plan.phase==='judge'?'正在复核改法':plan.phase==='repair'?'正在保存纠偏稿':
     plan.phase==='restoring'?'正在恢复':
     plan.level && plan.phase!=='write'?'正在打磨':'正在写第 '+cursor+' 集'
@@ -21,6 +22,9 @@ const progress = plan => {
       state==='stopping'?'不再写入新内容，正在等这次的用量回执。':
       state==='done'?'每一集都已从本机读回。打开看看，随时可以修改。':''))}</p>
     <details><summary>第 ${start} 至 ${end} 集 · 查看委托</summary><p>${esc(plan.prompt)}</p></details>
+    ${plan.arc?`<details data-arc><summary>最初的构思 · 含后续走向</summary><p>${esc(plan.arc)}</p>
+      <small>只供参考。后续以你的手改和实际写出的故事为准。</small></details>`:''}
+    ${plan.arcNotice?`<p>${esc(plan.arcNotice)}</p>`:''}
     ${plan.concern?`<details><summary>最近一次保留原稿的原因</summary><p class="kept-scene">${esc(plan.concern)}</p></details>`:''}
     ${stageView(plan)}
     <section class="excerpt" tabindex="0"></section>
@@ -51,8 +55,12 @@ export function goalPanel(key,next,idea,{open,start:onStart,blocked,exportSeason
         <label>写到第几集<input type="number" min="${start}" step="1" required name="end" placeholder="例如 200"></label></div>
       <label>告诉编剧你的打算<textarea name="prompt" rows="4" maxlength="8000" required
         placeholder="比如，写到这季结束。让姐妹逐渐发现父亲留下的秘密。">${esc(idea)}</textarea></label>
-      <label class="existing"><input type="checkbox" name="continuity" checked>边写边查穿帮，顺手记下线索，允许修正本次新稿</label>
-      <small data-cost>每写三集及收尾时核对一次，有改动再复审。按实际用量计费，手改的集不动。</small>
+      <div data-writing>
+        <label class="existing"><input type="checkbox" name="planAhead">先构思铺垫和落点</label>
+        <small>有两集以上待写时先构思一次。构思和后续参考都计用量，不改你的大纲。</small>
+        <label class="existing"><input type="checkbox" name="continuity" checked>边写边查穿帮，允许修正本次新稿</label>
+        <small>每写三集及收尾时核对、记线索，有改动再复审。手改的集不动。</small>
+      </div>
       <label class="existing"><input type="checkbox" name="only">只打磨这个范围内的原稿，包括手改稿</label>
       ${options()}
       <p>已写的集数会保留。打磨只处理这次新写的集。精细打磨可能需要数小时。新稿逐集保存，按用量扣积分。可随时暂停，已发出的这一次仍会计费。</p>
@@ -61,8 +69,7 @@ export function goalPanel(key,next,idea,{open,start:onStart,blocked,exportSeason
     form.elements.start.oninput = ()=>{form.elements.end.min=form.elements.start.value}
     form.elements.only.onchange = ()=>{
       const checked=form.elements.only.checked
-      form.elements.continuity.parentElement.hidden=checked
-      form.querySelector('[data-cost]').hidden=checked
+      form.querySelector('[data-writing]').hidden=checked
       const first=form.querySelector('input[name=level]')
       first.disabled=checked
       if (checked && first.checked) form.elements.level.value='light'
@@ -77,6 +84,7 @@ export function goalPanel(key,next,idea,{open,start:onStart,blocked,exportSeason
       e.preventDefault()
       const {start,end,prompt} = form.elements
       const details = { start:start.valueAsNumber,end:end.valueAsNumber,prompt:prompt.value,continuity:form.elements.continuity.checked && !form.elements.only.checked,
+        planAhead:form.elements.planAhead.checked && !form.elements.only.checked,
         level:form.elements.level.value || undefined,onlyPolish:form.elements.only.checked }
       if (!request || Object.entries(details).some(([key,value])=>value!==request[key]))
         request={ ...details,id:crypto.randomUUID() }
@@ -103,8 +111,11 @@ export function goalPanel(key,next,idea,{open,start:onStart,blocked,exportSeason
       if (plan.state==='idle') return settings(next)
       const stamp = [plan.id,plan.version,plan.usage?.pending,plan.usage?.paid].join('/')
       if (showing!==stamp || command) {
+        const expanded=area.querySelector('[data-arc]')?.open
         showing=stamp
         area.innerHTML = progress(plan)
+        const sketch=area.querySelector('[data-arc]')
+        if (expanded && sketch) sketch.open=true
         for (const b of area.querySelectorAll('[data-action]'))
           b.onclick = ()=>run({action:b.dataset.action,id:plan.id,version:plan.version})
         connectChanges(area,plan,key,level=>{

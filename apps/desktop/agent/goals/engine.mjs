@@ -4,6 +4,7 @@ import { compareVersion } from './sets.mjs'
 import { requireLevel } from './editing.mjs'
 import { correct, correctionDiff, checking } from './continuity.mjs'
 import { step } from './step.mjs'
+import { sketch } from './arc.mjs'
 
 function alive(pid) {
   if (pid===process.pid) return false
@@ -35,11 +36,13 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
       try {
         while (plan.state==='running' && !signal.aborted) {
           runner.text=''
-          const advance=checking(plan) ? correct : plan.phase && plan.phase!=='write' ? finishStep : step
+          const advance=plan.phase==='sketch' ? sketch : checking(plan) ? correct :
+            plan.phase && plan.phase!=='write' ? finishStep : step
           await advance({plan,store,journal,agent,read,credits,signal,stream,memory})
         }
       } catch (error) {
         if (!signal.aborted) store.save(plan,{state:'paused',message:error instanceof RangeError ?
+          plan.phase==='sketch' ? '构思时依据已有变化。请先核对手稿。' :
           plan.level && !checking(plan) && plan.phase!=='write' ? '创作依据已有变化。请结束本次委托，再按新稿打磨。' :
             '稿件或对话有变化，已暂停，请检查本集。' :
           '已暂停，请检查本机连接和最近用量。继续时会先核对保存结果。'})
@@ -56,6 +59,7 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
     let plan = store.current(input)
     const onlyPolish = input.onlyPolish===true
     const continuity=input.continuity===true && !onlyPolish
+    const planAhead=input.planAhead===true && !onlyPolish && start<end
     if (action==='correction') {
       requirePlan(plan && id===plan.id,'请重新查看当前委托。')
       return correctionDiff(plan,read,input.index)
@@ -73,10 +77,12 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
       requirePlan(identifier(id) && number(start) && number(end) && start<=end &&
         typeof prompt==='string' && prompt.trim() && prompt.length<=8000,'请填清起止集数和写作要求。')
       if (level!=null || onlyPolish) requireLevel(level)
-      plan = store.create({project,season,start,end,prompt,requestId:id,level,onlyPolish,continuity})
+      plan = store.create({project,season,start,end,prompt,requestId:id,level,onlyPolish,continuity,planAhead})
       launch(plan)
     } else if (action==='start') {
-      requirePlan(plan.start===start && plan.end===end && plan.prompt===prompt && plan.level===level && !!plan.onlyPolish===onlyPolish && !!plan.continuity===continuity,'这份委托已登记，要求变更请先核对原计划。')
+      requirePlan(plan.start===start && plan.end===end && plan.prompt===prompt && plan.level===level &&
+        !!plan.onlyPolish===onlyPolish && !!plan.continuity===continuity && !!plan.planAhead===planAhead,
+        '这份委托已登记，要求变更请先核对原计划。')
     } else if (action!=='status') {
       requirePlan(plan && plan.id===id,'请先查看最新委托。')
       if (action==='restore') {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import sample from '../../contracts/examples/last-bus.json' with { type: 'json' }
 import { preview } from '../../apps/desktop/ui/board/preview.mjs'
 import { summarize } from '../../apps/gateway/src/usage/receipts.mjs'
-import { publishedFor } from '../../apps/research/knowledge/select.mjs'
+import { selectMethods } from '../../apps/research/knowledge/select.mjs'
 
 test('S3 逐段显示，生成结束不能把预览当成已保存的稿', () => {
   const { events, receipts, ...view } = sample
@@ -40,9 +40,9 @@ test('S5 缺失或矛盾的用量要核对', () => {
 })
 
 test('P08 中国与北美独立选材，撤回和未发布的写法退出候选', () => {
-  const active = { market: 'CN', status: 'published' }
-  const items = [active, { ...active, market: 'NA' },
-    { ...active, status: 'withdrawn' }, { ...active, status: 'draft' }]
-  assert.deepEqual(publishedFor(items, 'CN'), [active])
-  assert.deepEqual(publishedFor(items, 'NA'), [items[1]])
+  const active = { id:'a', version:1, markets:['CN'], tasks:['ideas'], status:'published' }
+  const items = [active, { ...active, id:'b', markets:['NA'] },
+    { ...active, id:'c', status:'withdrawn' }, { ...active, id:'d', status:'draft' }]
+  assert.deepEqual(selectMethods({ market:'CN', task:'ideas' }, items), [active])
+  assert.deepEqual(selectMethods({ market:'NA', task:'ideas' }, items), [items[1]])
 })

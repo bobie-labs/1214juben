@@ -59,7 +59,7 @@ impl History {
         let mut revisions = HashMap::new();
         let mut version = 0;
         for change in &self.changes {
-            if change.target.project != expected
+            if change.target.project() != expected
                 || !operations.insert(change.operation)
                 || change.sha256.len() != 64
                 || !change.sha256.bytes().all(|b| b.is_ascii_hexdigit())
@@ -93,6 +93,16 @@ impl History {
             .filter(move |c| c.target == target && c.project_version.is_some())
     }
 
+    pub fn recent_entries(&self) -> Vec<Target> {
+        let mut seen = HashSet::new();
+        self.changes
+            .iter()
+            .rev()
+            .filter(|c| c.project_version.is_some() && seen.insert(c.target))
+            .map(|c| c.target)
+            .collect()
+    }
+
     pub fn prepare(
         &self,
         target: Target,
@@ -106,7 +116,7 @@ impl History {
             .next_back()
             .and_then(Change::revision)
             .unwrap_or_else(|| target.at(0));
-        if self.project.id != target.project || !current.same_entry(&draft.base) {
+        if self.project.id != target.project() || !current.same_entry(&draft.base) {
             return Err(Conflict::DifferentEntry);
         }
         let mut change = Change {

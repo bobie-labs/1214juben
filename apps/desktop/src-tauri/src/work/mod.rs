@@ -5,19 +5,77 @@ use std::num::NonZeroU32;
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
-#[serde(deny_unknown_fields)]
-pub struct Target {
-    pub project: Uuid,
-    pub season: NonZeroU32,
-    pub episode: NonZeroU32,
+#[serde(untagged, deny_unknown_fields)]
+pub enum Target {
+    Episode {
+        project: Uuid,
+        season: NonZeroU32,
+        episode: NonZeroU32,
+    },
+    Season {
+        project: Uuid,
+        season: NonZeroU32,
+        document: SeasonDocument,
+    },
+    Series {
+        project: Uuid,
+        document: SeriesDocument,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum SeasonDocument {
+    Inspiration,
+    Brief,
+    Summary,
+    Outline,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum SeriesDocument {
+    World,
+    Characters,
 }
 
 impl Target {
+    pub fn project(self) -> Uuid {
+        match self {
+            Self::Episode { project, .. }
+            | Self::Season { project, .. }
+            | Self::Series { project, .. } => project,
+        }
+    }
+
     pub fn at(self, number: u64) -> Revision {
+        let (season, entry) = match self {
+            Self::Episode {
+                season, episode, ..
+            } => (format!("s{season}"), format!("ep{episode}")),
+            Self::Season {
+                season, document, ..
+            } => {
+                let name = match document {
+                    SeasonDocument::Inspiration => "inspiration",
+                    SeasonDocument::Brief => "brief",
+                    SeasonDocument::Summary => "summary",
+                    SeasonDocument::Outline => "outline",
+                };
+                (format!("s{season}"), name.to_owned())
+            }
+            Self::Series { document, .. } => {
+                let name = match document {
+                    SeriesDocument::World => "world",
+                    SeriesDocument::Characters => "characters",
+                };
+                ("series".to_owned(), name.to_owned())
+            }
+        };
         Revision {
-            project: self.project.to_string(),
-            season: format!("s{}", self.season),
-            entry: format!("ep{}", self.episode),
+            project: self.project().to_string(),
+            season,
+            entry,
             number,
         }
     }

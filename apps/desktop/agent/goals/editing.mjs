@@ -18,7 +18,7 @@ export function direction(plan,section,material) {
   const {items,edits,stage} = section
   const proposed = stage==='audit' ? applyExcerpts(edits,material.本次范围) : undefined
   return [
-    {role:'system',content:[stage==='audit'?'核实修订稿。':focus.get(plan.level),guard,guides[stage]].join('\n')},
+    {role:'system',content:[stage==='audit'?(plan.phase==='judge' ? '只接受真实穿帮的最小修正，不能确定原稿有错时保留原稿。' : '核实修订稿。'):focus.get(plan.level),guard,guides[stage]].join('\n')},
     {role:'user',content:JSON.stringify({作者要求:plan.prompt,第几季:plan.season,...material,场记:stage==='edit'?section.notes:undefined,清单:proposed ? undefined : items,拟改:proposed})},
   ]
 }
@@ -27,8 +27,12 @@ function insist(valid) {
   if (!valid) throw new RangeError('本次改法无法核对，保留这一段原稿。')
 }
 const usable = s=>typeof s==='string' && !!s.trim()
+export function parseReply(reply) {
+  return JSON.parse(reply.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))
+}
+
 export function readDecision(stage,reply,originals,items) {
-  const value = JSON.parse(reply.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))
+  const value=parseReply(reply)
   const text=part=>originals.find(p=>p.episode===part)?.text
   const seen=new Set()
   if (stage==='outline') {

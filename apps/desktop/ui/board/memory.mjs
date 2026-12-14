@@ -4,7 +4,7 @@ import { remember } from '../bridge/assistant.mjs'
 const place = p => '第 '+p.season+' 季 · 第 '+p.episode+' 集'
 function entry(p,i) {
   const details = p.note ? `<details><summary>场记 · ${esc(p.note.recap)}</summary>
-    ${p.note.facts.map(f=>`<p><strong>${esc(f.about)}</strong>　${esc(f.knowledge)}</p>
+    ${p.note.facts.map(f=>`<p><strong>${esc(f.about)}${f.alias?'（'+esc(f.alias)+'）':''}</strong>　${esc(f.knowledge)}</p>
     <blockquote>第 ${f.line} 行　${esc(f.quote)}</blockquote>`).join('')}</details>` : ''
   return `<article><button class="source" data-index="${i}">
     <span>${place(p)} · 第 ${p.line} 行</span>

@@ -52,7 +52,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     else if (calls.length === 17) output('门童撑着红伞出门。')
     else if (calls.length === 18) output(JSON.stringify({notes:[
       {episode:5,recap:'门童收伞。',facts:[{about:'旧位置',knowledge:'锁进柜子。',proof:'5-2'}]},
-      {episode:6,recap:'门童在雨中离开。',facts:[{about:'借走的雨具',knowledge:'门童带伞出门。',proof:'6-1'}]},
+      {episode:6,recap:'门童在雨中离开。',facts:[{about:'红伞',alias:'借走的雨具',knowledge:'门童带伞出门。',proof:'6-1'}]},
     ],edits:[{change:'5-2',proof:'6-1',
       reason:'门童手里需要有伞。',after:'门童把红伞夹在腋下。'}]}))
     else if (calls.length === 20) output('门童把红伞往身后一藏，说没有见过客人。')
@@ -268,7 +268,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('新委托')
     await page.getByLabel('从第几集开始').fill('5')
     await page.getByLabel('写到第几集').fill('6')
-    await page.getByLabel('告诉编剧你的打算').fill('接着写门童的秘密。')
+    await page.getByLabel('告诉编剧你的打算').fill('接着写门童的秘密。红伞在场记里叫借走的雨具。')
     assert.equal(await page.getByLabel(/边写边查穿帮/).isChecked(),true)
     await click('开始连续写作')
     await page.locator('.goal-progress').filter({hasText:'已交稿'}).waitFor()

@@ -21,7 +21,7 @@ const progress = plan => {
       state==='stopping'?'不再写入新内容，正在等这次的用量回执。':
       state==='done'?'每一集都已从本机读回。打开看看，随时可以修改。':''))}</p>
     <details><summary>第 ${start} 至 ${end} 集 · 查看委托</summary><p>${esc(plan.prompt)}</p></details>
-    ${plan.concern?`<details><summary>保留原稿的地方</summary><p>${esc(plan.concern)}</p></details>`:''}
+    ${plan.concern?`<details><summary>最近一次保留原稿的原因</summary><p class="kept-scene">${esc(plan.concern)}</p></details>`:''}
     ${stageView(plan)}
     <section class="excerpt" tabindex="0"></section>
     <div class="choices">

@@ -88,3 +88,23 @@ test('一集里原句重复或署名为空时不乱报行号，不挡其余集�
   assert.equal(hits[0].note.facts[0].line,1)
   assert.deepEqual(work.map(p=>p.episode),[1,2])
 })
+
+test('正文不说破暗号，场记能以委托里的原称回查。模型臆造的别名不作索引',async t=>{
+  const quote='她把邮票贴在窗框上。'
+  const notes=[{episode:2,recap:'林晓趁妹妹睡着藏好邮票。',facts:[
+    {about:'妹妹',knowledge:'她没有看见藏信物。',proof:'2-1'},
+    {about:'缺角邮票',alias:'白月牙',knowledge:'留在窗框上。',proof:'2-2'},
+    {about:'木条',alias:'天河',knowledge:'在窗框上。',proof:'2-2'},
+  ]}]
+  const b=withMemory(t,(_,n)=>['天色已晚。','妹妹睡着了。\n'+quote,'客人来了。',JSON.stringify({edits:[],notes})][n-1])
+  b.request.prompt='邮票的暗号叫白月牙，不在正文说破。'
+  b.goals.execute(b.request)
+  await b.goals.wait()
+  const lookup=query=>b.memory.lookup({project:b.request.project,query})
+  const result=await lookup('白月牙')
+  assert.equal(result.organized,1)
+  assert.deepEqual(result.hits.map(h=>[h.episode,h.line,h.via,h.text]),[[2,2,'白月牙',quote]])
+  assert.equal((await lookup('天河')).hits.length,0)
+  assert.ok(!JSON.stringify(result.hits).includes('天河'))
+  assert.ok(!b.pages.get(2).text.includes('白月牙'))
+})

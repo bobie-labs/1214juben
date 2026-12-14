@@ -26,16 +26,17 @@ function rank(pages, query) {
   const phrase = normalize(query).trim()
   for (const page of pages) {
     const text = normalize(page.body)
-    const aliases = (page.note?.facts ?? []).map(fact=>({fact,key:normalize(fact.about).trim()}))
+    const aliases = (page.note?.facts ?? []).flatMap(fact=>
+      [fact.about,fact.alias].filter(Boolean).map(name=>({fact,key:normalize(name).trim(),name})))
     const matches = keys.flatMap((k,i)=>{
       const direct = text.includes(k)
-      const via = direct ? undefined : aliases.find(a=>a.key.includes(k))?.fact
+      const via = direct ? undefined : aliases.find(a=>a.key.includes(k))
       if (!direct && !via) return []
       counts[i]++
       return [{i,via}]
     })
     const hit=!!phrase && text.includes(phrase)
-    const alias=aliases.find(a=>a.key===phrase)?.fact
+    const alias=aliases.find(a=>a.key===phrase)
     if (matches.length || hit || alias) candidates.push({page,matches,hit,alias})
   }
   const scores = counts.map(n=>Math.log((pages.length+1)/(n+1))+0.2)
@@ -51,7 +52,7 @@ function rank(pages, query) {
 }
 
 function cite(page,term,via) {
-  if (via) return {...ref(page),line:via.line,text:via.quote,via:via.about}
+  if (via) return {...ref(page),line:via.fact.line,text:via.fact.quote,via:via.name}
   const all = lines(page.body)
   const match = all.find(l=>normalize(l.text).includes(term)) ?? all[0]
   return { ...ref(page), line:match.line, text:excerpt(match.text,normalize(match.text).indexOf(term)) }

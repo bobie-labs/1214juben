@@ -112,14 +112,22 @@ export async function correct(env) {
   try {
     if (scanning) {
       const edits=evidence(reply,material)
-      const notes=sceneNotes(reply,material,collect)
+      const notes=sceneNotes(reply,material,collect,plan.prompt)
       if (!edits.length) return complete(env,{},notes)
       next={dependencies,edits,notes}
     } else {
       const verdict=parseReply(reply)
       if (typeof verdict?.conflict!=='boolean' || typeof verdict.keep!=='boolean' ||
           typeof verdict.reason!=='string' || !verdict.reason.trim()) throw new RangeError('复核缺少判断依据。')
-      if (!verdict.conflict || !verdict.keep) return note('有一处改法未采用。'+verdict.reason.slice(0,1200))
+      if (!verdict.conflict || !verdict.keep) {
+        const {episode,before,after}=record.edits[0]
+        return note([
+          verdict.conflict?'复核认为改法还有问题，已保留原稿。':'复核没有认定原稿有错，已保留原稿。',
+          '第 '+episode+' 集原句　'+before,
+          '未采用的提议　'+after,
+          '复核对这次提议的意见　'+verdict.reason.slice(0,1200),
+        ].join('\n'))
+      }
       next={...submit(group,record.edits),notes:record.notes}
     }
   } catch (error) {

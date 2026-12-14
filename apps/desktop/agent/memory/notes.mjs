@@ -9,10 +9,15 @@ function fact(entry, page) {
   return { about, knowledge, quote, line:page.body.slice(0,page.body.indexOf(quote)).split('\n').length }
 }
 
-export function checkedNote({recap,facts},page) {
+export function checkedNote({recap,facts},page,withAliases=false) {
   if (typeof recap!=='string' || !recap.trim() || recap.length>240 ||
       !Array.isArray(facts) || facts.length>8) throw new RangeError('回顾内容不完整')
-  return {operation:page.operation,note:{recap,facts:facts.map(f=>fact(f,page))}}
+  const checked=facts.map(entry=>{
+    const row=fact(entry,page)
+    if (withAliases && entry.alias) row.alias=entry.alias
+    return row
+  })
+  return {operation:page.operation,note:{recap,facts:checked}}
 }
 
 export function extractNotes(text, pages) {

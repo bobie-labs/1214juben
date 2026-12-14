@@ -40,7 +40,7 @@ export function storyMemory(index, write) {
     for (const entry of entries) {
       const page=pages.find(p=>p.operation===entry.operation)
       if (!page || page.note) continue
-      try { notes.push(checkedNote(entry,page)) }
+      try { notes.push(checkedNote(entry,page,true)) }
       catch (e) {
         // An ambiguous quote leaves this episode available for manual organization.
         if (!(e instanceof RangeError)) throw e

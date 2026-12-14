@@ -19,6 +19,8 @@
 .author .icon { background:var(--lime);padding:4px;border-radius:50%;width:24px;height:24px }
 .turn :is(small,details),.composer small { color:var(--muted);font-size:12px }
 .turn summary { width:fit-content;cursor:pointer }
+.turn .brief-origin { background:#ffffffba;border-radius:16px;padding:10px 16px;font-size:14px;color:var(--ink) }
+.turn .brief-origin p { white-space:pre-wrap;overflow:auto;max-height:22vh;margin:10px 0 0;line-height:1.7 }
 .prior-source {display:block;margin-top:5px}
 .turn details { margin:10px 0 }
 .turn .idea-source { font-size:12px;background:#ffedc9;color:#704608;padding:6px 12px;border-radius:12px;margin:4px 0 12px;width:fit-content }

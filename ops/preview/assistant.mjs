@@ -29,7 +29,7 @@ export async function openAssistant(shelf, root, researchDir, creditDir=process.
   const memory = storyMemory(index,credits.write)
   const agent = studioAgent({ shelf, journal, write:credits.write, memory, methods:selectMethods,
     research:archive && (market => evidence(archive,market)) })
-  agent.goals = openGoals({file:join(root,'writing-plans.sqlite'), journal, agent, shelf, credits})
+  agent.goals = openGoals({file:join(root,'writing-plans.sqlite'), journal, agent, shelf, credits, memory})
   agent.offline = offline
   return { agent, credits, async close() {
     await agent.goals.close()

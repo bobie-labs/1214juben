@@ -1,53 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID, createHash } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, unlinkSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
-import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
-import { studioAgent } from '../../apps/desktop/agent/session.mjs'
-import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
-
-function fixture(t, run, refuseFirst=false, file=':memory:') {
-  const project = randomUUID()
-  const request = {project,season:1,id:randomUUID(),action:'start',start:1,end:3,prompt:'从第一集写到第三集。'}
-  const journal = openJournal(file)
-  const pages = new Map()
-  const calls = []
-  const shelf = async cmd=>{
-    if (cmd.action==='list') return {ok:true,value:[{id:project,title:'末班车',market:'CN'}]}
-    if (cmd.action==='episodes') return {ok:true,value:[...pages.values()].map(p=>({
-      ...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')
-    }))}
-    if (cmd.action==='sources') return {ok:true,value:cmd.operations.map(id=>
-      [...pages.values()].find(p=>p.receipt.operation===id))}
-    const key = cmd.target.episode
-    if (cmd.action==='save') {
-      if (refuseFirst) { refuseFirst=false; return {ok:false,value:{code:'verify',message:'未能确认保存'}} }
-      assert.equal(pages.has(key),false)
-      pages.set(key,{text:cmd.text,status:'saved',revision:{number:1},receipt:{operation:cmd.operation,target:cmd.target}})
-    }
-    return {ok:true,value:pages.get(key) ?? {status:'empty',revision:{number:0},text:''}}
-  }
-  const write = async (request,emit)=>{
-    calls.push(request)
-    const text = await run?.(request,calls.length)
-    emit(text ?? '场景'+calls.length)
-    return {status:'written',usage:{input:20,output:10}}
-  }
-  const ledger = openLedger(':memory:')
-  const credits = bindDevice(ledger,'b'.repeat(64),write)
-  credits.redeem(ledger.issue())
-  const create = journal=>{
-    const agent = studioAgent({journal,write:credits.write,shelf})
-    return openGoals({file,journal,agent,shelf,credits})
-  }
-  const goals = create(journal)
-  t.after(async()=>{await goals.close();journal.close();ledger.close()})
-  const status = () => goals.execute({...request,action:'status'})
-  return {goals,request,pages,calls,status,create,credits,ledger}
-}
+import { fixture } from './goal-book.mjs'
 
 test('P10 写完接着打磨，一次交代，不需要再次点击，保存过的手稿排除',async t=>{
   const {goals,request,calls,pages,status} = fixture(t,async (req,n)=>{

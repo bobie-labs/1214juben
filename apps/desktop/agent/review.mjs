@@ -57,9 +57,11 @@ export function pairsFor(current, previous) {
   for (const line of split(current)) {
     for (const key of keys(line)) {
       const prior = last.get(key)
-      if (!prior || prior.length+line.length>280 || used.has(prior)) continue
-      used.set(prior,{上次:prior,现在:line})
-      if (used.size===8) return [...used.values()]
+      if (!prior || prior.length+line.length>280) continue
+      const pair=used.get(prior)
+      if (pair) {
+        if (pair.现在!==line && pair.现在.includes(key)) pair.本集最后=line
+      } else if (used.size<8) used.set(prior,{上次:prior,现在:line})
     }
   }
   return [...used.values()]

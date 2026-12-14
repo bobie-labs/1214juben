@@ -20,6 +20,11 @@ function command(plan,prior) {
   return aim.join('\n')
 }
 
+export function afterWriting(plan) {
+  if (plan.cursor<=plan.end) return {phase:'write'}
+  return plan.level ? {phase:'prepare'} : {state:'done',phase:'write',finished:Date.now()}
+}
+
 export async function step({plan,store,journal,agent,read,stream,signal,credits}) {
   const {project,season,cursor:part} = plan
   const key = {project,season,part}
@@ -28,9 +33,10 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
   const next = (saved) => {
     const updated = { cursor:part+1, saved:plan.saved+Number(saved),skipped:plan.skipped+Number(!saved),
       pending:null, last:part, message:null }
-    if (plan.level && saved) updated.written=[...(plan.written ?? []),plan.pending.operation]
-    if (part===plan.end) Object.assign(updated,plan.level ?
-      {phase:'prepare'} : { state:'done', finished:Date.now() })
+    if ((plan.level || plan.continuity) && saved) updated.written=[...(plan.written ?? []),plan.pending.operation]
+    const fresh=updated.saved-(plan.checked ?? 0)
+    if (plan.continuity && fresh && (fresh>=3 || part===plan.end)) updated.phase='scan'
+    else Object.assign(updated,afterWriting({...plan,...updated}))
     store.save(plan,updated)
   }
 

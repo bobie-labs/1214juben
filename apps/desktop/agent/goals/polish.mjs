@@ -1,21 +1,10 @@
 import { publish } from './sets.mjs'
 import { randomUUID } from 'node:crypto'
 import { applyExcerpts, direction, readDecision } from './editing.mjs'
-import { manuscript } from '../writing.mjs'
+import { basics, doCall, readGroup, unableToCall } from './section.mjs'
 
 // Save only references to the authoritative revisions. No second copy of the manuscript.
-const keyOf = plan=>({project:plan.project,season:plan.season})
 const batchSize=8
-
-async function basics(plan,read) {
-  const pages=[]
-  for (const part of ['summary','inspiration','characters','world','outline']) {
-    const target=manuscript(keyOf(plan),part)
-    const page=await read({action:'read',target})
-    pages.push({target,revision:page.revision})
-  }
-  return pages
-}
 
 async function snapshot(plan,read) {
   const heads=await read({action:'episodes',project:plan.project})
@@ -32,39 +21,11 @@ async function snapshot(plan,read) {
   }
 }
 
-function check(fact) {
-  if (!fact) throw new RangeError('作者已有新修改，原计划不会覆盖。')
-}
-
 async function context(plan,freeze,read,section) {
   const group=freeze.list.filter(p=>p.selected).slice(section*batchSize,(section+1)*batchSize)
   const start=freeze.list.indexOf(group[0]),end=freeze.list.indexOf(group.at(-1))
   const nearby=[...freeze.list.slice(Math.max(start-2,0),start),...freeze.list.slice(end+1,end+3)]
-  const pages=await read({action:'sources',project:plan.project,operations:[...group,...nearby].map(p=>p.operation)})
-  const inputs=pages.map(p=>({target:p.receipt.target,revision:p.revision}))
-  const material={}
-  for (const {target,revision} of freeze.pages) {
-    const page=await read({action:'read',target})
-    check(page.revision.number===revision.number)
-    if (page.text) material[target.document]=page.text
-  }
-  const all=pages.map(page=>({episode:page.receipt.target.episode,text:page.text}))
-  return {inputs,material:{设定:material,本次范围:all.slice(0,group.length),前后参照:all.slice(group.length)}}
-}
-
-
-async function doCall(plan,store,credits,messages) {
-  if (plan.pending?.returned) return store.get(plan.id,'receipt/'+plan.pending.operation).reply
-  const operation=randomUUID()
-  store.save(plan,{pending:{operation},message:null})
-  let reply=''
-  const result=await credits.write({operation,task:plan.id,slot:'primary',direct:true,
-    messages,maxTokens:5000},delta=>{reply+=delta})
-  const row={operation,state:result.status,model:result.reported ?? result.requested,usage:result.usage,reply}
-  const pending=result.status==='written' && reply ? {operation,returned:true} : null
-  store.save(plan,{pending},{key:'receipt/'+operation,data:row})
-  if (result.status!=='written') return
-  return reply
+  return readGroup(plan,read,freeze.pages,group,nearby)
 }
 
 export async function finishStep({plan,store,credits,read,signal}) {
@@ -79,14 +40,8 @@ export async function finishStep({plan,store,credits,read,signal}) {
       total:freeze.count,finishedItems:0,written:null},{key:'snapshot',data:freeze})
   }
   if (phase==='publish' || phase==='restoring') return publish(plan,store,read,signal)
-  if (plan.pending && !plan.pending.returned) {
-    store.save(plan,{pending:null})
-    return pause('上次中断的回复尚未保存，已保留此前进度。请先核对最近用量，继续会重新提交未完成的这一步。')
-  }
-  if (!plan.pending && !credits?.write) return pause('编剧不在线，原稿可直接阅读。')
-  const account=credits?.balance?.()
-  if (!plan.pending && (account.pending || !account.balance)) return pause(account.pending ?
-    '上次用量待核实，已暂停打磨。':'请先兑换积分。已完成的清单会保留。')
+  const block=unableToCall(plan,credits)
+  if (block) return store.save(plan,{pending:null,state:'paused',message:block})
   const stageKey='section/'+plan.section
   const section=store.get(id,stageKey) ?? {}
   const freeze=store.get(id,'snapshot')

@@ -27,8 +27,12 @@ function insist(valid) {
   if (!valid) throw new RangeError('本次改法无法核对，保留这一段原稿。')
 }
 const usable = s=>typeof s==='string' && !!s.trim()
+export function parseReply(reply) {
+  return JSON.parse(reply.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))
+}
+
 export function readDecision(stage,reply,originals,items) {
-  const value = JSON.parse(reply.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))
+  const value=parseReply(reply)
   const text=part=>originals.find(p=>p.episode===part)?.text
   const seen=new Set()
   if (stage==='outline') {

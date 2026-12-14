@@ -41,8 +41,11 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     ]))
     else if (calls.length === 11) {
       assert.equal(input.slot,'backup')
-      output(JSON.stringify([{source:'蓝漆的票是 71 号。',reason:'这张蓝漆票的号码刚才是 71。',
-        before:'这张蓝漆票是 17 号。',after:'这张蓝漆票是 71 号。'}]))
+      const ref=JSON.parse(input.messages[1].content).本集及参考原文
+      const proof=ref.find(row=>row.part===1).text.match(/【(\d+-\d+)】她手里印着蓝漆的票是 71 号。/u)[1]
+      assert.ok(ref[0].text.includes('【0-2】这张蓝漆票是 17 号。'))
+      output(JSON.stringify({edits:[{proof,change:'0-2',reason:'这张蓝漆票的号码刚才是 71。',
+        after:'这张蓝漆票是 71 号。'}]}))
     } else if (calls.length === 12) output(JSON.stringify({场记:[],edits:[]}))
     else if (calls.length === 13) output(JSON.stringify({items:[{episode:3,work:'让声音留下悬念。'},{episode:4,work:'用画面表现风。'}]}))
     else if (calls.length === 14) output(JSON.stringify({edits:[

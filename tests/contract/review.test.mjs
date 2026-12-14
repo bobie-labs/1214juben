@@ -7,8 +7,8 @@ import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 
 const current = '今天清晨。父亲走到车库，递给妹妹一张旧票。姐姐抬头。'
 const source = '父亲三年前已去世。'
-const fix = {before:'父亲走到车库，递给妹妹一张旧票。',after:'妹妹从父亲的旧外套里摸出一张票。',
-  reason:'现在的父亲不能亲自递票。',source}
+const fix = {change:'0-2',proof:'1-1',after:'妹妹从父亲的旧外套里摸出一张票。',
+  reason:'现在的父亲不能亲自递票。'}
 const context = {current,season:2,part:17,material:[{name:'summary',text:source}],
   memory:{sources:[{season:1,episode:30,text:'妹妹把票夹回书里。',facts:[{quote:'姐姐没有看见。'}]}]}}
 
@@ -26,13 +26,35 @@ test('S4 相邻镜头同时给出上集最后、本集首次和末次出场。�
 test('S4 复核引用可以追到跨季原文，伪造引用、重复与重叠建议不产生可采用稿',()=>{
   const apply = (...edits)=>compareReview(JSON.stringify(edits),context)
   assert.equal(apply(fix).draft,'今天清晨。妹妹从父亲的旧外套里摸出一张票。姐姐抬头。')
-  assert.equal(apply({...fix,source:'姐姐没有看见。'}).edits[0].season,1)
+  assert.equal(apply({...fix,proof:'3-1'}).edits[0].season,1)
   assert.equal(apply().draft,current)
-  assert.throws(()=>apply({...fix,source:'妹妹昨天来过。'}))
-  assert.throws(()=>apply({...fix,before:'。'}))
-  assert.throws(()=>apply(fix,{...fix,before:'妹妹一张旧票。'}))
-  assert.throws(()=>apply({...fix,before:'没写过的台词。'}))
+  assert.throws(()=>apply({...fix,proof:'1-9'}))
+  assert.throws(()=>apply({...fix,change:'1-1'}))
+  assert.throws(()=>apply(fix,{...fix,change:'【0-2】'}))
+  assert.throws(()=>apply({...fix,change:'0-7'}))
   assert.throws(()=>apply({...fix,after:''}))
+  assert.throws(()=>apply({...fix,proof:'0-2'}))
+  assert.throws(()=>apply({...fix,after:'【0-1】姐姐离开。'}))
+  assert.throws(()=>apply({source,before:'今天清晨。',reason:fix.reason,after:fix.after}))
+})
+
+test('人物的感知限制可以作证。对白留完整，引用和替换都从原稿取',async()=>{
+  const fact='守灯人听不到海湾对岸的说话声。'
+  const issue='他说：“我听见了！她让我们回去。”'
+  const line='哥哥看见返航信号，转过了舵。'
+  const scene={...context,current:'他握住舵。'+issue+'浪大了。',material:[{name:'characters',text:fact}]}
+  let received
+  const result=await inspectScene(async(input,out)=>{
+    const refs=JSON.parse(input.messages[1].content).本集及参考原文
+    assert.equal(refs[0].text,'【0-1】他握住舵。【0-2】'+issue+'【0-3】浪大了。')
+    assert.equal(refs[1].text,'【1-1】'+fact)
+    out(JSON.stringify({edits:[{change:'【0-2】',proof:'1-1',reason:'隔海听不清',after:line}]}))
+    return {status:'written'}
+  },{},scene,'查穿帮',text=>{received=text})
+  assert.equal(result.edits[0].part,'characters')
+  assert.equal(result.edits[0].source,fact)
+  assert.equal(result.edits[0].before,issue)
+  assert.equal(received,'他握住舵。'+line+'浪大了。')
 })
 
 test('S4 回忆场景无建议不退稿。截断、JSON 损坏或缺证据不伪装成无问题',async()=>{

@@ -11,7 +11,8 @@ function stage(t,reply) {
   t.after(journal.close)
   const project=randomUUID()
   const key={project,season:1,part:4}
-  const req={...key,kind:'compare',operation:randomUUID(),prompt:'别让她把秘密说破。',revision:1,method:{id:'K02',version:1}}
+  const {id,version}=selectMethods({market:'CN',task:'episode',experiment:true}).find(m=>m.id==='K02')
+  const req={...key,kind:'compare',operation:randomUUID(),prompt:'别让她把秘密说破。',revision:1,method:{id,version}}
   const page={text:'她藏起船票。',revision:{number:1}}
   const calls=[],saves=[]
   const open=()=>studioAgent({journal,methods:selectMethods,shelf:async cmd=>{

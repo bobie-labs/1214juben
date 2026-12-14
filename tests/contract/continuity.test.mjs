@@ -14,6 +14,25 @@ const accepted='{"keep":true,"reason":"红伞一直在他手里。"}'
 const scenes=['雨声。',earlier,later,proposed(),accepted]
 const launch=b=>b.goals.execute({...b.request,continuity:true})
 
+test('后场还要用到的物件可以在前场修正，复核须看到完整结尾和改动旁边的原句',async t=>{
+  const action='转身碰倒了搪瓷缸。'
+  const ending='临上车，他把红伞交给老人。'
+  const b=fixture(t,(req,n)=>{
+    if (n===5) {
+      const data=JSON.parse(req.messages[1].content)
+      assert.equal(data.本次范围.at(-1).text,later+ending)
+      assert.deepEqual(data.拟改,[{episode:2,text:fix+action}])
+      return accepted
+    }
+    return ['雨声。',earlier+action,later+ending,proposed()][n-1]
+  })
+  launch(b)
+  await b.goals.wait()
+  assert.equal(b.pages.get(2).text,fix+action)
+  assert.equal(b.pages.get(3).text,later+ending)
+  assert.equal(b.calls.length,5)
+})
+
 test('S4 从第 150 集回查第 30 集，修第 148 集后再写完。模拟两百集，收尾两集也有核对',async t=>{
   const dead='父亲已安葬在北山。',wrong='今天，父亲亲手把信递给她。',right='今天，她找到父亲寄存的旧信。'
   let checks=0,judges=0,writes=0,revised=false

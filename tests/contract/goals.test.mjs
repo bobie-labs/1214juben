@@ -18,13 +18,15 @@ function fixture(t, run, refuseFirst=false, file=':memory:') {
   const shelf = async cmd=>{
     if (cmd.action==='list') return {ok:true,value:[{id:project,title:'末班车',market:'CN'}]}
     if (cmd.action==='episodes') return {ok:true,value:[...pages.values()].map(p=>({
-      sha256:createHash('sha256').update(p.text).digest('hex')
+      ...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')
     }))}
+    if (cmd.action==='sources') return {ok:true,value:cmd.operations.map(id=>
+      [...pages.values()].find(p=>p.receipt.operation===id))}
     const key = cmd.target.episode
     if (cmd.action==='save') {
       if (refuseFirst) { refuseFirst=false; return {ok:false,value:{code:'verify',message:'未能确认保存'}} }
       assert.equal(pages.has(key),false)
-      pages.set(key,{text:cmd.text,status:'saved',revision:{number:1},receipt:{operation:cmd.operation}})
+      pages.set(key,{text:cmd.text,status:'saved',revision:{number:1},receipt:{operation:cmd.operation,target:cmd.target}})
     }
     return {ok:true,value:pages.get(key) ?? {status:'empty',revision:{number:0},text:''}}
   }
@@ -46,6 +48,26 @@ function fixture(t, run, refuseFirst=false, file=':memory:') {
   const status = () => goals.execute({...request,action:'status'})
   return {goals,request,pages,calls,status,create,credits,ledger}
 }
+
+test('P10 写完接着打磨，一次交代，不需要再次点击，保存过的手稿排除',async t=>{
+  const {goals,request,calls,pages,status} = fixture(t,async (req,n)=>{
+    if (n<=2) return '隔窗报站。第 '+n+' 处'
+    const material=JSON.parse(req.messages[1].content)
+    if (material.本次范围.length===2 && material.本次范围[1].episode===3)
+      return '{"items":[]}'
+  })
+  pages.set(2,{text:'手写章节',status:'saved',revision:{number:1},receipt:{operation:randomUUID(),target:{project:request.project,season:1,episode:2}}})
+  goals.execute({...request,level:'standard'})
+  await goals.wait()
+  assert.equal(status().state,'done')
+  assert.equal(status().phase,'complete')
+  assert.equal(status().saved,2)
+  assert.equal(status().total,2)
+  assert.equal(status().usage.paid,90)
+  assert.deepEqual(status().modified,[])
+  assert.equal(calls.length,3)
+  assert.equal(pages.get(2).text,'手写章节')
+})
 
 test('P10 同一目标重复提交不多写，已手改集跳过并进入后续上下文',async t=>{
   const {goals,request,pages,calls,status} = fixture(t)

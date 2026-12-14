@@ -28,7 +28,9 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
   const next = (saved) => {
     const updated = { cursor:part+1, saved:plan.saved+Number(saved),skipped:plan.skipped+Number(!saved),
       pending:null, last:part, message:null }
-    if (part===plan.end) Object.assign(updated,{ state:'done', finished:Date.now() })
+    if (plan.level && saved) updated.written=[...(plan.written ?? []),plan.pending.operation]
+    if (part===plan.end) Object.assign(updated,plan.level ?
+      {phase:'prepare'} : { state:'done', finished:Date.now() })
     store.save(plan,updated)
   }
 

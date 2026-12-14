@@ -47,7 +47,7 @@ export async function serveAssistant(path, request, agent, res, reply) {
     if (!agent) return reply(res,409,{ message:'当前可以手写，暂未连接编剧。' })
     if (path === '/api/goal') {
       if (!agent.goals) return reply(res,409,{message:'这次未连接连续写作。'})
-      return reply(res,200,agent.goals.execute(request))
+      return reply(res,200,await agent.goals.execute(request))
     }
     if (path === '/api/accept') {
       const result = await agent.accept(request)

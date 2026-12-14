@@ -22,6 +22,8 @@ test('S4 从第 150 集回查第 30 集，修第 148 集后再写完。模拟两
     if (data.拟改) {
       judges++
       assert.equal(data.拟改[0].text,right)
+      assert.deepEqual(data.对照,[{原文证据:dead,原句:wrong,拟改:right}])
+      assert.ok(!JSON.stringify(data).includes('柜里的伞不能凭空回来'))
       return accepted
     }
     if (data.本次范围) {

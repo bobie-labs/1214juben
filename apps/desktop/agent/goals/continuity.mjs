@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { afterWriting } from './step.mjs'
 import { basics, doCall, readGroup, unableToCall } from './section.mjs'
-import { applyExcerpts, direction, readDecision } from './editing.mjs'
-import { inspect, evidence } from './scene-check.mjs'
+import { applyExcerpts, readDecision } from './editing.mjs'
+import { inspect, evidence, adjudicate } from './scene-check.mjs'
 
 export const checking=plan=>['scan','judge','repair'].includes(plan.phase)
 const changed='核对时有了新修改。这一段保留最新稿，续写按新稿走。'
@@ -100,7 +100,7 @@ export async function correct(env) {
   if (!group || record && JSON.stringify(record.dependencies)!==JSON.stringify(group.dependencies)) return note(changed)
   const {material,dependencies}=group
   const scanning=plan.phase==='scan'
-  const messages=scanning ? inspect(plan,material) : direction(plan,{stage:'audit',edits:record.edits},material)
+  const messages=scanning ? inspect(plan,material) : adjudicate(plan,material,record.edits)
   if (!record) store.save(plan,{}, {key,data:{dependencies}})
   const reply=await doCall(plan,store,credits,messages)
   if (!reply) return store.save(plan,{state:'paused',pending:null,message:'核对没有收到完整结果。已写的集已保存，继续会再核这一步。'})

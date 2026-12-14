@@ -237,6 +237,16 @@ impl Shelf {
             .collect())
     }
 
+    pub fn manuscripts(&self, project: Uuid) -> Result<Vec<Change>> {
+        let book = self.manifest(project)?;
+        Ok(book
+            .history
+            .latest()
+            .filter(|c| c.target.is_manuscript())
+            .cloned()
+            .collect())
+    }
+
     pub fn sources(&self, project: Uuid, operations: Vec<Uuid>) -> Result<Vec<Page>> {
         if operations.is_empty() || operations.len() > 32 {
             return Err(Error::new("range", "请分批读取正文"));
@@ -245,7 +255,7 @@ impl Shelf {
         let current: std::collections::HashMap<_, _> = book
             .history
             .latest()
-            .filter(|c| matches!(c.target, Target::Episode { .. }))
+            .filter(|c| c.target.is_manuscript())
             .map(|c| (c.operation, c))
             .collect();
         let dir = self.dir(project);

@@ -4,6 +4,7 @@ import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { selectMethods } from '../../apps/research/knowledge/select.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
+import { linkDesk } from '../../apps/desktop/agent/goals/linked.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
@@ -64,6 +65,13 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     else if (calls.length === 23) output('第一集停电。第二集洗出停电那晚的照片。')
     else if (calls.length === 24) output('暗房里最后一盏红灯灭了。')
     else if (calls.length === 25) output('她把照片从水里捞起来，照片上的人举着红灯。')
+    else if (calls.length === 26) {
+      const {稿件}=JSON.parse(input.messages[1].content)
+      assert.equal(稿件.length,2)
+      output(JSON.stringify({edits:稿件.map(({page,原稿})=>({
+        page,before:原稿,after:原稿.replace('红灯','蓝灯'),reason:'照片里的人和暗房里举的是同一盏灯。'
+      }))}))
+    }
     else if (calls.length === 19) output(JSON.stringify({conflict:true,keep:true,reason:'红伞一直有交代。'}))
     else if (calls.length === 15) output(JSON.stringify({keep:true,reason:'动作承接不变。'}))
     else if (calls.length === 9) {
@@ -79,6 +87,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const agent = studioAgent({ shelf, journal, write:credits.write, memory, methods:selectMethods })
   agent.goals = openGoals({file:':memory:',journal,agent,shelf,credits,memory})
   agent.desk=sampleDesk
+  agent.linked=linkDesk({shelf,journal,credits})
   const host = await startPreview({ shelf, agent, credits })
   const click = name => page.getByRole('button',{name,exact:true}).click()
   try {
@@ -378,6 +387,34 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.getByRole('heading',{name:'第 1 季 · 第 2 集'}).waitFor()
     assert.match(await field.inputValue(),/举着红灯/)
     console.log('Journey verified: one optional story sketch, two episodes and three settled calls')
+    await click('联动改稿')
+    await page.locator('.linked textarea').fill('暗房和照片里那盏红灯，都改成蓝色。')
+    await page.locator('.linked input').fill('红灯')
+    await click('查看涉及范围 · 免费')
+    await page.locator('.linked .link-total').waitFor()
+    assert.equal(calls.length,25)
+    await click('请编剧先给提议')
+    await page.locator('.link-diffs ins').first().waitFor()
+    assert.match(await field.inputValue(),/举着红灯/)
+    await shot(page,'linked')
+    await click('整组采用 · 2 页')
+    await page.getByText('整组已保存',{exact:true}).waitFor()
+    await click('关闭')
+    await page.waitForFunction(()=>document.querySelector('#text')?.value.includes('举着蓝灯'))
+    await page.reload()
+    await page.getByText('暗房里的人',{exact:true}).first().click()
+    await page.locator('[data-ep="1"]').click()
+    await page.waitForFunction(()=>document.querySelector('#text')?.value.includes('一盏蓝灯'))
+    await click('联动改稿')
+    await click('撤回这组改动 · 2 页')
+    await page.getByText('已撤回这次联动',{exact:true}).waitFor()
+    await click('关闭')
+    await page.waitForFunction(()=>document.querySelector('#text')?.value.includes('一盏红灯'))
+    await page.locator('[data-ep="2"]').click()
+    await page.waitForFunction(()=>document.querySelector('#text')?.value.includes('举着红灯'))
+    assert.equal(calls.length,26)
+    assert.equal(credits.balance().balance,200_000_000-26*26)
+    console.log('Journey verified: linked preview, atomic adoption, reload and grouped undo, charged only for the proposal')
   } finally {
     resume()
     holdScene.resolve()

@@ -1,0 +1,18 @@
+.linked {line-height:1.65}
+dialog:has(.linked) {width:min(560px,94vw)}
+.linked textarea {display:block;width:100%;font:inherit;font-size:15px;line-height:1.7;padding:14px;border:1px solid #d8dadc;border-radius:14px;margin:8px 0 16px;resize:vertical}
+.linked .scope:not(:empty) {margin-top:15px}
+.link-total {background:linear-gradient(115deg,#c6e4db,#f7edb9);padding:18px 20px;border-radius:20px;overflow-wrap:anywhere}
+.link-total strong {font-size:19px}
+.link-total button {margin-top:14px}
+.linked p {font-size:14px;line-height:1.7;margin:7px 0}
+.linked small {display:block;color:#4d504f;overflow-wrap:anywhere}
+.link-diffs section {padding:16px 0;border-bottom:1px solid #e3e4df}
+.link-diffs h3 {margin:0;font-size:15px}
+.link-diffs p {white-space:pre-wrap}
+.link-diffs del {background:#ffe0df;color:#77231a}
+.link-diffs ins {background:#ccf1d7;color:#185138;text-decoration:none}
+.linked .choices {display:flex;gap:18px;flex-wrap:wrap;justify-content:flex-end;align-items:center;font-size:14px;padding-top:16px}
+.linked button[hidden] {display:none}
+.linked [role=alert] {color:#8f3428}
+.linked .link-diffs {overflow-wrap:anywhere}

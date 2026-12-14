@@ -59,25 +59,28 @@ export function readDecision(stage,reply,originals,items) {
 }
 
 // Locate every excerpt on the same revision, including when one replacement repeats another quote.
-export function applyExcerpts(edits,originals) {
-  const groups=new Map()
-  for (const {episode,before,after} of edits) {
-    const original=originals.find(p=>p.episode===episode)?.text
+export function replaceExcerpts(original,edits) {
+  const spans=edits.map(({before,after})=>{
     insist(original && usable(before) && usable(after))
     const at=original.indexOf(before)
     insist(at>=0 && at===original.lastIndexOf(before))
-    if (!groups.has(episode)) groups.set(episode,{original,spans:[]})
-    groups.get(episode).spans.push({at,before,after})
+    return {at,before,after}
+  })
+  let end=0,text=''
+  for (const {at,before,after} of spans.sort((a,b)=>a.at-b.at)) {
+    insist(at>=end)
+    text+=original.slice(end,at)+after
+    end=at+before.length
   }
-  return [...groups].map(([episode,{original,spans}])=>{
-    let end=0,text=''
-    for (const {at,before,after} of spans.sort((a,b)=>a.at-b.at)) {
-      insist(at>=end)
-      text+=original.slice(end,at)+after
-      end=at+before.length
-    }
-    text+=original.slice(end)
-    insist(text!==original && text.length<=48000)
-    return {episode,text}
+  text+=original.slice(end)
+  insist(text!==original && text.length<=48000)
+  return text
+}
+
+export function applyExcerpts(edits,originals) {
+  const groups=Map.groupBy(edits,edit=>edit.episode)
+  return [...groups].map(([episode,rows])=>{
+    const original=originals.find(p=>p.episode===episode)?.text
+    return {episode,text:replaceExcerpts(original,rows)}
   })
 }

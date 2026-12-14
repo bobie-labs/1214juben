@@ -7,6 +7,7 @@ import { inspiration } from '../conversation/inspiration.mjs'
 import { writer } from '../conversation/writer.mjs'
 import { findScenes } from './memory.mjs'
 import { goalPanel } from './goal.mjs'
+import { linkedEdit } from './linked.mjs'
 import { deliver } from './delivery.mjs'
 
 const normalize = text => text.replace(/\r\n?/g,'\n')
@@ -133,16 +134,20 @@ export async function edit(book, start, home) {
     dialog.querySelector('#stay').onclick = () => dialog.close()
   }
 
-  function go(to, reload=false) {
-    if (!reload && same(target,to)) return $('.book-room')?.classList.remove('expanded')
-    leave(() => perform(async () => {
+  function openPage(to, reload, keptInput) {
+    return perform(async () => {
       if (reload) book.entries = (await shelf('catalog')).find(b=>b.project.id===id).entries
       const fresh = await shelf('read', { target:to })
       page = fresh
       target = to
       season = target.season ?? season
-      render()
-    }))
+      render(keptInput)
+    })
+  }
+
+  function go(to, reload=false) {
+    if (!reload && same(target,to)) return $('.book-room')?.classList.remove('expanded')
+    leave(() => openPage(to,reload))
   }
 
   function jump(kind) {
@@ -211,6 +216,15 @@ export async function edit(book, start, home) {
       }
       if (action === 'season' || action === 'episode') jump(action)
       if (action === 'memory') findScenes(id,season,go)
+      if (action === 'linked') {
+        const input = $('.writer form textarea')
+        if (pending || dirty() || input?.readOnly) return notice('请先保存手里的修改，等这次写作结束。')
+        linkedEdit(id,input?.value ?? '',()=>{
+          if (!room.isConnected) return
+          if (dirty() || busy || pending || input?.readOnly) return notice('联动操作已结束，请保留手里的文字，重开核对。')
+          openPage(target,true,input?.value)
+        })
+      }
       if (action === 'deliver') {
         if (pending || dirty()) return notice('请先保存手里的修改，再导出正式稿。')
         deliver(book.project,season,target.episode)

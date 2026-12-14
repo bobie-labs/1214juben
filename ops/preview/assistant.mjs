@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
+import { linkDesk } from '../../apps/desktop/agent/goals/linked.mjs'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
 import { RouteConfigError } from '../../apps/gateway/src/providers/routes.mjs'
 import { openArchive } from '../../apps/research/adapters/archive.mjs'
@@ -38,6 +39,7 @@ export async function openAssistant(shelf, root, researchDir, creditDir=process.
   const agent = studioAgent({ shelf, journal, write:credits.write, memory, methods:selectMethods,
     research:desk?.sample })
   agent.desk=desk
+  agent.linked=linkDesk({shelf,journal,credits})
   agent.goals = openGoals({file:join(root,'writing-plans.sqlite'), journal, agent, shelf, credits, memory})
   agent.offline = offline
   return { agent, credits, async close() {
@@ -70,6 +72,10 @@ export async function serveAssistant(path, request, agent, res, reply) {
     }
     const stop = new AbortController()
     res.once('close', () => { if (!res.writableEnded) stop.abort() })
+    if (path === '/api/linked') {
+      if (!agent.linked) return reply(res,409,{message:'联动改稿未连接。'})
+      return reply(res,200,await agent.linked(request,stop.signal))
+    }
     if (path === '/api/memory') return reply(res,200,await agent.remember(request,stop.signal))
     await agent.run(request,(event,sequence) => {
       if (!res.headersSent) res.writeHead(200, { 'Content-Type':'text/event-stream; charset=utf-8' })
@@ -79,6 +85,6 @@ export async function serveAssistant(path, request, agent, res, reply) {
   } catch (error) {
     if (res.headersSent) return res.end()
     if (!(error instanceof RangeError)) throw error
-    reply(res,409,{ message:path==='/api/goal' ? error.message : '这部作品有新的内容。请重新打开，核对后再继续。' })
+    reply(res,409,{ message:['/api/goal','/api/linked'].includes(path) ? error.message : '这部作品有新的内容。请重新打开，核对后再继续。' })
   }
 }

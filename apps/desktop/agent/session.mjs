@@ -75,7 +75,7 @@ export function studioAgent({ shelf, journal, write, research, methods }) {
       requireThat(project)
       const prepare = isWriting ? prepareWriting : prepareConversation
       const { target, base, dependencies, messages, boards = [], references = [] } =
-        await prepare({ request, key, history, project, read, research, methods })
+        await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods })
       const exists = journal.begin({ ...request, target, base, dependencies, input:JSON.stringify(request) })
       requireThat(!exists)
       events.start()
@@ -84,7 +84,8 @@ export function studioAgent({ shelf, journal, write, research, methods }) {
       const began = Date.now()
       let result
       try {
-        result = await write({ messages, direct:true, maxTokens:isWriting || kind === 'summary' ? 4500 : 1600, signal }, delta => {
+        result = await write({ operation:request.operation, messages, direct:true,
+          maxTokens:isWriting || kind === 'summary' ? 4500 : 1600, signal }, delta => {
           signal?.throwIfAborted()
           body += delta
           if (body.length - stored >= 64) {
@@ -99,7 +100,7 @@ export function studioAgent({ shelf, journal, write, research, methods }) {
       }
       const state = signal?.aborted ? 'stopped' : result.status
       journal.record(request.operation,state,body,{
-        boards, references, usage:result.usage, model:result.reported, elapsed:Date.now()-began,
+        boards, references, notSent:result.notSent, usage:result.usage, model:result.reported, elapsed:Date.now()-began,
       })
       events.end(state)
     } finally {

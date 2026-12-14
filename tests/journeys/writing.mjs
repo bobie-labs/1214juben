@@ -157,7 +157,7 @@ try {
   page.setDefaultTimeout(10000)
   page.on('pageerror', e => errors.push(e.message))
   await journey(page,shelf,server.origin)
-  await inspirationJourney(page,shelf,shot)
+  await inspirationJourney(page,shelf,shot,dir)
   assert.deepEqual(errors,[])
 } catch (e) {
   if (page && !page.isClosed()) {

@@ -1,0 +1,11 @@
+.wallet .balance {padding:20px 24px;border-radius:22px;background:linear-gradient(130deg,#f9bb87,#f5d483 50%,#f8deb9)}
+.balance div {margin:8px 0;font-weight:600}
+.balance b {font:600 36px/1.1 var(--font,system-ui);letter-spacing:-1px}
+.wallet form {display:flex;gap:12px;align-items:end}
+.wallet form .button {margin:0;width:auto;white-space:nowrap}
+.wallet label {flex:1;min-width:0}
+.wallet h3 {font-size:15px;margin:18px 0 8px}
+.wallet ul {padding:0;max-height:175px;overflow-y:auto}
+.wallet li {border-top:1px solid var(--line);display:grid;grid-template-columns:1fr auto;gap:4px;padding:9px 0;font-size:13px}
+.wallet small {grid-column:1/-1;color:#494445}
+@media (max-width:520px) {.wallet form {display:grid;grid-template-columns:1fr}}

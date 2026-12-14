@@ -2,6 +2,7 @@ import { room, stream, accept } from '../bridge/assistant.mjs'
 import { icon, motif } from '../shell/graphics.mjs'
 import { esc, labels, notice } from '../shell/common.mjs'
 import { highlight } from '../board/difference.mjs'
+import { creditNotice, notSent } from '../settings/credits.mjs'
 
 function summaryLinks(book, season) {
   const last = book.entries.reduce((n,t) => t.season === season ? Math.max(n,t.episode ?? 0) : n,0)
@@ -38,7 +39,7 @@ function turnView(t, saved) {
     t.body ? `<details><summary>回看这次的文字</summary><p>${esc(t.body)}</p></details>` : ''
   return `<section class="exchange">
     <div class="instruction">${esc(t.prompt)}</div>${body}
-    <small>${tail+timing+charge}</small></section>`
+    <small>${creditNotice(t) ?? tail+timing+charge}</small></section>`
 }
 
 export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update }) {
@@ -173,7 +174,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       if (!root.isConnected) return
       display(fresh.turns)
       if (last?.operation !== operation) return
-      input.value = ''
+      if (!notSent(last)) input.value = ''
       if (draft && last.body) compare(last.body,last.state === 'written' ? '草稿 · 未采用' : '保留的片段 · 未保存')
       if (draft && complete && !running.signal.aborted && last.state === 'written' &&
         kind === 'compose' && page.status === 'empty') await adopt(last)

@@ -2,15 +2,21 @@ import assert from 'node:assert/strict'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
+import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 
 // No provider credentials on CI. Pause after the first delta to prove it appears before completion.
-export async function inspirationJourney(page, shelf, shot) {
+export async function inspirationJourney(page, shelf, shot, deviceDir) {
   let resume
   const paused = new Promise(resolve => { resume = resolve })
   const journal = openJournal(':memory:')
   const sample = '车票是 71 号。票面有一滴蓝漆。'
   const calls = []
-  const agent = studioAgent({ shelf, journal, write:async (input,output) => {
+  const ledger = openLedger(':memory:')
+  const owner = deviceIdentity(deviceDir)
+  assert.equal(owner === deviceIdentity(deviceDir), true)
+  const credits = bindDevice(ledger,owner,async (input,output) => {
     calls.push(input.messages)
     if (calls.length === 1) {
       output('妹妹捏紧车票，')
@@ -23,8 +29,9 @@ export async function inspirationJourney(page, shelf, shot) {
     else if (calls.length === 6) output('会更紧张，但姐姐还不知道。')
     else output('妹妹把 71 号票夹回本子。')
     return { status:'written', usage:{input:20,output:6}, reported:'fixture' }
-  } })
-  const host = await startPreview({ shelf, agent })
+  })
+  const agent = studioAgent({ shelf, journal, write:credits.write })
+  const host = await startPreview({ shelf, agent, credits })
   const click = name => page.getByRole('button',{name,exact:true}).click()
   try {
     await page.goto(host.origin)
@@ -37,10 +44,25 @@ export async function inspirationJourney(page, shelf, shot) {
     await shot(page,'conversation')
     await input.fill('姐妹俩坐末班车，妹妹手里拿着 71 号票。')
     await click('发送')
+    await page.getByText(/请先绑定这台电脑/).waitFor()
+    assert.equal(calls.length,0)
+    await click('积分与兑换')
+    const code = ledger.issue()
+    const voucher = page.getByLabel('兑换码',{exact:true})
+    await voucher.fill(code)
+    await click('兑换 2,000 积分')
+    await page.getByText('已增加 2,000 积分',{exact:true}).waitFor()
+    await voucher.fill(code)
+    await click('兑换 2,000 积分')
+    await page.getByText(/本机已兑换过此码/).waitFor()
+    await click('关闭')
+    assert.match(await input.inputValue(),/71 号票/)
+    await click('发送')
     await page.getByText('妹妹捏紧车票，',{exact:true}).waitFor()
     await page.getByRole('button',{name:'停一下'}).waitFor()
     resume()
     await page.getByText(/谁的名字/).waitFor()
+    assert.equal(calls[0].filter(m=>m.content.includes('71 号票')).length,1)
     await click('聊完了，整理简报')
     await click('再聊聊')
     assert.equal(calls.length,1)
@@ -106,10 +128,17 @@ export async function inspirationJourney(page, shelf, shot) {
     await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
     assert.equal(await field.inputValue(),mine)
     assert.equal(calls.length,7)
+    assert.equal(credits.balance().balance,200_000_000 - calls.length*26)
+    await click('作品首页')
+    await click('积分与兑换')
+    await page.getByText('1,999.99818',{exact:true}).waitFor()
+    await shot(page,'wallet')
+    console.log('Journey verified: device identity, no unpaid send, redeem twice, seven real UI calls billed once')
     console.log('Journey verified: write, compare, discuss, edit, reload, continue from 71, keep first episode')
   } finally {
     resume()
     await host.close()
     journal.close()
+    ledger.close()
   }
 }

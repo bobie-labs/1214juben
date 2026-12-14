@@ -2,6 +2,7 @@ import { dialog, esc, market, modal } from '../shell/common.mjs'
 import { icon, motif } from '../shell/graphics.mjs'
 import { room, stream, accept } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
+import { creditNotice, notSent } from '../settings/credits.mjs'
 
 const requests = {
   ideas:'我还没想好，帮我推荐三个方向。',
@@ -17,7 +18,7 @@ function turnHtml(turn) {
     turn.state === 'written' ? '' : '这次没写完。你说的话已保留，没有自动重试。'
   return `<article class="turn"><div class="mine">${esc(turn.prompt)}</div>
     <div class="author">${icon('pencil')} 编剧</div><div class="reply">${esc(turn.body)}</div>
-    <small>${stopped}</small>${sources}</article>`
+    <small>${creditNotice(turn) ?? stopped}</small>${sources}</article>`
 }
 
 export async function inspiration({ root, book, season, open, dirty, onDraft }) {
@@ -162,7 +163,7 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
       if (isHere()) {
         try {
           const session = await room(key)
-          if (session.turns.some(t => t.operation === operation) && words) input.value = ''
+          if (session.turns.some(t => t.operation === operation && !notSent(t)) && words) input.value = ''
           await show(session)
         } catch (e) { fail(e) }
         lock(false)

@@ -5,6 +5,11 @@ export const MAX_WRITE_BODY = 4 * 1024 * 1024
 const operationKey = /^[a-zA-Z0-9_-]{1,128}$/
 const roles = new Set(['system', 'user', 'assistant'])
 const writeKeys = new Set(['operation', 'task', 'slot', 'messages', 'maxTokens', 'direct'])
+const businessErrors = new Set([
+  '设备凭据无效', '请核对兑换码。', '没有找到这个兑换码。', '兑换码已绑定另一台电脑。',
+  '余额超限，请联系管理员。', '调用编号无效', '线路不明', '调用归属冲突',
+  '模型名称异常', '调用归属不符', '回执冲突，请核对用量。',
+])
 
 function invalid() {
   throw new Error('请求内容无效。')
@@ -21,7 +26,12 @@ function taskKey(value) {
 
 export function ownerFromAuthorization(value) {
   const match = typeof value === 'string' ? /^Bearer ([0-9a-f]{64})$/.exec(value) : null
-  return match ? createHash('sha256').update(match[1]).digest('hex') : null
+  // Existing devices hash the raw 32 bytes; hashing the credential text would split ownership.
+  return match ? createHash('sha256').update(Buffer.from(match[1], 'hex')).digest('hex') : null
+}
+
+export function publicErrorMessage(error) {
+  return error instanceof RangeError && businessErrors.has(error.message) ? error.message : null
 }
 
 export function parseCredits(value) {

@@ -10,8 +10,15 @@ let stopping
 
 function stop() {
   return stopping ??= (async () => {
-    try { await gateway?.close() } finally {
-      try { ledger?.close() } catch {}
+    try {
+      await gateway?.close()
+    } finally {
+      if (ledger) {
+        try { ledger.close() } catch (error) {
+          console.error('网关关闭账本失败。')
+          process.exitCode = 1
+        }
+      }
     }
   })()
 }

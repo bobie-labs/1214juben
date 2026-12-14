@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
 import { startGateway } from '../../apps/gateway/src/http/server.mjs'
 import { newDeviceCredential, openGatewayClient } from '../../ops/preview/gateway-client.mjs'
@@ -65,7 +66,7 @@ function supplier() {
     signal.addEventListener('abort', () => {
       if (closed) return
       closed = true
-      try { controller.error(new Error('supplier aborted')) } catch {}
+      controller.error(new Error('supplier aborted'))
     }, { once: true })
     calls.push(call)
     wake()
@@ -89,7 +90,7 @@ async function until(check, timeout = 2500) {
   }
 }
 
-async function withGateway(run, control = supplier()) {
+async function withGateway(run, control = supplier(), options = {}) {
   mkdirSync(join(root, 'tmp'), { recursive: true })
   const directory = mkdtempSync(join(root, 'tmp', 'gateway-'))
   const file = join(directory, 'gateway.sqlite')
@@ -99,22 +100,48 @@ async function withGateway(run, control = supplier()) {
   function close() {
     return closing ??= (async () => {
       try { await gateway?.close() } finally {
-        try { ledger.close() } catch {}
+        ledger.close()
         rmSync(directory, { recursive: true, force: true })
       }
     })()
   }
   try {
-    const provider = await openModels({ file: models, transport: control.transport })
+    const provider = options.provider ?? await openModels({ file: models, transport: control.transport })
     gateway = await startGateway({ ledger, provider })
     const credentialA = newDeviceCredential()
     const credentialB = newDeviceCredential()
     const clientA = openGatewayClient({ origin: gateway.origin, credential: credentialA })
     const clientB = openGatewayClient({ origin: gateway.origin, credential: credentialB })
-    return await run({ directory, file, ledger, gateway, control, credentialA, credentialB, clientA, clientB, close })
+    return await run({
+      directory, file, ledger, gateway, provider, control, credentialA, credentialB, clientA, clientB, close,
+    })
   } finally {
     await close()
   }
+}
+
+async function withLoopback(handler, run) {
+  const server = createHttpServer(handler)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + server.address().port
+  try {
+    return await run(origin)
+  } finally {
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  }
+}
+
+function requestJsonBody(req) {
+  return new Promise(resolve => {
+    const chunks = []
+    req.on('data', chunk => chunks.push(chunk))
+    req.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) }
+      catch { resolve(null) }
+    })
+  })
 }
 
 function raw(origin, { method = 'POST', path = '/v1/credits', headers = {}, body } = {}) {
@@ -359,6 +386,12 @@ test('J79 拒绝越权字段、端点注入和超长请求，敏感信息不进�
         headers: auth(credentialA), path: '/v1/write',
         body: { ...task, messages: [{ role: 'user', content: '雨'.repeat(1_400_000) }] },
       })).status, 413)
+      const malformedVoucher = await send({ headers: auth(credentialA), body: { voucher: 'not-a-code' } })
+      assert.equal(malformedVoucher.status, 409)
+      assert.equal(JSON.parse(malformedVoucher.text).message, '请核对兑换码。')
+      const missingVoucher = await send({ headers: auth(credentialA), body: { voucher: 'f'.repeat(32) } })
+      assert.equal(missingVoucher.status, 409)
+      assert.equal(JSON.parse(missingVoucher.text).message, '没有找到这个兑换码。')
       assert.equal(control.calls.length, 0)
 
       const ok = await send({ headers: auth(credentialA), body: { voucher: code } })
@@ -371,7 +404,7 @@ test('J79 拒绝越权字段、端点注入和超长请求，敏感信息不进�
     }
     assert.deepEqual(logs, [])
     const responseText = responses.join('\n')
-    const ownerA = createHash('sha256').update(credentialA).digest('hex')
+    const ownerA = createHash('sha256').update(Buffer.from(credentialA, 'hex')).digest('hex')
     for (const secret of [credentialA, credentialB, ownerA, code, bad, 'sample-first', 'first.invalid',
       '/secret/key', 'https://evil.invalid', '../secret']) {
       assert.equal(responseText.includes(secret), false, secret)
@@ -382,6 +415,216 @@ test('J79 拒绝越权字段、端点注入和超长请求，敏感信息不进�
       assert.equal(readFileSync(path).includes(Buffer.from(credentialB)), false)
     }
     assert.equal(control.calls.length, 0)
+  })
+})
+
+test('J79 同一 32 字节合成凭据沿用既有设备归属，旧 bindDevice 与新客户端互通且兑换只加一次', async () => {
+  await withGateway(async ({ ledger, gateway, provider, control, credentialA, clientA }) => {
+    const owner = createHash('sha256').update(Buffer.from(credentialA, 'hex')).digest('hex')
+    const legacy = bindDevice(ledger, owner, provider)
+    const firstCode = ledger.issue()
+    const viaGateway = await clientA.redeem(firstCode)
+    assert.equal(viaGateway.added, 200_000_000)
+    assert.equal(legacy.balance().activated, true)
+    assert.equal(legacy.balance().balance, 200_000_000)
+    const secondCode = ledger.issue()
+    const viaLegacy = legacy.redeem(secondCode)
+    assert.equal(viaLegacy.added, 200_000_000)
+    assert.equal(viaLegacy.balance, 400_000_000)
+    const repeated = await clientA.redeem(secondCode)
+    assert.equal(repeated.added, 0)
+    assert.equal(repeated.balance, 400_000_000)
+    assert.equal(legacy.balance().balance, 400_000_000)
+
+    const digestAsCredential = openGatewayClient({ origin: gateway.origin, credential: owner })
+    const stranger = await digestAsCredential.balance()
+    assert.equal(stranger.activated, false)
+    assert.equal(stranger.balance, 0)
+
+    const writing = clientA.write({ ...task, operation: 'compat-1', task: 'task-compat' }, () => {})
+    const call = await control.waitCall(0)
+    call.push('正文')
+    call.usage({ prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1200 })
+    call.stop()
+    assert.equal((await writing).status, 'written')
+    const oldUsage = legacy.taskUsage('task-compat')
+    assert.deepEqual({ ...oldUsage }, { tokens: 1200, paid: 1200, pending: 0 })
+    assert.deepEqual(await clientA.taskUsage('task-compat'), { ...oldUsage })
+    assert.equal(legacy.balance().balance, 399_998_800)
+    const replay = await legacy.write({ ...task, operation: 'compat-1', task: 'task-compat' }, () => {
+      assert.fail('旧入口不得重发已经结算的调用')
+    })
+    assert.deepEqual(replay, { status: 'locked', notSent: true })
+  })
+})
+
+test('J79 供应商异常与额外字段不透传，网关只回确定业务错误', async () => {
+  await withGateway(async ({ ledger, gateway, credentialA, credentialB, clientA, clientB }) => {
+    await clientA.redeem(ledger.issue())
+    const logs = []
+    const saved = { log: console.log, error: console.error, warn: console.warn }
+    for (const key of Object.keys(saved)) console[key] = (...args) => logs.push(args.map(String).join(' '))
+    try {
+      await assert.rejects(clientA.write({ ...task, operation: 'supplier-boom' }, () => {
+        assert.fail('异常供应商不得输出正文')
+      }), error => {
+        assert.equal(String(error.message).includes('SUPPLIER_SECRET_MARKER'), false)
+        assert.doesNotMatch(String(error.message), /原文|keyPath|\/secret\/key/)
+        return true
+      })
+      const after = await clientA.balance()
+      assert.equal(after.balance, 200_000_000)
+      assert.equal(after.pending, 'unknown')
+
+      await clientB.redeem(ledger.issue())
+      const response = await raw(gateway.origin, {
+        path: '/v1/write',
+        headers: auth(credentialB),
+        body: { ...task, operation: 'supplier-clean', task: 'task-clean' },
+      })
+      assert.equal(response.status, 200)
+      assert.doesNotMatch(response.text, /SUPPLIER_SECRET_MARKER|原文|keyPath|\/secret\/key/)
+      assert.match(response.text, /event: receipt/)
+    } finally {
+      Object.assign(console, saved)
+    }
+    assert.deepEqual(logs, [])
+  }, supplier(), {
+    provider: async (request, onText) => {
+      if (request.operation === 'supplier-boom') throw new RangeError('SUPPLIER_SECRET_MARKER 原文标记')
+      await onText('正文')
+      return {
+        status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2',
+        usage: { input: 10, output: 5 }, text: 'SUPPLIER_SECRET_MARKER 原文标记', keyPath: '/secret/key',
+      }
+    },
+  })
+})
+
+test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空响应与无正文成功', async () => {
+  const credential = newDeviceCredential()
+  const hits = []
+  await withLoopback((req, res) => {
+    hits.push(req.url)
+    req.resume()
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+    res.end('{}')
+  }, async origin => {
+    const client = openGatewayClient({ origin, credential, timeouts: { request: 200, write: 200 } })
+    await assert.rejects(client.balance(), /网关响应无效/)
+    await assert.rejects(client.redeem('a'.repeat(32)), /网关响应无效/)
+    await assert.rejects(client.taskUsage('task-a'), /网关响应无效/)
+  })
+  assert.deepEqual(hits, ['/v1/credits', '/v1/credits', '/v1/usage'])
+
+  for (const payload of [
+    '{}',
+    JSON.stringify({ activated: true, balance: -1, last: [] }),
+    JSON.stringify({ activated: true, balance: 100 }),
+    JSON.stringify({ activated: true, balance: 100, last: [], extra: true }),
+  ]) {
+    await withLoopback((req, res) => {
+      req.resume()
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(payload)
+    }, async origin => {
+      const client = openGatewayClient({ origin, credential, timeouts: { request: 200, write: 200 } })
+      await assert.rejects(client.balance(), /网关响应无效/)
+    })
+  }
+
+  const writeHits = []
+  const delta = text => `event: delta\ndata: ${JSON.stringify({ text })}\n\n`
+  const receipt = value => `event: receipt\ndata: ${JSON.stringify(value)}\n\n`
+  const validReceipt = { status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2',
+    usage: { input: 5, output: 2 } }
+  const scripts = new Map([
+    ['only-status', receipt({ status: 'written' })],
+    ['written-without-text', receipt(validReceipt)],
+    ['missing-usage', delta('字') + receipt({ status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2' })],
+    ['bad-usage', delta('字') + receipt({ ...validReceipt, usage: { input: 5 } })],
+    ['whitespace-text', delta('   ') + receipt(validReceipt)],
+    ['extra-field', delta('字') + receipt({ ...validReceipt, text: '秘密原文' })],
+    ['valid', delta('字') + receipt(validReceipt)],
+  ])
+  await withLoopback(async (req, res) => {
+    const body = await requestJsonBody(req)
+    writeHits.push(body.operation)
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
+    res.end(scripts.get(body.operation))
+  }, async origin => {
+    const client = openGatewayClient({ origin, credential, timeouts: { request: 200, write: 200 } })
+    for (const [operation, expected] of [
+      ['only-status', 'interrupted'],
+      ['written-without-text', 'interrupted'],
+      ['missing-usage', 'interrupted'],
+      ['bad-usage', 'interrupted'],
+      ['whitespace-text', 'interrupted'],
+      ['extra-field', 'interrupted'],
+      ['valid', 'written'],
+    ]) {
+      let text = ''
+      const result = await client.write({ ...task, operation }, chunk => { text += chunk })
+      assert.equal(result.status, expected, operation)
+      if (operation === 'valid') {
+        assert.equal(text, '字')
+        assert.deepEqual(result, validReceipt)
+      }
+    }
+  })
+  assert.deepEqual(writeHits, [
+    'only-status', 'written-without-text', 'missing-usage', 'bad-usage',
+    'whitespace-text', 'extra-field', 'valid',
+  ])
+})
+
+test('J79 调用端对无响应有限等待并可停止，不自动重试', async () => {
+  const credential = newDeviceCredential()
+  const hits = []
+  await withLoopback((req, res) => {
+    hits.push(req.url)
+    req.resume()
+  }, async origin => {
+    const client = openGatewayClient({ origin, credential, timeouts: { request: 25, write: 35 } })
+    const started = performance.now()
+    await assert.rejects(client.balance(), /网关请求超时/)
+    assert.ok(performance.now() - started < 1000)
+    assert.deepEqual(hits, ['/v1/credits'])
+    const result = await client.write({ ...task, operation: 'hung-write' }, () => {
+      assert.fail('不可产生成功增量')
+    })
+    assert.equal(result.status, 'timeout')
+    assert.deepEqual(hits, ['/v1/credits', '/v1/write'])
+  })
+  const stalledHits = []
+  await withLoopback((req, res) => {
+    stalledHits.push(req.url)
+    req.resume()
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
+    res.write('event: delta\ndata: {"text":"半句"}\n\n')
+  }, async origin => {
+    const client = openGatewayClient({ origin, credential, timeouts: { request: 1000, write: 35 } })
+    let text = ''
+    const result = await client.write({ ...task, operation: 'stalled-write' }, chunk => { text += chunk })
+    assert.equal(text, '半句')
+    assert.equal(result.status, 'timeout')
+    assert.deepEqual(stalledHits, ['/v1/write'])
+  })
+  const stoppedHits = []
+  await withLoopback((req, res) => {
+    stoppedHits.push(req.url)
+    req.resume()
+  }, async origin => {
+    const abort = new AbortController()
+    const client = openGatewayClient({ origin, credential, timeouts: { request: 1000, write: 1000 } })
+    const writing = client.write({ ...task, operation: 'stopped-remote', signal: abort.signal }, () => {
+      assert.fail('没有增量不应输出')
+    })
+    await until(() => stoppedHits.length === 1)
+    abort.abort()
+    const result = await writing
+    assert.equal(result.status, 'stopped')
+    assert.deepEqual(stoppedHits, ['/v1/write'])
   })
 })
 

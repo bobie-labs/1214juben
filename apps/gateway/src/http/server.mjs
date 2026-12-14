@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { bindDevice } from '../activation/device.mjs'
 import {
-  MAX_WRITE_BODY, ownerFromAuthorization, parseCredits, parseUsage, parseWrite, publicReceipt,
+  MAX_WRITE_BODY, ownerFromAuthorization, parseCredits, parseUsage, parseWrite, publicErrorMessage, publicReceipt,
 } from './protocol.mjs'
 
 const JSON_TYPE = 'application/json; charset=utf-8'
@@ -139,12 +139,10 @@ export async function startGateway({ ledger, provider, port = 0 } = {}) {
       if (!res.destroyed) res.end()
     } catch (error) {
       if (closed || res.destroyed || res.writableEnded) return
-      if (!opened && error instanceof RangeError) {
-        sendJson(res, 409, { message: error.message })
-        return
-      }
       if (!opened) {
-        sendJson(res, 503, { message: '网关暂时无法响应。' })
+        const message = publicErrorMessage(error)
+        if (message) sendJson(res, 409, { message })
+        else sendJson(res, 503, { message: '网关暂时无法响应。' })
         return
       }
       res.destroy()
@@ -191,8 +189,9 @@ export async function startGateway({ ledger, provider, port = 0 } = {}) {
       catch { return sendJson(res, 400, { message: '请求内容无效。' }) }
       try { sendJson(res, 200, input.action === 'redeem' ? device.redeem(input.voucher) : device.balance()) }
       catch (error) {
-        if (!(error instanceof RangeError)) throw error
-        sendJson(res, 409, { message: error.message })
+        const message = publicErrorMessage(error)
+        if (!message) throw error
+        sendJson(res, 409, { message })
       }
       return
     }
@@ -202,8 +201,9 @@ export async function startGateway({ ledger, provider, port = 0 } = {}) {
       catch { return sendJson(res, 400, { message: '请求内容无效。' }) }
       try { sendJson(res, 200, device.taskUsage(input.task)) }
       catch (error) {
-        if (!(error instanceof RangeError)) throw error
-        sendJson(res, 409, { message: error.message })
+        const message = publicErrorMessage(error)
+        if (!message) throw error
+        sendJson(res, 409, { message })
       }
       return
     }

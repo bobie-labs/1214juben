@@ -3,8 +3,21 @@ import { randomBytes } from 'node:crypto'
 const credentialPattern = /^[0-9a-f]{64}$/
 const jsonLimit = 1024 * 1024
 const frameLimit = 4 * 1024 * 1024
+// Writes must outlast openModels' 180s supplier deadline; other calls fail fast.
+const defaultTimeouts = { request: 15_000, write: 200_000 }
+const accountKeys = new Set(['activated', 'balance', 'pending', 'last', 'added'])
+const rowKeys = new Set(['started', 'route', 'state', 'model', 'rate', 'input', 'output', 'paid'])
+const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'http'])
+const normalStatuses = new Set([
+  'written', 'stopped', 'truncated', 'incomplete', 'empty', 'rejected', 'provider_error', 'interrupted', 'timeout',
+])
+const notSentStatuses = new Set(['inactive', 'exhausted', 'locked'])
 
 class ResponseError extends Error {}
+
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+const count = value => Number.isSafeInteger(value) && value >= 0
+const onlyKeys = (value, allowed) => Object.keys(value).every(key => allowed.has(key))
 
 export function newDeviceCredential() {
   return randomBytes(32).toString('hex')
@@ -23,6 +36,79 @@ function loopbackPort(origin) {
   return port
 }
 
+function positiveTimeout(value, fallback) {
+  if (value === undefined) return fallback
+  if (!Number.isSafeInteger(value) || value < 1) throw new RangeError('网关超时设置无效。')
+  return value
+}
+
+function readTimeouts(value) {
+  if (value === undefined) return { ...defaultTimeouts }
+  if (!object(value) || Object.keys(value).some(key => key !== 'request' && key !== 'write')) {
+    throw new RangeError('网关超时设置无效。')
+  }
+  return {
+    request: positiveTimeout(value.request, defaultTimeouts.request),
+    write: positiveTimeout(value.write, defaultTimeouts.write),
+  }
+}
+
+function validRow(row) {
+  return object(row) && Object.keys(row).length === rowKeys.size && onlyKeys(row, rowKeys) &&
+    count(row.started) && ['primary', 'backup'].includes(row.route) &&
+    ['running', 'unknown', 'settled'].includes(row.state) &&
+    (row.model === null || (typeof row.model === 'string' && row.model.length <= 256)) &&
+    Number.isSafeInteger(row.rate) && row.rate >= 1 &&
+    ['input', 'output', 'paid'].every(key => row[key] === null || count(row[key]))
+}
+
+function validAccount(value, added) {
+  if (!object(value) || !onlyKeys(value, accountKeys) || typeof value.activated !== 'boolean' ||
+      !count(value.balance) || !Array.isArray(value.last) || value.last.length > 6 ||
+      !value.last.every(validRow)) return false
+  if (Object.hasOwn(value, 'pending') && !['running', 'unknown'].includes(value.pending)) return false
+  return added ? Object.hasOwn(value, 'added') && count(value.added) : !Object.hasOwn(value, 'added')
+}
+
+function validUsage(value) {
+  if (value === null) return true
+  return object(value) && Object.keys(value).length === 2 && count(value.input) && count(value.output)
+}
+
+function validReceipt(value, hasText) {
+  if (!object(value) || typeof value.status !== 'string') return false
+  if (Object.hasOwn(value, 'notSent')) {
+    return value.notSent === true && notSentStatuses.has(value.status) &&
+      Object.keys(value).length === 2 && !hasText
+  }
+  if (!normalStatuses.has(value.status) || !onlyKeys(value, receiptKeys) ||
+      !['status', 'slot', 'requested', 'reported', 'usage'].every(key => Object.hasOwn(value, key)) ||
+      !(value.slot === null || ['primary', 'backup'].includes(value.slot)) ||
+      !(value.requested === null || (typeof value.requested === 'string' && value.requested.length > 0)) ||
+      !(value.reported === null || (typeof value.reported === 'string' && value.reported.length > 0)) ||
+      !validUsage(value.usage)) return false
+  if (Object.hasOwn(value, 'http') && !(Number.isSafeInteger(value.http) && value.http >= 100 && value.http <= 599)) {
+    return false
+  }
+  return value.status !== 'written' || (hasText && value.usage !== null)
+}
+
+function validTaskUsage(value) {
+  return object(value) && Object.keys(value).length === 3 &&
+    ['tokens', 'paid', 'pending'].every(key => Object.hasOwn(value, key) && count(value[key]))
+}
+
+function deadline(ms, external) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), ms)
+  const signal = external ? AbortSignal.any([external, controller.signal]) : controller.signal
+  return {
+    signal,
+    timedOut: () => controller.signal.aborted && !external?.aborted,
+    clear: () => clearTimeout(timer),
+  }
+}
+
 async function readBytes(response, limit) {
   if (!response.body) return new Uint8Array()
   const reader = response.body.getReader()
@@ -34,7 +120,7 @@ async function readBytes(response, limit) {
       if (done) break
       size += value.byteLength
       if (size > limit) {
-        await reader.cancel().catch(() => {})
+        await reader.cancel()
         throw new ResponseError('网关响应过大。')
       }
       chunks.push(value)
@@ -60,38 +146,52 @@ async function responseMessage(response) {
   }
 }
 
-async function requestJson(port, path, body, credential) {
-  let response
+async function requestJson(port, path, body, credential, timeout, validate) {
+  const limit = deadline(timeout)
   try {
-    response = await fetch(`http://127.0.0.1:${port}${path}`, {
-      method: 'POST',
-      redirect: 'error',
-      cache: 'no-store',
-      headers: {
-        Authorization: 'Bearer ' + credential,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(body),
-    })
-  } catch {
-    throw new Error('网关请求未完成。')
-  }
-  if (!response.ok) throw new Error(await responseMessage(response))
-  if (String(response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') {
-    await response.body?.cancel().catch(() => {})
-    throw new ResponseError('网关响应无效。')
-  }
-  try {
-    const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readBytes(response, jsonLimit)))
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error()
+    let response
+    try {
+      response = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method: 'POST',
+        redirect: 'error',
+        cache: 'no-store',
+        signal: limit.signal,
+        headers: {
+          Authorization: 'Bearer ' + credential,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
+    } catch {
+      if (limit.timedOut()) throw new Error('网关请求超时。')
+      throw new Error('网关请求未完成。')
+    }
+    if (!response.ok) {
+      const message = await responseMessage(response)
+      if (limit.timedOut()) throw new Error('网关请求超时。')
+      throw new Error(message)
+    }
+    if (String(response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') {
+      if (response.body) await Promise.allSettled([response.body.cancel()])
+      throw new ResponseError('网关响应无效。')
+    }
+    let value
+    try {
+      const bytes = await readBytes(response, jsonLimit)
+      value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    } catch {
+      if (limit.timedOut()) throw new Error('网关请求超时。')
+      throw new ResponseError('网关响应无效。')
+    }
+    if (!validate(value)) throw new ResponseError('网关响应无效。')
     return value
-  } catch {
-    throw new ResponseError('网关响应无效。')
+  } finally {
+    limit.clear()
   }
 }
 
-async function writeStream(port, credential, request, onText) {
+async function writeStream(port, credential, request, onText, timeout) {
   if (!request || typeof request !== 'object') throw new TypeError('缺少请求内容')
   if (typeof onText !== 'function') throw new TypeError('缺少输出目标')
   if (request.signal?.aborted) return { status: 'stopped' }
@@ -105,104 +205,123 @@ async function writeStream(port, credential, request, onText) {
     maxTokens: request.maxTokens,
     ...(request.direct === undefined ? {} : { direct: request.direct }),
   }
-  let response
+  const limit = deadline(timeout, request.signal)
+  const failure = () => request.signal?.aborted ? { status: 'stopped' }
+    : limit.timedOut() ? { status: 'timeout' } : { status: 'interrupted' }
   try {
-    response = await fetch(`http://127.0.0.1:${port}/v1/write`, {
-      method: 'POST',
-      redirect: 'error',
-      cache: 'no-store',
-      signal: request.signal,
-      headers: {
-        Authorization: 'Bearer ' + credential,
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-      },
-      body: JSON.stringify(body),
-    })
-  } catch {
-    return { status: request.signal?.aborted ? 'stopped' : 'interrupted' }
-  }
-  if (!response.ok) throw new Error(await responseMessage(response))
-  if (String(response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'text/event-stream' ||
-      !response.body) {
-    await response.body?.cancel().catch(() => {})
-    throw new ResponseError('网关响应无效。')
-  }
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder('utf-8', { fatal: true })
-  let receipt
-  let callbackError
-  let buffer = ''
-  const consume = async frame => {
-    let event
-    let data
-    for (const line of frame.split(/\r?\n/)) {
-      if (line.startsWith(':')) continue
-      if (line.startsWith('event:')) event = line.slice(6).trim()
-      else if (line.startsWith('data:')) data = (data === undefined ? '' : data + '\n') + line.slice(5).replace(/^ /, '')
+    let response
+    try {
+      response = await fetch(`http://127.0.0.1:${port}/v1/write`, {
+        method: 'POST',
+        redirect: 'error',
+        cache: 'no-store',
+        signal: limit.signal,
+        headers: {
+          Authorization: 'Bearer ' + credential,
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+        },
+        body: JSON.stringify(body),
+      })
+    } catch {
+      return failure()
     }
-    if (!event || data === undefined || receipt) throw new ResponseError('网关响应无效。')
-    let value
-    try { value = JSON.parse(data) }
-    catch { throw new ResponseError('网关响应无效。') }
-    if (event === 'delta') {
-      if (typeof value?.text !== 'string' || !value.text) throw new ResponseError('网关响应无效。')
-      try { await onText(value.text) }
-      catch (error) {
-        callbackError = error
-        throw error
+    if (!response.ok) {
+      const message = await responseMessage(response)
+      if (request.signal?.aborted) return { status: 'stopped' }
+      if (limit.timedOut()) throw new Error('网关请求超时。')
+      throw new Error(message)
+    }
+    if (String(response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'text/event-stream' ||
+        !response.body) {
+      if (response.body) await Promise.allSettled([response.body.cancel()])
+      throw new ResponseError('网关响应无效。')
+    }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder('utf-8', { fatal: true })
+    let receipt
+    let callbackError
+    let buffer = ''
+    let hasText = false
+    const consume = async frame => {
+      let event
+      let data
+      for (const line of frame.split(/\r?\n/)) {
+        if (line.startsWith(':')) continue
+        if (line.startsWith('event:')) event = line.slice(6).trim()
+        else if (line.startsWith('data:')) data = (data === undefined ? '' : data + '\n') + line.slice(5).replace(/^ /, '')
       }
-      return
-    }
-    if (event === 'receipt') {
-      if (!value || typeof value !== 'object' || typeof value.status !== 'string') {
-        throw new ResponseError('网关响应无效。')
+      if (!event || data === undefined || receipt) throw new ResponseError('网关响应无效。')
+      let value
+      try { value = JSON.parse(data) }
+      catch { throw new ResponseError('网关响应无效。') }
+      if (event === 'delta') {
+        if (typeof value?.text !== 'string' || !value.text) throw new ResponseError('网关响应无效。')
+        if (value.text.trim()) hasText = true
+        try { await onText(value.text) }
+        catch (error) {
+          callbackError = error
+          throw error
+        }
+        return
       }
-      receipt = value
-      return
-    }
-    throw new ResponseError('网关响应无效。')
-  }
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      if (buffer.length > frameLimit) throw new ResponseError('网关响应过大。')
-      let boundary
-      while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
-        if (boundary.index > frameLimit) throw new ResponseError('网关响应过大。')
-        const frame = buffer.slice(0, boundary.index)
-        buffer = buffer.slice(boundary.index + boundary[0].length)
-        if (frame.trim()) await consume(frame)
+      if (event === 'receipt') {
+        if (!validReceipt(value, hasText)) throw new ResponseError('网关响应无效。')
+        receipt = value
+        return
       }
+      throw new ResponseError('网关响应无效。')
     }
-    buffer += decoder.decode()
-    if (buffer.trim()) return { status: 'interrupted' }
-    if (!receipt) return { status: request.signal?.aborted ? 'stopped' : 'interrupted' }
-    return receipt
-  } catch (error) {
-    await reader.cancel().catch(() => {})
-    if (callbackError) throw callbackError
-    if (error instanceof ResponseError) return { status: 'interrupted' }
-    if (receipt) return receipt
-    return { status: request.signal?.aborted ? 'stopped' : 'interrupted' }
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        if (buffer.length > frameLimit) throw new ResponseError('网关响应过大。')
+        let boundary
+        while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+          if (boundary.index > frameLimit) throw new ResponseError('网关响应过大。')
+          const frame = buffer.slice(0, boundary.index)
+          buffer = buffer.slice(boundary.index + boundary[0].length)
+          if (frame.trim()) await consume(frame)
+          if (receipt) break
+        }
+        if (receipt) break
+      }
+      if (receipt) {
+        await reader.cancel()
+        return receipt
+      }
+      buffer += decoder.decode()
+      return failure()
+    } catch (error) {
+      await Promise.allSettled([reader.cancel()])
+      if (callbackError) throw callbackError
+      if (request.signal?.aborted) return { status: 'stopped' }
+      if (error instanceof ResponseError) return { status: 'interrupted' }
+      if (receipt) return receipt
+      if (limit.timedOut()) return { status: 'timeout' }
+      return { status: 'interrupted' }
+    } finally {
+      reader.releaseLock()
+    }
   } finally {
-    try { reader.releaseLock() } catch {}
+    limit.clear()
   }
 }
 
-export function openGatewayClient({ origin, credential } = {}) {
+export function openGatewayClient({ origin, credential, timeouts } = {}) {
   const port = loopbackPort(origin)
   if (typeof credential !== 'string' || !credentialPattern.test(credential)) {
     throw new RangeError('设备凭据无效。')
   }
+  const limits = readTimeouts(timeouts)
   return {
-    balance: () => requestJson(port, '/v1/credits', {}, credential),
+    balance: () => requestJson(port, '/v1/credits', {}, credential, limits.request, value => validAccount(value, false)),
     redeem: voucher => typeof voucher === 'string' && voucher.length <= 128
-      ? requestJson(port, '/v1/credits', { voucher }, credential)
+      ? requestJson(port, '/v1/credits', { voucher }, credential, limits.request, value => validAccount(value, true))
       : Promise.reject(new RangeError('请核对兑换码。')),
-    taskUsage: task => requestJson(port, '/v1/usage', { task }, credential),
-    write: (request, onText) => writeStream(port, credential, request, onText),
+    taskUsage: task => requestJson(port, '/v1/usage', { task }, credential, limits.request, validTaskUsage),
+    write: (request, onText) => writeStream(port, credential, request, onText, limits.write),
   }
 }

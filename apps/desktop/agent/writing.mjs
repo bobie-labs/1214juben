@@ -1,3 +1,5 @@
+import { retake } from './retake.mjs'
+
 const pages = {
   characters:'全剧人物。只写真正推动戏的人。各自想得到什么、特殊说话习惯、关键关系、知情边界、遇到两难会怎么做。别按集数凑人。',
   world:'世界观。用会改变人物选择的小事说明环境、规则与代价。别把世界写成百科名词表。',
@@ -65,6 +67,9 @@ export async function prepareWriting({ key, project, request, read, history, met
     dependencies.push({target:prior,revision:page.revision})
     if (page.text) material.push({name:'前季灵感总结',text:page.text})
   }
+  // A fresh take deliberately skips discussion, old fixes and summaries extracted from this scene.
+  if (kind==='retake') return {target,base:current.revision,dependencies,
+    ...retake(current.text,request.cut,material,project,target,prompt)}
   const distant = await memory?.context({ ...key, episode:target.episode, prompt,
     recent:material.filter(m=>Number.isInteger(m.name)).map(m=>m.text).join('\n'), current:current.text })
   if (distant) dependencies.push(...distant.dependencies)

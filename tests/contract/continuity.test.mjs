@@ -114,6 +114,11 @@ test('回忆与同名误判被否决、写入撞手改，原稿仍在且交卷�
     await b.goals.wait()
     assert.equal(b.status().state,'done')
     assert.match(b.status().concern,conflict?/新修改/:/回忆/)
+    if (!conflict) {
+      assert.ok(b.status().concern.includes('没有认定原稿有错'))
+      assert.ok(b.status().concern.includes('原句　'+earlier))
+      assert.ok(b.status().concern.includes('未采用的提议　'+fix))
+    }
     assert.equal(b.pages.get(2).text,earlier)
     assert.equal(b.calls.length,5)
   }

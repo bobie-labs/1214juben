@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { afterWriting } from './step.mjs'
 import { basics, doCall, readGroup, unableToCall } from './section.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
-import { inspect, evidence, adjudicate } from './scene-check.mjs'
+import { inspect, evidence, adjudicate, sceneNotes } from './scene-check.mjs'
 
 export const checking=plan=>['scan','judge','repair'].includes(plan.phase)
 const changed='核对时有了新修改。这一段保留最新稿，续写按新稿走。'
@@ -45,7 +45,8 @@ async function frame({plan,read,memory}) {
   const settings=await basics(plan,read)
   const {inputs,material}=await readGroup(plan,read,settings,group,nearby)
   const dependencies=[...settings,...inputs]
-  return {group,inputs,material,dependencies}
+  const collect=memory?.remember ? group.filter(item=>fresh.has(item.operation)) : []
+  return {group,inputs,material,dependencies,collect}
 }
 
 function submit(frame,edits) {
@@ -61,7 +62,8 @@ function submit(frame,edits) {
   return {dependencies,fixes}
 }
 
-async function saveChanges({plan,read,store},record) {
+async function saveChanges(env,record) {
+  const {plan,read}=env
   const {dependencies,fixes}=record
   const edits=fixes.map(row=>row.edit)
   const result=await read({action:'revise',project:plan.project,edits,dependencies})
@@ -73,10 +75,12 @@ async function saveChanges({plan,read,store},record) {
     written[written.indexOf(original)]=edit.operation
     corrections.push({episode,original,revised:edit.operation,source,reason})
   }
-  complete(plan,store,{written,corrections})
+  await complete(env,{written,corrections},record.notes)
 }
 
-function complete(plan,store,patch={}) {
+async function complete({plan,store,memory},patch={},notes) {
+  // Finish the decision first. A correction invalidates any notes for the replaced revision.
+  if (notes?.length) await memory.remember(plan.project,notes)
   store.save(plan,{pending:null,message:null,checked:plan.saved,...afterWriting(plan),...patch})
 }
 
@@ -84,7 +88,7 @@ export async function correct(env) {
   const {plan,store,credits,signal}=env
   const key='continuity/'+plan.saved
   const record=store.get(plan.id,key)
-  const note=concern=>complete(plan,store,{concern})
+  const note=concern=>complete(env,{concern},record?.notes)
   if (plan.phase==='repair') {
     if (signal.aborted) return
     try {return await saveChanges(env,record)}
@@ -98,9 +102,9 @@ export async function correct(env) {
   const group=await frame(env)
   if (signal.aborted) return
   if (!group || record && JSON.stringify(record.dependencies)!==JSON.stringify(group.dependencies)) return note(changed)
-  const {material,dependencies}=group
+  const {material,dependencies,collect}=group
   const scanning=plan.phase==='scan'
-  const messages=scanning ? inspect(plan,material) : adjudicate(plan,material,record.edits)
+  const messages=scanning ? inspect(plan,material,collect.map(h=>h.target.episode)) : adjudicate(plan,material,record.edits)
   if (!record) store.save(plan,{}, {key,data:{dependencies}})
   const reply=await doCall(plan,store,credits,messages)
   if (!reply) return store.save(plan,{state:'paused',pending:null,message:'核对没有收到完整结果。已写的集已保存，继续会再核这一步。'})
@@ -108,14 +112,23 @@ export async function correct(env) {
   try {
     if (scanning) {
       const edits=evidence(reply,material)
-      if (!edits.length) return complete(plan,store)
-      next={dependencies,edits}
+      const notes=sceneNotes(reply,material,collect,plan.prompt)
+      if (!edits.length) return complete(env,{},notes)
+      next={dependencies,edits,notes}
     } else {
       const verdict=parseReply(reply)
       if (typeof verdict?.conflict!=='boolean' || typeof verdict.keep!=='boolean' ||
           typeof verdict.reason!=='string' || !verdict.reason.trim()) throw new RangeError('复核缺少判断依据。')
-      if (!verdict.conflict || !verdict.keep) return note('有一处改法未采用。'+verdict.reason.slice(0,1200))
-      next=submit(group,record.edits)
+      if (!verdict.conflict || !verdict.keep) {
+        const {episode,before,after}=record.edits[0]
+        return note([
+          verdict.conflict?'复核认为改法还有问题，已保留原稿。':'复核没有认定原稿有错，已保留原稿。',
+          '第 '+episode+' 集原句　'+before,
+          '未采用的提议　'+after,
+          '复核对这次提议的意见　'+verdict.reason.slice(0,1200),
+        ].join('\n'))
+      }
+      next={...submit(group,record.edits),notes:record.notes}
     }
   } catch (error) {
     if (!(error instanceof RangeError || error instanceof SyntaxError)) throw error

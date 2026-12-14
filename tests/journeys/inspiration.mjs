@@ -50,7 +50,10 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     ]}))
     else if (calls.length === 16) output('天开始下雨。门童把红伞锁进柜子。')
     else if (calls.length === 17) output('门童撑着红伞出门。')
-    else if (calls.length === 18) output(JSON.stringify({edits:[{change:'5-2',proof:'6-1',
+    else if (calls.length === 18) output(JSON.stringify({notes:[
+      {episode:5,recap:'门童收伞。',facts:[{about:'旧位置',knowledge:'锁进柜子。',proof:'5-2'}]},
+      {episode:6,recap:'门童在雨中离开。',facts:[{about:'红伞',alias:'借走的雨具',knowledge:'门童带伞出门。',proof:'6-1'}]},
+    ],edits:[{change:'5-2',proof:'6-1',
       reason:'门童手里需要有伞。',after:'门童把红伞夹在腋下。'}]}))
     else if (calls.length === 20) output('门童把红伞往身后一藏，说没有见过客人。')
     else if (calls.length === 19) output(JSON.stringify({conflict:true,keep:true,reason:'红伞一直有交代。'}))
@@ -180,7 +183,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('关闭')
     await page.locator('.cover').filter({hasText:'车票上的海'}).click()
     await click('查前文')
-    await page.getByLabel('在全剧已保存的正文里搜索').fill('蓝漆')
+    await page.getByLabel('在全剧正文和场记中搜索').fill('蓝漆')
     await click('查找')
     await page.locator('.matches .source').filter({hasText:'蓝漆'}).waitFor()
     assert.equal(calls.length,7)
@@ -265,7 +268,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('新委托')
     await page.getByLabel('从第几集开始').fill('5')
     await page.getByLabel('写到第几集').fill('6')
-    await page.getByLabel('告诉编剧你的打算').fill('接着写门童的秘密。')
+    await page.getByLabel('告诉编剧你的打算').fill('接着写门童的秘密。红伞在场记里叫借走的雨具。')
     assert.equal(await page.getByLabel(/边写边查穿帮/).isChecked(),true)
     await click('开始连续写作')
     await page.locator('.goal-progress').filter({hasText:'已交稿'}).waitFor()
@@ -278,6 +281,16 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('第 5 集')
     await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
     assert.match(await field.inputValue(),/把红伞夹在腋下/)
+    await click('查前文')
+    await page.getByLabel('在全剧正文和场记中搜索').fill('借走的雨具')
+    await click('查找')
+    const remembered=page.locator('.matches .source').filter({hasText:'场记提到「借走的雨具」'})
+    await remembered.waitFor()
+    assert.match(await remembered.innerText(),/门童撑着红伞出门/)
+    await page.locator('.matches summary').filter({hasText:'在雨中离开'}).click()
+    await shot(page,'remembered')
+    await click('关闭')
+    console.log('Journey verified: continuity notes point from an alias to the actual line without a new call')
     assert.equal(calls.length,19)
     assert.equal(credits.balance().balance,200_000_000-19*26)
     await prompt.fill('别说破谁借了伞。')

@@ -19,8 +19,10 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
     if (cmd.action==='episodes') return {ok:true,value:[...pages.values()].map(p=>({
       ...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')
     }))}
-    if (cmd.action==='sources') return {ok:true,value:cmd.operations.map(id=>
-      [...pages.values()].find(p=>p.receipt.operation===id))}
+    if (cmd.action==='sources') return {ok:true,value:cmd.operations.map(id=>{
+      const p=[...pages.values()].find(p=>p.receipt.operation===id)
+      return {...p,receipt:{...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')}}
+    })}
     if (cmd.action==='lookup') return {ok:true,value:versions.get(cmd.operation)}
     if (cmd.action==='revise') {
       if (options.conflict) return {ok:false,value:{code:'stale_inputs'}}
@@ -59,12 +61,13 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
   const ledger = openLedger(':memory:')
   const credits = bindDevice(ledger,'b'.repeat(64),write)
   credits.redeem(ledger.issue())
+  const memory={context:key=>options.recall?.(key)}
   const create = journal=>{
     const agent = studioAgent({journal,write:credits.write,shelf})
-    return openGoals({file,journal,agent,shelf,credits,memory:{context:key=>options.recall?.(key)}})
+    return openGoals({file,journal,agent,shelf,credits,memory})
   }
   const goals = create(journal)
   t.after(async()=>{await goals.close();journal.close();ledger.close()})
   const status = () => goals.execute({...request,action:'status'})
-  return {goals,request,pages,calls,status,create,credits,ledger,options}
+  return {goals,request,pages,calls,status,create,credits,ledger,options,memory,shelf}
 }

@@ -1,5 +1,5 @@
 import { recall, search } from './recall.mjs'
-import { organize } from './notes.mjs'
+import { checkedNote, organize } from './notes.mjs'
 
 const location = p => ({project:p.project,season:p.season,episode:p.episode})
 export function storyMemory(index, write) {
@@ -34,5 +34,19 @@ export function storyMemory(index, write) {
     return { hits, total:pages.length, organized:pages.filter(p=>p.note).length,
       work:write ? work.map(p=>({...location(p),operation:p.operation})) : [] }
   }
-  return {context,lookup}
+  async function remember(project,entries) {
+    const pages=await index.pages(project)
+    const notes=[]
+    for (const entry of entries) {
+      const page=pages.find(p=>p.operation===entry.operation)
+      if (!page || page.note) continue
+      try { notes.push(checkedNote(entry,page,true)) }
+      catch (e) {
+        // An ambiguous quote leaves this episode available for manual organization.
+        if (!(e instanceof RangeError)) throw e
+      }
+    }
+    if (notes.length) index.store(project,notes)
+  }
+  return {context,lookup,remember}
 }

@@ -11,19 +11,7 @@ $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $dir 'browsers'
 Copy-Item -LiteralPath 'tests/journeys/package.json','tests/journeys/package-lock.json' -Destination $dir
 npm.cmd ci --prefix $dir --ignore-scripts --no-audit --no-fund --include=dev
 if ($LASTEXITCODE) { throw 'Journey dependency unavailable' }
-$env:STUDIO_BROWSER = $null
-foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA)) {
-    if (Test-Path -LiteralPath (Join-Path $base 'Microsoft\Edge\Application\msedge.exe')) {
-        $env:STUDIO_BROWSER = 'msedge'
-        break
-    }
-    if (Test-Path -LiteralPath (Join-Path $base 'Google\Chrome\Application\chrome.exe')) {
-        $env:STUDIO_BROWSER = 'chrome'
-    }
-}
-if (!$env:STUDIO_BROWSER) {
-    node "$dir/node_modules/playwright-core/cli.js" install --only-shell chromium
-    if ($LASTEXITCODE) { throw 'No browser available' }
-}
+node "$dir/node_modules/playwright-core/cli.js" install --only-shell chromium
+if ($LASTEXITCODE) { throw 'Pinned browser unavailable' }
 node tests/journeys/writing.mjs $dir
 if ($LASTEXITCODE) { throw 'Window journey failed' }

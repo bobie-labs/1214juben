@@ -38,7 +38,9 @@ export async function edit(book, start, home) {
       page.status === 'saved' ? '已保存 · 第 '+page.revision.number+' 版' : '尚无内容'
     field.readOnly = busy || !!pending
     $('#save').disabled = busy || (!pending && (!changed || !field.value.trim()))
-    if (pending) $('#save').textContent = '核对保存'
+    const save = $('#save')
+    if (pending) save.textContent = '核对保存'
+    else if (save.textContent === '核对保存') save.textContent = target.document === 'inspiration' ? '保存灵感' : '保存'
     if ($('#length')) $('#length').textContent = field.value.replace(/\s/g,'').length.toLocaleString('zh-CN')+' 字'
     const history = $('[data-move="versions"]')
     history.disabled = busy || !!pending || page.status !== 'saved'
@@ -87,6 +89,9 @@ export async function edit(book, start, home) {
       if (saved.status !== 'saved' || saved.receipt?.operation !== pending[1].operation)
         throw new Error('还不能确认保存结果，请再核对一次。')
       const latest = await shelf('read', { target })
+      if (saved.revision.number === latest.revision.number &&
+          (latest.receipt?.operation !== saved.receipt.operation || latest.text !== saved.text))
+        throw new Error('读回的版本和刚提交的内容不一致，已保留输入。')
       pending = undefined
       if (saved.revision.number !== latest.revision.number) {
         page = latest

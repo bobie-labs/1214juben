@@ -44,7 +44,28 @@ async function journey(page, shelf, origin) {
   await button(page,'进入稿纸').click()
   await page.getByRole('heading',{name:'第 1 季 · 第 1 集'}).waitFor()
   await write(page,original,1)
-  await write(page,revision,2)
+  // Lose the receipt after Rust has committed. The retry must reuse the same operation.
+  const operations = []
+  const loseReply = async route => {
+    const body = route.request().postDataJSON()
+    if (body.action === 'save') {
+      operations.push(body.operation)
+      if (operations.length === 1) {
+        assert.equal((await route.fetch()).status(),200)
+        return route.abort()
+      }
+    }
+    return route.continue()
+  }
+  await page.route('**/api/shelf',loseReply)
+  await page.locator('#text').fill(revision)
+  await page.locator('#save').click()
+  await page.getByText('保存待核对',{exact:true}).waitFor()
+  await button(page,'核对保存').click()
+  await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
+  await page.unroute('**/api/shelf',loseReply)
+  assert.ok(operations[0])
+  assert.deepEqual(operations,[operations[0],operations[0]])
   await shot(page,'paper')
   await page.reload()
   await page.locator('.cover').click()
@@ -128,7 +149,6 @@ try {
   const shelf = await openShelf(join(dir,'studio-local.exe'),root)
   server = await startPreview({shelf})
   browser = await chromium.launch({
-    channel:process.env.STUDIO_BROWSER || undefined,
     headless:true, timeout:30000, args:['--disable-background-networking'],
   })
   console.log('Isolated browser', browser.version())

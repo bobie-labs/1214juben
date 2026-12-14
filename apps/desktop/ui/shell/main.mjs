@@ -20,10 +20,15 @@ async function home() {
   }
 }
 async function open(book, target) {
+  if (app.inert) return
+  app.inert = true
   try {
     await edit(book, target, home)
   } catch (e) {
     notice(e.message)
+  } finally {
+    app.inert = false
+    app.querySelector('#text')?.focus({ preventScroll:true })
   }
 }
 function create() {
@@ -46,6 +51,7 @@ function create() {
     const title = form.elements.title.value.trim()
     if (!title) return form.elements.title.focus()
     const submit = form.querySelector('button')
+    if (submit.disabled) return
     submit.disabled = true
     const dismiss = dialog.querySelector('#dismiss')
     dismiss.disabled = true

@@ -35,6 +35,9 @@
 .preview strong { margin-right:auto }
 .preview del { background:#ffe4df;color:#822918 }
 .preview ins { background:#d7f4d9;color:#124b2d;text-decoration:none }
+@media(min-width:1121px) {
+  .preview [data-approve],.preview [data-stop] { display:none }
+}
 .preview>div { font-size:17px;line-height:1.95;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;
   min-height:0;flex:1;border-top:1px solid var(--line);padding-block:16px }
 @media(max-width:1120px) {

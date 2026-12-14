@@ -40,6 +40,11 @@ export async function edit(book, start, home) {
     $('#state').textContent = busy ? '正在处理…' : pending ? '保存待核对' : changed ? '未保存' :
       page.status === 'saved' ? '已保存 · 第 '+page.revision.number+' 版' : '尚无内容'
     field.readOnly = busy || !!pending
+    for (const form of app.querySelectorAll('.writer form,.inspiration form')) {
+      const input = form.querySelector('textarea')
+      input.disabled = busy || !!pending
+      form.inert = input.disabled
+    }
     $('#save').disabled = busy || (!pending && (!changed || !field.value.trim()))
     const save = $('#save')
     if (pending) save.textContent = '核对保存'
@@ -65,6 +70,7 @@ export async function edit(book, start, home) {
 
   function commit(from) {
     return perform(async () => {
+      const request = $('.writer form textarea')?.value
       if (!pending) {
         const data = { target, operation:crypto.randomUUID(), base:page.revision }
         pending = from ? ['restore', { ...data, from }] : ['save', { ...data, text:field.value }]
@@ -80,7 +86,7 @@ export async function edit(book, start, home) {
           pending = undefined
           compare(current, text, chosen => {
             page = current
-            render()
+            render(request)
             field.value = chosen
             refresh()
           })
@@ -98,7 +104,7 @@ export async function edit(book, start, home) {
       pending = undefined
       if (saved.revision.number !== latest.revision.number) {
         page = latest
-        render()
+        render(request)
         notice('已保存，之后又有更新。你刚保存的内容可在历史版本中找到。')
         return
       }
@@ -106,7 +112,7 @@ export async function edit(book, start, home) {
       book.entries = [target, ...book.entries.filter(t => !same(t,target))]
       const position = field.selectionStart
       const scroll = field.scrollTop
-      render()
+      render(request)
       if (!from) {
         field.setSelectionRange(position,position)
         field.scrollTop = scroll
@@ -157,8 +163,8 @@ export async function edit(book, start, home) {
     }
   }
 
-  function render() {
-    chatDraft = false
+  function render(keptInput = '') {
+    chatDraft = !!keptInput
     document.title = book.project.title + ' · 漫剧工坊'
     app.innerHTML = paper(book,target,season)
     const room = app.firstElementChild
@@ -172,7 +178,7 @@ export async function edit(book, start, home) {
         if (room.isConnected) notice('暂时没能打开对话。可以先把灵感记在这里。')
       })
     } else {
-      writer({ root:room, book, season, target, page, dirty:()=>dirty() || busy || !!pending,
+      writer({ root:room, book, season, target, page, keptInput, dirty:()=>dirty() || busy || !!pending,
         open:part=>go(at(part)),
         onDraft(value) { if (room.isConnected) chatDraft = value },
         update(saved) {
@@ -180,7 +186,7 @@ export async function edit(book, start, home) {
           book.entries = [target, ...book.entries.filter(t => !same(t,target))]
           render()
         }
-      }).catch(() => {
+      }).then(() => { if (room.isConnected) refresh() }).catch(() => {
         if (room.isConnected) notice('暂时没能连接编剧。已保存的正文仍可阅读和修改。')
       })
     }

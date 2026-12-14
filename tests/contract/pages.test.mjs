@@ -50,6 +50,7 @@ test('从已采用的前文取材，监视空白条目和已有稿的基线，�
 })
 
 test('改动标记都能还原两版，不截断 emoji 或错误吃掉首尾相同的字',()=>{
+  assert.deepEqual(difference('票号 17。','票号 18。'),{common:'票号 ',removed:'17',added:'18',end:'。'})
   for (const [a,b] of [['她把票递给🚋','她把票递给🚏'],['71','17'],['灯灯灯','灯'],['','青'],['青',''],['光','光']]) {
     const {common,removed,added,end} = difference(a,b)
     assert.equal(common+removed+end,a)

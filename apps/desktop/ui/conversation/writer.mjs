@@ -41,7 +41,7 @@ function turnView(t, saved) {
     <small>${tail+timing+charge}</small></section>`
 }
 
-export async function writer({ root, book, season, target, page, dirty, onDraft, open, update }) {
+export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update }) {
   const part = target.episode ?? target.document
   const key = { project:target.project,season,part }
   const session = await room(key)
@@ -70,6 +70,7 @@ export async function writer({ root, book, season, target, page, dirty, onDraft,
   const $ = s => panel.querySelector(s)
   const feed = $('.dialogue')
   const input = $('textarea')
+  input.value = keptInput
   const show = $('[data-show]')
   const use = $('[data-use]')
   const stop = $('.pause')

@@ -30,6 +30,9 @@ enum Request {
     Episodes {
         project: Uuid,
     },
+    Manuscripts {
+        project: Uuid,
+    },
     Sources {
         project: Uuid,
         operations: Vec<Uuid>,
@@ -55,6 +58,7 @@ enum Request {
     Revise {
         project: Uuid,
         edits: Vec<Edit>,
+        basis: Option<Uuid>,
         #[serde(default)]
         dependencies: Vec<Dependency>,
     },
@@ -84,6 +88,7 @@ fn run() -> Result<Value, Error> {
         Request::InspectBackup { backup } => json!(backup.inspect()?),
         Request::ImportCopy { backup, title } => json!(shelf.import_copy(backup, title)?),
         Request::Episodes { project } => json!(shelf.episodes(project)?),
+        Request::Manuscripts { project } => json!(shelf.manuscripts(project)?),
         Request::Sources {
             project,
             operations,
@@ -101,8 +106,9 @@ fn run() -> Result<Value, Error> {
         Request::Revise {
             project,
             edits,
+            basis,
             dependencies,
-        } => json!(shelf.revise(project, edits, &dependencies)?),
+        } => json!(shelf.revise(project, edits, &dependencies, basis)?),
         Request::Restore {
             target,
             operation,

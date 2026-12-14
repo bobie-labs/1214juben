@@ -64,6 +64,54 @@ impl Shelf {
 }
 
 #[test]
+fn story_revision_protects_the_original_conversation_and_new_pages() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let cast = json!({"project":id,"document":"characters"});
+    let summary = json!({"project":id,"season":2,"document":"summary"});
+    let source = json!({"project":id,"season":1,"document":"inspiration"});
+    let brief = json!({"project":id,"season":1,"document":"brief"});
+    for target in [&first, &cast, &source, &summary, &brief] {
+        shelf.run(shelf.edit(target, "原文 17"));
+    }
+    let heads = || shelf.run(json!({"action":"manuscripts","project":id}));
+    let listed = heads();
+    assert_eq!(listed.as_array().unwrap().len(), 3);
+    assert_eq!(listed[0]["target"], summary);
+    let latest = || heads()[0]["operation"].clone();
+    let row = |t: &Value| {
+        json!({"operation":Uuid::new_v4(),"target":t,
+        "base":shelf.read(t)["revision"],"replacement":{"text":"新稿 71"}})
+    };
+    let amend =
+        |edits: Value| json!({"action":"revise","project":id,"basis":latest(),"edits":edits});
+    for forbidden in [&source, &brief] {
+        shelf.call(amend(json!([row(&cast), row(forbidden)])), false);
+        assert_eq!(shelf.read(&cast)["text"], "原文 17");
+    }
+    let edits = json!([row(&cast), row(&summary), row(&first)]);
+    shelf.call(json!({"action":"revise","project":id,"edits":edits}), false);
+    let old = amend(edits.clone());
+    shelf.run(shelf.edit(&json!({"project":id,"season":2,"episode":1}), "先到的新稿"));
+    assert_eq!(shelf.call(old, false)["code"], "stale_inputs");
+    let apply = amend(edits);
+    let receipt = shelf.run(apply.clone());
+    assert_eq!(shelf.run(apply), receipt);
+    let mut undo = vec![];
+    for t in [&cast, &summary, &first] {
+        let page = shelf.read(t);
+        assert_eq!(page["text"], "新稿 71");
+        undo.push(json!({"operation":Uuid::new_v4(),"target":t,
+            "base":page["revision"],"replacement":{"restore":1}}));
+    }
+    shelf.run(amend(json!(undo)));
+    for t in [&cast, &summary, &first, &source, &brief] {
+        assert_eq!(shelf.read(t)["text"], "原文 17");
+    }
+}
+
+#[test]
 fn independent_book_copy_keeps_seasons_history_and_not_the_conflict() {
     let shelf = Shelf::new();
     let first = shelf.create();

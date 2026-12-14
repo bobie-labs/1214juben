@@ -1,0 +1,114 @@
+import { randomUUID } from 'node:crypto'
+import { splitPages, linkRequest, readLinks } from './linked-pages.mjs'
+
+function check(condition,message='请重新打开联动改稿，核对这次决定。') {
+  if (!condition) throw new RangeError(message)
+}
+
+// The journal owns proposals. Only Shelf publishes a group or restores an old version.
+export function linkDesk({shelf,journal,credits}) {
+  const running=new Set()
+  async function read(action,fields) {
+    const result=await shelf({action,...fields})
+    check(result.ok,'读取原稿失败，请核对作品版本。')
+    return result.value
+  }
+  async function collect(project,query) {
+    const heads=await read('manuscripts',{project})
+    const pages=[]
+    for (let i=0;i<heads.length;i+=24) {
+      const operations=heads.slice(i,i+24).map(h=>h.operation)
+      const batch=await read('sources',{project,operations})
+      check(batch.length===operations.length)
+      for (const [j,p] of batch.entries()) {
+        check(p.status==='saved' && p.receipt.operation===operations[j] && p.receipt.target.project===project)
+        if (!query || p.text.includes(query)) pages.push(p)
+      }
+    }
+    const groups=splitPages(pages.reverse())
+    return {groups,scope:{basis:heads[0]?.operation,selected:pages.length,total:heads.length,requests:groups.length,query}}
+  }
+
+  async function show(project,turn) {
+    if (!turn) return {state:'idle'}
+    const {operation,prompt,state,meta}=turn
+    const view={operation,prompt,state,usage:credits?.taskUsage?.(operation),scope:meta?.scope,message:meta?.message}
+    if (state==='running') return {...view,state:running.has(project)?'running':'interrupted'}
+    if (state!=='proposed') return view
+    const changes=meta.changes
+    const latest=(await read('manuscripts',{project}))[0]?.operation
+    view.changes=changes.map(({target,excerpts})=>({target,excerpts}))
+    if (latest===changes.at(-1).undo) view.state='restored'
+    else if (latest===changes.at(-1).operation) view.state='applied'
+    else if (latest!==meta.scope.basis) view.state='stale'
+    return view
+  }
+
+  async function propose(project,input,signal) {
+    const {operation,basis,prompt,query=''}=input
+    check(typeof prompt==='string' && prompt.trim() && prompt.length<=8000)
+    check(!running.has(project),'这部剧正在准备修改建议。')
+    check(credits?.write && credits.balance().activated,'请先连接编剧。')
+    running.add(project)
+    try {
+      const {scope,groups}=await collect(project,query)
+      check(scope.requests && basis===scope.basis,'稿件已变化，请重新查看范围。')
+      if (signal?.aborted) return {state:'stopped'}
+      const request={project,season:1,part:'linked',kind:'linked',operation,prompt,input:JSON.stringify([basis,prompt,query])}
+      const prior=journal.begin(request)
+      if (prior) return show(project,prior)
+      const changes=[]
+      let state='failed',message
+      try {
+        for (const group of groups) {
+          check(!signal?.aborted,'已停止，原稿不变。')
+          const balance=credits.balance()
+          check(balance.activated && balance.balance>0 && !balance.pending,'请核对积分和最近用量，原稿不变。')
+          let reply=''
+          const result=await credits.write({operation:randomUUID(),task:operation,slot:'primary',direct:true,
+            messages:linkRequest(group,prompt),maxTokens:5000},chunk=>{reply+=chunk})
+          check(!signal?.aborted,'已停止，原稿不变。')
+          check(result.status==='written','这次没有收到完整提议。请查看积分和最近用量。')
+          for (const change of readLinks(group,reply)) changes.push({...change,operation:randomUUID(),undo:randomUUID()})
+        }
+        state=changes.length?'proposed':'unchanged'
+      } catch (e) {
+        message=signal?.aborted?'已停止，原稿不变。':'提议没能完整核对，原稿没有改动。请查看最近用量。'
+        if (!(e instanceof SyntaxError || e instanceof RangeError)) throw e
+        if (e instanceof RangeError) message=e.message
+      } finally {
+        journal.record(operation,state,'',{scope,message,changes:state==='proposed'?changes:[]})
+      }
+      return show(project,journal.find(operation).turn)
+    } finally { running.delete(project) }
+  }
+
+  return async (input,signal)=>{
+    check(input && typeof input==='object')
+    const {project,action,operation,query=''}=input
+    check(typeof project==='string' && /^[a-f0-9-]{36}$/.test(project))
+    check(typeof query==='string' && query.length<=120)
+    if (action==='status') return show(project,journal.last({project,season:1},'linked'))
+    if (action==='scope') return (await collect(project,query)).scope
+    check(typeof operation==='string' && /^[a-f0-9-]{36}$/.test(operation))
+    const existing=journal.find(operation)
+    if (existing) check(existing.turn.kind==='linked' && journal.last({project,season:1},'linked')?.operation===operation)
+    if (action==='propose') {
+      if (!existing) return propose(project,input,signal)
+      check(existing.input===JSON.stringify([input.basis,input.prompt,query]))
+      return show(project,existing.turn)
+    }
+    const turn=existing?.turn
+    check(turn?.state==='proposed' && !running.has(project) && ['apply','undo'].includes(action))
+    const {changes,scope}=turn.meta
+    const undo=action==='undo'
+    const edits=changes.map(({target,base,operation,text,undo:id})=>undo?
+      {target,base:{...base,number:base.number+1},operation:id,replacement:{restore:base.number}}:
+      {target,base,operation,replacement:{text}})
+    const basis=undo?changes.at(-1).operation:scope.basis
+    const result=await shelf({action:'revise',project,basis,edits})
+    check(result.ok,result.value?.code==='stale_inputs'?'手稿已有更新，整组未覆盖。':'保存待核对，请重开联动改稿查看结果。')
+    check(result.value.length===edits.length && result.value.every((r,i)=>r.operation===edits[i].operation))
+    return show(project,turn)
+  }
+}

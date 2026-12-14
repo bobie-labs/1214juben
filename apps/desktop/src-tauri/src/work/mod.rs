@@ -48,6 +48,16 @@ impl Target {
         }
     }
 
+    pub fn is_manuscript(self) -> bool {
+        !matches!(
+            self,
+            Self::Season {
+                document: SeasonDocument::Inspiration | SeasonDocument::Brief,
+                ..
+            }
+        )
+    }
+
     pub fn at(self, number: u64) -> Revision {
         let (season, entry) = match self {
             Self::Episode {

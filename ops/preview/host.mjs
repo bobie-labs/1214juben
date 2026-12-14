@@ -58,7 +58,7 @@ export async function startPreview({ shelf, agent, credits }) {
     if (req.method !== 'POST' || req.headers.origin !== 'http://' + host ||
         req.headers['x-studio-request'] !== 'desktop' ||
         req.headers['content-type']?.split(';')[0] !== 'application/json') return reply(res, 403, {})
-    if (!['/api/shelf','/api/room','/api/write','/api/accept','/api/credits','/api/memory','/api/goal','/api/research'].includes(req.url)) return reply(res, 404, {})
+    if (!['/api/shelf','/api/room','/api/write','/api/accept','/api/credits','/api/memory','/api/goal','/api/linked','/api/research'].includes(req.url)) return reply(res, 404, {})
     let request
     try {
       request = await receive(req)
@@ -73,6 +73,7 @@ export async function startPreview({ shelf, agent, credits }) {
       }
     }
     if (req.url !== '/api/shelf') return serveAssistant(req.url,request,agent,res,reply)
+    if (request?.action==='revise') return reply(res,403,{message:'请从相应的提议里确认改动。'})
     const { ok, value } = await shelf(request)
     reply(res, ok ? 200 : 409, value)
   }

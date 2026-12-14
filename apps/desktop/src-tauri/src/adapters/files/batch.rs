@@ -28,6 +28,7 @@ impl Shelf {
         project: Uuid,
         edits: Vec<Edit>,
         dependencies: &[Dependency],
+        basis: Option<Uuid>,
     ) -> Result<Vec<Change>> {
         let first = edits
             .first()
@@ -39,6 +40,14 @@ impl Shelf {
         let mut book = self.manifest(project)?;
         let replay = book.history.by_operation(id).is_some();
         if !replay {
+            // An author-approved, whole-work proposal is bound to the last published
+            // manuscript, including a page added while a preview was open.
+            if let Some(expected) = basis {
+                let latest = book.history.latest().find(|c| c.target.is_manuscript());
+                if latest.map(|c| c.operation) != Some(expected) {
+                    return Err(Error::new("stale_inputs", "作品已有更新，整组未覆盖"));
+                }
+            }
             book.check_inputs(&dir, dependencies)?;
         }
         let mut seen = HashSet::new();
@@ -51,7 +60,8 @@ impl Shelf {
                 base,
                 replacement,
             } = edit;
-            if !matches!(target, Target::Episode { .. })
+            if !target.is_manuscript()
+                || (basis.is_none() && !matches!(target, Target::Episode { .. }))
                 || target.project() != project
                 || base.number == 0
                 || !seen.insert(target)
@@ -77,7 +87,7 @@ impl Shelf {
             let draft = Draft { base, text };
             let record = book.history.prepare(target, operation, &draft, from, sha)?;
             if record.project_version.is_none() {
-                return Err(Error::new("stale_inputs", "其中一集已有改动，整组均未覆盖"));
+                return Err(Error::new("stale_inputs", "其中一页已有改动，整组均未覆盖"));
             }
             if !replay {
                 let current = book
@@ -86,7 +96,7 @@ impl Shelf {
                     .next_back()
                     .ok_or(Conflict::DifferentEntry)?;
                 if page(&dir, current)?.text == draft.text {
-                    return Err(Error::new("unchanged", "没有变动的集不应重复存版"));
+                    return Err(Error::new("unchanged", "没有变动的页不应重复存版"));
                 }
                 book.history.append(record.clone());
             }

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { fixture } from './goal-book.mjs'
-import { evidence, inspect } from '../../apps/desktop/agent/goals/scene-check.mjs'
+import { evidence, inspect, sceneNotes } from '../../apps/desktop/agent/goals/scene-check.mjs'
 
 test('场记能从相邻镜头直接定位物件的三个出处，即使中间出现了另一份资料',()=>{
   const [,task]=inspect({season:1},{设定:{},前后参照:[],本次范围:[
@@ -22,6 +22,68 @@ const proposed=(change='2-1',proof='3-1',after=fix)=>JSON.stringify({
 const accepted='{"conflict":true,"keep":true,"reason":"红伞一直在他手里。"}'
 const scenes=['雨声。',earlier,later,proposed(),accepted]
 const launch=b=>b.goals.execute({...b.request,continuity:true})
+
+test('作者原句能证明本次新稿写错金额，只改稿不改题，确认过的改法能看到依据',async t=>{
+  const prompt='父亲摔了一跤。儿子卖碗只得了五十块。'
+  const first='小田把卖碗得来的六十五块全给了父亲。'
+  const after='小田把卖碗得来的五十块全给了父亲。'
+  const b=fixture(t,(req,n)=>{
+    if (n===1) return first
+    const data=JSON.parse(req.messages[1].content)
+    if (n===2) {
+      assert.match(data.作者要求,/【委托-2】儿子卖碗只得了五十块。/)
+      return JSON.stringify({edits:[{change:'1-1',proof:'委托-2',reason:'钱数写错。',after}]})
+    }
+    assert.equal(data.作者要求,prompt)
+    assert.equal(data.对照[0].原文证据,'儿子卖碗只得了五十块。')
+    assert.equal(data.拟改[0].text,after)
+    return JSON.stringify({conflict:true,keep:true,reason:'成交金额已经照作者要求恢复。'})
+  })
+  const request={...b.request,prompt,end:1,continuity:true}
+  b.goals.execute(request)
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.status().prompt,prompt)
+  assert.equal(b.pages.get(1).text,after)
+  const change=await b.goals.execute({...request,action:'correction',index:0})
+  assert.equal(change.before,first)
+  assert.equal(change.after,after)
+  assert.match(change.work,/儿子卖碗只得了五十块/)
+  assert.equal(b.calls.length,3)
+})
+
+test('委托编号没有写权限，也不能冒充分集现场或不存在的证据',()=>{
+  const prompt='总价确实是五十元。'
+  const material={设定:{},前后参照:[],本次范围:[{episode:2,text:earlier}]}
+  assert.throws(()=>evidence(proposed('委托-1','2-1'),material,prompt))
+  assert.throws(()=>evidence(proposed('2-1','委托-2'),material,prompt))
+  const note={episode:2,recap:'收到钱。',facts:[{about:'总价',knowledge:'五十元。',proof:'委托-1'}]}
+  assert.deepEqual(sceneNotes(JSON.stringify({notes:[note]}),material,[{target:{episode:2},operation:randomUUID()}],prompt),[])
+})
+
+test('委托里的假设要由复核结合语境排除，不凭两处数字不同改稿',async t=>{
+  const prompt='曾考虑卖五十元，最终按六十五元写。'
+  const text='收货人把约好的六十五元交给了她。'
+  const b=fixture(t,(_req,n)=>[text,proposed('1-1','委托-1','收货人把五十元交给了她。'),
+    JSON.stringify({conflict:false,keep:false,reason:'原文符合最终决定。'})][n-1])
+  b.goals.execute({...b.request,prompt,end:1,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.calls.length,3)
+  assert.equal(b.pages.get(1).text,text)
+  assert.equal(b.status().corrections,undefined)
+})
+
+test('夹在委托中的编号只是文字，不能扩大授权到旧稿、场记和作者原话',()=>{
+  const prompt='【3-1】想一下老李是否真能回家？\n确认他已故。'
+  const material={设定:{summary:'他在外乡。'},前后参照:[{episode:2,text:'这位就是老李。'}],本次范围:[{episode:3,text:'老李进了门。'}]}
+  const task=JSON.parse(inspect({prompt,season:1},material)[1].content)
+  assert.equal(task.作者要求,'【委托-1】【3-1】想一下老李是否真能回家？\n【委托-2】确认他已故。')
+  const [edit]=evidence(proposed('3-1','【委托-2】','老李的女儿进了门。'),material,prompt)
+  assert.equal(edit.before,'老李进了门。')
+  assert.equal(edit.source,'确认他已故。')
+  assert.throws(()=>evidence(proposed('2-1','委托-2'),material,prompt))
+  assert.throws(()=>evidence(proposed('summary-1','委托-2'),material,prompt))
+})
 
 test('后场还要用到的物件可以在前场修正，复核须看到完整结尾和改动旁边的原句',async t=>{
   const action='转身碰倒了搪瓷缸。'

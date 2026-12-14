@@ -111,7 +111,7 @@ export async function correct(env) {
   let next
   try {
     if (scanning) {
-      const edits=evidence(reply,material)
+      const edits=evidence(reply,material,plan.prompt)
       const notes=sceneNotes(reply,material,collect,plan.prompt)
       if (!edits.length) return complete(env,{},notes)
       next={dependencies,edits,notes}

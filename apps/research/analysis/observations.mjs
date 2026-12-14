@@ -1,24 +1,10 @@
 import { age, localDay, parseChart, sources } from '../sources/charts.mjs'
+import { readPublicPage } from '../sources/public-page.mjs'
 
-async function readPublicPage(url) {
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12000) })
-  if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) {
-    await response.body?.cancel()
-    throw new Error('HTTP ' + response.status)
-  }
-  const chunks = []
-  let size = 0
-  for await (const chunk of response.body) {
-    size += chunk.length
-    if (size > 2_000_000) throw new Error('页面过大')
-    chunks.push(chunk)
-  }
-  return Buffer.concat(chunks).toString('utf8')
-}
-
-export async function refresh(archive, { load = readPublicPage, now = () => new Date(), force = false } = {}) {
+export async function refresh(archive, { load = readPublicPage, now = () => new Date(), force = false, signal } = {}) {
   const results = []
   for (const source of sources) {
+    signal?.throwIfAborted()
     const { id, zone } = source
     const last = archive.last(id)
     const current = now()
@@ -29,9 +15,11 @@ export async function refresh(archive, { load = readPublicPage, now = () => new 
     }
     let page
     try {
-      const html = await load(source.url)
+      const html = await load(source.url,signal)
+      signal?.throwIfAborted()
       page = parseChart(source, html, now())
     } catch (error) {
+      signal?.throwIfAborted()
       const cause = error instanceof SyntaxError ? '榜单格式改变' : error.message.slice(0, 100)
       archive.record(id, now(), null, cause)
       results.push({ id, result: 'failed', cause })

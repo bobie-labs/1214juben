@@ -5,7 +5,7 @@ import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
 import { RouteConfigError } from '../../apps/gateway/src/providers/routes.mjs'
 import { openArchive } from '../../apps/research/adapters/archive.mjs'
-import { evidence } from '../../apps/research/analysis/observations.mjs'
+import { dailyDesk } from '../../apps/research/analysis/desk.mjs'
 import { selectMethods } from '../../apps/research/knowledge/select.mjs'
 import { connectCredits } from './credits.mjs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
@@ -23,18 +23,28 @@ export async function openAssistant(shelf, root, researchDir, creditDir=process.
     }
   }
   const credits = connectCredits(creditDir, provider)
-  const archive = researchDir && openArchive(researchDir)
+  let archive
+  if (researchDir) {
+    try { archive=openArchive(researchDir) }
+    catch (error) {
+      if (!['ERR_SQLITE_ERROR','EACCES','ENOTDIR','EPERM','EROFS'].includes(error.code)) throw error
+      console.warn('市场资料库暂时打不开，保留本机创作。',error.code)
+    }
+  }
   const journal = openJournal(join(root, 'conversation.sqlite'))
   const index = openIndex(join(root,'story-index.sqlite'),shelf)
   const memory = storyMemory(index,credits.write)
+  const desk=archive && dailyDesk(archive)
   const agent = studioAgent({ shelf, journal, write:credits.write, memory, methods:selectMethods,
-    research:archive && (market => evidence(archive,market)) })
+    research:desk?.sample })
+  agent.desk=desk
   agent.goals = openGoals({file:join(root,'writing-plans.sqlite'), journal, agent, shelf, credits, memory})
   agent.offline = offline
   return { agent, credits, async close() {
     await agent.goals.close()
     journal.close()
     index.close()
+    await desk?.close()
     archive?.close()
     credits.close?.()
   } }
@@ -42,6 +52,11 @@ export async function openAssistant(shelf, root, researchDir, creditDir=process.
 
 export async function serveAssistant(path, request, agent, res, reply) {
   try {
+    if (path === '/api/research') {
+      if (!agent?.desk) return reply(res,200,{ problem:'市场资料未连接。仍可继续创作。' })
+      if (request?.refresh===true) agent.desk.update(true)
+      return reply(res,200,agent.desk.view())
+    }
     if (path === '/api/room') return reply(res,200,agent ?
       { ...agent.room(request), offline:agent.offline } : { enabled:false, turns:[] })
     if (!agent) return reply(res,409,{ message:'当前可以手写，暂未连接编剧。' })

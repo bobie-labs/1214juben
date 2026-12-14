@@ -16,6 +16,7 @@ const paths = {
   pencil: 'M4 15 16 3a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1Zm10-10 5 5M4 15l5 5',
   monitor: 'M3 4h18v13H3zM12 17v4m-5 0h10',
   ok: 'm4 12 5 5L20 6',
+  chart: 'M3 4v16h18M6 15l5-6 4 3 6-8M16 4h5v5',
   menu: 'M4 6h16M4 12h16M4 18h16',
   chat: 'M21 11a9 9 0 0 1-9 9c-2 0-3 0-5-1l-5 2 2-5a9 9 0 1 1 17-5ZM8 10h8m-8 4h5',
   save: 'M3 4h14l4 4v13H3zM7 4v6h9V4M7 21v-7h10v7',

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { createHash, randomUUID } from 'node:crypto'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
+import { prepareConversation } from '../../apps/desktop/agent/conversation.mjs'
 import { prepareWriting } from '../../apps/desktop/agent/writing.mjs'
 
 function book(t) {
@@ -97,6 +98,51 @@ test('P06 场记带角色知情与原句，幻造引文、过期回复和未确�
   const now = await memory.lookup(query)
   assert.equal(now.hits[0].note,null)
   assert.match(now.hits[0].text,/湖里/)
+})
+
+test('第 2 季的聊天和简报从第 200 集结尾接，不取最近编辑的 30 集，也不偷看新季或其他作品', async t=>{
+  const {add,project,index}=book(t)
+  add(200,'外景。清晨。'+'清'.repeat(2400)+'她撕碎了欠条，走上没有招牌的新铺子。')
+  add(30,'当年欠了六块钱。')
+  add(200,'另一部同名剧的结尾。',1,randomUUID())
+  add(1,'第二季之后的意外。',2)
+  const memory=storyMemory(index)
+  const key={project,season:2}
+  const docs={characters:'阿好是盲人。',world:'债契只认手印。',summary:'她打算永远保留欠条。'}
+  const read=async({target})=>{
+    const text=target.season!==2 && docs[target.document] || ''
+    return {text,revision:{number:text?1:0}}
+  }
+  const prepare=kind=>prepareConversation({key,memory,project:{title:'戏班',market:'CN'},history:[],read,
+    request:{kind,prompt:'先聊聊开头。'}})
+  for(const kind of ['talk','brief','ideas']) {
+    const {messages,dependencies}=await prepare(kind)
+    const carry=JSON.parse(messages[1].content.split('\n').at(-1)).continuation
+    assert.equal(carry.memory.closing.episode,200)
+    assert.equal([...carry.memory.closing.excerpt].length,1800)
+    assert(carry.memory.closing.partial)
+    for(const text of [...Object.values(docs),'撕碎了欠条']) assert.ok(JSON.stringify(carry).includes(text))
+    assert.doesNotMatch(JSON.stringify(carry),/另一部|第二季之后/)
+    assert.deepEqual(dependencies.filter(d=>d.season_end).map(d=>d.target),[{project,season:1,episode:200}])
+  }
+  add(200,'她把欠条还给阿公，阿公收起它。')
+  const {messages}=await prepare('talk')
+  assert.match(messages[1].content,/欠条还给阿公/)
+  assert.doesNotMatch(messages[1].content,/撕碎/)
+  add(201,'终场。一张借条从天而降。')
+  assert.equal((await prepare('talk')).dependencies.find(d=>d.season_end).target.episode,201)
+})
+
+test('上一季还没有正式分集时明确留空，第一季不借用别季',async t=>{
+  const {project,index,add}=book(t)
+  add(301,'未来的戏。',3)
+  const memory=storyMemory(index)
+  const input={project,season:2,episode:1,prompt:'往下写',recent:''}
+  const {memory:m,dependencies}=await memory.context(input)
+  assert.equal(m.closing,null)
+  assert.equal(dependencies.at(-1).revision.number,0)
+  assert.equal(dependencies.at(-1).season_end,true)
+  assert.equal(await memory.context({...input,season:1}),undefined)
 })
 
 test('P05 第二季第一场同时读取上一季总结、远处线索与当前人物', async t=>{

@@ -254,6 +254,34 @@ fn polish_switches_all_or_nothing_and_restores_without_rewriting_history() {
 }
 
 #[test]
+fn a_new_last_episode_invalidates_the_next_season_opening() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let next = json!({"project":id,"season":2,"document":"brief"});
+    let request = |t: &Value| {
+        let mut draft = shelf.edit(&next, "新季从暗房开始。");
+        draft["dependencies"] =
+            json!([{"target":t,"revision":shelf.read(t)["revision"],"season_end":true}]);
+        draft
+    };
+    let empty = request(&first);
+    let tail = json!({"project":id,"season":1,"episode":200});
+    shelf.run(shelf.edit(&tail, "车票烧光了。"));
+    assert_eq!(shelf.call(empty, false)["code"], "stale_inputs");
+    let prior = request(&tail);
+    shelf.run(shelf.edit(&first, "早年。"));
+    shelf.run(prior);
+    let confirmation = request(&tail);
+    shelf.run(shelf.edit(
+        &json!({"project":id,"season":1,"episode":201}),
+        "快门响了。",
+    ));
+    assert_eq!(shelf.call(confirmation, false)["code"], "stale_inputs");
+    assert_eq!(shelf.read(&next)["revision"]["number"], 1);
+}
+
+#[test]
 fn memory_reads_only_current_published_episodes_in_the_same_project() {
     let shelf = Shelf::new();
     let a = shelf.create();

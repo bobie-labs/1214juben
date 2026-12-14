@@ -158,11 +158,20 @@ export async function edit(book, start, home) {
       return t.season === season && t.episode ? [t.episode] : []
     }))].sort((a,b) => a-b)
     const next = (known.at(-1) ?? 0) + 1
-    modal('打开或新建一'+unit, `<form>
+    const following=season+1
+    const resume=known.includes(following)
+    const shortcut=seasons && following<=4294967295 ? `<button type="button" class="continue-season" data-sequel>
+      <strong>${resume?'回到下一季灵感':'创作下一季'} · 第 ${following} 季</strong>
+      <span>在同一部作品里，从第 ${season} 季接着聊。</span></button>` : ''
+    modal('打开或新建一'+unit, `<form>${shortcut}
       <label>第几${unit}<input name="number" autofocus type="number" required min="1" max="4294967295" value="${next}"></label>
       <p class="muted">${known.length ? '已有第 '+known.slice(0,12).join('、')+(known.length>12?'…':'')+' '+unit+'。' : ''}填写新编号，保存内容后就会出现在目录里。</p>
       <button class="button">打开</button></form>`)
     const form = dialog.querySelector('form')
+    if (shortcut) form.querySelector('[data-sequel]').onclick=()=>{
+      dialog.close()
+      go(pointer(id,following,'inspiration'),true)
+    }
     form.onsubmit = e => {
       e.preventDefault()
       dialog.close()

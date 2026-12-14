@@ -93,6 +93,30 @@ test('手改简报保留作者纠正的位置，去掉的猜想不会作为对�
   assert.doesNotMatch(JSON.stringify(calls[1]),/季末揭晓/)
 })
 
+test('确认简报后停用原手记，删行、手改和对话中的简报都不会把旧设想带入总结',async t=>{
+  for (const [kind,approved] of [['brief','请保留她一直在少年宫上班。'],['talk','给弟弟调琴。'],['brief','开了琴行。']]) {
+    const {make,pages}=setup(t)
+    const note={revision:{entry:'inspiration',number:1},status:'saved',text:'辞职开了琴行。'}
+    pages.set('inspiration',note)
+    const calls=[]
+    const agent=make(async ({messages},emit)=>{
+      calls.push(messages)
+      emit('开了琴行。\n给弟弟调琴。')
+      return {status:'written'}
+    })
+    const draft=request(kind)
+    await agent.run(draft,()=>{})
+    assert.match(JSON.stringify(calls[0]),/辞职开了琴行/)
+    await agent.accept({...draft,text:approved,asBrief:kind==='talk'})
+    await agent.run(request('summary',draft.operation),()=>{})
+    const sent=JSON.stringify(calls[1])
+    assert.doesNotMatch(sent,/辞职/)
+    assert.equal(sent.includes('琴行'),approved.includes('琴行'))
+    assert.ok(sent.includes(approved))
+    assert.equal(pages.get('inspiration').text,note.text)
+  }
+})
+
 test('只删行不把剩下的旧提议当成作者新增的设定',async t=>{
   const {make}=setup(t)
   const calls=[]

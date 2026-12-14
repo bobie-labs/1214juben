@@ -139,11 +139,15 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
       const author = brief && !confirmed ? session.turns
         .filter(t => (t.kind === 'talk' || t.responded) && !notSent(t))
         .map(t => esc(t.prompt)) : []
+      const notebook = brief && !confirmed ? note.querySelector('textarea').value.trim() : ''
+      if (notebook) author.unshift('灵感手记　'+esc(notebook))
+      const hint = notebook ? '总结按这版简报展开。想保留的手记内容请写进来，没聊到的细节交给编剧。' :
+        '确认后，没聊到的细节交给编剧补充。'
       panel.innerHTML = `
         <strong>${brief ? '创作简报' : '灵感总结'} · ${confirmed ? '已保存' : '可直接修改'}</strong>
         ${author.length ? '<details><summary>对照我的原话</summary><p>'+author.join('</p><p>')+'</p></details>' : ''}
         <textarea aria-label="${brief ? '编辑简报' : '编辑总结'}"></textarea>
-        ${brief && !confirmed ? '<small>确认后，没聊到的细节交给编剧补充。</small>' : ''}
+        ${brief && !confirmed ? '<small>'+hint+'</small>' : ''}
         <button class="button">${brief ? '确认简报，写总结' : confirmed ? '打开灵感总结' : '采用这份总结'}</button>
       `
       const draft = panel.querySelector('textarea')

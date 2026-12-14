@@ -17,7 +17,8 @@ function marketGuide(kind,market,signals) {
 export function conversation({ project, season, kind, prompt, note, brief, edits, prior, signals, continuation }) {
   const edited = kind === 'summary' && edits?.length
   const market = project.market === 'CN' ? '中国' : '北美'
-  const context = { title:project.title, note, brief, signals, continuation }
+  // The author may have deliberately left early notebook ideas out of the approved brief.
+  const context = { title:project.title, note:kind === 'summary' ? undefined : note, brief, signals, continuation }
   const guide = [
     '你是一个有好奇心的 AI 漫剧编剧，陪第一次写剧的人把想法聊清楚。用自然中文，句子要有画面，不卖课，不冒充看过某部剧。',
     '作者最新明确更正优先。假设、试探、助手提议和市场都不能变成作者的决定。作者暂时没想好就一起想，不能给空白套固定段落。',

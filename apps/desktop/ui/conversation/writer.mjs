@@ -12,7 +12,7 @@ function summaryLinks(book, season) {
     <button class="next-sheet" data-jump="${last+1}">${icon('film')} 第 ${last+1} 集稿纸 ${icon('arrow')}</button>`
 }
 
-function composer(label, saved) {
+function composer(label, saved, episode) {
   return `<div class="dialogue"></div>
     <div class="desk-input">
       <div class="writing-actions">
@@ -23,7 +23,8 @@ function composer(label, saved) {
         <button class="button start">${saved?'按要求改一版':'写'+label} ${icon('pencil')}</button>
         <button class="button pause" type="button" hidden>停一下</button>
       </form>
-      <div class="options"><button data-ask>只聊想法</button><button data-peek>先看一版</button></div>
+      <div class="options"><button data-ask>只聊想法</button><button data-peek>先看一版</button>
+        ${episode?'<button data-move="goal">连写多集</button>':''}</div>
       <small>${saved?'保留原稿，确认采用后才更新':'直接写会保存到空白页，预览不改稿'}</small>
     </div>`
 }
@@ -55,7 +56,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   panel.innerHTML = `<header><div class="spark tint-4">${motif(4)}</div>
       <div><h2>创作搭档</h2><small>${links?'接着创作':label}</small></div>
       <button class="close-panel circle" aria-label="收起编剧">${icon('close')}</button></header>
-    ${links?summaryLinks(book,season):composer(label,page.status==='saved')}`
+    ${links?summaryLinks(book,season):composer(label,page.status==='saved',target.episode)}`
   root.append(panel)
   const summon = document.createElement('button')
   summon.className = 'mini summon'

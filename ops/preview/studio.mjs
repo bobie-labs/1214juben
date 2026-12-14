@@ -8,6 +8,10 @@ const shelf = await openShelf(bin, root)
 const assistant = await openAssistant(shelf, root, researchDir)
 const preview = await startPreview({ shelf, agent:assistant.agent, credits:assistant.credits })
 console.log('漫剧工坊', preview.origin)
-process.once('SIGINT', preview.close)
-process.once('SIGTERM', preview.close)
-process.once('exit', assistant.close)
+let stopping
+function shutdown() {
+  stopping ??= preview.close().then(()=>assistant.close())
+  return stopping
+}
+process.once('SIGINT', shutdown)
+process.once('SIGTERM', shutdown)

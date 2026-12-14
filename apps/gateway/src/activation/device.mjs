@@ -19,5 +19,5 @@ export function bindDevice(ledger, owner, provider) {
     }
     return result
   }
-  return { balance, redeem, write:provider ? write : undefined }
+  return { balance, redeem, taskUsage:task=>ledger.taskUsage(owner,task), write:provider ? write : undefined }
 }

@@ -29,6 +29,7 @@ export function openLedger(file) {
       input INTEGER, output INTEGER, paid INTEGER, closed INTEGER
     );
     CREATE INDEX IF NOT EXISTS by_owner ON charges(owner,started DESC);
+    CREATE INDEX IF NOT EXISTS by_task ON charges(owner,task);
     CREATE UNIQUE INDEX IF NOT EXISTS one_active ON charges(owner) WHERE state!='settled';`)
   function atomic(update) {
     db.exec('BEGIN IMMEDIATE')
@@ -50,6 +51,11 @@ export function openLedger(file) {
     const last = db.prepare(`SELECT started, route, state, model, rate, input, output, paid FROM charges
       WHERE owner=? ORDER BY rowid DESC LIMIT 6`).all(owner)
     return { activated:Boolean(value), balance:value?.balance ?? 0, pending:outstanding.get(owner)?.state, last }
+  }
+  function taskUsage(owner, task) {
+    accountKey(owner)
+    return db.prepare(`SELECT TOTAL(input+output) AS tokens, TOTAL(paid) AS paid,
+      COUNT(*)-COUNT(paid) AS pending FROM charges WHERE owner=? AND task=?`).get(owner,task)
   }
   function issue() {
     const voucher = randomBytes(16).toString('hex')
@@ -128,5 +134,5 @@ export function openLedger(file) {
     verify(call && receipt && model,'请提供原调用与供应商确认回执')
     finish(call.owner,id,receipt,model)
   }
-  return { issue, redeem, status, begin, finish, pending, reconcile, close:()=>db.close() }
+  return { issue, redeem, status, begin, finish, pending, reconcile, taskUsage, close:()=>db.close() }
 }

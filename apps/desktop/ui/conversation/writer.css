@@ -28,7 +28,7 @@
 .review-note {padding:12px 16px;background:linear-gradient(130deg,#eee9fc,#fbefd9);border-radius:16px;font-size:14px}
 .review-note summary {font-weight:600}
 .review-note p {margin-top:8px}
-.review-note button {margin-top:10px;background:#fff}
+.review-note button {margin-top:10px}
 dialog:has(.retake) {width:min(480px,93vw);background:radial-gradient(ellipse at 94% 0,#ffebb9,transparent 52%),#f2f2f2}
 .retake>div {font-size:13px;color:#595351}
 .retake blockquote {margin:8px 0 20px;background:#ffffffb8;border-radius:18px;padding:16px 18px;line-height:1.75;

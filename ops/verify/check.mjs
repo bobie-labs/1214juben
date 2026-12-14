@@ -1,11 +1,42 @@
 import { execFileSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const cwd = fileURLToPath(new URL('../../', import.meta.url))
-const run = (command, args) => execFileSync(command, args, { cwd, stdio: 'inherit' })
+export const root = fileURLToPath(new URL('../../', import.meta.url))
+export const manifest = 'apps/desktop/src-tauri/Cargo.toml'
+export const syntheticTests = [
+  'ops/verify/repository.test.mjs',
+  'ops/verify/source.test.mjs',
+  'tests/contract/*.test.mjs',
+]
 
-run(process.execPath, ['ops/verify/repository.mjs'])
-run(process.execPath, ['--import', './ops/verify/boundaries.mjs', '--test', '--test-concurrency=1', 'ops/verify/repository.test.mjs', 'tests/contract/*.test.mjs'])
-const manifest = ['--manifest-path', 'apps/desktop/src-tauri/Cargo.toml']
-run('cargo', ['fetch', '--locked', ...manifest])
-run('cargo', ['test', '--offline', '--locked', '--jobs', '1', ...manifest])
+export function run(command, args, { cwd = root, env = process.env, capture = false } = {}) {
+  const options = { cwd, env, windowsHide: true }
+  if (capture) return execFileSync(command, args, { ...options, encoding: 'utf8' }).trim()
+  execFileSync(command, args, { ...options, stdio: 'inherit' })
+}
+
+export function runSynthetic({ runCommand = run, ...options } = {}) {
+  runCommand(process.execPath, ['--import', './ops/verify/boundaries.mjs', '--test', '--test-concurrency=1', ...syntheticTests], options)
+}
+
+export function fetchCargo({ runCommand = run, ...options } = {}) {
+  runCommand('cargo', ['fetch', '--locked', '--manifest-path', manifest], options)
+}
+
+export function testCargo({ runCommand = run, ...options } = {}) {
+  runCommand('cargo', ['test', '--offline', '--locked', '--jobs', '1', '--manifest-path', manifest], options)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (!existsSync(join(root, '.git'))) {
+    console.error('缺少 .git：这是源码包，请运行 node ops/verify/source.mjs。该入口只是源码包验收，不运行 Git 索引检查 G01/G02，也不能替代原检出、托管 CI 或 Windows 独立验证。')
+    process.exitCode = 1
+  } else {
+    run(process.execPath, ['ops/verify/repository.mjs'])
+    runSynthetic()
+    fetchCargo()
+    testCargo()
+  }
+}

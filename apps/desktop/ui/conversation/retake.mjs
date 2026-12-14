@@ -1,15 +1,5 @@
 import { dialog, esc, modal, notice } from '../shell/common.mjs'
 
-// Textarea offsets count CRLF as a single character. Use the exact saved coordinates on the wire.
-export function paperRange(field,source) {
-  const offset=position=>{
-    let raw=0
-    for (let i=0;i<position;i++,raw++) if (source.startsWith('\r\n',raw)) raw++
-    return raw
-  }
-  return {start:offset(field.selectionStart),end:offset(field.selectionEnd)}
-}
-
 export function anotherTake(page,{start,end},submit) {
   const selected=page.text.slice(start,end).trim()
   if (!selected) return notice('先在稿纸上选中想换掉的句子，再点「选段另写」。')

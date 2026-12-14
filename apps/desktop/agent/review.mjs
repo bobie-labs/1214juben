@@ -37,10 +37,10 @@ export function compareReview(reply,context) {
     checked(typeof after==='string' && after.trim() && typeof reason==='string' && reason.trim())
     checked(!/【[^【】]*-\d+】/u.test(after))
     const before=target.quote,source=proof.quote
-    const at = current.indexOf(before)
-    checked(at>=0 && at===current.lastIndexOf(before) && before!==after)
+    const {at}=target
+    checked(before && current.startsWith(before,at) && before!==after)
     const {season,part}=pages[proof.origin]
-    const line = current.slice(0,at).split('\n').length
+    const line = current.slice(0,at).split(/\r\n?|\n/).length
     return {before,after,source,reason,at,season,part,line}
   }).sort((a,b)=>a.at-b.at)
   let end = 0

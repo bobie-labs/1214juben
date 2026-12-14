@@ -3,6 +3,7 @@ import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
+import { RouteConfigError } from '../../apps/gateway/src/providers/routes.mjs'
 import { openArchive } from '../../apps/research/adapters/archive.mjs'
 import { evidence } from '../../apps/research/analysis/observations.mjs'
 import { selectMethods } from '../../apps/research/knowledge/select.mjs'
@@ -11,9 +12,17 @@ import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 
 // Development only. The browser receives neither key material nor the operator's paths.
-export async function openAssistant(shelf, root, researchDir) {
-  const provider = process.env.STUDIO_MODELS_FILE ? await openModels() : undefined
-  const credits = connectCredits(process.env.STUDIO_CREDITS_DIR, provider)
+export async function openAssistant(shelf, root, researchDir, creditDir=process.env.STUDIO_CREDITS_DIR) {
+  let provider, offline
+  if (process.env.STUDIO_MODELS_FILE) {
+    try { provider = await openModels() }
+    catch (error) {
+      if (!(error instanceof RouteConfigError)) throw error
+      offline = '模型配置不可用。你可以先手写，核对配置后重开工坊。'
+      console.warn(offline)
+    }
+  }
+  const credits = connectCredits(creditDir, provider)
   const archive = researchDir && openArchive(researchDir)
   const journal = openJournal(join(root, 'conversation.sqlite'))
   const index = openIndex(join(root,'story-index.sqlite'),shelf)
@@ -21,6 +30,7 @@ export async function openAssistant(shelf, root, researchDir) {
   const agent = studioAgent({ shelf, journal, write:credits.write, memory, methods:selectMethods,
     research:archive && (market => evidence(archive,market)) })
   agent.goals = openGoals({file:join(root,'writing-plans.sqlite'), journal, agent, shelf, credits})
+  agent.offline = offline
   return { agent, credits, async close() {
     await agent.goals.close()
     journal.close()
@@ -32,7 +42,8 @@ export async function openAssistant(shelf, root, researchDir) {
 
 export async function serveAssistant(path, request, agent, res, reply) {
   try {
-    if (path === '/api/room') return reply(res,200,agent?.room(request) ?? { enabled:false, turns:[] })
+    if (path === '/api/room') return reply(res,200,agent ?
+      { ...agent.room(request), offline:agent.offline } : { enabled:false, turns:[] })
     if (!agent) return reply(res,409,{ message:'当前可以手写，暂未连接编剧。' })
     if (path === '/api/goal') {
       if (!agent.goals) return reply(res,409,{message:'这次未连接连续写作。'})

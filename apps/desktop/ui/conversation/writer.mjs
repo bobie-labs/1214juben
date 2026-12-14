@@ -63,6 +63,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   const part = target.episode ?? target.document
   const key = { project:target.project,season,part }
   const session = await room(key)
+  if (root.isConnected && session.offline) notice(session.offline)
   if (!root.isConnected || (!session.enabled && !session.turns.length)) return
   const links = part === 'summary' || part === 'brief'
   const label = target.episode ? '第 '+part+' 集' : labels[part]

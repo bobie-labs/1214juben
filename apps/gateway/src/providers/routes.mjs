@@ -1,7 +1,9 @@
 import { readFile } from 'node:fs/promises'
 
+export class RouteConfigError extends Error {}
+
 function invalid() {
-  throw new Error('模型配置无效，请核对主力、备用两组地址、密钥和模型名')
+  throw new RouteConfigError('模型配置无效，请核对主力、备用两组地址、密钥和模型名')
 }
 
 function route(block) {
@@ -18,12 +20,12 @@ function route(block) {
 }
 
 export async function loadRoutes(path) {
-  if (!path) throw new Error('网关未指定模型配置文件')
+  if (!path) throw new RouteConfigError('网关未指定模型配置文件')
   let text
   try {
     text = await readFile(path, 'utf8')
   } catch {
-    throw new Error('网关无法读取模型配置文件')
+    throw new RouteConfigError('网关无法读取模型配置文件')
   }
   const [first, second, ...notes] = text.trim().replaceAll('\r\n', '\n').split(/\n[ \t]*\n+/)
   if (!second || notes.some(note => /https?:\/\//i.test(note))) invalid()

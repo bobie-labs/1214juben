@@ -20,10 +20,22 @@ try {
         $name = "$pkg-1.93.1-$triple"
         $file = Join-Path $work "$pkg.tar.gz"
         Write-Output "Fetching $name"
-        curl.exe --fail --silent --show-error --max-time 240 --output $file "https://static.rust-lang.org/dist/2026-02-12/$name.tar.gz"
-        if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $archives[$pkg]) {
+        $url = "https://static.rust-lang.org/dist/2026-02-12/$name.tar.gz"
+        $opts = @('--fail','--silent','--show-error','--max-time','240','--output',$file)
+        curl.exe @opts $url
+        $transfer = $LASTEXITCODE
+        if ($transfer -in 18,56 -and (Test-Path -LiteralPath $file -PathType Leaf) -and
+            (Get-Item -LiteralPath $file).Length -gt 0 -and
+            (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $archives[$pkg]) {
+            Write-Warning "Transfer $transfer interrupted for $pkg. Resuming partial archive once."
+            curl.exe @opts --continue-at - $url
+            $transfer = $LASTEXITCODE
+        }
+        if ($transfer -notin 0,18,56 -or !(Test-Path -LiteralPath $file -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $archives[$pkg]) {
             throw "Unverified Rust component: $pkg"
         }
+        if ($transfer) { Write-Warning "Transport $transfer ended early for $pkg. Full SHA256 matches manifest." }
         tar.exe -xzf $file -C $work --strip-components 2
         if ($LASTEXITCODE) { throw "Cannot extract $pkg" }
     }

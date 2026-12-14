@@ -50,7 +50,8 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     const techniques=Number.isInteger(input.part) && input.market && methods ?
       methods({market:input.market,task:'episode',experiment:true})
         .map(({id,version,title,technique,example,avoid,source})=>({id,version,title,technique,example,avoid,source})) : []
-    return { enabled:Boolean(write), techniques, turns:turns.map(t => t.state === 'running' && !active.has(running(key))
+    const archiveOnly=Number.isInteger(input.part) && (!write || !techniques.length) && trials.has(key,input.part)
+    return { enabled:Boolean(write), techniques, archiveOnly, turns:turns.map(t => t.state === 'running' && !active.has(running(key))
       ? { ...t, state:'interrupted' } : t) }
   }
 

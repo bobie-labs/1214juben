@@ -39,7 +39,7 @@ function stage(t,reply) {
   }})
   const agent=open()
   const control=(action,fields={})=>open().comparison({...key,operation:req.operation,action,...fields})
-  return {req,agent,calls,saves,control,page}
+  return {req,agent,calls,saves,control,page,offline:()=>studioAgent({journal,shelf:async()=>({ok:true,value:page})})}
 }
 
 test('同题两版只变手法，盲选前没有来源、顺序和成本，确认不等于改稿',async t=>{
@@ -115,4 +115,62 @@ test('一版中止不启动第二次收费，第二版截断不能当作完整�
     await assert.rejects(control('decide',{choice:0}))
     await assert.rejects(control('adopt'))
   }
+})
+
+test('先选后记，每组体验与观众信号各自保留。原稿更新后只能查看旧试写和补充反馈',async t=>{
+  const {req,agent,control,page,calls,saves,offline}=stage(t)
+  await agent.run(req,()=>{})
+  const sample={platform:'放映室',hours:24,variants:[
+    {plays:2000,likes:200,comments:1,note:'有人夸的是配乐'},
+    {plays:1000,likes:100,comments:23,note:'一直追问第二张船票给了谁'}
+  ],next:'换成同一首配乐再看'}
+  const first={report:sample,position:0}
+  await assert.rejects(control('observe',first))
+  await control('decide',{choice:0})
+  const saved=await control('observe',first)
+  assert.equal(saved.decision.choice,0)
+  assert.equal(saved.audience.length,1)
+  assert.equal((await control('observe',first)).audience.length,1)
+  const data=structuredClone(sample)
+  data.variants[1].plays=4000
+  await assert.rejects(control('observe',{...first,report:data}))
+  await control('adopt')
+  const second=randomUUID()
+  await agent.run({...req,revision:2,operation:second},()=>{})
+  const latest=await control('status',{operation:undefined})
+  assert.equal(latest.operation,second)
+  assert.equal(latest.older,req.operation)
+  assert.equal(latest.audience,undefined)
+  assert.doesNotMatch(JSON.stringify(latest),/第二张船票|放映室|配乐/)
+  const older=await control('status')
+  assert.equal(older.newer,second)
+  await assert.rejects(control('adopt'))
+  const now=await control('observe',{report:data,position:1})
+  assert.equal(now.audience.length,2)
+  assert.equal(now.audience[1].variants[1].plays,4000)
+  assert.equal(now.audience[0].variants[1].plays,1000)
+  const disconnected=offline()
+  assert.equal(disconnected.room(req).archiveOnly,true)
+  assert.equal(disconnected.room({...req,season:2}).archiveOnly,false)
+  assert.equal((await disconnected.comparison({...req,action:'status'})).audience.length,2)
+  assert.equal(page.text,'试稿1')
+  assert.equal(calls.length,4)
+  assert.equal(saves.length,1)
+})
+
+test('未知、实测零、错误季集和错误输入不混用',async t=>{
+  const {req,agent,control}=stage(t)
+  await agent.run(req,()=>{})
+  await control('decide',{choice:'tie'})
+  const report={platform:'首映',hours:12,variants:[{plays:0,likes:0},{}]}
+  for (const fields of [{season:3},{part:3},{project:randomUUID()},{operation:randomUUID()}]) {
+    await assert.rejects(control('status',fields))
+    await assert.rejects(control('observe',{...fields,report,position:0}))
+  }
+  for(const invalid of [{platform:'　'},{hours:0},{variants:[{},{}]},{variants:[{likes:-1},{}]},
+    {variants:[{plays:'150'},{}]},{variants:[{comments:2.5},{}]},{variants:[{}, {likes:2**54}]}])
+    await assert.rejects(control('observe',{position:0,report:{...report,...invalid}}))
+  const updated=await control('observe',{position:0,report})
+  assert.equal(updated.audience[0].variants[0].plays,0)
+  assert.equal(updated.audience[0].variants[1].plays,null)
 })

@@ -1,6 +1,7 @@
 import { dialog, esc } from '../shell/common.mjs'
 import { amount } from '../settings/credits.mjs'
 import { comparison, stream } from '../bridge/assistant.mjs'
+import { audience, reportForm, reportData } from './audience.mjs'
 
 const letters=['A','B']
 const labels=['更想追 A','更想追 B','差不多','都不想追']
@@ -41,7 +42,7 @@ export function compareDrafts({key,prompt,after,revision,save},method) {
   }
   async function run(fn) {
     if (!active() || busy) return
-    const controls=[...box.querySelectorAll('textarea,button')]
+    const controls=[...box.querySelectorAll('textarea,button,input')].filter(b=>!b.disabled)
     controls.forEach(b=>{b.disabled=true})
     busy=true
     notice('')
@@ -52,15 +53,33 @@ export function compareDrafts({key,prompt,after,revision,save},method) {
       busy=false
     }
   }
-  const load=()=>comparison({...key,action:'status'})
+  const load=operation=>comparison({...key,action:'status',operation})
+  function feedback(view) {
+    paint(reportForm())
+    $('[data-cancel]').onclick=()=>display(view)
+    const form=$('form')
+    form.onsubmit=e=>{
+      e.preventDefault()
+      const report=reportData(form)
+      run(async()=>{
+        display(await comparison({...key,action:'observe',operation:view.operation,position:view.audience.length,report}))
+        if (active()) $('.responses').scrollIntoView({block:'nearest'})
+      })
+    }
+    $('input').focus()
+  }
   function display(view) {
     if (!active()) return
     if (!view) return paint('<p>还没有本集的对照稿。回到「换个写法」选一种试试。</p>')
     const {state,operation,decision,method,stale,applied}=view
     const choose=state==='written'
-    const canSave=Number.isInteger(decision?.choice) && !applied && !stale
+    const canSave=Number.isInteger(decision?.choice) && !applied && !stale && !view.newer
     const message=choose?'先读两版，你更想接着看哪一版？':stopped[state] ?? '已记下你的选择 · '+labels[choices.indexOf(decision.choice)]
-    paint(`<div class="pair-title"><strong>${message}</strong><span>${esc(view.prompt)}</span></div>
+    paint(`<div class="trial-history">
+        ${view.older?'<button class="mini" data-past>上一组</button>':''}
+        <small>${new Date(view.created).toLocaleString('zh-CN')} · ${view.newer?'历史试写，只供回看':'最近一次试写'}</small>
+        ${view.newer?'<button class="mini" data-forward>下一组</button>':''}</div>
+      <div class="pair-title"><strong>${message}</strong><span>${esc(view.prompt)}</span></div>
       ${sheets(view)}
       ${choose?`<label>最抓人或最想跳过的是哪一句？（可不填）
         <textarea maxlength="600" rows="2" placeholder="留给自己，回头看花的功夫值不值。"></textarea></label>
@@ -69,7 +88,11 @@ export function compareDrafts({key,prompt,after,revision,save},method) {
       ${decision?`<p>${esc(decision.note)}</p><small>${esc(method.source)} · 第 ${method.version} 版</small>`:''}
       ${applied?'<p>已采用，本集已保存。</p>':stale?'<p>原稿后来有改动，试写稿仅供参考。</p>':''}
       ${canSave?`<div class="choices"><small>采用后更换整页，旧稿可从历史版本恢复。</small>
-        <button class="button" data-adopt>采用 ${letters[decision.choice]} 稿</button></div>`:''}`)
+        <button class="button" data-adopt>采用 ${letters[decision.choice]} 稿</button></div>`:''}
+      ${decision?audience(view.audience):''}`)
+    if(view.older) $('[data-past]').onclick=()=>run(async()=>display(await load(view.older)))
+    if(view.newer) $('[data-forward]').onclick=()=>run(async()=>display(await load(view.newer)))
+    if(decision) $('[data-note]').onclick=()=>feedback(view)
     for(const b of box.querySelectorAll('[data-pick]')) b.onclick=()=>run(async()=>{
       display(await comparison({...key,operation,action:'decide',choice:choices[Number(b.dataset.pick)],note:$('textarea').value}))
     })
@@ -114,7 +137,7 @@ export function compareDrafts({key,prompt,after,revision,save},method) {
   }
   paint(`<p class="pair-intro">两次都用本集原稿和你这句话。一版试试「${esc(method.title)}」，另一版不加这条写法。先不告诉你哪版用了。</p>
     <label>给两版同一个要求<textarea rows="4" maxlength="8000"></textarea></label>
-    <small>按两次实际用量扣积分。关闭窗口会停止后续请求。这里可回看本集最近一组，开始新试写前请先保存想要的稿子。</small>
+    <small>按两次实际用量扣积分。关闭窗口会停止后续请求。可以回看历次试写，只有最近一组能直接采用。</small>
     <div class="choices"><button class="button" data-start>开始试写 · 两次调用</button></div>`)
   $('textarea').value=prompt
   $('[data-start]').onclick=()=>run(async()=>{

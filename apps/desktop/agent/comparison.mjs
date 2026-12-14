@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import { prepareWriting } from './writing.mjs'
 import { eventsFor } from './events.mjs'
+import { observe } from './audience.mjs'
 
 function assert(value,message='请重开本集，核对这次试写。') {
   if (!value) throw new RangeError(message)
@@ -11,7 +12,6 @@ const same=(a,b)=>a.project===b.project && a.season===b.season && a.episode===b.
 // Both versions start from the very same manuscript, agreed facts and discussion.
 // Generation order is randomized before any model is called. Neither draft reads the other.
 export function comparisons({journal,read,shelf,write,methods,memory}) {
-  const last=(key,part)=>journal.last(key,group(part))
   const running=new Set()
   async function draft(key,request,send,signal) {
     const {part,operation,prompt,revision,method}=request
@@ -78,22 +78,30 @@ export function comparisons({journal,read,shelf,write,methods,memory}) {
   async function control(key,input) {
     const {part,action,operation}=input
     assert(Number.isSafeInteger(part) && part>0)
-    let turn=last(key,part)
-    if (!turn && action==='status') return null
+    const entries=journal.sequence(key,group(part))
+    const recent=operation===undefined && action==='status'
+    if (!entries.length && recent) return null
+    const index=recent?0:entries.findIndex(e=>e.operation===operation)
+    assert(index>=0)
+    const record=entries[index]
+    const selected=()=>journal.find(record.operation)?.turn
+    let turn=selected()
     assert(turn?.kind==='compare' && same(turn.target,{...key,episode:part}))
-    if(action!=='status') assert(operation===turn.operation)
-    if (action==='decide') {
+    if (action==='observe') {
+      observe(journal,turn,input)
+      turn=selected()
+    } else if (action==='decide') {
       const {choice,note=''}=input
       assert([0,1,'tie','skip'].includes(choice) && typeof note==='string' && note.length<=600)
       const decision={choice,note:note.trim()}
       if (turn.state==='written') journal.decide(turn.operation,decision)
-      turn=last(key,part)
+      turn=selected()
       assert(turn?.operation===operation && turn.state==='decided' &&
         turn.meta.decision.choice===choice && turn.meta.decision.note===decision.note,
         '已保留第一次选择，请重新查看。')
     } else if(action==='adopt') {
       const choice=turn.meta?.decision?.choice
-      assert(turn.state==='decided' && (choice===0 || choice===1))
+      assert(!index && turn.state==='decided' && (choice===0 || choice===1))
       const {target,base,dependencies}=turn
       const text=turn.meta.versions[choice].text
       const before=await read({action:'read',target})
@@ -111,13 +119,15 @@ export function comparisons({journal,read,shelf,write,methods,memory}) {
     const applied=current.receipt?.operation===turn.operation
     const reveal=state==='decided'
     return {operation:turn.operation,prompt,applied,base:base.number,
+      created:record.created,older:entries[index+1]?.operation,newer:entries[index-1]?.operation,
       stale:!applied && current.revision.number!==base.number,
       state:state==='running' && !running.has(turn.operation)?'interrupted':state,
       versions:meta?.versions?.map(({text,usage,elapsed,notSent})=>({
         text,...(reveal || state!=='written'?{usage,elapsed,notSent}:{}),
       })) ?? [],
-      ...(reveal?{method:meta.references[0],versionWithMethod:meta.versionWithMethod,decision:meta.decision}:{}),
+      ...(reveal?{method:meta.references[0],versionWithMethod:meta.versionWithMethod,
+        decision:meta.decision,audience:meta.audience ?? []}:{}),
     }
   }
-  return {draft,control}
+  return {draft,control,has:(key,part)=>!!journal.last(key,group(part))}
 }

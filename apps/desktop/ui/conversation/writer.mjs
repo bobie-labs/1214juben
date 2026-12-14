@@ -1,6 +1,6 @@
 import { room, stream, accept } from '../bridge/assistant.mjs'
 import { icon, motif } from '../shell/graphics.mjs'
-import { esc, labels, notice } from '../shell/common.mjs'
+import { esc, labels, modal, notice } from '../shell/common.mjs'
 import { tryTechnique, howWritten } from './techniques.mjs'
 import { compareDrafts } from './comparison.mjs'
 import { paperRange, anotherTake } from './retake.mjs'
@@ -70,7 +70,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   const key = { project:target.project,season,part }
   const session = await room({...key,market:book.project.market})
   if (root.isConnected && session.offline) notice(session.offline)
-  if (!root.isConnected || (!session.enabled && !session.turns.length)) return
+  if (!root.isConnected || (!session.enabled && !session.turns.length && !session.archiveOnly)) return
   const links = part === 'summary' || part === 'brief'
   const label = target.episode ? '第 '+part+' 集' : labels[part]
   root.classList.add('with-agent')
@@ -215,9 +215,8 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   input.oninput = locks
   $('form').onsubmit = e => { e.preventDefault(); ask('compose') }
   inlineStop.onclick = stop.onclick = () => running?.abort()
-  if ($('[data-technique]')) $('[data-technique]').onclick = () => {
-    if (dirty()) return fail(new Error('先保存手上的修改，编剧才能试写。'))
-    tryTechnique(session.techniques,!!input.value.trim(),method=>ask('preview',method),method=>compareDrafts({
+  function comparePair(method) {
+    compareDrafts({
       key,prompt:input.value.trim() || (page.text?'按原稿的设定和结局，换个写法。':'依据已定内容，写出'+label+'。'),
       after:last?.operation,revision:page.revision.number,
       save(saved) {
@@ -226,7 +225,11 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
         update(saved,input.value)
         notice(label+'已保存，原稿可以从历史版本找回。')
       },
-    },method))
+    },method)
+  }
+  if ($('[data-technique]')) $('[data-technique]').onclick = () => {
+    if (dirty()) return fail(new Error('先保存手上的修改，编剧才能试写。'))
+    tryTechnique(session.techniques,!!input.value.trim(),method=>ask('preview',method),comparePair)
   }
   $('[data-peek]').onclick = () => ask('preview')
   $('[data-ask]').onclick = () => ask('discuss')
@@ -251,4 +254,15 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   display(session.turns)
   locks()
   if (!session.enabled) $('form').parentElement.replaceChildren('暂时离线，已保留创作记录。')
+  if (session.archiveOnly) {
+    const history=document.createElement('button')
+    history.className='mini'
+    history.textContent='回看历次试写与反馈'
+    history.onclick=()=>{
+      if (dirty()) return notice('请先保存手上的修改。')
+      modal('历次试写','<section class="craft"></section>')
+      comparePair()
+    }
+    $('.desk-input').append(history)
+  }
 }

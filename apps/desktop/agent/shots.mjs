@@ -2,7 +2,7 @@
 // so a full replacement never leaves a second copy of the tail in the manuscript.
 const quotes=new Map([['“','”'],['‘','’'],['「','」'],['『','』'],['"','"']])
 function bySpeech(text,mark) {
-  return text.replace(/[^\r\n]+/gu,line=>{
+  return text.replace(/[^\r\n]+/gu,(line,offset)=>{
     const closing=[]
     let result='', first=0, ended=false
     for (let i=0;i<line.length;i++) {
@@ -13,12 +13,12 @@ function bySpeech(text,mark) {
         ended='。！？!?'.includes(ch)
       }
       if (closing.length || !ended || '。！？!?'.includes(line[i+1])) continue
-      result+=mark(line.slice(first,i+1))
+      result+=mark(line.slice(first,i+1),offset+first)
       first=i+1
       ended=false
     }
     const rest=line.slice(first)
-    return result+(rest.trim()?mark(rest):rest)
+    return result+(rest.trim()?mark(rest,offset+first):rest)
   })
 }
 
@@ -27,9 +27,10 @@ export function indexShots() {
   const shots=new Map()
   function label(text,origin,writable) {
     let i=0
-    return bySpeech(text,span=>{
+    return bySpeech(text,(span,start)=>{
       const id=String(origin)+'-'+(++i)
-      shots.set(id,{origin,writable,quote:span.trim()})
+      const quote=span.trim()
+      shots.set(id,{origin,writable,quote,at:start+span.indexOf(quote)})
       return '【'+id+'】'+span
     })
   }

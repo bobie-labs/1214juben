@@ -43,8 +43,8 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
       assert.equal(input.slot,'backup')
       const ref=JSON.parse(input.messages[1].content).本集及参考原文
       const proof=ref.find(row=>row.part===1).text.match(/【(\d+-\d+)】她手里印着蓝漆的票是 71 号。/u)[1]
-      assert.ok(ref[0].text.includes('【0-2】这张蓝漆票是 17 号。'))
-      output(JSON.stringify({edits:[{proof,change:'0-2',reason:'这张蓝漆票的号码刚才是 71。',
+      assert.ok(ref[0].text.includes('【0-4】这张蓝漆票是 17 号。'))
+      output(JSON.stringify({edits:[{proof,change:'0-4',reason:'这张蓝漆票的号码刚才是 71。',
         after:'这张蓝漆票是 71 号。'}]}))
     } else if (calls.length === 12) output(JSON.stringify({场记:[],edits:[]}))
     else if (calls.length === 13) output(JSON.stringify({items:[{episode:3,work:'让声音留下悬念。'},{episode:4,work:'用画面表现风。'}]}))
@@ -277,7 +277,9 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(credits.balance().balance,200_000_000-10*26)
     await click('第 4 集')
     await page.getByRole('heading',{name:'第 1 季 · 第 4 集'}).waitFor()
-    await field.fill('车站那根杆上系着父亲的领带。这张蓝漆票是 17 号。')
+    const past='多年前的车站。\n这张蓝漆票是 17 号。\n\n车站那根杆上系着父亲的领带。'
+    const mistake='这张蓝漆票是 17 号。'
+    await field.fill(past+mistake)
     await page.locator('#save').click()
     await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
     await page.getByLabel('审稿线路').selectOption('backup')
@@ -286,12 +288,77 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('[data-use]').waitFor()
     assert.match(await field.inputValue(),/17 号/)
     await shot(page,'review')
+    const locate=page.locator('.review-note [data-locate]')
+    const rewrite=page.locator('.review-note [data-rewrite]')
+    const paint=button=>button.evaluate(el=>{
+      const style=getComputedStyle(el)
+      return {color:style.color,background:style.backgroundColor,radius:style.borderRadius}
+    })
+    const solid=value=>{
+      const parts=value.match(/[\d.]+/g)?.map(Number)||[]
+      assert.ok(parts.length>=3,`无法读取颜色 ${value}`)
+      assert.equal(parts[3]??1,1,`按钮颜色必须不透明 ${value}`)
+      return parts.slice(0,3)
+    }
+    const luminance=rgb=>{
+      const [r,g,b]=rgb.map(value=>{
+        value/=255
+        return value<=.04045?value/12.92:((value+.055)/1.055)**2.4
+      })
+      return .2126*r+.7152*g+.0722*b
+    }
+    const assertPill=async button=>{
+      const {color,background,radius}=await paint(button)
+      const [light,dark]=[luminance(solid(color)),luminance(solid(background))].sort((a,b)=>b-a)
+      const ratio=(light+.05)/(dark+.05)
+      assert.ok(ratio>=4.5,`审稿按钮对比度 ${ratio.toFixed(2)} 不足`)
+      assert.equal(radius,'99px')
+    }
+    for (const button of [locate,rewrite]) {
+      await assertPill(button)
+      const resting=(await paint(button)).background
+      await button.hover()
+      await page.waitForFunction(([el,before])=>getComputedStyle(el).backgroundColor!==before&&
+        el.getAnimations().every(animation=>animation.playState==='finished'),[await button.elementHandle(),resting])
+      await assertPill(button)
+    }
+    await locate.focus()
+    await page.keyboard.press('Tab')
+    const focused=button=>button.evaluate(el=>{
+      const style=getComputedStyle(el)
+      return [el===document.activeElement,el.matches(':focus-visible'),style.outlineStyle,style.outlineWidth]
+    })
+    assert.deepEqual(await focused(rewrite),[true,true,'solid','3px'])
+    await page.keyboard.press('Shift+Tab')
+    assert.deepEqual(await focused(locate),[true,true,'solid','3px'])
+    const deskSize=page.viewportSize()
+    await page.setViewportSize({...deskSize,width:960})
+    await page.locator('.summon').click()
+    await click('回原稿改这句')
+    assert.equal(await page.locator('.writer').isVisible(),false)
+    assert.equal(await page.locator('.preview').isVisible(),false)
+    assert.deepEqual(await field.evaluate(el=>[el===document.activeElement,el.selectionStart,
+      el.value.slice(el.selectionStart,el.selectionEnd)]),[true,past.length,mistake])
+    await shot(page,'review-location')
+    await page.keyboard.insertText('妹妹把票放进口袋。')
+    assert.equal(await field.inputValue(),past+'妹妹把票放进口袋。')
+    await page.setViewportSize(deskSize)
+    await click('回原稿改这句')
+    await page.getByText('请先保存手上的修改，再按新稿核对。',{exact:true}).waitFor()
+    assert.equal(await field.inputValue(),past+'妹妹把票放进口袋。')
+    assert.equal(calls.length,11)
+    assert.equal(credits.balance().balance,200_000_000-11*26)
+    await field.fill(past+mistake)
+    await click('查看草稿')
+    console.log('Journey verified: narrow review selects only the second occurrence, hand edit protected at no charge')
     await click('这句另写')
     assert.match(await page.locator('.retake blockquote').textContent(),/17 号/)
     await click('关闭')
     await page.locator('[data-use]').click()
     await page.getByText('已保存 · 第 3 版',{exact:true}).waitFor()
-    assert.match(await field.inputValue(),/71 号/)
+    assert.equal(await field.inputValue(),past+'这张蓝漆票是 71 号。')
+    await page.locator('[data-review]').waitFor()
+    assert.equal(await page.locator('[data-locate]').count(),0)
     assert.equal(calls.length,11)
     assert.equal(credits.balance().balance,200_000_000-11*26)
     await click('查本集穿帮 · 另计积分')

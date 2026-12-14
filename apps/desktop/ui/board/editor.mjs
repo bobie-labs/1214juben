@@ -4,6 +4,7 @@ import { paper } from './paper.mjs'
 import { pointer } from '../shell/catalog.mjs'
 import { compare, versions } from './versions.mjs'
 import { inspiration } from '../conversation/inspiration.mjs'
+import { writer } from '../conversation/writer.mjs'
 
 const normalize = text => text.replace(/\r\n?/g,'\n')
 const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document
@@ -169,6 +170,18 @@ export async function edit(book, start, home) {
         onDraft(value) { if (room.isConnected) chatDraft = value }
       }).catch(() => {
         if (room.isConnected) notice('暂时没能打开对话。可以先把灵感记在这里。')
+      })
+    } else {
+      writer({ root:room, book, season, target, page, dirty:()=>dirty() || busy || !!pending,
+        open:part=>go(at(part)),
+        onDraft(value) { if (room.isConnected) chatDraft = value },
+        update(saved) {
+          page = saved
+          book.entries = [target, ...book.entries.filter(t => !same(t,target))]
+          render()
+        }
+      }).catch(() => {
+        if (room.isConnected) notice('暂时没能连接编剧。已保存的正文仍可阅读和修改。')
       })
     }
     $('#save').onclick = () => commit()

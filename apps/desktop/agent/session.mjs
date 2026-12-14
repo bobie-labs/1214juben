@@ -1,4 +1,5 @@
-import { conversation } from './conversation.mjs'
+import { prepareConversation } from './conversation.mjs'
+import { prepareWriting } from './writing.mjs'
 import { eventsFor } from './events.mjs'
 
 function requireThat(valid) {
@@ -21,21 +22,11 @@ function authorText(text) {
   return text
 }
 
-function references(sample) {
-  if (!sample) return
-  // Give each board a voice. Do not let the first list monopolize the selection.
-  const boards = sample.boards.map(({ name, scope, day, status, url, version }) =>
-    ({ name, scope, day, status, url, version }))
-  const works = sample.works.filter(w => w.ranks.some(r => r.rank <= 3))
-  const signals = sample.boards.map(({ id, name, day, scope, status }) => ({
-    name, day, scope, status,
-    works: works.flatMap(({ title, tags, ranks }) =>
-      ranks.filter(r => r.board === id && r.rank <= 3).map(({ rank }) => ({ title, tags, rank }))),
-  }))
-  return { boards, signals }
-}
+const writing = ['compose','preview','discuss']
+const onPage = (turn, part) => part == null ? !writing.includes(turn.kind) :
+  writing.includes(turn.kind) && (turn.target.episode ?? turn.target.document) === part
 
-export function studioAgent({ shelf, journal, write, research }) {
+export function studioAgent({ shelf, journal, write, research, methods }) {
   const active = new Set()
   const running = session => session.project + '/' + session.season
 
@@ -47,7 +38,7 @@ export function studioAgent({ shelf, journal, write, research }) {
 
   function room(input) {
     const key = scope(input)
-    const turns = journal.recent(key)
+    const turns = journal.recent(key).filter(t=>onPage(t,input.part))
     return { enabled:Boolean(write), turns:turns.map(t => t.state === 'running' && !active.has(running(key))
       ? { ...t, state:'interrupted' } : t) }
   }
@@ -55,9 +46,15 @@ export function studioAgent({ shelf, journal, write, research }) {
   async function run(input, send, signal) {
     const key = scope(input)
     const { kind } = input
-    requireThat(['talk','ideas','brief','summary'].includes(kind))
+    requireThat(['talk','ideas','brief','summary',...writing].includes(kind))
     const request = { ...key, operation:operation(input.operation), kind, prompt:authorText(input.prompt),
       after:input.after == null ? null : operation(input.after) }
+    const isWriting = writing.includes(kind)
+    if (isWriting) {
+      requireThat(input.part != null && Number.isSafeInteger(input.revision))
+      request.part = input.part
+      request.revision = input.revision
+    }
     const events = eventsFor(request, send)
     const previous = journal.find(request.operation)
     if (previous) {
@@ -71,44 +68,23 @@ export function studioAgent({ shelf, journal, write, research }) {
     requireThat(write && !active.has(channel))
     active.add(channel)
     try {
-      const history = journal.recent(key)
+      const history = journal.recent(key).filter(t=>onPage(t,request.part))
       const last = history.at(-1)
       requireThat((last?.operation ?? null) === request.after)
       const project = (await read({ action:'list' })).find(p => p.id === key.project)
       requireThat(project)
-      const entry = document => ({ ...key, document })
-      const page = document => read({ action:'read', target:entry(document) })
-      const note = await page('inspiration')
-      const dependencies = [note.revision]
-      const target = entry(kind === 'summary' || kind === 'brief' ? kind : 'inspiration')
-      const base = kind === 'talk' || kind === 'ideas' ? note.revision : (await page(kind)).revision
-      let brief
-      if (kind === 'summary') {
-        const approved = await page('brief')
-        requireThat(approved.status === 'saved' && approved.receipt.operation === request.after &&
-          last?.kind === 'brief' && last.dependencies[0].number === note.revision.number)
-        brief = approved.text
-        dependencies.push(approved.revision)
-      }
-      // A reply that the author never reacted to cannot be an agreement.
-      // Summaries start from the approved brief, never from discarded suggestions.
-      const discussion = history.filter(t => ['talk','ideas'].includes(t.kind))
-      const prior = kind === 'summary' ? [] : discussion.flatMap((t, i) => [
-        { role:'user', content:t.prompt },
-        ...(t.state === 'written' && (kind !== 'brief' || i < discussion.length - 1)
-          ? [{ role:'assistant', content:t.body }] : []),
-      ])
-      const market = ['talk','ideas'].includes(kind) ? references(research?.(project.market)) : null
-      const messages = conversation({ ...request, project, note:note.text, prior, brief, signals:market?.signals })
+      const prepare = isWriting ? prepareWriting : prepareConversation
+      const { target, base, dependencies, messages, boards = [], references = [] } =
+        await prepare({ request, key, history, project, read, research, methods })
       const exists = journal.begin({ ...request, target, base, dependencies, input:JSON.stringify(request) })
       requireThat(!exists)
       events.start()
       let body = ''
       let stored = 0
-      const boards = market?.boards ?? []
+      const began = Date.now()
       let result
       try {
-        result = await write({ messages, direct:true, maxTokens:kind === 'summary' ? 4500 : 1600, signal }, delta => {
+        result = await write({ messages, direct:true, maxTokens:isWriting || kind === 'summary' ? 4500 : 1600, signal }, delta => {
           signal?.throwIfAborted()
           body += delta
           if (body.length - stored >= 64) {
@@ -122,7 +98,9 @@ export function studioAgent({ shelf, journal, write, research }) {
         throw error
       }
       const state = signal?.aborted ? 'stopped' : result.status
-      journal.record(request.operation,state,body,{ boards, usage:result.usage, model:result.reported })
+      journal.record(request.operation,state,body,{
+        boards, references, usage:result.usage, model:result.reported, elapsed:Date.now()-began,
+      })
       events.end(state)
     } finally {
       active.delete(channel)
@@ -131,16 +109,15 @@ export function studioAgent({ shelf, journal, write, research }) {
 
   async function accept(input) {
     const key = scope(input)
-    const turn = journal.recent(key).at(-1)
+    const turn = journal.recent(key).filter(t=>onPage(t,input.part)).at(-1)
     requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
-    requireThat(turn.state === 'written' && ['brief','summary'].includes(turn.kind))
-    const { target, operation:id, base, dependencies } = turn
+    requireThat(turn.state === 'written' && ['brief','summary','compose','preview'].includes(turn.kind))
+    const { target, operation:id, base } = turn
     const text = authorText(input.text)
-    for (const revision of dependencies) {
-      const page = await read({ action:'read', target:{ ...key, document:revision.entry } })
-      requireThat(revision.number === page.revision.number)
-    }
-    const result = await shelf({ action:'save', target, operation:id, base, text })
+    const dependencies = turn.dependencies.map(dep=>dep.target ? dep : {
+      target:{ ...key,document:dep.entry }, revision:dep,
+    })
+    const result = await shelf({ action:'save', target, operation:id, base, text, dependencies })
     if (!result.ok) return result
     const saved = await read({ action:'read', target })
     requireThat(saved.status === 'saved' && saved.receipt.operation === id && saved.text === text)

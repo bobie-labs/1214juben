@@ -9,6 +9,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dependency {
+    target: Target,
+    revision: Revision,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Error {
     pub code: &'static str,
@@ -219,8 +226,14 @@ impl Shelf {
         page(&self.dir(target.project()), record)
     }
 
-    pub fn save(&self, target: Target, operation: Uuid, draft: Draft) -> Result<Page> {
-        self.commit(target, operation, draft, None)
+    pub fn save(
+        &self,
+        target: Target,
+        operation: Uuid,
+        draft: Draft,
+        dependencies: &[Dependency],
+    ) -> Result<Page> {
+        self.commit(target, operation, draft, None, dependencies)
     }
 
     pub fn restore(
@@ -245,6 +258,7 @@ impl Shelf {
                 text: old.text,
             },
             Some(from),
+            &[],
         )
     }
 
@@ -254,6 +268,7 @@ impl Shelf {
         operation: Uuid,
         draft: Draft,
         from: Option<u64>,
+        dependencies: &[Dependency],
     ) -> Result<Page> {
         if draft.text.trim().is_empty() {
             return Err(Error::new("empty", "空白内容未覆盖原稿"));
@@ -271,6 +286,20 @@ impl Shelf {
         )?;
 
         if book.history.by_operation(operation).is_none() {
+            // Validate inputs under the same project lock as publication. A replay of
+            // an already accepted operation must still return its original receipt.
+            for dep in dependencies {
+                if dep.target.project() != target.project() {
+                    return Err(Conflict::DifferentEntry.into());
+                }
+                let current = match book.history.published(dep.target).next_back() {
+                    Some(change) => page(&dir, change)?.revision,
+                    None => dep.target.at(0),
+                };
+                if current != dep.revision {
+                    return Err(Error::new("stale_inputs", "创作依据已有更新，保留候选。"));
+                }
+            }
             // An explicit restore can recover from a damaged current file.
             // Its source was verified above. The damaged file is left untouched.
             if from.is_none() {

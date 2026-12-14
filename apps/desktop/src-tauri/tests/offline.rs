@@ -79,6 +79,29 @@ impl Drop for Shelf {
 }
 
 #[test]
+fn writing_depends_on_the_same_saved_versions_until_publication() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let second = json!({"project": first["project"], "season": 1, "episode": 2});
+    shelf.run(shelf.edit(&first, "票号 17。"));
+    let mut pending = shelf.edit(&second, "她把 17 号票夹进书里。");
+    pending["dependencies"] = json!([{"target":first, "revision":shelf.read(&first)["revision"]}]);
+    shelf.run(shelf.edit(&first, "票号 71。"));
+    assert_eq!(shelf.call(pending, false)["code"], "stale_inputs");
+    assert_eq!(shelf.read(&second)["status"], "empty");
+    let mut fresh = shelf.edit(&second, "她把 71 号票夹进书里。");
+    fresh["dependencies"] = json!([{"target":first,"revision":shelf.read(&first)["revision"]}]);
+    let saved = shelf.run(fresh.clone());
+    shelf.run(shelf.edit(&first, "后来，票角褪色了。"));
+    assert_eq!(shelf.run(fresh), saved);
+    let other = shelf.create();
+    let mut foreign = shelf.edit(&second, "另一部戏");
+    foreign["dependencies"] = json!([{"target":other,"revision":shelf.read(&other)["revision"]}]);
+    assert_eq!(shelf.call(foreign, false)["code"], "different_entry");
+    assert_eq!(shelf.read(&second), saved);
+}
+
+#[test]
 fn reopen_restore_and_recover_the_edit_in_separate_processes() {
     let shelf = Shelf::new();
     let target = shelf.create();

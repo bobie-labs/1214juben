@@ -3,8 +3,16 @@ function fact(entry, page) {
   if (typeof about!=='string' || !about.trim() || about.length>60 ||
       typeof knowledge!=='string' || !knowledge.trim() || knowledge.length>160 ||
       typeof quote!=='string' || quote.trim().length<2 || quote.length>160 || !page.body.includes(quote))
-    throw new Error('记忆中有一句无法在原稿找到，保留原文。')
+    throw new RangeError('记忆中有一句无法在原稿找到，保留原文。')
+  if (page.body.indexOf(quote)!==page.body.lastIndexOf(quote))
+    throw new RangeError('这句在原稿里出现多次，无法定位。')
   return { about, knowledge, quote, line:page.body.slice(0,page.body.indexOf(quote)).split('\n').length }
+}
+
+export function checkedNote({recap,facts},page) {
+  if (typeof recap!=='string' || !recap.trim() || recap.length>240 ||
+      !Array.isArray(facts) || facts.length>8) throw new RangeError('回顾内容不完整')
+  return {operation:page.operation,note:{recap,facts:facts.map(f=>fact(f,page))}}
 }
 
 export function extractNotes(text, pages) {
@@ -12,9 +20,8 @@ export function extractNotes(text, pages) {
   if (!Array.isArray(parsed) || parsed.length!==pages.length) throw new Error('回顾不完整')
   return pages.map((page,i)=>{
     const { season, episode, recap, facts } = parsed[i] ?? {}
-    if (season!==page.season || episode!==page.episode || typeof recap!=='string' || !recap.trim() ||
-      recap.length>240 || !Array.isArray(facts) || facts.length>8) throw new Error('回顾与集号不符')
-    return {operation:page.operation,note:{recap, facts:facts.map(f=>fact(f,page))}}
+    if (season!==page.season || episode!==page.episode) throw new Error('回顾与集号不符')
+    return checkedNote({recap,facts},page)
   })
 }
 

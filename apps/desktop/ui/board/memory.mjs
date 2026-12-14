@@ -8,13 +8,13 @@ function entry(p,i) {
     <blockquote>第 ${f.line} 行　${esc(f.quote)}</blockquote>`).join('')}</details>` : ''
   return `<article><button class="source" data-index="${i}">
     <span>${place(p)} · 第 ${p.line} 行</span>
-    <small>${p.exact?'原文':'相关'} · 第 ${p.revision} 版 ↗</small>
+    <small>${p.exact?'原文':p.via?'场记提到「'+esc(p.via)+'」':'相关'} · 第 ${p.revision} 版 ↗</small>
     <span>${esc(p.text)}</span></button>${details}</article>`
 }
 
 export function findScenes(project, season, open) {
   modal('查前文',`<section class="recall">
-    <form><label>在全剧已保存的正文里搜索
+    <form><label>在全剧正文和场记中搜索
       <input type="search" autofocus maxlength="240" placeholder="人名、物件，或一句对白"></label>
       <button class="button">查找</button></form>
     <p role="status"></p><div class="matches"></div><div class="arrange"></div>

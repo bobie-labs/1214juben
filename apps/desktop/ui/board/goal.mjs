@@ -50,7 +50,7 @@ export function goalPanel(key,next,idea,{open,start:onStart,blocked}) {
         <label>写到第几集<input type="number" min="${start}" step="1" required name="end" placeholder="例如 200"></label></div>
       <label>告诉编剧你的打算<textarea name="prompt" rows="4" maxlength="8000" required
         placeholder="比如，写到这季结束。让姐妹逐渐发现父亲留下的秘密。">${esc(idea)}</textarea></label>
-      <label class="existing"><input type="checkbox" name="continuity" checked>边写边查穿帮，允许修正本次新稿</label>
+      <label class="existing"><input type="checkbox" name="continuity" checked>边写边查穿帮，顺手记下线索，允许修正本次新稿</label>
       <small data-cost>每写三集及收尾时核对一次，有改动再复审。按实际用量计费，手改的集不动。</small>
       <label class="existing"><input type="checkbox" name="only">只打磨这个范围内的原稿，包括手改稿</label>
       ${options()}

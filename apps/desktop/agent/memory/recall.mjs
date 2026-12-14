@@ -26,25 +26,32 @@ function rank(pages, query) {
   const phrase = normalize(query).trim()
   for (const page of pages) {
     const text = normalize(page.body)
+    const aliases = (page.note?.facts ?? []).map(fact=>({fact,key:normalize(fact.about).trim()}))
     const matches = keys.flatMap((k,i)=>{
-      const pos = text.indexOf(k)
-      if (pos < 0) return []
+      const direct = text.includes(k)
+      const via = direct ? undefined : aliases.find(a=>a.key.includes(k))?.fact
+      if (!direct && !via) return []
       counts[i]++
-      return [{i,pos}]
+      return [{i,via}]
     })
-    if (matches.length || (phrase && text.includes(phrase))) candidates.push({page,matches})
+    const hit=!!phrase && text.includes(phrase)
+    const alias=aliases.find(a=>a.key===phrase)?.fact
+    if (matches.length || hit || alias) candidates.push({page,matches,hit,alias})
   }
   const scores = counts.map(n=>Math.log((pages.length+1)/(n+1))+0.2)
-  return candidates.map(({page,matches})=>{
+  return candidates.map(({page,matches,hit,alias})=>{
     const weights = matches.map(m=>scores[m.i])
-    const hit = normalize(page.body).includes(phrase)
-    const score = (hit ? 1000 : 0)+weights.reduce((a,b)=>a+b,0)
-    const term = hit ? phrase : keys[matches[weights.indexOf(Math.max(...weights))].i]
-    return {page,score,term}
-  }).sort((a,b)=>b.score-a.score || b.page.season-a.page.season || b.page.episode-a.page.episode)
+    const score = weights.reduce((a,b)=>a+b,0)
+    const best = matches[weights.indexOf(Math.max(...weights))]
+    const via = hit ? undefined : alias ?? best?.via
+    const term = hit ? phrase : keys[best?.i]
+    return {page,score,term,via,hit,alias:!!alias}
+  }).sort((a,b)=>b.hit-a.hit || b.alias-a.alias || b.score-a.score ||
+    b.page.season-a.page.season || b.page.episode-a.page.episode)
 }
 
-function cite(page,term) {
+function cite(page,term,via) {
+  if (via) return {...ref(page),line:via.line,text:via.quote,via:via.about}
   const all = lines(page.body)
   const match = all.find(l=>normalize(l.text).includes(term)) ?? all[0]
   return { ...ref(page), line:match.line, text:excerpt(match.text,normalize(match.text).indexOf(term)) }
@@ -53,8 +60,8 @@ function cite(page,term) {
 export function search(pages, query) {
   const q = query.trim()
   const matches = q ? rank(pages,q) : [...pages].reverse().map(page=>({page,term:''}))
-  return matches.slice(0,20).map(({page,term})=>({
-    ...cite(page,term), note:page.note, exact:q ? normalize(page.body).includes(normalize(q)) : true,
+  return matches.slice(0,20).map(({page,term,via})=>({
+    ...cite(page,term,via), note:page.note, exact:q ? normalize(page.body).includes(normalize(q)) : true,
   }))
 }
 
@@ -70,10 +77,10 @@ export function recall(pages, { season, episode, prompt, recent, current = '' })
   if (current) focus.push(...rank(older,current).slice(0,2))
   const implicit = rank(older,recent.slice(-180)).slice(0,3)
   const sources = []
-  for (const {page,term} of [...focus,...implicit]) {
+  for (const {page,term,via} of [...focus,...implicit]) {
     if (used.has(page.operation)) continue
     mark(page)
-    sources.push({...cite(page,term), facts:page.note?.facts})
+    sources.push({...cite(page,term,via), facts:page.note?.facts})
   }
   // Give the writer a coarse view of past seasons, then zoom into the latest chapters.
   const groups = new Map()

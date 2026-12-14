@@ -29,17 +29,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: 核对实际检出与工具链
+      - name: 核对实际检出
         run: |
           $head = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Checkout mismatch' }
           Write-Output "Testing $head on $env:RUNNER_NAME"
-          rustc --version
-          if ($LASTEXITCODE -ne 0) { throw 'Rust compiler unavailable' }
-          cargo --version
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
           package-manager-cache: false
       - name: 仓库、契约和 Windows 进程读回
-        run: node ops/verify/check.mjs
+        run: ./ops/verify/windows.ps1

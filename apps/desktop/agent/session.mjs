@@ -23,8 +23,6 @@ function authorText(text) {
 }
 
 const writing = ['compose','preview','discuss']
-const onPage = (turn, part) => part == null ? !writing.includes(turn.kind) :
-  writing.includes(turn.kind) && (turn.target.episode ?? turn.target.document) === part
 
 export function studioAgent({ shelf, journal, write, research, methods, memory }) {
   const active = new Set()
@@ -38,12 +36,12 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
 
   function room(input) {
     const key = scope(input)
-    const turns = journal.recent(key).filter(t=>onPage(t,input.part))
+    const turns = journal.page(key,input.part)
     return { enabled:Boolean(write), turns:turns.map(t => t.state === 'running' && !active.has(running(key))
       ? { ...t, state:'interrupted' } : t) }
   }
 
-  async function run(input, send, signal) {
+  async function run(input, send, signal, task) {
     const key = scope(input)
     const { kind } = input
     requireThat(['talk','ideas','brief','summary',...writing].includes(kind))
@@ -68,7 +66,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     requireThat(write && !active.has(channel))
     active.add(channel)
     try {
-      const history = journal.recent(key).filter(t=>onPage(t,request.part))
+      const history = journal.page(key,request.part)
       const last = history.at(-1)
       requireThat((last?.operation ?? null) === request.after)
       const project = (await read({ action:'list' })).find(p => p.id === key.project)
@@ -76,7 +74,8 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
       const prepare = isWriting ? prepareWriting : prepareConversation
       const { target, base, dependencies, messages, boards = [], references = [] } =
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory })
-      const exists = journal.begin({ ...request, target, base, dependencies, input:JSON.stringify(request) })
+      const exists = journal.begin({ ...request, target, base, dependencies,
+        prompt:task ? task.title : request.prompt, input:JSON.stringify(request) })
       requireThat(!exists)
       events.start()
       let body = ''
@@ -84,9 +83,11 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
       const began = Date.now()
       let result
       try {
-        result = await write({ operation:request.operation, messages, direct:true,
-          maxTokens:isWriting || kind === 'summary' ? 4500 : 1600, signal }, delta => {
-          signal?.throwIfAborted()
+        signal?.throwIfAborted()
+        // A paused Goal discards late text but drains this one billed request for its receipt.
+        result = await write({ operation:request.operation, task:task?.id, messages, direct:true,
+          maxTokens:isWriting || kind === 'summary' ? 4500 : 1600, signal:task ? undefined : signal }, delta => {
+          if (signal?.aborted) return
           body += delta
           if (body.length - stored >= 64) {
             journal.record(request.operation,'running',body,{ boards })
@@ -110,7 +111,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
 
   async function accept(input) {
     const key = scope(input)
-    const turn = journal.recent(key).filter(t=>onPage(t,input.part)).at(-1)
+    const turn = journal.page(key,input.part).at(-1)
     requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
     requireThat(turn.state === 'written' && ['brief','summary','compose','preview'].includes(turn.kind))
     const { target, operation:id, base } = turn

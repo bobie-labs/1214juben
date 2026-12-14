@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
+import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
 import { openArchive } from '../../apps/research/adapters/archive.mjs'
 import { evidence } from '../../apps/research/analysis/observations.mjs'
@@ -19,13 +20,24 @@ export async function openAssistant(shelf, root, researchDir) {
   const memory = storyMemory(index,credits.write)
   const agent = studioAgent({ shelf, journal, write:credits.write, memory, methods:selectMethods,
     research:archive && (market => evidence(archive,market)) })
-  return { agent, credits, close() { journal.close(); index.close(); archive?.close(); credits.close?.() } }
+  agent.goals = openGoals({file:join(root,'writing-plans.sqlite'), journal, agent, shelf, credits})
+  return { agent, credits, async close() {
+    await agent.goals.close()
+    journal.close()
+    index.close()
+    archive?.close()
+    credits.close?.()
+  } }
 }
 
 export async function serveAssistant(path, request, agent, res, reply) {
   try {
     if (path === '/api/room') return reply(res,200,agent?.room(request) ?? { enabled:false, turns:[] })
     if (!agent) return reply(res,409,{ message:'当前可以手写，暂未连接编剧。' })
+    if (path === '/api/goal') {
+      if (!agent.goals) return reply(res,409,{message:'这次未连接连续写作。'})
+      return reply(res,200,agent.goals.execute(request))
+    }
     if (path === '/api/accept') {
       const result = await agent.accept(request)
       return reply(res,result.ok ? 200 : 409,result.value)
@@ -41,6 +53,6 @@ export async function serveAssistant(path, request, agent, res, reply) {
   } catch (error) {
     if (res.headersSent) return res.end()
     if (!(error instanceof RangeError)) throw error
-    reply(res,409,{ message:'这部作品有新的内容。请重新打开，核对后再继续。' })
+    reply(res,409,{ message:path==='/api/goal' ? error.message : '这部作品有新的内容。请重新打开，核对后再继续。' })
   }
 }

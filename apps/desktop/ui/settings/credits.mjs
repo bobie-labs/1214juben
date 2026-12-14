@@ -2,7 +2,7 @@ import { dialog, esc, modal } from '../shell/common.mjs'
 import { credits } from '../bridge/assistant.mjs'
 
 const format = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:5})
-const amount = tokens => format.format(tokens/100_000)
+export const amount = tokens => format.format(tokens/100_000)
 const when = time => new Date(time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 
 export function notSent(t) {

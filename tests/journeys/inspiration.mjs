@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
+import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
@@ -15,6 +16,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const journal = openJournal(':memory:')
   const sample = '车票是 71 号。票面有一滴蓝漆。'
   const calls = []
+  const holdScene = Promise.withResolvers()
   const ledger = openLedger(':memory:')
   const owner = deviceIdentity(deviceDir)
   assert.equal(owner === deviceIdentity(deviceDir), true)
@@ -34,11 +36,17 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
         {about:'票号',knowledge:'妹妹知道票号，未交代姐姐是否看见。',quote:'蓝漆的票是 71 号。'}]},
       {season:1,episode:2,recap:'妹妹藏起车票。',facts:[]},
     ]))
+    else if (calls.length === 9) {
+      output('报站声突然停住。')
+      await holdScene.promise
+      output('窗外的车站只剩一根杆。')
+    } else if (calls.length === 10) output('车站那根杆上系着父亲的领带。')
     else output('妹妹把 71 号票夹回本子。')
     return { status:'written', usage:{input:20,output:6}, reported:'fixture' }
   })
   const index = openIndex(':memory:',shelf)
   const agent = studioAgent({ shelf, journal, write:credits.write, memory:storyMemory(index,credits.write) })
+  agent.goals = openGoals({file:':memory:',journal,agent,shelf,credits})
   const host = await startPreview({ shelf, agent, credits })
   const click = name => page.getByRole('button',{name,exact:true}).click()
   try {
@@ -159,9 +167,37 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     console.log('Journey verified: search local text, trace notes to exact source, reopen the revised episode')
     console.log('Journey verified: device identity, no unpaid send, redeem twice, seven real UI calls billed once')
     console.log('Journey verified: write, compare, discuss, edit, reload, continue from 71, keep first episode')
+    await click('连续写作')
+    assert.equal(await page.getByLabel('从第几集开始').inputValue(),'3')
+    await page.getByLabel('写到第几集').fill('4')
+    await page.getByLabel('告诉编剧你的打算').fill('姐妹在末班车上寻找父亲留下的线索。')
+    await click('开始连续写作')
+    await page.locator('.goal .excerpt').filter({hasText:'报站声'}).waitFor()
+    await shot(page,'goal')
+    await click('关闭')
+    await page.reload()
+    await page.locator('.cover').filter({hasText:'车票上的海'}).click()
+    await click('连续写作')
+    await page.locator('.goal .excerpt').filter({hasText:'报站声'}).waitFor()
+    assert.equal(calls.length,9)
+    holdScene.resolve()
+    await page.locator('.goal-progress').filter({hasText:'已交稿'}).waitFor()
+    assert.match(await page.locator('.goal-progress').innerText(),/0\.00052/)
+    assert.equal(calls.length,10)
+    assert.ok(calls[9].some(m=>m.content.includes('只剩一根杆')))
+    await click('看第 4 集')
+    await page.getByRole('heading',{name:'第 1 季 · 第 4 集'}).waitFor()
+    assert.match(await field.inputValue(),/父亲的领带/)
+    await click('第 1 集')
+    await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
+    assert.equal(await field.inputValue(),mine)
+    assert.equal(credits.balance().balance,200_000_000-10*26)
+    console.log('Journey verified: Goal survives reload, streams early, saves 3 and 4 once, and preserves 1')
   } finally {
     resume()
+    holdScene.resolve()
     await host.close()
+    await agent.goals.close()
     journal.close()
     index.close()
     ledger.close()

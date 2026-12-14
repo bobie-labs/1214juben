@@ -7,9 +7,11 @@ export function openJournal(file) {
       operation TEXT PRIMARY KEY, project TEXT NOT NULL, season INTEGER NOT NULL, request TEXT NOT NULL,
       state TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', meta TEXT, created INTEGER NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS by_season ON turns(project,season,created);`)
+    CREATE INDEX IF NOT EXISTS by_season ON turns(project,season,created);
+    CREATE INDEX IF NOT EXISTS by_page ON turns(project,season,json_extract(request,'$.part'));`)
   const get = db.prepare('SELECT * FROM turns WHERE operation=?')
-  const list = db.prepare('SELECT * FROM turns WHERE project=? AND season=? ORDER BY rowid')
+  const list = db.prepare(`SELECT * FROM turns WHERE project=? AND season=?
+    AND json_extract(request,'$.part') IS ? ORDER BY rowid`)
   const start = db.prepare(`INSERT INTO turns(operation,project,season,request,state,created)
     VALUES(?,?,?,?,'running',?) ON CONFLICT(operation) DO NOTHING`)
   const update = db.prepare(`UPDATE turns SET state=?,body=?,meta=? WHERE operation=? AND state='running'`)
@@ -22,7 +24,7 @@ export function openJournal(file) {
       const row = get.get(operation)
       return row && { input: JSON.parse(row.request).input, turn:view(row) }
     },
-    recent: ({project,season}) => list.all(project,season).map(view),
+    page: ({project,season},part) => list.all(project,season,part ?? null).map(view),
     begin(request) {
       const input = JSON.stringify(request)
       if (start.run(request.operation,request.project,request.season,input,Date.now()).changes) return null

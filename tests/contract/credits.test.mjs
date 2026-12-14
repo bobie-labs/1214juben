@@ -66,6 +66,8 @@ test('P09 创作与评审分笔算，缓存不打折，只信提供方用量', a
   assert.throws(()=>db.begin(A,'write-1','backup','book'))
   await gateway.write({...first,operation:'review-1',slot:'backup'})
   assert.equal(gateway.balance().balance,198_800_000)
+  assert.deepEqual({...gateway.taskUsage('book')},{tokens:1_200_000,paid:1_200_000,pending:0})
+  assert.equal(db.taskUsage(B,'book').paid,0)
   assert.equal(gateway.balance().last[0].model,'model-a')
   assert.equal(count,2)
 })

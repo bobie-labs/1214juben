@@ -6,6 +6,7 @@ import { compare, versions } from './versions.mjs'
 import { inspiration } from '../conversation/inspiration.mjs'
 import { writer } from '../conversation/writer.mjs'
 import { findScenes } from './memory.mjs'
+import { goalPanel } from './goal.mjs'
 
 const normalize = text => text.replace(/\r\n?/g,'\n')
 const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document
@@ -131,9 +132,10 @@ export async function edit(book, start, home) {
     dialog.querySelector('#stay').onclick = () => dialog.close()
   }
 
-  function go(to) {
-    if (same(target,to)) return $('.book-room')?.classList.remove('expanded')
+  function go(to, reload=false) {
+    if (!reload && same(target,to)) return $('.book-room')?.classList.remove('expanded')
     leave(() => perform(async () => {
+      if (reload) book.entries = (await shelf('catalog')).find(b=>b.project.id===id).entries
       const fresh = await shelf('read', { target:to })
       page = fresh
       target = to
@@ -208,6 +210,18 @@ export async function edit(book, start, home) {
       }
       if (action === 'season' || action === 'episode') jump(action)
       if (action === 'memory') findScenes(id,season,go)
+      if (action === 'goal') {
+        const last = book.entries.reduce((n,t)=>t.season===season ? Math.max(n,t.episode ?? 0) : n,0)
+        const next = target.episode && page.status!=='saved' ? target.episode : last+1
+        const input = $('.writer form textarea')
+        goalPanel({project:id,season},next,input?.value ?? '',{
+          blocked:()=>busy || dirty() || !!pending || input?.readOnly,
+          start(text) {
+            if (input && input.value===text) {input.value='';chatDraft=false}
+          },
+          open:n=>go(at(n),true),
+        })
+      }
       if (action === 'menu') room.classList.toggle('expanded')
       if (action === 'next') {
         const last = book.entries.reduce((n,t)=>t.season === season ? Math.max(n,t.episode ?? 0) : n,0)

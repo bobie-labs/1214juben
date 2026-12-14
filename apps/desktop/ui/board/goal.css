@@ -1,0 +1,16 @@
+dialog:has(.goal) {width:min(550px,94vw)}
+.goal .range {display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0 20px}
+.goal textarea {font:inherit;font-size:15px;line-height:1.75;resize:vertical;margin-top:7px;display:block;width:100%;padding:14px;border:1px solid #d8dadc;border-radius:14px;background:white}
+.goal-progress {background:linear-gradient(120deg,#b2dacf,#efe6ae);border-radius:19px;padding:20px}
+.goal-progress div {display:flex;align-items:center;justify-content:space-between}
+.goal-progress strong {font-size:20px}
+.goal-progress progress {width:100%;height:9px;accent-color:#202225;margin:13px 0 5px}
+.goal-progress p {margin:0;font-size:13px}
+.goal .excerpt:not(:empty) {white-space:pre-wrap;line-height:1.8;font-size:15px;overflow:auto;max-height:29vh;background:white;padding:14px 17px;border-radius:16px;overflow-wrap:anywhere}
+.goal .choices {flex-wrap:wrap}
+.goal details {margin:12px 0;color:#505256;font-size:13px;overflow-wrap:anywhere}
+.goal summary {cursor:pointer}
+.goal details p {white-space:pre-wrap;max-height:18vh;overflow:auto}
+.goal [role=alert] {color:#932216}
+.goal .range label {min-width:0}
+.writer .options {flex-wrap:wrap}

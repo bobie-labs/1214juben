@@ -23,7 +23,15 @@ test('S4 相邻镜头同时给出上集最后、本集首次和末次出场。�
   assert.equal(result.edits[0].source,source)
 })
 
-test('S4 复核引用可以追到跨季原文，伪造引用、重复与重叠建议不产生可采用稿',()=>{
+test('同场两句可以互相作证，同一句不能自证',()=>{
+  const text='叶子没接笔。她把那支钢笔也放回合同上。'
+  const scene={current:text,season:1,part:1,material:[]}
+  const edit={change:'0-2',proof:'0-1',reason:'她没接笔，不能把笔放回。',after:'她把那支钢笔放在桌角。'}
+  assert.equal(compareReview(JSON.stringify([edit]),scene).draft,'叶子没接笔。她把那支钢笔放在桌角。')
+  assert.throws(()=>compareReview(JSON.stringify([{...edit,proof:'0-2'}]),scene))
+})
+
+test('S4 复核引用可以追到跨季原文，伪造引用、重复、重叠或改掉证据的建议不产生可采用稿',()=>{
   const apply = (...edits)=>compareReview(JSON.stringify(edits),context)
   assert.equal(apply(fix).draft,'今天清晨。妹妹从父亲的旧外套里摸出一张票。姐姐抬头。')
   assert.equal(apply({...fix,proof:'3-1'}).edits[0].season,1)
@@ -36,6 +44,7 @@ test('S4 复核引用可以追到跨季原文，伪造引用、重复与重叠�
   assert.throws(()=>apply({...fix,proof:'0-2'}))
   assert.throws(()=>apply({...fix,after:'【0-1】姐姐离开。'}))
   assert.throws(()=>apply({source,before:'今天清晨。',reason:fix.reason,after:fix.after}))
+  assert.throws(()=>apply({...fix,proof:'0-3'},{change:'0-3',proof:'1-1',reason:'删去作证原文。',after:'姐姐低下头。'}))
 })
 
 test('S4 同句前后出现两次，按场记编号只定位和修改第二处，保留行首缩进与换行',()=>{

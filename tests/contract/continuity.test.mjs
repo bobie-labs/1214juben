@@ -270,6 +270,54 @@ test('作者在场记读完后手改，旧建议不再发给审稿，仍能往�
   assert.equal(b.calls.length,6)
 })
 
+test('同集另一句能证明冲突，同一句不能自证，复核看到完整原稿和改后上下文',async t=>{
+  const original='叶子没接笔。她把那支钢笔也放回合同上。院里起风了。'
+  const after='她把那支钢笔放在桌角。'
+  const reply=JSON.stringify({edits:[{change:'1-2',proof:'1-1',reason:'她没接笔，不能把笔放回。',after}]})
+  const material={设定:{},前后参照:[],本次范围:[{episode:1,text:original}]}
+  const [edit]=evidence(reply,material,'')
+  assert.equal(edit.episode,1)
+  assert.equal(edit.before,'她把那支钢笔也放回合同上。')
+  assert.equal(edit.source,'叶子没接笔。')
+  assert.throws(()=>evidence(JSON.stringify({edits:[{change:'1-2',proof:'1-2',reason:'她没接笔，不能把笔放回。',after}]}),material,''),RangeError)
+  const b=fixture(t,(req,n)=>{
+    if(n===1) return original
+    if(n===2) return reply
+    if(n===3) {
+      const data=JSON.parse(req.messages[1].content)
+      assert.deepEqual(data.涉及集原稿,[{episode:1,text:original}])
+      assert.deepEqual(data.拟改.map(p=>p.text),['叶子没接笔。'+after+'院里起风了。'])
+      assert.deepEqual(data.对照,[{原文证据:'叶子没接笔。',原句:'她把那支钢笔也放回合同上。',拟改:after}])
+      return JSON.stringify({conflict:true,keep:true,reason:'钢笔不该再放回。'})
+    }
+  })
+  b.goals.execute({...b.request,prompt:'叶子没接到笔。',end:1,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.pages.get(1).text,'叶子没接笔。'+after+'院里起风了。')
+  assert.equal(b.calls.length,3)
+})
+
+test('同批多项修改不能改动另一条用来作证的原文，证据未动的多项改法可以同时生效',()=>{
+  const first='叶子没接笔。她把那支钢笔也放回合同上。'
+  const second='桌上压着收据。'
+  const cross={设定:{},前后参照:[],本次范围:[{episode:1,text:first},{episode:2,text:second}]}
+  assert.throws(()=>evidence(JSON.stringify({edits:[
+    {change:'1-2',proof:'2-1',reason:'她没接笔，不能把笔放回。',after:'她把那支钢笔放在桌角。'},
+    {change:'2-1',proof:'1-1',reason:'收据不该出现。',after:'桌角空着。'},
+  ]}),cross,''),RangeError)
+  const same={设定:{},前后参照:[],本次范围:[{episode:1,text:first+second}]}
+  assert.throws(()=>evidence(JSON.stringify({edits:[
+    {change:'1-2',proof:'1-3',reason:'她没接笔，不能把笔放回。',after:'她把那支钢笔放在桌角。'},
+    {change:'1-3',proof:'1-1',reason:'收据不该出现。',after:'桌角空着。'},
+  ]}),same,''),RangeError)
+  const batch=evidence(JSON.stringify({edits:[
+    {change:'1-2',proof:'1-1',reason:'她没接笔，不能把笔放回。',after:'她把那支钢笔放在桌角。'},
+    {change:'1-3',proof:'1-1',reason:'收据不该出现。',after:'桌角空着。'},
+  ]}),same,'')
+  assert.deepEqual(batch.map(e=>e.after),['她把那支钢笔放在桌角。','桌角空着。'])
+})
+
 test('用另一页的原句作证。不能引用自己、编造证据或修改别人的集',()=>{
   const data={本次范围:[{episode:2,text:earlier}],前后参照:[{episode:3,text:later}],设定:{}}
   assert.equal(evidence(proposed(),data)[0].source,later)

@@ -1,4 +1,30 @@
-#[derive(Clone, Debug, PartialEq, Eq)]
+pub mod history;
+
+use serde::{Deserialize, Serialize};
+use std::num::NonZeroU32;
+use uuid::Uuid;
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    pub project: Uuid,
+    pub season: NonZeroU32,
+    pub episode: NonZeroU32,
+}
+
+impl Target {
+    pub fn at(self, number: u64) -> Revision {
+        Revision {
+            project: self.project.to_string(),
+            season: format!("s{}", self.season),
+            entry: format!("ep{}", self.episode),
+            number,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Revision {
     pub project: String,
     pub season: String,
@@ -17,12 +43,18 @@ pub enum Conflict {
     DifferentEntry,
     Edited,
     RevisionExhausted,
+    OperationReused,
+    InvalidHistory,
 }
 
 impl Revision {
+    pub fn same_entry(&self, other: &Self) -> bool {
+        self.project == other.project && self.season == other.season && self.entry == other.entry
+    }
+
     pub fn prepare(&self, draft: &Draft) -> Result<Revision, Conflict> {
         let base = &draft.base;
-        if self.project != base.project || self.season != base.season || self.entry != base.entry {
+        if !self.same_entry(base) {
             return Err(Conflict::DifferentEntry);
         }
         if self.number != base.number {

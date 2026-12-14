@@ -1,0 +1,85 @@
+//! Offline adapter for testing the same Shelf that will serve the desktop commands.
+//! A single request on stdin avoids putting manuscript text in process arguments.
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{env, io, path::PathBuf, process::ExitCode};
+use studio_work::adapters::files::{Error, Shelf};
+use studio_work::work::history::Market;
+use studio_work::work::{Draft, Revision, Target};
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum Request {
+    Create {
+        title: String,
+        market: Market,
+    },
+    List,
+    Read {
+        target: Target,
+    },
+    History {
+        target: Target,
+    },
+    Lookup {
+        target: Target,
+        operation: Uuid,
+    },
+    Save {
+        target: Target,
+        operation: Uuid,
+        base: Revision,
+        text: String,
+    },
+    Restore {
+        target: Target,
+        operation: Uuid,
+        base: Revision,
+        from: u64,
+    },
+}
+
+fn run() -> Result<Value, Error> {
+    let mut args = env::args_os().skip(1);
+    let (Some(root), None) = (args.next(), args.next()) else {
+        return Err(Error {
+            code: "root",
+            message: "请指定一个已存在的作品库目录".into(),
+        });
+    };
+    let shelf = Shelf::open(&PathBuf::from(root))?;
+    let request = serde_json::from_reader(io::stdin().lock())?;
+    let response = match request {
+        Request::Create { title, market } => json!(shelf.create(title, market)?),
+        Request::List => json!(shelf.list()?),
+        Request::Read { target } => json!(shelf.read(target)?),
+        Request::History { target } => json!(shelf.history(target)?),
+        Request::Lookup { target, operation } => json!(shelf.lookup(target, operation)?),
+        Request::Save {
+            target,
+            operation,
+            base,
+            text,
+        } => json!(shelf.save(target, operation, Draft { base, text })?),
+        Request::Restore {
+            target,
+            operation,
+            base,
+            from,
+        } => json!(shelf.restore(target, operation, base, from)?),
+    };
+    Ok(response)
+}
+
+fn main() -> ExitCode {
+    let (response, exit) = match run() {
+        Ok(value) => (value, ExitCode::SUCCESS),
+        Err(error) => (json!(error), ExitCode::FAILURE),
+    };
+    if let Err(error) = serde_json::to_writer(io::stdout().lock(), &response) {
+        eprintln!("输出结果失败，请按原操作编号核对。{error}");
+        return ExitCode::FAILURE;
+    }
+    exit
+}

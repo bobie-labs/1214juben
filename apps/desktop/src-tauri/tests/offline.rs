@@ -1,0 +1,259 @@
+use serde_json::{json, Value};
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use uuid::Uuid;
+
+struct Shelf(PathBuf);
+
+impl Shelf {
+    fn new() -> Self {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    // Each command starts with no in-memory session or cached project state.
+    fn invoke(&self, request: Value) -> (bool, Value) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_studio-local"))
+            .arg(&self.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(request.to_string().as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        let value =
+            serde_json::from_slice(&output.stdout).unwrap_or_else(|e| panic!("{e}: {output:?}"));
+        (output.status.success(), value)
+    }
+
+    fn call(&self, request: Value, success: bool) -> Value {
+        let (ok, response) = self.invoke(request);
+        assert_eq!(ok, success, "{response}");
+        response
+    }
+
+    fn run(&self, request: Value) -> Value {
+        self.call(request, true)
+    }
+
+    fn create(&self) -> Value {
+        let project = self.run(json!({"action":"create","title":"末班车","market":"CN"}));
+        assert_eq!(project["title"], "末班车");
+        json!({"project": project["id"], "season":1, "episode":1})
+    }
+
+    fn read(&self, target: &Value) -> Value {
+        self.run(json!({"action":"read","target":target}))
+    }
+
+    fn edit(&self, target: &Value, text: &str) -> Value {
+        json!({"action":"save", "target":target, "operation":Uuid::new_v4(),
+               "base":self.read(target)["revision"], "text":text})
+    }
+}
+
+impl Drop for Shelf {
+    fn drop(&mut self) {
+        assert!(self
+            .0
+            .starts_with(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target")));
+        assert!(self
+            .0
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("test-"));
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+#[test]
+fn reopen_restore_and_recover_the_edit_in_separate_processes() {
+    let shelf = Shelf::new();
+    let target = shelf.create();
+    let first = "林夏抽出旧纸票。\r\n票号 17。\n";
+    let second = first.replace("17", "71");
+    let draft = shelf.edit(&target, first);
+    let saved = shelf.run(draft.clone());
+    assert_eq!(saved["status"], "saved");
+    assert_eq!(shelf.run(draft.clone()), saved);
+    let edit = shelf.edit(&target, &second);
+    shelf.run(edit.clone());
+    let current = shelf.read(&target);
+    assert_eq!(current["text"], second);
+    assert_eq!(current["revision"]["number"], 2);
+    assert_eq!(shelf.run(draft), saved);
+    assert_eq!(shelf.read(&target), current);
+    let restore = json!({"action":"restore","target":target,"operation":Uuid::new_v4(),
+                         "base":current["revision"],"from":1});
+    let restored = shelf.run(restore.clone());
+    assert_eq!(shelf.run(restore), restored);
+    assert_eq!(shelf.read(&target)["text"], first);
+    assert_eq!(restored["revision"]["number"], 3);
+    let again = shelf.run(
+        json!({"action":"restore","target":target,"operation":Uuid::new_v4(),
+                                "base":restored["revision"],"from":2}),
+    );
+    assert_eq!(again["text"], second);
+    assert_eq!(shelf.read(&target)["revision"]["number"], 4);
+    let history = shelf.run(json!({"action":"history","target":target}));
+    assert_eq!(history.as_array().unwrap().len(), 4);
+    assert_eq!(history[3]["restored_from"], 2);
+    let mut changed = edit;
+    changed["text"] = json!("改用相同操作号写别的文字");
+    assert_eq!(shelf.call(changed, false)["code"], "operation_conflict");
+    assert_eq!(shelf.read(&target)["text"], second);
+}
+
+#[test]
+fn stale_draft_survives_and_cannot_cross_project_or_season() {
+    let shelf = Shelf::new();
+    let a = shelf.create();
+    let b = shelf.create();
+    assert_ne!(a["project"], b["project"]);
+    let list = shelf.run(json!({"action":"list"}));
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    let mut stale = shelf.edit(&a, "票号 17");
+    shelf.run(shelf.edit(&a, "票号 71"));
+    let conflict = shelf.call(stale.clone(), false);
+    assert_eq!(conflict["code"], "edited");
+    let lookup = json!({"action":"lookup","target":a,"operation":stale["operation"]});
+    let pending = shelf.run(lookup);
+    assert_eq!(pending["status"], "candidate");
+    assert_eq!(pending["text"], "票号 17");
+    let mut another = a.clone();
+    another["season"] = json!(2);
+    for other in [another, b] {
+        stale["target"] = other.clone();
+        assert_eq!(shelf.call(stale.clone(), false)["code"], "different_entry");
+        assert_eq!(shelf.read(&other)["revision"]["number"], 0);
+    }
+    assert_eq!(shelf.read(&a)["text"], "票号 71");
+}
+
+#[test]
+fn failed_write_preserves_the_index_and_retry_writes_once() {
+    let shelf = Shelf::new();
+    let target = shelf.create();
+    shelf.run(shelf.edit(&target, "原稿"));
+    let edit = shelf.edit(&target, "新稿");
+    let dir = shelf.0.join(target["project"].as_str().unwrap());
+    let manifest = dir.join("project.json");
+    let before = fs::read(&manifest).unwrap();
+    let blocked = dir
+        .join("texts")
+        .join(format!("{}.md", edit["operation"].as_str().unwrap()));
+    fs::create_dir(&blocked).unwrap();
+    assert_eq!(shelf.call(edit.clone(), false)["code"], "storage");
+    assert_eq!(fs::read(&manifest).unwrap(), before);
+    assert_eq!(shelf.read(&target)["text"], "原稿");
+    fs::remove_dir(&blocked).unwrap();
+    // Simulate interruption after writing a body but before publishing its revision.
+    fs::write(&blocked, "新稿").unwrap();
+    assert_eq!(shelf.read(&target)["text"], "原稿");
+    let saved = shelf.run(edit.clone());
+    assert_eq!(shelf.run(edit.clone()), saved);
+    assert_eq!(shelf.read(&target)["revision"]["number"], 2);
+    assert_eq!(fs::read_to_string(&blocked).unwrap(), "新稿");
+    fs::write(&blocked, "外部误改").unwrap();
+    assert_eq!(
+        shelf.call(json!({"action":"read", "target":target}), false)["code"],
+        "integrity"
+    );
+    assert_eq!(shelf.call(edit, false)["code"], "verify");
+    let restore = json!({"action":"restore", "operation":Uuid::new_v4(), "target":target,
+                         "base":saved["revision"], "from":1});
+    assert_eq!(shelf.run(restore)["text"], "原稿");
+    assert_eq!(shelf.read(&target)["revision"]["number"], 3);
+    assert_eq!(fs::read_to_string(&blocked).unwrap(), "外部误改");
+}
+
+#[test]
+fn bad_input_and_unknown_project_formats_are_not_silently_replaced() {
+    let shelf = Shelf::new();
+    let target = shelf.create();
+    let first = shelf.edit(&target, "第一季第一集");
+    let mut wrong = first.clone();
+    wrong["text"] = json!("  \n");
+    assert_eq!(shelf.call(wrong, false)["code"], "empty");
+    let path = shelf
+        .0
+        .join(target["project"].as_str().unwrap())
+        .join("project.json");
+    let mut index: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    index["format"] = json!(999);
+    let future = serde_json::to_vec(&index).unwrap();
+    fs::write(&path, &future).unwrap();
+    assert_eq!(shelf.call(first, false)["code"], "format");
+    assert_eq!(fs::read(&path).unwrap(), future);
+}
+
+#[test]
+fn two_processes_never_replace_each_others_edit() {
+    let shelf = Shelf::new();
+    let target = shelf.create();
+    let a = shelf.edit(&target, "作者甲");
+    let b = shelf.edit(&target, "作者乙");
+    let (mut winner, mut loser) = std::thread::scope(|scope| {
+        let handle = scope.spawn(|| shelf.invoke(a));
+        let right = shelf.invoke(b);
+        (handle.join().unwrap(), right)
+    });
+    if !winner.0 {
+        std::mem::swap(&mut winner, &mut loser);
+    }
+    assert!(winner.0 && !loser.0, "{winner:?} {loser:?}");
+    assert_eq!(loser.1["code"], "edited");
+    let actual = shelf.read(&target);
+    assert_eq!(actual["text"], winner.1["text"]);
+    assert_eq!(actual["revision"]["number"], 1);
+}
+
+#[test]
+fn unrelated_entries_keep_their_own_revision_and_order() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let mut next = first.clone();
+    next["season"] = json!(2);
+    let delayed = shelf.edit(&first, "第一季");
+    let b = shelf.run(shelf.edit(&next, "第二季"));
+    let a = shelf.run(delayed);
+    assert_eq!(a["receipt"]["project_version"], 2);
+    assert_eq!(b["receipt"]["project_version"], 1);
+    assert_eq!(shelf.read(&first)["text"], "第一季");
+    assert_eq!(shelf.read(&next)["text"], "第二季");
+    for field in ["season", "episode"] {
+        let mut invalid = next.clone();
+        invalid[field] = json!(0);
+        shelf.call(json!({"action":"read","target":invalid}), false);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn redirected_text_directory_is_rejected_before_writing() {
+    let shelf = Shelf::new();
+    let target = shelf.create();
+    let draft = shelf.edit(&target, "不要外写");
+    let texts = shelf
+        .0
+        .join(target["project"].as_str().unwrap())
+        .join("texts");
+    fs::remove_dir(&texts).unwrap();
+    let unrelated = shelf.0.join("unrelated");
+    fs::create_dir(&unrelated).unwrap();
+    std::os::unix::fs::symlink(&unrelated, texts).unwrap();
+    assert_eq!(shelf.call(draft, false)["code"], "storage");
+    assert_eq!(fs::read_dir(unrelated).unwrap().count(), 0);
+}

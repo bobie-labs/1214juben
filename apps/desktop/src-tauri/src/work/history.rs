@@ -1,0 +1,149 @@
+use super::{Conflict, Draft, Revision, Target};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use uuid::Uuid;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum Market {
+    CN,
+    NA,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Project {
+    pub id: Uuid,
+    pub title: String,
+    pub market: Market,
+}
+
+// A candidate has no project version. It can be retrieved by operation ID,
+// but cannot become the source for the next episode or for a restore.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Change {
+    pub operation: Uuid,
+    pub target: Target,
+    pub base: u64,
+    pub restored_from: Option<u64>,
+    pub sha256: String,
+    pub project_version: Option<u64>,
+}
+
+impl Change {
+    pub fn revision(&self) -> Option<Revision> {
+        self.project_version.map(|_| self.target.at(self.base + 1))
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct History {
+    pub project: Project,
+    changes: Vec<Change>,
+}
+
+impl History {
+    pub fn new(project: Project) -> Self {
+        Self {
+            project,
+            changes: vec![],
+        }
+    }
+
+    pub fn validate(&self, expected: Uuid) -> Result<(), Conflict> {
+        if self.project.id != expected || self.project.title.trim().is_empty() {
+            return Err(Conflict::InvalidHistory);
+        }
+        let mut operations = HashSet::new();
+        let mut revisions = HashMap::new();
+        let mut version = 0;
+        for change in &self.changes {
+            if change.target.project != expected
+                || !operations.insert(change.operation)
+                || change.sha256.len() != 64
+                || !change.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(Conflict::InvalidHistory);
+            }
+            let current = revisions.entry(change.target).or_insert(0);
+            if let Some(from) = change.restored_from {
+                if from == 0 || from > *current {
+                    return Err(Conflict::InvalidHistory);
+                }
+            }
+            if let Some(saved) = change.project_version {
+                version += 1;
+                if saved != version || change.base != *current {
+                    return Err(Conflict::InvalidHistory);
+                }
+                *current += 1;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn by_operation(&self, id: Uuid) -> Option<&Change> {
+        self.changes.iter().find(|change| change.operation == id)
+    }
+
+    pub fn published(&self, target: Target) -> impl DoubleEndedIterator<Item = &Change> {
+        self.changes
+            .iter()
+            .filter(move |c| c.target == target && c.project_version.is_some())
+    }
+
+    pub fn prepare(
+        &self,
+        target: Target,
+        operation: Uuid,
+        draft: &Draft,
+        restored_from: Option<u64>,
+        sha256: String,
+    ) -> Result<Change, Conflict> {
+        let current = self
+            .published(target)
+            .next_back()
+            .and_then(Change::revision)
+            .unwrap_or_else(|| target.at(0));
+        if self.project.id != target.project || !current.same_entry(&draft.base) {
+            return Err(Conflict::DifferentEntry);
+        }
+        let mut change = Change {
+            operation,
+            target,
+            base: draft.base.number,
+            restored_from,
+            sha256,
+            project_version: None,
+        };
+        if let Some(previous) = self.by_operation(operation) {
+            change.project_version = previous.project_version;
+            return if previous == &change {
+                Ok(change)
+            } else {
+                Err(Conflict::OperationReused)
+            };
+        }
+        match current.prepare(draft) {
+            Ok(_) => {
+                let last = self
+                    .changes
+                    .iter()
+                    .rev()
+                    .find_map(|c| c.project_version)
+                    .unwrap_or(0);
+                change.project_version =
+                    Some(last.checked_add(1).ok_or(Conflict::RevisionExhausted)?);
+            }
+            // The caller persists this entry as a retrievable, unpublished candidate.
+            Err(Conflict::Edited) => return Ok(change),
+            Err(other) => return Err(other),
+        }
+        Ok(change)
+    }
+
+    pub(crate) fn append(&mut self, change: Change) {
+        self.changes.push(change);
+    }
+}

@@ -14,6 +14,8 @@ export function openJournal(file) {
     AND json_extract(request,'$.part') IS ? ORDER BY rowid`
   const list = db.prepare(byPart)
   const latest = db.prepare(byPart+' DESC LIMIT 1')
+  const sequence=db.prepare(`SELECT operation,created FROM turns WHERE project=? AND season=?
+    AND json_extract(request,'$.part') IS ? ORDER BY rowid DESC`)
   const start = db.prepare(`INSERT INTO turns(operation,project,season,request,state,created)
     VALUES(?,?,?,?,'running',?) ON CONFLICT(operation) DO NOTHING`)
   const update = db.prepare(`UPDATE turns SET state=?,body=?,meta=? WHERE operation=? AND state='running'`)
@@ -31,6 +33,7 @@ export function openJournal(file) {
       const row=latest.get(project,season,part ?? null)
       return row && view(row)
     },
+    sequence:({project,season},part)=>sequence.all(project,season,part),
     begin(request) {
       const input = JSON.stringify(request)
       if (start.run(request.operation,request.project,request.season,input,Date.now()).changes) return null
@@ -46,6 +49,12 @@ export function openJournal(file) {
       const change=db.prepare(`UPDATE turns SET state='decided', meta=json_set(meta,'$.decision',json(?))
         WHERE operation=? AND state='written' AND json_extract(request,'$.kind')='compare'`)
       return change.run(JSON.stringify(choice),operation).changes===1
+    },
+    observe(operation,items) {
+      const append=db.prepare(`UPDATE turns SET meta=json_set(meta,'$.audience',json(?))
+        WHERE operation=? AND state='decided' AND json_extract(request,'$.kind')='compare'
+        AND coalesce(json_array_length(meta,'$.audience'),0)=?`)
+      return append.run(JSON.stringify(items),operation,items.length-1).changes===1
     },
     close: () => db.close(),
   }

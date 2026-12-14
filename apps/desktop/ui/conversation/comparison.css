@@ -19,3 +19,21 @@ dialog:has(.tryouts) {width:min(1020px,95vw);background:radial-gradient(ellipse 
 .pair-options button:hover,.craft [data-compare]:hover,.craft [data-replay]:hover {background:var(--ink);color:white}
 .craft [data-replay] {margin-top:14px}
 .tryouts .choices small {flex:1 1 190px}
+.trial-history,.responses header {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}
+.trial-history small {flex:1}
+.responses {margin-top:20px;padding-top:6px;border-top:1px solid #1c1f231a}
+.responses header {justify-content:space-between;font-size:17px}
+.responses summary {cursor:pointer;overflow-wrap:anywhere}
+.responses details {margin-bottom:12px}
+.results-pair,.observation {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(315px,100%),1fr));gap:14px;margin:12px 0}
+.results {padding:18px 20px;border-radius:22px;color:#14151b;min-width:0;overflow-wrap:anywhere}
+.results strong {font-size:18px;letter-spacing:-.03em}
+.results dl,.figures {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0}
+.results dt,.results>span {font-size:13px}
+.results dd {font-size:21px;font-weight:550;margin:0;line-height:1.3;font-variant-numeric:tabular-nums}
+.results p {padding:10px 14px;background:#fffc;border-radius:16px;line-height:1.65}
+.watch .observation label,.watch .figures label {margin:0;min-width:0}
+.watch label>input[type=number],.watch label>input[type=text] {width:100%;min-width:0;padding:8px 12px}
+.watch .results label {margin-bottom:0}
+.watch textarea {border:1px solid #0001}
+.watch .choices {display:flex;align-items:center;justify-content:space-between;margin-top:16px}

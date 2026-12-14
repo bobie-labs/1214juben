@@ -7,6 +7,7 @@ import { inspiration } from '../conversation/inspiration.mjs'
 import { writer } from '../conversation/writer.mjs'
 import { findScenes } from './memory.mjs'
 import { goalPanel } from './goal.mjs'
+import { deliver } from './delivery.mjs'
 
 const normalize = text => text.replace(/\r\n?/g,'\n')
 const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document
@@ -210,12 +211,17 @@ export async function edit(book, start, home) {
       }
       if (action === 'season' || action === 'episode') jump(action)
       if (action === 'memory') findScenes(id,season,go)
+      if (action === 'deliver') {
+        if (pending || dirty()) return notice('请先保存手里的修改，再导出正式稿。')
+        deliver(book.project,season,target.episode)
+      }
       if (action === 'goal') {
         const last = book.entries.reduce((n,t)=>t.season===season ? Math.max(n,t.episode ?? 0) : n,0)
         const next = target.episode && page.status!=='saved' ? target.episode : last+1
         const input = $('.writer form textarea')
         goalPanel({project:id,season},next,input?.value ?? '',{
           blocked:()=>busy || dirty() || !!pending || input?.readOnly,
+          exportSeason:()=>deliver(book.project,season),
           start(text) {
             if (input && input.value===text) {input.value='';chatDraft=false}
           },

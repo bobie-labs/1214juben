@@ -6,6 +6,7 @@ import { openShelf } from '../../ops/preview/shelf.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { inspirationJourney } from './inspiration.mjs'
 import { openJourney } from './window.mjs'
+import { exportJourney } from './export.mjs'
 
 const dir = resolve(process.argv[2])
 const { chromium } = createRequire(join(dir,'package.json'))('playwright-core')
@@ -30,7 +31,7 @@ async function write(page, text, version) {
 async function journey(page, shelf, origin) {
   const first = '末班车'
   const note = '一张车票能找回父亲。'
-  const original = '林夏翻过车票，票号 17。'
+  const original = '林夏翻过车票，票号 17。\n落款写着「<陶> & 梁」。'
   const revision = '林夏翻过车票，票号 71。'
   await page.goto(origin)
   await button(page,'新建第一部作品').waitFor()
@@ -79,6 +80,7 @@ async function journey(page, shelf, origin) {
   await button(page,'恢复这一版').click()
   await page.getByText('已保存 · 第 3 版',{exact:true}).waitFor()
   assert.equal(await page.locator('#text').inputValue(),original)
+  await exportJourney(page,button,shot,original,note)
 
   const call = async req => {
     const { ok, value } = await shelf(req)
@@ -91,6 +93,9 @@ async function journey(page, shelf, origin) {
   assert.equal((await call({action:'read',target:episode})).text,original)
   const base = (await call({action:'read',target:episode})).revision
   await page.locator('#text').fill('草稿仍留在输入框。')
+  await button(page,'导出剧本').click()
+  await page.getByText('请先保存手里的修改，再导出正式稿。',{exact:true}).waitFor()
+  assert.equal(await page.locator('dialog[open]').count(),0)
   await call({action:'save',target:episode,base,text:revision,operation:crypto.randomUUID()})
   await page.locator('#save').click()
   await button(page,'继续编辑我的修改').click()

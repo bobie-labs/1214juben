@@ -31,9 +31,10 @@ export function planStore(file) {
     const row=part.get(id,name)
     return row && JSON.parse(row.body)
   }
-  function create({project,season,start,end,prompt,requestId,level,onlyPolish,continuity}) {
+  function create({project,season,start,end,prompt,requestId,level,onlyPolish,continuity,planAhead}) {
     const plan = {id:requestId, project,season,start,end,prompt,cursor:start,
-      level,onlyPolish,continuity,phase:onlyPolish?'prepare':'write',version:0, state:'running', pid:process.pid, saved:0, skipped:0, began:Date.now() }
+      level,onlyPolish,continuity,planAhead,phase:onlyPolish?'prepare':planAhead?'sketch':'write',
+      version:0, state:'running', pid:process.pid, saved:0, skipped:0, began:Date.now() }
     requirePlan(add.run(plan.id,project,season,0,JSON.stringify(plan)).changes,'这项委托已经收到，请查看当前进度。')
     return plan
   }

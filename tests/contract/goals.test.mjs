@@ -83,12 +83,12 @@ test('P10 第二集途中停止，晚到结果不落正文，续做不覆盖第�
   assert.equal(status().usage.paid,120)
 })
 
-test('P10 关掉委托再重开，从磁盘恢复已付费的草稿，跨项目看不到，重复继续不多发',async t=>{
+for (const planAhead of [false,true]) test('P10 重开从磁盘恢复已付费的草稿，跨项目看不到，重复继续不多发 · '+(planAhead?'含构思':'直接写'),async t=>{
   const dir = mkdtempSync(join(import.meta.dirname,'plan-'))
   const file = join(dir,'trial.sqlite')
   const {goals,request,calls,status,create} = fixture(t,null,true,file)
   t.after(()=>{unlinkSync(file);rmdirSync(dir)})
-  goals.execute(request)
+  goals.execute({...request,planAhead})
   await goals.wait()
   const interrupted = status()
   await goals.close()
@@ -101,8 +101,12 @@ test('P10 关掉委托再重开，从磁盘恢复已付费的草稿，跨项目�
     await reopened.wait()
     const end = reopened.execute({...request,action:'status'})
     assert.equal(end.saved,3)
-    assert.equal(end.usage.paid,90)
-    assert.equal(calls.length,3)
+    assert.equal(end.usage.paid,planAhead?120:90)
+    assert.equal(calls.length,planAhead?4:3)
+    if (planAhead) {
+      assert.equal(end.arc,'场景1')
+      assert.equal(JSON.parse(calls[2].messages[1].content.split('\n').at(-1)).possible,end.arc)
+    }
   } finally {
     await reopened.close()
     journal.close()

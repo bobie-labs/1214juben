@@ -87,7 +87,8 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
       requireThat(project)
       const prepare = isWriting ? prepareWriting : prepareConversation
       const { target, base, briefBase, dependencies, context, messages, boards = [], references = [] } =
-        await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory })
+        await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory,
+          idea:task?.idea })
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
       const exists = journal.begin({ ...request, target, base, dependencies,
         prompt:task ? task.title : request.prompt, input:JSON.stringify(request) })

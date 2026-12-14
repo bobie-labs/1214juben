@@ -17,6 +17,10 @@ function command(plan,prior) {
     '交稿前自查人物的生死、知情范围、时间和道具。回忆要让观众辨认。避免套话和重复收尾。直接写可拍正文。',
   ]
   if (prior) aim.push('中断前未完成的片段，仅供重写本集时参考：'+prior.slice(-2000))
+  if (plan.arc) {
+    aim.push('按作者给的篇幅写，前文只供查证。承接刚发生的事，让一个新选择产生后果就收。')
+    if (plan.cursor===plan.end) aim.push('这是本次委托的最后一集。逐一兑现作者留给本集的要求。该揭的答案要让观众看明白，该发生的事要在画面里做完，不要停在即将发生。')
+  }
   return aim.join('\n')
 }
 
@@ -68,7 +72,8 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
     const prompt = command(plan,turn?.body)
     await agent.run({ ...key,operation:token.operation,kind:'compose',revision:0,after,prompt },
       event=>{if (event.type==='TEXT_MESSAGE_CONTENT') stream(event.delta)},signal,
-      {id:plan.id,title:'连续写作 · 第 '+part+' 集\n'+plan.prompt})
+      {id:plan.id,title:'连续写作 · 第 '+part+' 集\n'+plan.prompt,
+        idea:plan.arc && {text:plan.arc,basis:store.get(plan.id,'arc-basis')}})
     turn = journal.find(token.operation)?.turn
   }
   if (signal.aborted) return

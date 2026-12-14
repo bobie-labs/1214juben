@@ -21,12 +21,15 @@ function sourceLines(board) {
 
 function turnHtml(turn) {
   const boards = turn.meta?.boards
+  const gap=boards?.length && !boards.some(b=>b.status==='current')
+  const note=gap || (turn.kind==='ideas' && boards && !boards.length) ?
+    '<p class="idea-source">这次没有可核实的本地市场榜单，下面的建议仅供构思。</p>' : ''
   const sources = boards?.length ? `<details><summary>这次参考了什么</summary>
     ${boards.map(sourceLines).join('')}</details>` : ''
   const stopped = turn.state === 'running' ? '正在写…' : turn.state === 'stopped' ? '已停止，片段留在这里。' :
     turn.state === 'written' ? '' : '这次没写完。你说的话已保留，没有自动重试。'
   return `<article class="turn"><div class="mine">${esc(turn.prompt)}</div>
-    <div class="author">${icon('pencil')} 编剧</div><div class="reply">${esc(turn.body)}</div>
+    <div class="author">${icon('pencil')} 编剧</div>${note}<div class="reply">${esc(turn.body)}</div>
     <small>${creditNotice(turn) ?? stopped}</small>${sources}</article>`
 }
 

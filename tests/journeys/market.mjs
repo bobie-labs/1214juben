@@ -18,6 +18,7 @@ export async function exploreMarket(page,shot,click) {
   await click('看市场')
   const desk=page.locator('.market-view')
   await desk.getByText('巷口小卖部',{exact:true}).first().waitFor()
+  assert.equal(await desk.getByRole('link',{name:'看原榜'}).getAttribute('href'),china.boards[0].url)
   await shot(page,'market')
   await desk.getByRole('button',{name:'北美',exact:true}).click()
   await desk.getByText(/没有可核的当地单剧榜/).waitFor()

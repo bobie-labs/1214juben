@@ -111,6 +111,77 @@ test('只删行不把剩下的旧提议当成作者新增的设定',async t=>{
   assert.doesNotMatch(JSON.stringify(calls[1]),/船也许会回来/)
 })
 
+test('自然语言要简报，先看到可编辑候选，重开也不重写，只有确认才能写入简报',async t=>{
+  const {make,pages}=setup(t)
+  const sent=[]
+  const talk={...request('talk'),prompt:'我决定选第二个，改妹妹。总结吧。'}
+  const answer='创作简报\n你定下的\n妹妹经营照相馆。'
+  const write=async({messages},put)=>{
+    sent.push(messages)
+    put('创作')
+    put('简报\n')
+    put(answer.slice(5))
+    return {status:'written'}
+  }
+  await make(write).run(talk,()=>{})
+  assert.equal(pages.size,0)
+  const agent=make(write)
+  await agent.run(talk,()=>{})
+  assert.equal(sent.length,1)
+  const [candidate]=agent.room(context).turns
+  assert.doesNotMatch(sent[0][1].content,/中国|season/)
+  assert.match(sent[0][0].content,/目标读者在中国/)
+  assert.ok(candidate.meta.offer)
+  assert.equal(candidate.body,answer)
+  assert.deepEqual(candidate.meta.briefBase,{entry:'brief',number:0})
+  await assert.rejects(agent.accept({...talk,text:answer}))
+  const saved=await agent.accept({...talk,asBrief:true,text:'妹妹经营照相馆，周一休息。'})
+  assert.ok(saved.ok)
+  await agent.run(request('summary',talk.operation),()=>{})
+  assert.equal(sent.length,2)
+  assert.match(sent.at(-1).at(-1).content,/周一休息/)
+  assert.equal(pages.has('inspiration'),false)
+})
+
+test('作者在整理前选择方案，附上刚才的提案。只讨论不自动采用，并发手改不能覆盖',async t=>{
+  const {make,pages}=setup(t)
+  const calls=[]
+  const write=async({messages},put)=>{
+    calls.push(messages)
+    put('第二个，暗房洗出陌生人。')
+    return {status:'written'}
+  }
+  const agent=make(write)
+  const ideas=request('ideas')
+  await agent.run(ideas,()=>{})
+  const pick={...request('brief',ideas.operation),prompt:'选第二条，改成妹妹。',responded:true}
+  await agent.run(pick,()=>{})
+  assert.ok(calls[1].some(m=>m.role==='assistant' && m.content.includes('暗房')))
+  const later={...request('talk',pick.operation),prompt:'先别总结，第二条会不会很俗？'}
+  await agent.run(later,()=>{})
+  assert.ok(calls[2].some(m=>m.role==='user' && m.content===pick.prompt))
+  const reply=agent.room(context).turns.at(-1)
+  assert.ok(!reply.meta.offer)
+  assert.equal(pages.size,0)
+  pages.set('brief',{revision:{entry:'brief',number:1},text:'另一窗口的手改'})
+  const adopted=await agent.accept({...later,asBrief:true,text:'作者选中这一段'})
+  assert.equal(adopted.ok,false)
+  assert.equal(pages.get('brief').text,'另一窗口的手改')
+})
+
+test('截断的简报不能用作确认，也不能覆盖简报',async t=>{
+  const {make,pages}=setup(t)
+  const agent=make(async(_req,put)=>{
+    put('创作简报\n还没写完')
+    return {status:'truncated'}
+  })
+  const talk=request('talk')
+  await agent.run(talk,()=>{})
+  assert.ok(!agent.room(context).turns[0].meta.offer)
+  await assert.rejects(agent.accept({...talk,asBrief:true,text:'试图采用'}))
+  assert.equal(pages.size,0)
+})
+
 test('核对简报后才写总结，手改蓝漆真正进入请求。交卷时发现更新保住新稿', async t => {
   const { agent, sent, pages } = setup(t)
   const brief = request('brief')

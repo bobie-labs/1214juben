@@ -32,6 +32,11 @@
 .composer textarea,.proposal textarea { border:none;font:inherit;font-size:16px;line-height:1.7;
   width:100%;padding:4px;resize:none;color:var(--ink);background:none;outline:none }
 .proposal { padding:18px;border-radius:20px;background:#fff;white-space:normal }
+.proposal small { display:block;margin:0 0 10px }
+.proposal details { font-size:13px;max-height:24vh;overflow:auto }
+.proposal details p { white-space:pre-wrap;overflow-wrap:anywhere }
+.toggle-brief { padding:5px 13px;border-radius:20px;font-size:13px;background:#ffffffb8;margin:8px 10px 0 0 }
+.toggle-brief:hover { background:white }
 .proposal textarea { display:block;margin:8px 0;height:clamp(155px,32vh,415px);resize:vertical;
   background:#f5f6f7;padding:13px;border-radius:12px }
 .proposal textarea:focus-visible,.composer form:focus-within { box-shadow:0 0 0 2px #282b31 }

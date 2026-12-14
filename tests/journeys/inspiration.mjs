@@ -288,6 +288,49 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('[data-use]').waitFor()
     assert.match(await field.inputValue(),/17 号/)
     await shot(page,'review')
+    const locate=page.locator('.review-note [data-locate]')
+    const rewrite=page.locator('.review-note [data-rewrite]')
+    const paint=button=>button.evaluate(el=>{
+      const style=getComputedStyle(el)
+      return {color:style.color,background:style.backgroundColor,radius:style.borderRadius}
+    })
+    const solid=value=>{
+      const parts=value.match(/[\d.]+/g)?.map(Number)||[]
+      assert.ok(parts.length>=3,`无法读取颜色 ${value}`)
+      assert.equal(parts[3]??1,1,`按钮颜色必须不透明 ${value}`)
+      return parts.slice(0,3)
+    }
+    const luminance=rgb=>{
+      const [r,g,b]=rgb.map(value=>{
+        value/=255
+        return value<=.04045?value/12.92:((value+.055)/1.055)**2.4
+      })
+      return .2126*r+.7152*g+.0722*b
+    }
+    const assertPill=async button=>{
+      const {color,background,radius}=await paint(button)
+      const [light,dark]=[luminance(solid(color)),luminance(solid(background))].sort((a,b)=>b-a)
+      const ratio=(light+.05)/(dark+.05)
+      assert.ok(ratio>=4.5,`审稿按钮对比度 ${ratio.toFixed(2)} 不足`)
+      assert.equal(radius,'99px')
+    }
+    for (const button of [locate,rewrite]) {
+      await assertPill(button)
+      const resting=(await paint(button)).background
+      await button.hover()
+      await page.waitForFunction(([el,before])=>getComputedStyle(el).backgroundColor!==before&&
+        el.getAnimations().every(animation=>animation.playState==='finished'),[await button.elementHandle(),resting])
+      await assertPill(button)
+    }
+    await locate.focus()
+    await page.keyboard.press('Tab')
+    const focused=button=>button.evaluate(el=>{
+      const style=getComputedStyle(el)
+      return [el===document.activeElement,el.matches(':focus-visible'),style.outlineStyle,style.outlineWidth]
+    })
+    assert.deepEqual(await focused(rewrite),[true,true,'solid','3px'])
+    await page.keyboard.press('Shift+Tab')
+    assert.deepEqual(await focused(locate),[true,true,'solid','3px'])
     const deskSize=page.viewportSize()
     await page.setViewportSize({...deskSize,width:960})
     await page.locator('.summon').click()

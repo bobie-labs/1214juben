@@ -19,30 +19,40 @@ $base = Join-Path $private '本机工坊'
 $versions = Join-Path $base '版本'
 $snapshot = Join-Path $versions $Commit
 $config = Join-Path $base 'workshop.json'
-if (Test-Path -LiteralPath $snapshot) {
-    throw '该版本目录已存在，请先核对已安装的入口。'
-}
 if ($Models) { $Models = (Resolve-Path -LiteralPath $Models).Path }
 [void][IO.Directory]::CreateDirectory($versions)
 $scratch = Join-Path $versions ([guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $scratch)
-$zip = Join-Path $scratch 'source.tar'
-$bundle = Join-Path $scratch 'snapshot'
-[void](New-Item -ItemType Directory -Path $bundle)
-git -C $repo archive --format=tar "--output=$zip" $Commit -- apps/desktop/ui apps/desktop/agent apps/desktop/local apps/gateway/src apps/research ops/preview
-if ($LASTEXITCODE -ne 0) { throw '取受验源码失败。' }
-tar.exe -xf $zip -C $bundle
-if ($LASTEXITCODE -ne 0) { throw '取出源码失败。' }
-Remove-Item -LiteralPath $zip
-Copy-Item -LiteralPath $bin -Destination $bundle
-@{commit=$Commit;sha256=$Sha256.ToLowerInvariant()} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $bundle 'build.json') -Encoding utf8NoBOM
-& node.exe --input-type=module -e "await import((await import('node:url')).pathToFileURL(process.argv[1]))" (Join-Path $bundle 'ops/preview/workstation.mjs')
-if ($LASTEXITCODE -ne 0) { throw '请检查 Node.js 版本和工坊目录。' }
-[IO.Directory]::Move($bundle, $snapshot)
+$sources = @('apps/desktop/ui','apps/desktop/agent','apps/desktop/local','apps/gateway/src','apps/research','ops/preview')
+if (Test-Path -LiteralPath $snapshot) {
+    $build = Get-Content -LiteralPath (Join-Path $snapshot 'build.json') -Raw | ConvertFrom-Json
+    if ($build.commit -cne $Commit -or $build.sha256 -ne $Sha256 -or
+            (Get-FileHash -LiteralPath (Join-Path $snapshot 'studio-local.exe')).Hash -ne $Sha256) {
+        throw '已有的程序与受验版本不一致。'
+    }
+    & node.exe (Join-Path $PSScriptRoot 'verify-snapshot.mjs') $repo $snapshot $Commit @sources
+    if ($LASTEXITCODE -ne 0) { throw '已有的入口与受验源码不一致，保留原目录。' }
+} else {
+    $zip = Join-Path $scratch 'source.tar'
+    $bundle = Join-Path $scratch 'snapshot'
+    [void](New-Item -ItemType Directory -Path $bundle)
+    git -C $repo archive --format=tar "--output=$zip" $Commit -- @sources
+    if ($LASTEXITCODE -ne 0) { throw '取受验源码失败。' }
+    tar.exe -xf $zip -C $bundle
+    if ($LASTEXITCODE -ne 0) { throw '取出源码失败。' }
+    Remove-Item -LiteralPath $zip
+    Copy-Item -LiteralPath $bin -Destination $bundle
+    @{commit=$Commit;sha256=$Sha256.ToLowerInvariant()} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $bundle 'build.json') -Encoding utf8NoBOM
+    & node.exe --input-type=module -e "await import((await import('node:url')).pathToFileURL(process.argv[1]))" (Join-Path $bundle 'ops/preview/workstation.mjs')
+    if ($LASTEXITCODE -ne 0) { throw '请检查 Node.js 版本和工坊目录。' }
+    [IO.Directory]::Move($bundle, $snapshot)
+}
 if (!(Test-Path -LiteralPath $config)) {
     $settings = @{research=(Join-Path $repo 'data/research')}
     if ($Models) { $settings.models = $Models }
-    $settings | ConvertTo-Json | Set-Content -LiteralPath $config -Encoding utf8NoBOM -NoClobber
+    $newConfig = Join-Path $scratch 'workshop.json'
+    $settings | ConvertTo-Json | Set-Content -LiteralPath $newConfig -Encoding utf8NoBOM
+    [IO.File]::Move($newConfig, $config)
 }
 $shortcut = Join-Path $scratch 'launch.lnk'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)

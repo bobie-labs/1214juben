@@ -3,16 +3,7 @@ import { icon } from '../shell/graphics.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { selectEpisodes, assemble, gaps, filename } from './edition.mjs'
 import { plainCopy, readingCopy } from './reading-copy.mjs'
-
-function download(name,content,type) {
-  const file=new Blob([content],{type:type+';charset=utf-8'})
-  const url=URL.createObjectURL(file)
-  const button=document.createElement('a')
-  button.download=name
-  button.href=url
-  button.click()
-  setTimeout(()=>URL.revokeObjectURL(url),30000)
-}
+import { download } from '../bridge/download.mjs'
 
 export async function deliver({id:project,title},season,episode) {
   modal('导出剧本',`<div class="delivery"><p role="status">正在核对已保存的集数…</p></div>`)

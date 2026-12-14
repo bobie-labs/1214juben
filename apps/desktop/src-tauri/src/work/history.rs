@@ -155,6 +155,30 @@ impl History {
         Ok(change)
     }
 
+    pub(crate) fn published_only(mut self) -> Self {
+        self.changes.retain(|c| c.project_version.is_some());
+        self
+    }
+
+    pub(crate) fn records(&self) -> &[Change] {
+        &self.changes
+    }
+
+    // The copy must not share an identity or operation IDs with the original journal.
+    pub(crate) fn into_copy(mut self, title: String) -> Self {
+        self.project.id = Uuid::new_v4();
+        self.project.title = title;
+        for change in &mut self.changes {
+            change.operation = Uuid::new_v4();
+            match &mut change.target {
+                Target::Episode { project, .. }
+                | Target::Season { project, .. }
+                | Target::Series { project, .. } => *project = self.project.id,
+            }
+        }
+        self
+    }
+
     pub(crate) fn append(&mut self, change: Change) {
         self.changes.push(change);
     }

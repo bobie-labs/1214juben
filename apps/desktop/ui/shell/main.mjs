@@ -5,6 +5,7 @@ import { marketDesk } from './market.mjs'
 import { library } from './library.mjs'
 import { edit } from '../board/editor.mjs'
 import { wallet } from '../settings/credits.mjs'
+import { storage } from '../settings/storage.mjs'
 
 const filters = { query: '', region: '', section: 'home' }
 
@@ -78,11 +79,11 @@ function create() {
 events(document, 'guide', key => {
   if (key==='market') return marketDesk(filters.region)
   if (key === 'wallet') return wallet()
-  if (key === 'storage') {
-    modal('本机作品库', '<p>稿件和历史版本保存在这台电脑上。每次保存后，工坊从磁盘重新读取内容。请在看到「已保存」后再关窗。</p><p>历史版本可以恢复。离开这台电脑前，请另外备份作品文件夹。</p>')
-  } else {
-    modal('从第一句话开始', '<p>新建作品，取个名字，选好市场。先记下最想看到的一场戏，也可以直接打开稿纸。</p><p>在作品里切换人物、大纲和剧本。保存后，点「历史版本」可以找回旧稿。</p><p>按 Ctrl / ⌘ + K 找作品。编辑时按 Ctrl / ⌘ + S 保存。</p>')
-  }
+  if (key === 'storage') return storage(async()=>{
+    Object.assign(filters, { query: '', region: '', section: 'home' })
+    await home()
+  })
+  modal('从第一句话开始', '<p>新建作品，取个名字，选好市场。先记下最想看到的一场戏，也可以直接打开稿纸。</p><p>在作品里切换人物、大纲和剧本。保存后，点「历史版本」可以找回旧稿。</p><p>按 Ctrl / ⌘ + K 找作品。编辑时按 Ctrl / ⌘ + S 保存。</p>')
 })
 document.addEventListener('keydown', e => {
   if (dialog.open || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return

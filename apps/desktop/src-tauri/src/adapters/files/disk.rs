@@ -59,11 +59,19 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-pub(super) fn initialize(root: &Path, id: Uuid, manifest: &[u8]) -> io::Result<()> {
+pub(super) fn initialize<'a>(
+    root: &Path,
+    id: Uuid,
+    manifest: &[u8],
+    bodies: impl Iterator<Item = (Uuid, &'a [u8])>,
+) -> io::Result<()> {
     let dir = root.join(format!(".creating-{id}"));
     fs::create_dir(&dir)?;
     fs::create_dir(dir.join("texts"))?;
     write_new(&dir.join("writer.lock"), b"")?;
+    for (operation, text) in bodies {
+        preserve(&dir, operation, text)?;
+    }
     write_new(&dir.join("project.json"), manifest)?;
     sync_dir(&dir)?;
     fs::rename(dir, root.join(id.to_string()))?;

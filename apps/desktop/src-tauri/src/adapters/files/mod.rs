@@ -1,5 +1,7 @@
+mod backup;
 mod batch;
 mod disk;
+pub use backup::Backup;
 pub use batch::Edit;
 
 use crate::work::history::{Change, History, Market, Project};
@@ -176,7 +178,12 @@ impl Shelf {
             format: 1,
             history: History::new(project),
         };
-        disk::initialize(&self.root, id, &serde_json::to_vec(&manifest)?)?;
+        disk::initialize(
+            &self.root,
+            id,
+            &serde_json::to_vec(&manifest)?,
+            std::iter::empty(),
+        )?;
         Ok(self.manifest(id)?.history.project)
     }
 

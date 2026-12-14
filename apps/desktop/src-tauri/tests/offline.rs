@@ -64,6 +64,101 @@ impl Shelf {
 }
 
 #[test]
+fn independent_book_copy_keeps_seasons_history_and_not_the_conflict() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let second = json!({"project":id,"season":2,"episode":1});
+    let cast = json!({"project":id,"document":"characters"});
+    let premise = json!({"project":id,"season":1,"document":"summary"});
+    let aside = shelf.edit(&first, "没有被采用的另一条路");
+    let receipt = shelf.run(shelf.edit(&first, "第一季 17"));
+    assert_eq!(shelf.call(aside, false)["code"], "edited");
+    shelf.run(shelf.edit(&first, "第一季 71"));
+    shelf.run(shelf.edit(&cast, "姐妹"));
+    shelf.run(shelf.edit(&second, "雨停了。"));
+    shelf.run(shelf.edit(&premise, "她没有告诉姐姐。"));
+    shelf.run(json!({"action":"restore","target":first,"from":1,
+        "operation":Uuid::new_v4(),"base":shelf.read(&first)["revision"]}));
+    let backup = shelf.run(json!({"action":"backup","project":id}));
+    assert!(!backup.to_string().contains("另一条路"));
+    let info = shelf.run(json!({"action":"inspect_backup","backup":backup}));
+    assert_eq!(info["versions"], 6);
+    assert_eq!(info["episodes"], 2);
+    assert_eq!(
+        shelf
+            .run(json!({"action":"list"}))
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let copy = shelf.run(json!({"action":"import_copy","backup":backup,"title":"末班车"}));
+    assert_ne!(copy["id"], *id);
+    let mut new_first = first.clone();
+    new_first["project"] = copy["id"].clone();
+    for old in [&first, &second, &cast, &premise] {
+        let mut target = old.clone();
+        target["project"] = copy["id"].clone();
+        assert_eq!(shelf.read(&target)["text"], shelf.read(old)["text"]);
+    }
+    let history = shelf.run(json!({"action":"history","target":new_first}));
+    assert_eq!(history[2]["restored_from"], 1);
+    assert_ne!(history[0]["operation"], receipt["receipt"]["operation"]);
+    let restored = shelf.run(json!({"action":"restore","target":new_first,"from":2,
+        "operation":Uuid::new_v4(),"base":shelf.read(&new_first)["revision"]}));
+    assert_eq!(restored["text"], "第一季 71");
+    assert_eq!(shelf.read(&first)["text"], "第一季 17");
+}
+
+#[test]
+fn no_partial_copy_or_backup_of_a_broken_version() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let saved = shelf.run(shelf.edit(&first, "以前"));
+    shelf.run(shelf.edit(&first, "现在"));
+    let output = json!({"action":"backup","project":id});
+    let backup = shelf.run(output.clone());
+    let mut corrupt = backup.clone();
+    corrupt["data"]["texts"][0] = json!("外部篡改");
+    shelf.call(json!({"action":"inspect_backup","backup":corrupt}), false);
+    shelf.call(
+        json!({"action":"import_copy","backup":corrupt,"title":"不应出现"}),
+        false,
+    );
+    let mut changed = backup.clone();
+    changed["data"]["format"] = json!(2);
+    assert_eq!(
+        shelf.call(json!({"action":"inspect_backup","backup":changed}), false)["code"],
+        "format"
+    );
+    shelf.call(
+        json!({"action":"import_copy","backup":backup,"title":" "}),
+        false,
+    );
+    assert_eq!(
+        shelf
+            .run(json!({"action":"catalog"}))
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let old = shelf
+        .0
+        .join(id.as_str().unwrap())
+        .join("texts")
+        .join(format!(
+            "{}.md",
+            saved["receipt"]["operation"].as_str().unwrap()
+        ));
+    fs::write(old, "只破坏旧版").unwrap();
+    assert_eq!(shelf.call(output, false)["code"], "integrity");
+    assert_eq!(shelf.read(&first)["text"], "现在");
+}
+
+#[test]
 fn polish_switches_all_or_nothing_and_restores_without_rewriting_history() {
     let shelf = Shelf::new();
     let a = shelf.create();

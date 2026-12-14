@@ -70,6 +70,47 @@ test('没有确认的建议不进入简报；已删掉的建议不再进入总�
   assert.ok(sent[2].some(m=>m.content.includes('码头现在是夜晚。')))
 })
 
+test('手改简报保留作者纠正的位置，去掉的猜想不会作为对照材料再发给模型',async t=>{
+  const {make}=setup(t)
+  const calls=[]
+  const agent=make(async ({messages},output)=>{
+    calls.push(messages)
+    output('姐妹搬家。\n也许在季末揭晓秘密。\n妹妹知道真相。')
+    return {status:'written'}
+  })
+  const brief=request('brief')
+  await agent.run(brief,()=>{})
+  const text='姐妹搬家。\r\n姐姐始终不知情。\r\n妹妹知道真相。'
+  await agent.accept({...brief,text})
+  await agent.run(request('summary',brief.operation),()=>{})
+  const material=JSON.parse(calls[1][1].content.split('\n').at(-1))
+  const edits=JSON.parse(calls[1].at(-1).content.split('\n').at(-1))
+  assert.deepEqual(material.brief,[{line:1,text:'姐妹搬家。'},{line:3,text:'妹妹知道真相。'}])
+  assert.deepEqual(edits,[{line:2,text:'姐姐始终不知情。'}])
+  assert.equal(calls[1].at(-1).role,'user')
+  assert.ok(calls[1].at(-1).content.startsWith(request('summary').prompt))
+  assert.equal(calls[1].filter(m=>m.content.includes('姐姐始终不知情。')).length,1)
+  assert.doesNotMatch(JSON.stringify(calls[1]),/季末揭晓/)
+})
+
+test('只删行不把剩下的旧提议当成作者新增的设定',async t=>{
+  const {make}=setup(t)
+  const calls=[]
+  const agent=make(async ({messages},output)=>{
+    calls.push(messages)
+    output('船长还在等。\n船也许会回来。')
+    return {status:'written'}
+  })
+  const brief=request('brief')
+  await agent.run(brief,()=>{})
+  await agent.accept({...brief,text:'船长还在等。'})
+  const summary=request('summary',brief.operation)
+  await agent.run(summary,()=>{})
+  assert.equal(calls[1].at(-1).content,summary.prompt)
+  assert.match(calls[1][1].content,/船长还在等/)
+  assert.doesNotMatch(JSON.stringify(calls[1]),/船也许会回来/)
+})
+
 test('核对简报后才写总结，手改蓝漆真正进入请求。交卷时发现更新保住新稿', async t => {
   const { agent, sent, pages } = setup(t)
   const brief = request('brief')
@@ -80,7 +121,7 @@ test('核对简报后才写总结，手改蓝漆真正进入请求。交卷时�
   assert.equal(sent.length,1)
   await agent.accept({...brief,text:'票角有蓝漆'})
   await run(summary)
-  assert.match(sent[1][1].content,/票角有蓝漆/)
+  assert.match(sent[1].at(-1).content,/票角有蓝漆/)
   assert.equal(pages.has('summary'),false)
   pages.set('summary',{revision:{entry:'summary',number:1},text:'作者抢先写好'})
   const result = await agent.accept({ ...summary, text:'我的总结' })

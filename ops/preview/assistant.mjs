@@ -1,0 +1,37 @@
+import { join } from 'node:path'
+import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { studioAgent } from '../../apps/desktop/agent/session.mjs'
+import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
+import { openArchive } from '../../apps/research/adapters/archive.mjs'
+import { evidence } from '../../apps/research/analysis/observations.mjs'
+
+// Development only. The browser receives neither key material nor the operator's paths.
+export async function openAssistant(shelf, root, researchDir) {
+  const write = process.env.STUDIO_MODELS_FILE ? await openModels() : undefined
+  const archive = researchDir && openArchive(researchDir)
+  const journal = openJournal(join(root, 'conversation.sqlite'))
+  const agent = studioAgent({ shelf, journal, write, research:archive && (market => evidence(archive,market)) })
+  return { agent, close() { journal.close(); archive?.close() } }
+}
+
+export async function serveAssistant(path, request, agent, res, reply) {
+  try {
+    if (path === '/api/room') return reply(res,200,agent?.room(request) ?? { enabled:false, turns:[] })
+    if (!agent) return reply(res,409,{ message:'当前可以手写，暂未连接编剧。' })
+    if (path === '/api/accept') {
+      const result = await agent.accept(request)
+      return reply(res,result.ok ? 200 : 409,result.value)
+    }
+    const stop = new AbortController()
+    res.once('close', () => { if (!res.writableEnded) stop.abort() })
+    await agent.run(request,(event,sequence) => {
+      if (!res.headersSent) res.writeHead(200, { 'Content-Type':'text/event-stream; charset=utf-8' })
+      res.write(`id: ${sequence}\ndata: ${JSON.stringify(event)}\n\n`)
+    },stop.signal)
+    res.end()
+  } catch (error) {
+    if (res.headersSent) return res.end()
+    if (!(error instanceof RangeError)) throw error
+    reply(res,409,{ message:'这部作品有新的内容。请重新打开，核对后再继续。' })
+  }
+}

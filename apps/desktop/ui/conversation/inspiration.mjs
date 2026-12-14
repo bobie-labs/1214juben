@@ -1,0 +1,189 @@
+import { dialog, esc, market, modal } from '../shell/common.mjs'
+import { icon, motif } from '../shell/graphics.mjs'
+import { room, stream, accept } from '../bridge/assistant.mjs'
+import { shelf } from '../bridge/api.mjs'
+
+const requests = {
+  ideas:'我还没想好，帮我推荐三个方向。',
+  brief:'聊完了，先给我一份简报核对。',
+  summary:'照刚才确认的简报写灵感总结，没说到的地方可以自由发挥。',
+}
+
+function turnHtml(turn) {
+  const boards = turn.meta?.boards
+  const sources = boards?.length ? `<details><summary>这次参考了什么</summary>
+    ${boards.map(b => `<p>${esc(b.name)} · ${b.status === 'current' ? esc(b.day) : '没有可用近期榜期'}<br>${esc(b.scope)}</p>`).join('')}</details>` : ''
+  const stopped = turn.state === 'running' ? '正在写…' : turn.state === 'stopped' ? '已停止，片段留在这里。' :
+    turn.state === 'written' ? '' : '这次没写完。你说的话已保留，没有自动重试。'
+  return `<article class="turn"><div class="mine">${esc(turn.prompt)}</div>
+    <div class="author">${icon('pencil')} 编剧</div><div class="reply">${esc(turn.body)}</div>
+    <small>${stopped}</small>${sources}</article>`
+}
+
+export async function inspiration({ root, book, season, open, dirty, onDraft }) {
+  const key = { project:book.project.id, season }
+  const note = root.querySelector('.idea-body')
+  const isHere = () => root.isConnected
+  const initial = await room(key)
+  if (!isHere() || (!initial.enabled && !initial.turns.length)) return
+  const toggle = document.createElement('button')
+  toggle.className = 'switch-note'
+  root.querySelector('header .mini').before(toggle)
+  const chat = document.createElement('section')
+  chat.className = 'inspiration'
+  const project = book.project
+  chat.innerHTML = `<div class="transcript">
+    <div class="opening"><div class="spark tint-0">${motif(4)}</div>
+    <span class="eyebrow">${market(project.market)}市场　·　第 ${season} 季</span>
+    <h1>聊聊<span>《${esc(project.title)}》</span></h1>
+    <p>有哪一幕，你已经很想看了？<br>哪怕只有一句话也行。还没灵感的话，我可以先想几个方向。</p></div>
+    <div class="turns"></div></div>
+    <div class="composer">
+      <p role="alert"></p>
+      <div class="shortcuts"><button data-kind="ideas">${icon('idea')} 帮我找方向</button>
+        <button data-kind="brief">${icon('outline')} 聊完了，整理简报</button></div>
+      <form class="paper"><textarea aria-label="说说你的想法" rows="2" placeholder="随便说说，故事可以从这里开始…"></textarea>
+        <button class="button">发送 ${icon('arrow')}</button><button type="button" class="button stop" hidden>停一下</button>
+      </form>
+      <small>对话保存在本机 · 发送时将相关内容交给模型</small>
+    </div>`
+  root.append(chat)
+  const $ = s => chat.querySelector(s)
+  const list = $('.turns')
+  const input = $('form textarea')
+  const send = $('form button')
+  const stop = $('.stop')
+  const problem = $('[role=alert]')
+  const feed = $('.transcript')
+  let last, busy = false, unsaved = false, running
+  const jump = () => { feed.scrollTop = feed.scrollHeight }
+  function track() { onDraft(!!input.value || unsaved || busy) }
+  function switchPane(showChat) {
+    if (showChat && dirty()) return
+    chat.hidden = !showChat
+    note.hidden = showChat
+    toggle.textContent = showChat ? '灵感手记' : '回到对话'
+    if (showChat) { jump(); input.focus({ preventScroll:true }) }
+    else note.querySelector('textarea').focus()
+  }
+  toggle.onclick = () => {
+    if (chat.hidden && dirty()) {
+      root.querySelector('#problem').textContent = '先保存这份手记，再回到对话。'
+      return
+    }
+    if (!chat.hidden && (unsaved || input.value)) {
+      problem.textContent = '对话里还有没提交的文字，请先保留或发出。'
+      return
+    }
+    switchPane(chat.hidden)
+  }
+  function lock(value) {
+    busy = value
+    for (const button of chat.querySelectorAll('button:not(.stop)')) button.disabled = value
+    for (const field of chat.querySelectorAll('textarea')) field.readOnly = value
+    send.hidden = !!running
+    stop.hidden = !running
+    toggle.disabled = value
+    track()
+  }
+  function fail(e) {
+    problem.textContent = e instanceof TypeError ? '本机连接中断。请保留文字，重新打开对话核对。' : e.message
+  }
+  async function show(session) {
+    if (!isHere()) return
+    list.innerHTML = session.turns.map(turnHtml).join('')
+    last = session.turns.at(-1)
+    if (!session.enabled) {
+      $('.composer').innerHTML = '<p>现在离线。可以回看对话，或打开灵感手记继续写。</p>'
+      jump()
+      return
+    }
+    if (last?.state === 'written' && ['brief','summary'].includes(last.kind)) {
+      const saved = await shelf('read',{ target:last.target })
+      if (!isHere()) return
+      const confirmed = saved.receipt?.operation === last.operation
+      const brief = last.kind === 'brief'
+      const output = list.lastElementChild.querySelector('.reply')
+      output.innerHTML = `<section class="proposal">
+        <strong>${brief ? '创作简报' : '灵感总结'} · ${confirmed ? '已保存' : '可直接修改'}</strong>
+        <textarea aria-label="${brief ? '编辑简报' : '编辑总结'}"></textarea>
+        <button class="button">${brief ? '确认简报，写总结' : confirmed ? '打开灵感总结' : '采用这份总结'}</button>
+      </section>`
+      const draft = output.querySelector('textarea')
+      draft.value = confirmed ? saved.text : last.body
+      draft.disabled = confirmed
+      draft.oninput = () => { unsaved = draft.value !== last.body; track() }
+      output.querySelector('button').onclick = async () => {
+        if (busy || !draft.value.trim()) return
+        problem.textContent = ''
+        lock(true)
+        try {
+          if (!confirmed) await accept({ ...key, operation:last.operation, text:draft.value })
+          unsaved = false
+          if (!isHere()) return
+          lock(false)
+          if (brief) await ask('summary')
+          else open(last.target)
+        } catch (e) { fail(e) }
+        finally { lock(false) }
+      }
+    }
+    jump()
+  }
+
+  async function ask(kind) {
+    if (busy || !isHere()) return
+    if (unsaved) {
+      problem.textContent = '简报或总结有手改。先确认这版，或把改动放进下方对话。'
+      return
+    }
+    const words = kind === 'summary' ? '' : input.value.trim()
+    const prompt = [words,requests[kind]].filter(Boolean).join('\n')
+    if (!prompt) return input.focus()
+    const operation = crypto.randomUUID()
+    const request = { ...key, operation, after:last?.operation, kind, prompt }
+    problem.textContent = ''
+    running = new AbortController()
+    list.insertAdjacentHTML('beforeend',turnHtml({ prompt, body:'', state:'running' }))
+    const reply = list.lastElementChild.querySelector('.reply')
+    lock(true)
+    jump()
+    try {
+      await stream(request, delta => {
+        if (!isHere()) return
+        const follow = feed.scrollHeight - feed.clientHeight - feed.scrollTop < 80
+        reply.append(delta)
+        if (follow) jump()
+      },running.signal)
+    } catch (e) {
+      if (!running.signal.aborted) fail(e)
+    } finally {
+      running = null
+      if (isHere()) {
+        try {
+          const session = await room(key)
+          if (session.turns.some(t => t.operation === operation) && words) input.value = ''
+          await show(session)
+        } catch (e) { fail(e) }
+        lock(false)
+      }
+    }
+  }
+  stop.onclick = () => running?.abort()
+  input.oninput = track
+  input.onkeydown = event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault()
+      ask('talk')
+    }
+  }
+  $('form').onsubmit = e => { e.preventDefault(); ask('talk') }
+  $('[data-kind=ideas]').onclick = () => ask('ideas')
+  $('[data-kind=brief]').onclick = () => {
+    modal('现在整理成简报吗？', '<p>主角、冲突或结局还没想好也没关系。没聊到的部分可以先交给编剧发挥，简报出来后你还能改。</p><div class="choices"><button id="keep">再聊聊</button><button class="button" id="make">整理简报</button></div>')
+    dialog.querySelector('#keep').onclick = () => dialog.close()
+    dialog.querySelector('#make').onclick = () => { dialog.close(); ask('brief') }
+  }
+  await show(initial)
+  switchPane(!dirty())
+}

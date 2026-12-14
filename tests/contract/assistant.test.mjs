@@ -1,0 +1,128 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { studioAgent } from '../../apps/desktop/agent/session.mjs'
+import { stream } from '../../apps/desktop/ui/bridge/assistant.mjs'
+import { eventsFor } from '../../apps/desktop/agent/events.mjs'
+
+const project = randomUUID()
+const context = { project, season:1 }
+const request = (kind, after) => ({ ...context, operation:randomUUID(), kind, after, prompt:'父亲确实已故。' })
+
+function setup(t) {
+  const journal = openJournal(':memory:')
+  t.after(journal.close)
+  const pages = new Map()
+  const sent = []
+  async function shelf({ action, target, operation, base, text }) {
+    const ok = value => ({ ok:true, value })
+    if (action === 'list') return ok([{ id:project, title:'末班车', market:'CN' }])
+    const current = pages.get(target.document) ?? {
+      revision:{ entry:target.document,number:0 }, status:'empty', text:'',
+    }
+    if (action === 'read') return ok(current)
+    if (base.number !== current.revision.number) return { ok:false,value:{code:'edited'} }
+    pages.set(target.document,{ revision:{ ...base,number:base.number+1 },status:'saved', text, receipt:{operation} })
+    return ok(pages.get(target.document))
+  }
+  const write = async ({messages}, output) => {
+    sent.push(messages)
+    output('第')
+    output('一场')
+    return { status:'written',usage:{input:100,output:2} }
+  }
+  const make = (model=write) => studioAgent({ shelf,journal,write:model,research:market=>({
+    boards:[{ id:'hot', status:'current', name:market, day:'2026-12-14', scope:'只热度' }],
+    works:[{ title:'样本', tags:['奇幻'], ranks:[{board:'hot',rank:1}] }],
+  }) })
+  return { agent:make(), make, sent, pages }
+}
+
+test('作者先说一句，提案不当事实，重送和重开不再调用，另一季不串', async t => {
+  const { agent, make, sent, pages } = setup(t)
+  const req = request('ideas')
+  const frames = []
+  await agent.run(req, event=>frames.push(event))
+  assert.deepEqual(frames.map(e=>e.type),['RUN_STARTED','TEXT_MESSAGE_START','TEXT_MESSAGE_CONTENT',
+    'TEXT_MESSAGE_CONTENT','TEXT_MESSAGE_END','RUN_FINISHED'])
+  assert.match(sent[0][1].content,/样本/)
+  await make().run(req, ()=>{})
+  await assert.rejects(agent.run({...req,prompt:'另一件事'},()=>{}))
+  assert.equal(sent.length,1)
+  assert.deepEqual(agent.room({...context,season:2}).turns,[])
+  assert.deepEqual(agent.room({...context,project:randomUUID()}).turns,[])
+  assert.equal(agent.room(context).turns[0].body,'第一场')
+  assert.equal(pages.size,0)
+})
+
+test('没有确认的建议不进入简报；已删掉的建议不再进入总结', async t => {
+  const { agent, sent } = setup(t)
+  const talk = request('talk')
+  const brief = request('brief',talk.operation)
+  await agent.run(talk,()=>{})
+  await agent.run(brief,()=>{})
+  assert.ok(sent[1].some(m=>m.content===talk.prompt))
+  assert.ok(sent[1].every(m=>m.role!=='assistant'))
+  await agent.accept({...brief,text:'码头现在是夜晚。'})
+  await agent.run(request('summary',brief.operation),()=>{})
+  assert.ok(sent[2].every(m=>m.role!=='assistant'))
+  assert.ok(sent[2].some(m=>m.content.includes('码头现在是夜晚。')))
+})
+
+test('核对简报后才写总结，手改蓝漆真正进入请求。交卷时发现更新保住新稿', async t => {
+  const { agent, sent, pages } = setup(t)
+  const brief = request('brief')
+  const run = req => agent.run(req,()=>{})
+  await run(brief)
+  const summary = request('summary',brief.operation)
+  await assert.rejects(run(summary))
+  assert.equal(sent.length,1)
+  await agent.accept({...brief,text:'票角有蓝漆'})
+  await run(summary)
+  assert.match(sent[1][1].content,/票角有蓝漆/)
+  assert.equal(pages.has('summary'),false)
+  pages.set('summary',{revision:{entry:'summary',number:1},text:'作者抢先写好'})
+  const result = await agent.accept({ ...summary, text:'我的总结' })
+  assert.equal(result.value.code,'edited')
+  assert.equal(pages.get('summary').text,'作者抢先写好')
+  assert.equal(agent.room(context).turns.at(-1).body,'第一场')
+})
+
+test('中途停止仍能取到作者输入和流过的字，但不能当成完整简报采用', async t => {
+  const { make, pages } = setup(t)
+  const stop = new AbortController()
+  const agent = make(async (_,write) => { write('前半句'); stop.abort(); return { status:'written' } })
+  const brief = request('brief')
+  await agent.run(brief,()=>{},stop.signal)
+  const turn = make().room(context).turns[0]
+  assert.equal(turn.prompt,brief.prompt)
+  assert.equal(turn.state,'stopped')
+  assert.equal(turn.body,'前半句')
+  await assert.rejects(agent.accept({...brief,text:turn.body}))
+  assert.equal(pages.size,0)
+})
+
+test('AG-UI 字节切开、重复帧、漏帧、串项目或缺尾事件分别处理', async () => {
+  const req = request('talk')
+  const frames = []
+  const emit = eventsFor(req,(event,id)=>frames.push('id: '+id+'\ndata: '+JSON.stringify(event)+'\n\n'))
+  emit.start()
+  emit.append('票角')
+  emit.append('有漆')
+  emit.end('written')
+  async function read(parts) {
+    const bytes = new TextEncoder().encode(parts.join(''))
+    const response = new Response(new ReadableStream({ start(c) {
+      for (const byte of bytes) c.enqueue(Uint8Array.of(byte))
+      c.close()
+    } }))
+    let output = ''
+    await stream(req,d=>{ output+=d },null,async ()=>response)
+    return output
+  }
+  assert.equal(await read([ ...frames.slice(0,3), ...frames.slice(2) ]),'票角有漆')
+  await assert.rejects(read(frames.filter((_,i)=>i!==3)))
+  await assert.rejects(read(frames.slice(0,-1)))
+  await assert.rejects(read([frames[0].replace(project,randomUUID()),...frames.slice(1)]))
+})

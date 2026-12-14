@@ -1,0 +1,49 @@
+.idea-room [hidden] { display:none }
+.switch-note { margin-left:auto;flex:none;font-size:13px }
+.switch-note:hover { text-decoration:underline }
+.inspiration { width:min(100%,760px);height:calc(100dvh - 88px);margin:auto;display:flex;flex-direction:column }
+.transcript { overflow:auto;min-height:0;padding:20px 12px;scrollbar-width:thin;scrollbar-color:#14151925 transparent }
+.opening { padding-top:clamp(10px,6vh,92px) }
+.opening h1 { font-size:clamp(24px,3vw,36px);margin:8px 0 14px;overflow-wrap:anywhere }
+.opening p,.turn { font-size:16px;line-height:1.85 }
+.opening p { color:#41464b }
+.inspiration:has(.turn) .opening { padding:0 }
+.inspiration:has(.turn) .opening :is(.spark,p) { display:none }
+.inspiration:has(.turn) .transcript { flex:1 }
+.turn { margin-top:24px;overflow-wrap:anywhere }
+.turn .mine,.reply { white-space:pre-wrap }
+.turn .mine { width:fit-content;max-width:88%;margin-left:auto;background:#ffffffd9;
+  border-radius:22px 22px 5px 22px;padding:12px 18px }
+.author,.shortcuts,.shortcuts button,.composer form { display:flex;align-items:center }
+.author { gap:7px;font-size:13px;font-weight:650;margin:18px 0 6px }
+.author .icon { background:var(--lime);padding:4px;border-radius:50%;width:24px;height:24px }
+.turn :is(small,details),.composer small { color:var(--muted);font-size:12px }
+.turn summary { width:fit-content;cursor:pointer }
+.turn details { margin:10px 0 }
+.turn details p { padding-left:12px;border-left:2px solid #a8adb1;margin-top:12px }
+.shortcuts { gap:9px;flex-wrap:wrap;margin:12px 0 }
+.shortcuts button { gap:6px;background:#ffffffa6;padding:8px 14px;border-radius:30px;font-size:13px }
+.shortcuts button:hover { background:white }
+.composer { min-height:0;flex:none }
+.composer form { align-items:flex-end;background:white;padding:15px 18px;gap:10px }
+.composer small { display:block;margin:10px 0 0;text-align:center }
+.composer textarea,.proposal textarea { border:none;font:inherit;font-size:16px;line-height:1.7;
+  width:100%;padding:4px;resize:none;color:var(--ink);background:none;outline:none }
+.proposal { padding:18px;border-radius:20px;background:#fff;white-space:normal }
+.proposal textarea { display:block;margin:8px 0;height:clamp(155px,32vh,415px);resize:vertical;
+  background:#f5f6f7;padding:13px;border-radius:12px }
+.proposal textarea:focus-visible,.composer form:focus-within { box-shadow:0 0 0 2px #282b31 }
+@media(max-height:630px) {
+  .opening .spark,.composer small { display:none }
+  .opening { padding:0 }
+  .composer form { padding:8px 14px }
+  .composer textarea { height:46px }
+  .shortcuts { margin:6px 0 }
+}
+@media(max-width:540px) {
+  .switch-note { font-size:12px }
+  .idea-room>header { flex-wrap:wrap;gap:8px }
+  .idea-room>header .book-name { display:none }
+  .shortcuts button { font-size:12px;padding:7px 10px }
+  .composer form { padding:10px }
+}

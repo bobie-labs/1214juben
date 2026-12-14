@@ -3,6 +3,7 @@ import { shelf } from '../bridge/api.mjs'
 import { paper } from './paper.mjs'
 import { pointer } from '../shell/catalog.mjs'
 import { compare, versions } from './versions.mjs'
+import { inspiration } from '../conversation/inspiration.mjs'
 
 const normalize = text => text.replace(/\r\n?/g,'\n')
 const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document
@@ -12,6 +13,7 @@ export async function edit(book, start, home) {
   let page = await shelf('read', { target })
   let season = target.season ?? book.entries.find(t => t.season)?.season ?? 1
   let busy = false
+  let chatDraft = false
   let pending
   let field
   const id = book.project.id
@@ -21,7 +23,7 @@ export async function edit(book, start, home) {
 
   const listeners = new AbortController()
   window.addEventListener('beforeunload', e => {
-    if (busy || dirty() || pending) { e.preventDefault(); e.returnValue = true }
+    if (busy || dirty() || pending || chatDraft) { e.preventDefault(); e.returnValue = true }
   }, { signal:listeners.signal })
   window.addEventListener('keydown', e => {
     if (dialog.open || e.isComposing) return
@@ -115,7 +117,7 @@ export async function edit(book, start, home) {
   function leave(next) {
     if (busy) return
     if (pending) return notice('上次保存还没核对，请先点「核对保存」。')
-    if (!dirty()) return next()
+    if (!dirty() && !chatDraft) return next()
     modal('这几句还没保存', '<p>留在这里可以继续修改。直接离开会放弃未保存的改动。</p><div class="choices"><button id="discard">放弃修改</button><button id="stay" autofocus class="button">继续编辑</button></div>')
     dialog.querySelector('#discard').onclick = () => { dialog.close(); next() }
     dialog.querySelector('#stay').onclick = () => dialog.close()
@@ -155,12 +157,20 @@ export async function edit(book, start, home) {
   }
 
   function render() {
+    chatDraft = false
     document.title = book.project.title + ' · 漫剧工坊'
     app.innerHTML = paper(book,target,season)
     const room = app.firstElementChild
     field = $('#text')
     field.value = page.text
     field.oninput = refresh
+    if (target.document === 'inspiration') {
+      inspiration({ root:room, book, season, dirty, open:go,
+        onDraft(value) { if (room.isConnected) chatDraft = value }
+      }).catch(() => {
+        if (room.isConnected) notice('暂时没能打开对话。可以先把灵感记在这里。')
+      })
+    }
     $('#save').onclick = () => commit()
     events(room, 'doc', key => go(at(key)))
     events(room, 'ep', n => go(at(Number(n))))

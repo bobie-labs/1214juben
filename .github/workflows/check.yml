@@ -30,5 +30,15 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: 仓库、模块边界与合成样本
-        run: node ops/verify/check.mjs
+      - name: G01/G02 仓库检查
+        run: node ops/verify/repository.mjs
+      - name: 从 HEAD 源码包独立编译、测试与空库核验
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p tmp
+          dir=$(mktemp -d "$PWD/tmp/source-package-XXXXXX")
+          trap 'rm -rf "$dir"' EXIT
+          git archive --format=tar HEAD | tar -xf - -C "$dir"
+          test ! -e "$dir/.git"
+          (cd "$dir" && node ops/verify/source.mjs)

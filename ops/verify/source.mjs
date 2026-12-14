@@ -1,0 +1,142 @@
+import { createHash } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, relative, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { fetchCargo, manifest, root, run, runSynthetic, testCargo } from './check.mjs'
+
+const lock = 'apps/desktop/src-tauri/Cargo.lock'
+const portable = 'ops/verify/portable.mjs'
+const preview = 'ops/verify/preview.mjs'
+const studio = 'ops/preview/studio.mjs'
+const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex')
+const display = (cwd, path) => relative(cwd, path).split(sep).join('/')
+
+export function builtBinary(target, platform = process.platform) {
+  return join(target, 'debug', platform === 'win32' ? 'studio-local.exe' : 'studio-local')
+}
+
+function toolVersion(command, cwd, runCommand) {
+  try {
+    return runCommand(command, ['--version'], { cwd, capture: true })
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      throw new Error(`缺少 ${command}。请启用现成 Node.js 24、符合 Cargo.toml rust-version 的 Rust/Cargo 与平台链接器；源码包核验不下载或安装工具链。`, { cause: error })
+    }
+    throw error
+  }
+}
+
+export function verifySource({
+  cwd = root,
+  platform = process.platform,
+  nodeVersion = process.version,
+  runCommand = run,
+  log = console.log,
+} = {}) {
+  const nodeMajor = Number(String(nodeVersion).replace(/^v/, '').split('.')[0])
+  if (!Number.isInteger(nodeMajor) || nodeMajor < 24) {
+    throw new Error(`需要 Node.js 24 或更高，当前 ${nodeVersion}。请切换到现成 Node 24，此入口不安装运行时。`)
+  }
+  for (const path of [manifest, lock, portable, preview, studio]) {
+    const file = join(cwd, path)
+    if (!existsSync(file) || !statSync(file).isFile()) throw new Error(`源码包缺少 ${path}，请重新下载完整源码包。`)
+  }
+
+  const cargoVersion = toolVersion('cargo', cwd, runCommand)
+  const rustcVersion = toolVersion('rustc', cwd, runCommand)
+  const cargoToml = readFileSync(join(cwd, manifest), 'utf8')
+  const minimum = /^rust-version\s*=\s*"(\d+)\.(\d+)/m.exec(cargoToml)
+  const current = /^rustc\s+(\d+)\.(\d+)/.exec(rustcVersion)
+  if (!minimum) throw new Error(`${manifest} 缺少 rust-version，无法确认所需 Rust 版本。`)
+  if (!current) throw new Error(`无法识别 rustc 版本：${rustcVersion}`)
+  if (Number(current[1]) < Number(minimum[1]) ||
+      (Number(current[1]) === Number(minimum[1]) && Number(current[2]) < Number(minimum[2]))) {
+    throw new Error(`需要 Rust ${minimum[1]}.${minimum[2]}+（见 ${manifest} 的 rust-version），当前 ${rustcVersion}。`)
+  }
+
+  log('源码包验收（不运行 Git 索引 G01/G02）：依次运行合成测试、锁定 Rust 测试与编译、空库核验。')
+  if (existsSync(join(cwd, '.git'))) log('检测到 .git：此命令仍只作源码包验收，不替代 node ops/verify/check.mjs 的 Git 与 CI 检查。')
+
+  const tmp = join(cwd, 'tmp')
+  if (existsSync(tmp)) {
+    const info = lstatSync(tmp)
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('项目 tmp 路径不是仓内普通目录，拒绝写入。')
+  } else {
+    mkdirSync(tmp)
+  }
+
+  let runDir
+  let done = false
+  try {
+    runDir = mkdtempSync(join(tmp, 'source-'))
+    const target = join(runDir, 'cargo-target')
+    if (existsSync(target)) throw new Error('临时编译目录已存在，停止以免复用旧产物。')
+    const cargoEnv = { ...process.env, CARGO_TARGET_DIR: target }
+    delete cargoEnv.CARGO_BUILD_TARGET
+    const cargoTomlSha256 = digest(join(cwd, manifest))
+    const cargoLockSha256 = digest(join(cwd, lock))
+
+    log('合成测试：')
+    runSynthetic({ cwd, runCommand })
+    log('按锁获取依赖并离线运行 Rust 测试：')
+    fetchCargo({ cwd, env: cargoEnv, runCommand })
+    testCargo({ cwd, env: cargoEnv, runCommand })
+    log('按锁离线编译本平台 studio-local：')
+    try {
+      runCommand('cargo', ['build', '--offline', '--locked', '--jobs', '1', '--manifest-path', manifest, '--bin', 'studio-local'], { cwd, env: cargoEnv })
+    } catch (error) {
+      throw new Error('编译 studio-local 失败。请核对上方 Cargo 输出；本机需要平台链接器（Windows 的 MSVC Build Tools 或 MinGW，macOS/Linux 的 cc/clang）。', { cause: error })
+    }
+    if (digest(join(cwd, lock)) !== cargoLockSha256) throw new Error('Cargo.lock 在验收期间发生变化，已停止。')
+    const built = builtBinary(target, platform)
+    if (!existsSync(built) || !statSync(built).isFile()) {
+      throw new Error(`编译后未找到本平台程序 ${display(cwd, built)}。请确认使用的是本机 Rust 工具链且未设置交叉编译目标。`)
+    }
+    const binary = join(runDir, basename(built))
+    renameSync(built, binary)
+    const binarySha256 = digest(binary)
+
+    log('空库核验：')
+    runCommand(process.execPath, [portable, binary], { cwd })
+    const workshop = join(runDir, 'workshop')
+    mkdirSync(workshop)
+    if (readdirSync(workshop).length) throw new Error('新建的预览目录不是空目录，已停止。')
+
+    const provenance = {
+      kind: 'source-package',
+      platform,
+      node: nodeVersion,
+      cargo: cargoVersion,
+      rustc: rustcVersion,
+      cargoTomlSha256,
+      cargoLockSha256,
+      binary: display(cwd, binary),
+      sha256: binarySha256,
+    }
+    writeFileSync(join(runDir, 'provenance.json'), JSON.stringify(provenance, null, 2) + '\n')
+    rmSync(target, { recursive: true, force: true })
+    done = true
+
+    const command = ['node', preview, display(cwd, binary), display(cwd, workshop)].join(' ')
+    log('源码包验收通过（不含 Git G01/G02）。')
+    log(`编译来源：${cwd}；本次全新构建目录已清理，产物：${provenance.binary}`)
+    log(`SHA256：${binarySha256}；Cargo.lock SHA256：${cargoLockSha256}`)
+    log(`工具：Node ${nodeVersion}；${cargoVersion}；${rustcVersion}`)
+    log('空库核验：ops/verify/portable.mjs 通过，隔离目录已回收。')
+    log('手写预览（在解压目录根运行，打开它打印的 http://127.0.0.1:端口；Ctrl+C 结束）：')
+    log(`  ${command}`)
+    log('预览只使用这个新建空目录，清除模型与积分变量后调用现有预览服务，不读取已有作品或研究资料。')
+    return { binary, workshop, provenance, command }
+  } finally {
+    if (runDir && !done) rmSync(runDir, { recursive: true, force: true })
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    verifySource()
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error)
+    process.exitCode = 1
+  }
+}

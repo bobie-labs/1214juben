@@ -38,6 +38,14 @@ dialog:has(.market-view) h2 {font-size:25px;letter-spacing:-.05em}
 .appearances strong {display:block;font-size:17px;margin-top:2px;color:var(--ink);font-variant-numeric:tabular-nums}
 .story-copy p.meaning {margin:8px 0 0}
 .story-copy .button {margin-top:14px}
+.submission .story-heading {background:linear-gradient(125deg,#b1b7ed,#eed0dc)}
+.submission .chart-list button strong {line-height:1.5}
+.basis {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:14px;font-size:12px;color:#52585b}
+.notice-scan {font-size:12.5px;line-height:1.75;background:#ffffffb8;border-radius:20px;padding:17px 20px;margin-top:12px;overflow-wrap:anywhere}
+.notice-scan strong {display:block;margin-bottom:3px;font-size:14px}
+.notice-scan p {border-top:1px solid var(--line);margin:10px 0 0;padding-top:10px}
+.notice-scan a {display:inline}
+.notice-scan svg {width:12px;height:12px;vertical-align:middle}
 .quiet-market {grid-column:1/-1;padding:32px;text-align:center;font-size:14px}
 @media (max-width:690px) {
   dialog:has(.market-view) {padding:18px}
@@ -47,5 +55,7 @@ dialog:has(.market-view) h2 {font-size:25px;letter-spacing:-.05em}
   .chart-list button {width:max-content;flex:none;padding:10px}
   .chart-list button>svg {display:none}
   .story-heading,.story-copy {padding:17px}
+  .submission .chart-list {flex-wrap:wrap}
+  .submission .chart-list button {width:100%}
   .chart-nav {gap:10px}
 }

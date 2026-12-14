@@ -26,8 +26,8 @@ test('S4 相邻镜头同时给出上集最后、本集首次和末次出场。�
 test('同场两句可以互相作证，同一句不能自证',()=>{
   const text='叶子没接笔。她把那支钢笔也放回合同上。'
   const scene={current:text,season:1,part:1,material:[]}
-  const edit={change:'0-2',proof:'0-1',reason:'她没接笔，不能把笔放回。',after:'她把那支钢笔放在桌角。'}
-  assert.equal(compareReview(JSON.stringify([edit]),scene).draft,'叶子没接笔。她把那支钢笔放在桌角。')
+  const edit={change:'0-2',proof:'0-1',reason:'叶子没接笔，不能由她把笔放回，钢笔由递笔的人放在桌角。',after:'递笔的人把那支钢笔放在桌角。'}
+  assert.equal(compareReview(JSON.stringify([edit]),scene).draft,'叶子没接笔。递笔的人把那支钢笔放在桌角。')
   assert.throws(()=>compareReview(JSON.stringify([{...edit,proof:'0-2'}]),scene))
 })
 

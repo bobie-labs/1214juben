@@ -272,14 +272,16 @@ test('作者在场记读完后手改，旧建议不再发给审稿，仍能往�
 
 test('同集另一句能证明冲突，同一句不能自证，复核看到完整原稿和改后上下文',async t=>{
   const original='叶子没接笔。她把那支钢笔也放回合同上。院里起风了。'
-  const after='她把那支钢笔放在桌角。'
-  const reply=JSON.stringify({edits:[{change:'1-2',proof:'1-1',reason:'她没接笔，不能把笔放回。',after}]})
+  const after='递笔的人把那支钢笔放在桌角。'
+  const reason='叶子没接笔，不能由她把笔放回，钢笔由递笔的人放在桌角。'
+  const reply=JSON.stringify({edits:[{change:'1-2',proof:'1-1',reason,after}]})
   const material={设定:{},前后参照:[],本次范围:[{episode:1,text:original}]}
   const [edit]=evidence(reply,material,'')
   assert.equal(edit.episode,1)
   assert.equal(edit.before,'她把那支钢笔也放回合同上。')
   assert.equal(edit.source,'叶子没接笔。')
-  assert.throws(()=>evidence(JSON.stringify({edits:[{change:'1-2',proof:'1-2',reason:'她没接笔，不能把笔放回。',after}]}),material,''),RangeError)
+  assert.equal(edit.after,after)
+  assert.throws(()=>evidence(JSON.stringify({edits:[{change:'1-2',proof:'1-2',reason,after}]}),material,''),RangeError)
   const b=fixture(t,(req,n)=>{
     if(n===1) return original
     if(n===2) return reply
@@ -288,7 +290,7 @@ test('同集另一句能证明冲突，同一句不能自证，复核看到完�
       assert.deepEqual(data.涉及集原稿,[{episode:1,text:original}])
       assert.deepEqual(data.拟改.map(p=>p.text),['叶子没接笔。'+after+'院里起风了。'])
       assert.deepEqual(data.对照,[{原文证据:'叶子没接笔。',原句:'她把那支钢笔也放回合同上。',拟改:after}])
-      return JSON.stringify({conflict:true,keep:true,reason:'钢笔不该再放回。'})
+      return JSON.stringify({conflict:true,keep:true,reason:'叶子没接笔，钢笔一直在递笔的人手里，由他放在桌角，不再放回合同上。'})
     }
   })
   b.goals.execute({...b.request,prompt:'叶子没接到笔。',end:1,continuity:true})

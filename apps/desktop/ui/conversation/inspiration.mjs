@@ -31,8 +31,31 @@ function turnHtml(turn) {
   const stopped = turn.state === 'running' ? '正在写…' : turn.state === 'stopped' ? '已停止，片段留在这里。' :
     turn.state === 'written' ? '' : '这次没写完。你说的话已保留，没有自动重试。'
   return `<article class="turn"><div class="mine">${esc(turn.prompt)}</div>
-    <div class="author">${icon('pencil')} 编剧</div>${note}<div class="reply">${esc(turn.body)}</div>
+    <div class="author">${icon('pencil')} 编剧</div>${note}
+    ${turn.kind === 'summary' && turn.state === 'written' ? '<details class="brief-origin"><summary>对照当时确认的简报</summary><p role="status"></p></details>' : ''}
+    <div class="reply">${esc(turn.body)}</div>
     <small>${creditNotice(turn) ?? stopped}</small>${source}${sources}</article>`
+}
+
+function bindBrief(details, turn, key) {
+  const body = details.querySelector('p')
+  let requested = false
+  details.ontoggle = async () => {
+    if (!details.open || requested) return
+    requested = true
+    if (!turn.briefOperation) {
+      body.textContent = '没有记录这份总结所用的简报版本。'
+      return
+    }
+    body.textContent = '正在读取当时的简报…'
+    try {
+      const page = await shelf('lookup',{ target:{ ...key, document:'brief' }, operation:turn.briefOperation })
+      body.textContent = page.text
+    } catch (error) {
+      requested = false
+      body.textContent = error.code === 'unknown' ? '找不到当时的简报。请到创作简报查看历史版本。' : error.message
+    }
+  }
 }
 
 export async function inspiration({ root, book, season, open, dirty, onDraft }) {
@@ -119,6 +142,11 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
   async function show(session) {
     if (!isHere()) return
     list.innerHTML = session.turns.map(turnHtml).join('')
+    session.turns.forEach((turn, index) => {
+      if (turn.kind !== 'summary') return
+      const details = list.children[index].querySelector('.brief-origin')
+      if (details) bindBrief(details, turn, key)
+    })
     last = session.turns.at(-1)
     if (!session.enabled) {
       $('.composer').innerHTML = '<p>现在离线。可以回看对话，或打开灵感手记继续写。</p>'

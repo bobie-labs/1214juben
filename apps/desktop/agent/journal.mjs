@@ -20,8 +20,10 @@ export function openJournal(file) {
     VALUES(?,?,?,?,'running',?) ON CONFLICT(operation) DO NOTHING`)
   const update = db.prepare(`UPDATE turns SET state=?,body=?,meta=? WHERE operation=? AND state='running'`)
   function view({ operation, request, state, body, meta, created }) {
-    const { kind, prompt, base, target, dependencies, responded } = JSON.parse(request)
-    return { operation, kind, prompt, base, target, dependencies, responded, state, body, meta:JSON.parse(meta), created }
+    const { kind, prompt, base, target, dependencies, responded, after } = JSON.parse(request)
+    // The summary request is accepted only against the saved brief identified by "after".
+    const source = kind === 'summary' && after ? { briefOperation:after } : {}
+    return { operation, kind, prompt, base, target, dependencies, responded, state, body, meta:JSON.parse(meta), created, ...source }
   }
   return {
     find: operation => {

@@ -109,6 +109,9 @@ test('确认简报后停用原手记，删行、手改和对话中的简报都�
     assert.match(JSON.stringify(calls[0]),/辞职开了琴行/)
     await agent.accept({...draft,text:approved,asBrief:kind==='talk'})
     await agent.run(request('summary',draft.operation),()=>{})
+    const [proposal,summary]=agent.room(context).turns
+    assert.equal(summary.briefOperation,draft.operation)
+    assert.equal(proposal.briefOperation,undefined)
     const sent=JSON.stringify(calls[1])
     assert.doesNotMatch(sent,/辞职/)
     assert.equal(sent.includes('琴行'),approved.includes('琴行'))

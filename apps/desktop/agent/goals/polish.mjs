@@ -40,7 +40,8 @@ export async function finishStep({plan,store,credits,read,signal}) {
       total:freeze.count,finishedItems:0,written:null},{key:'snapshot',data:freeze})
   }
   if (phase==='publish' || phase==='restoring') return publish(plan,store,read,signal)
-  const block=unableToCall(plan,credits)
+  const block=await unableToCall(plan,credits,signal)
+  if (signal.aborted) return
   if (block) return store.save(plan,{pending:null,state:'paused',message:block})
   const stageKey='section/'+plan.section
   const section=store.get(id,stageKey) ?? {}

@@ -6,6 +6,15 @@ import { join } from 'node:path'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { fixture } from './goal-book.mjs'
 
+const pause = () => new Promise(resolve => setTimeout(resolve, 5))
+function asyncLedger(credits) {
+  const sync = { balance:credits.balance, redeem:credits.redeem, taskUsage:credits.taskUsage }
+  credits.balance = async()=>{ await pause(); return sync.balance() }
+  credits.redeem = async code=>{ await pause(); return sync.redeem(code) }
+  credits.taskUsage = async task=>{ await pause(); return sync.taskUsage(task) }
+  return credits
+}
+
 test('P10 写完接着打磨，一次交代，不需要再次点击，保存过的手稿排除',async t=>{
   const {goals,request,calls,pages,status} = fixture(t,async (req,n)=>{
     if (n<=2) return '隔窗报站。第 '+n+' 处'
@@ -143,4 +152,119 @@ test('P10 原文整篇重复时停下，留给作者判断，不继续扣费',as
   assert.equal(calls.length,2)
   assert.equal(pages.size,1)
   assert.equal(goals.execute({...status(),action:'end'}).state,'ended')
+})
+
+test('P09 异步账本等回150000000余额和350000000充值，Goal 写完再展示任务用量',async t=>{
+  const {goals,request,calls,pages,status,credits,ledger} = fixture(t)
+  const owner = 'b'.repeat(64)
+  ledger.begin(owner,'spent','primary')
+  ledger.finish(owner,'spent',{input:49_999_999,output:1})
+  assert.equal(credits.balance().balance,150_000_000)
+  asyncLedger(credits)
+  assert.equal((await credits.balance()).balance,150_000_000)
+  const record = await credits.redeem(ledger.issue())
+  assert.equal(record.added,200_000_000)
+  assert.equal(record.balance,350_000_000)
+  let reads = 0
+  const tally = credits.taskUsage
+  credits.taskUsage = async task=>{ reads++; return tally(task) }
+  await goals.execute(request)
+  await goals.wait()
+  const view = await status()
+  assert.equal(view.state,'done')
+  assert.equal(view.saved,3)
+  assert.equal(view.skipped,0)
+  assert.equal(calls.length,3)
+  assert.deepEqual({...view.usage},{tokens:90,paid:90,pending:0})
+  assert.match(JSON.stringify(view),/"usage":\{"tokens":90,"paid":90,"pending":0\}/)
+  assert.equal((await credits.balance()).balance,349_999_910)
+  assert.equal(pages.get(1).text,'场景1')
+  const seen = reads
+  assert.deepEqual(await goals.execute({...request,project:randomUUID(),action:'status'}),{state:'idle'})
+  assert.equal(reads,seen)
+})
+
+test('P10 等待余额时停止不发下一笔，余额迟到或永不返回都能停下',{timeout:2000},async t=>{
+  for (const release of [false,true]) {
+    const {goals,request,calls,pages,status,credits} = fixture(t)
+    const sync = credits.balance
+    const reached = Promise.withResolvers()
+    const gate = Promise.withResolvers()
+    credits.balance = ()=>{ reached.resolve(); return gate.promise.then(()=>sync()) }
+    credits.taskUsage = async()=>({tokens:0,paid:0,pending:0})
+    const started = goals.execute(request)
+    await reached.promise
+    await goals.execute({...request,action:'stop'})
+    if (release) gate.resolve()
+    await Promise.race([goals.wait(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('停止后一直等待')),500))])
+    await started
+    const view = await status()
+    assert.equal(view.state,'paused')
+    assert.match(view.message,/已经停下/)
+    assert.equal(calls.length,0)
+    assert.equal(pages.size,0)
+  }
+})
+
+test('P10 网关异常不冒充零和未激活，Goal 暂停后可续',async t=>{
+  const {goals,request,calls,status,credits} = fixture(t)
+  const sync = credits.balance
+  let offline = true
+  credits.balance = async()=>{ await pause(); if (offline) throw new Error('gateway offline'); return sync() }
+  await goals.execute(request)
+  await goals.wait()
+  let view = await status()
+  assert.equal(view.state,'paused')
+  assert.match(view.message,/连接|核对/)
+  assert.doesNotMatch(view.message,/兑换|用完/)
+  assert.equal(calls.length,0)
+  offline = false
+  await goals.execute({...view,action:'resume'})
+  await goals.wait()
+  view = await status()
+  assert.equal(view.state,'done')
+  assert.equal(calls.length,3)
+  assert.equal(view.usage.paid,90)
+})
+
+test('P09 异步余额不足先停，等回兑换后再续且不重发',async t=>{
+  const {goals,request,calls,status,credits,ledger} = fixture(t)
+  const owner = 'b'.repeat(64)
+  ledger.begin(owner,'empty','primary')
+  ledger.finish(owner,'empty',{input:199_999_999,output:1})
+  assert.equal(credits.balance().balance,0)
+  asyncLedger(credits)
+  await goals.execute(request)
+  await goals.wait()
+  let view = await status()
+  assert.equal(view.state,'paused')
+  assert.match(view.message,/用完/)
+  assert.equal(calls.length,0)
+  const record = await credits.redeem(ledger.issue())
+  assert.equal(record.balance,200_000_000)
+  await goals.execute({...view,action:'resume'})
+  await goals.wait()
+  view = await status()
+  assert.equal(view.state,'done')
+  assert.equal(calls.length,3)
+  assert.equal(view.usage.paid,90)
+})
+
+test('P10 读用量失败如实报错，不转成零也不重发已完成正文',async t=>{
+  const {goals,request,calls,pages,status,credits} = fixture(t)
+  await goals.execute(request)
+  await goals.wait()
+  const before = await status()
+  assert.equal(before.state,'done')
+  const tally = credits.taskUsage
+  let offline = true
+  credits.taskUsage = async task=>{ await pause(); if (offline) throw new Error('usage offline'); return tally(task) }
+  await assert.rejects(status(),/usage offline/)
+  assert.equal(calls.length,3)
+  assert.deepEqual([...pages.values()].map(p=>p.text),['场景1','场景2','场景3'])
+  offline = false
+  const after = await status()
+  assert.equal(after.state,'done')
+  assert.deepEqual({...after.usage},{tokens:90,paid:90,pending:0})
+  assert.equal(calls.length,3)
 })

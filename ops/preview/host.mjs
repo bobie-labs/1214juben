@@ -66,7 +66,7 @@ export async function startPreview({ shelf, agent, credits }) {
       return reply(res, e instanceof RangeError ? 413 : 400, { message:'无法读取提交内容，当前文字已留在页面。' })
     }
     if (req.url === '/api/credits') {
-      try { return reply(res,200,serveCredits(credits,request)) }
+      try { return reply(res,200,await serveCredits(credits,request)) }
       catch (error) {
         if (!(error instanceof RangeError)) throw error
         return reply(res,409,{ message:error.message })

@@ -14,9 +14,9 @@ export function connectCredits(directory, provider) {
   return { ...bindDevice(ledger,owner,provider), close:ledger.close }
 }
 
-export function serveCredits(service, body) {
+export async function serveCredits(service, body) {
   if (!service?.balance) return { enabled:false }
   if (!body || typeof body !== 'object') throw new RangeError('无法读取兑换信息。')
-  const account = Object.hasOwn(body,'voucher') ? service.redeem(body.voucher) : service.balance()
+  const account = Object.hasOwn(body,'voucher') ? await service.redeem(body.voucher) : await service.balance()
   return { ...account, enabled:true }
 }

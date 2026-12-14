@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { splitPages, linkRequest, readLinks } from './linked-pages.mjs'
+import { balanceOf } from './section.mjs'
 
 function check(condition,message='请重新打开联动改稿，核对这次决定。') {
   if (!condition) throw new RangeError(message)
@@ -32,7 +33,7 @@ export function linkDesk({shelf,journal,credits}) {
   async function show(project,turn) {
     if (!turn) return {state:'idle'}
     const {operation,prompt,state,meta}=turn
-    const view={operation,prompt,state,usage:credits?.taskUsage?.(operation),scope:meta?.scope,message:meta?.message}
+    const view={operation,prompt,state,usage:await credits?.taskUsage?.(operation),scope:meta?.scope,message:meta?.message}
     if (state==='running') return {...view,state:running.has(project)?'running':'interrupted'}
     if (state!=='proposed') return view
     const changes=meta.changes
@@ -48,9 +49,12 @@ export function linkDesk({shelf,journal,credits}) {
     const {operation,basis,prompt,query=''}=input
     check(typeof prompt==='string' && prompt.trim() && prompt.length<=8000)
     check(!running.has(project),'这部剧正在准备修改建议。')
-    check(credits?.write && credits.balance().activated,'请先连接编剧。')
+    check(credits?.write,'请先连接编剧。')
     running.add(project)
     try {
+      const first=await balanceOf(credits,signal)
+      if (signal?.aborted) return {state:'stopped'}
+      check(first?.activated,'请先连接编剧。')
       const {scope,groups}=await collect(project,query)
       check(scope.requests && basis===scope.basis,'稿件已变化，请重新查看范围。')
       if (signal?.aborted) return {state:'stopped'}
@@ -62,7 +66,8 @@ export function linkDesk({shelf,journal,credits}) {
       try {
         for (const group of groups) {
           check(!signal?.aborted,'已停止，原稿不变。')
-          const balance=credits.balance()
+          const balance=await balanceOf(credits,signal)
+          check(!signal?.aborted,'已停止，原稿不变。')
           check(balance.activated && balance.balance>0 && !balance.pending,'请核对积分和最近用量，原稿不变。')
           let reply=''
           const result=await credits.write({operation:randomUUID(),task:operation,slot:'primary',direct:true,

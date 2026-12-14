@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { attempt } from './store.mjs'
+import { balanceOf } from './section.mjs'
 
 const blocked = {
   exhausted:'积分已用完。兑换后可以继续。',
@@ -60,7 +61,8 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
   }
   if (turn?.state!=='written') {
     if (!room.enabled) return pause('还没连接编剧，接通后可以继续。')
-    const balance = credits?.balance?.()
+    const balance = await balanceOf(credits,signal)
+    if (signal.aborted) return
     if (balance) {
       if (balance.pending) return pause(blocked.locked)
       if (!balance.activated || !balance.balance) return pause(balance.activated ? blocked.exhausted : blocked.inactive)

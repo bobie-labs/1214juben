@@ -5,6 +5,8 @@ import { fixture } from './goal-book.mjs'
 import { correct } from '../../apps/desktop/agent/goals/continuity.mjs'
 import { evidence, inspect, sceneNotes } from '../../apps/desktop/agent/goals/scene-check.mjs'
 
+const pause = () => new Promise(resolve => setTimeout(resolve, 5))
+
 test('场记能从相邻镜头直接定位物件的三个出处，即使中间出现了另一份资料',()=>{
   const [,task]=inspect({season:1},{设定:{},前后参照:[],本次范围:[
     {episode:2,text:'她还回了登记簿。'},
@@ -346,4 +348,19 @@ test('纠偏和打磨是同一份委托。打磨必须接续修正后的正文�
   assert.equal(b.status().usage.paid,6*30)
   assert.equal(b.pages.get(2).revision.number,2)
   assert.throws(()=>b.goals.execute({...b.request,continuity:false}))
+})
+
+test('场记核对复用异步账本，等回余额与任务用量',async t=>{
+  const b=fixture(t,(_req,n)=>n===1?'她把伞带走了。':'{"edits":[]}')
+  const sync={balance:b.credits.balance,taskUsage:b.credits.taskUsage}
+  b.credits.balance=async()=>{await pause();return sync.balance()}
+  b.credits.taskUsage=async task=>{await pause();return sync.taskUsage(task)}
+  const request={...b.request,prompt:'核对道具。',end:1,continuity:true}
+  await b.goals.execute(request)
+  await b.goals.wait()
+  const view=await b.status()
+  assert.equal(view.state,'done')
+  assert.deepEqual({...view.usage},{tokens:60,paid:60,pending:0})
+  assert.equal(b.calls.length,2)
+  assert.equal(b.pages.get(1).text,'她把伞带走了。')
 })

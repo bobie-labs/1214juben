@@ -1,5 +1,5 @@
 // AG-UI events. SSE id is the local frame number, not a document revision.
-export function eventsFor({ operation, project, season }, send) {
+export function eventsFor({ operation, project, season, kind }, send) {
   let sequence = 0
   let opened = false
   const run = { threadId:project + '/' + season, runId:operation }
@@ -17,7 +17,8 @@ export function eventsFor({ operation, project, season }, send) {
     },
     end(state) {
       if (opened) emit('TEXT_MESSAGE_END', { messageId })
-      if (state === 'written') emit('RUN_FINISHED', run)
+      if (state === 'written') emit('RUN_FINISHED',
+        kind === 'review' && !opened ? { ...run, result:{ changed:false } } : run)
       else emit('RUN_ERROR', { code:state, message:'本次没有完整写完，请回看已保存的片段。' })
     },
   }

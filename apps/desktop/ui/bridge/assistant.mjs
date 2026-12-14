@@ -44,7 +44,11 @@ export async function stream(input, onText, signal, send = request) {
           break
         case 'TEXT_MESSAGE_END': check(matches && state === 'writing'); state = 'ended'; break
         case 'RUN_ERROR': check(state !== 'waiting'); result = 'unfinished'; break
-        case 'RUN_FINISHED': check(run && state === 'ended'); result = 'written'; break
+        case 'RUN_FINISHED':
+          check(run && (state === 'ended' ||
+            (state === 'active' && input.kind === 'review' && event.result?.changed === false)))
+          result = 'written'
+          break
         default: check(false)
       }
     }

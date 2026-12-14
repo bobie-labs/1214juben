@@ -40,7 +40,8 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
       assert.equal(input.slot,'backup')
       output(JSON.stringify([{source:'蓝漆的票是 71 号。',reason:'这张蓝漆票的号码刚才是 71。',
         before:'这张蓝漆票是 17 号。',after:'这张蓝漆票是 71 号。'}]))
-    } else if (calls.length === 9) {
+    } else if (calls.length === 12) output(JSON.stringify({场记:[],edits:[]}))
+    else if (calls.length === 9) {
       output('报站声突然停住。')
       await holdScene.promise
       output('窗外的车站只剩一根杆。')
@@ -212,6 +213,13 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.match(await field.inputValue(),/71 号/)
     assert.equal(calls.length,11)
     assert.equal(credits.balance().balance,200_000_000-11*26)
+    await click('查本集穿帮 · 另计积分')
+    await page.getByText(/这次没有可核实的改动建议/).waitFor()
+    assert.equal(await page.locator('.desk-input [role=alert]').textContent(),'')
+    assert.equal(calls.length,12)
+    assert.equal(credits.balance().balance,200_000_000-12*26)
+    assert.match(await field.inputValue(),/71 号/)
+    console.log('Journey verified: explicit no change ends review without a stream error or new draft')
     console.log('Journey verified: cited review one call, preview keeps original until author adopts revision 3')
     console.log('Journey verified: Goal survives reload, streams early, saves 3 and 4 once, and preserves 1')
   } finally {

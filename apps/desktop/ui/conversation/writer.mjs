@@ -1,0 +1,193 @@
+import { room, stream, accept } from '../bridge/assistant.mjs'
+import { icon, motif } from '../shell/graphics.mjs'
+import { esc, labels, notice } from '../shell/common.mjs'
+import { highlight } from '../board/difference.mjs'
+
+function summaryLinks(book, season) {
+  const last = book.entries.reduce((n,t) => t.season === season ? Math.max(n,t.episode ?? 0) : n,0)
+  return `<p>先想人，还是直接开场？随时都可以回来改。</p>
+    <button class="next-sheet" data-jump="characters">${icon('people')} 全剧人物 ${icon('arrow')}</button>
+    <button class="next-sheet" data-jump="outline">${icon('books')} 故事大纲 ${icon('arrow')}</button>
+    <button class="next-sheet" data-jump="${last+1}">${icon('film')} 第 ${last+1} 集稿纸 ${icon('arrow')}</button>`
+}
+
+function composer(label, saved) {
+  return `<div class="dialogue"></div>
+    <div class="desk-input">
+      <div class="writing-actions">
+        <button data-show hidden>查看草稿</button><button data-use hidden>采用这版</button>
+      </div>
+      <p role="alert"></p>
+      <form><textarea rows="3" aria-label="告诉编剧" placeholder="${saved?'想怎么改？也可以先问问我的看法。':'想从哪一幕开始？也可以直接交给我。'}"></textarea>
+        <button class="button start">${saved?'按要求改一版':'写'+label} ${icon('pencil')}</button>
+        <button class="button pause" type="button" hidden>停一下</button>
+      </form>
+      <div class="options"><button data-ask>只聊想法</button><button data-peek>先看一版</button></div>
+      <small>${saved?'保留原稿，确认采用后才更新':'直接写会保存到空白页，预览不改稿'}</small>
+    </div>`
+}
+
+function turnView(t, saved) {
+  const applied = t.operation === saved
+  const tail = t.state === 'written' ? applied ? '已保存' : t.kind === 'discuss' ? '讨论' : '候选稿' :
+    t.state === 'stopped' ? '已停止 · 保留片段' : t.state === 'running' ? '正在写' : '未写完 · 未替换原稿'
+  const timing = t.meta?.elapsed ? ' · '+Math.ceil(t.meta.elapsed/1000)+' 秒' : ''
+  const usage = t.meta?.usage
+  const charge = usage ? ' · '+(usage.input+usage.output).toLocaleString('zh-CN')+' Token' : ' · 用量待核'
+  const body = t.kind === 'discuss' ? `<p>${esc(t.body)}</p>` :
+    t.body ? `<details><summary>回看这次的文字</summary><p>${esc(t.body)}</p></details>` : ''
+  return `<section class="exchange">
+    <div class="instruction">${esc(t.prompt)}</div>${body}
+    <small>${tail+timing+charge}</small></section>`
+}
+
+export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update }) {
+  const part = target.episode ?? target.document
+  const key = { project:target.project,season,part }
+  const session = await room(key)
+  if (!root.isConnected || (!session.enabled && !session.turns.length)) return
+  const links = part === 'summary' || part === 'brief'
+  const label = target.episode ? '第 '+part+' 集' : labels[part]
+  root.classList.add('with-agent')
+  const panel = document.createElement('aside')
+  panel.className = 'writer paper'
+  panel.innerHTML = `<header><div class="spark tint-4">${motif(4)}</div>
+      <div><h2>创作搭档</h2><small>${links?'接着创作':label}</small></div>
+      <button class="close-panel circle" aria-label="收起编剧">${icon('close')}</button></header>
+    ${links?summaryLinks(book,season):composer(label,page.status==='saved')}`
+  root.append(panel)
+  const summon = document.createElement('button')
+  summon.className = 'mini summon'
+  summon.textContent = '编剧'
+  root.querySelector('#save').before(summon)
+  summon.onclick = () => panel.classList.add('revealed')
+  panel.querySelector('.close-panel').onclick = () => panel.classList.remove('revealed')
+  if (links) {
+    for (const b of panel.querySelectorAll('[data-jump]')) b.onclick = () => open(Number(b.dataset.jump) || b.dataset.jump)
+    return
+  }
+
+  const $ = s => panel.querySelector(s)
+  const feed = $('.dialogue')
+  const input = $('textarea')
+  input.value = keptInput
+  const show = $('[data-show]')
+  const use = $('[data-use]')
+  const stop = $('.pause')
+  const error = $('[role=alert]')
+  const preview = document.createElement('section')
+  preview.className = 'preview'
+  preview.hidden = true
+  preview.innerHTML = `<header><strong>草稿</strong>
+    <button class="mini" data-hide>回到原稿</button>
+    <button class="mini" data-stop hidden>停止</button>
+    <button class="mini" data-approve hidden>采用草稿</button></header><div tabindex="0"></div>`
+  const text = preview.querySelector('div')
+  root.querySelector('.sheet').append(preview)
+  preview.querySelector('[data-hide]').onclick = () => { preview.hidden = true }
+  const inlineStop = preview.querySelector('[data-stop]')
+  const approve = preview.querySelector('[data-approve]')
+  let last, running, accepting = false
+  function compare(body, title) {
+    if (page.text && body) {
+      highlight(text,page.text,body)
+      title = body === page.text ? '和当前稿相同' : '对照 · 红色为原文，绿色为建议'
+    } else text.textContent = body
+    preview.querySelector('strong').textContent = title
+    preview.hidden = false
+    panel.classList.remove('revealed')
+  }
+  function locks() {
+    const busy = !!running || accepting
+    input.readOnly = busy
+    for (const b of panel.querySelectorAll('.desk-input button')) b.disabled = busy
+    stop.disabled = false
+    stop.hidden = !running
+    inlineStop.hidden = !running || accepting
+    approve.hidden = busy || use.hidden
+    $('.start').hidden = !!running
+    onDraft(!!input.value || accepting)
+  }
+  function display(turns) {
+    last = turns.at(-1)
+    feed.innerHTML = turns.length ? turns.map(t=>turnView(t,page.receipt?.operation)).join('') :
+      `<div class="first"><h3>${page.text?'想听听我的看法？':'我们从哪里起笔？'}</h3>
+        <p>${page.text?'可以找前后不一致的地方，也可以把这场戏换一种写法。':'你来定方向。我会先读这部作品已经写好的内容。'}</p></div>`
+    feed.scrollTop = feed.scrollHeight
+    const ready = last && last.kind !== 'discuss' && last.body && last.operation !== page.receipt?.operation
+    show.hidden = !ready
+    use.hidden = !ready || last.state !== 'written' || last.body === page.text
+    preview.hidden = true
+  }
+  function fail(e) {
+    error.textContent = e instanceof TypeError ? '连接中断，请重新打开本页核对。' : e.message
+    if (!preview.hidden) preview.querySelector('strong').textContent = '尚未保存 · 请回看编剧消息'
+  }
+  async function adopt(turn) {
+    if (!root.isConnected || accepting) return
+    if (dirty()) return fail(new Error('原稿有手改，请先保存。编剧稿已保留。'))
+    accepting = true
+    locks()
+    try {
+      const saved = await accept({ ...key,operation:turn.operation,text:turn.body })
+      if (root.isConnected && !dirty()) {
+        onDraft(false)
+        update(saved)
+        notice(label+'已保存，已从本机读回。')
+      }
+    } catch (e) { fail(e) }
+    finally { accepting = false; locks() }
+  }
+  async function ask(kind) {
+    if (running || accepting) return
+    if (dirty()) return fail(new Error('请先保存手上的修改，让编剧按新版继续。'))
+    const prompt = input.value.trim() || (kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
+      page.text ? '保住明确设定，给这页做一次有针对性的润色。' : '依据已定内容，写出'+label+'。')
+    const operation = crypto.randomUUID()
+    const request = { ...key,operation,prompt,kind,revision:page.revision.number,after:last?.operation }
+    running = new AbortController()
+    error.textContent = ''
+    show.hidden = use.hidden = true
+    locks()
+    const draft = kind !== 'discuss'
+    feed.insertAdjacentHTML('beforeend',`<section class="exchange"><div class="instruction">${esc(prompt)}</div>
+      <p></p><small>正在准备…</small></section>`)
+    const tail = feed.lastElementChild
+    if (draft) compare('','正在准备'+label+'…')
+    const pane = draft ? text : tail.querySelector('p')
+    feed.scrollTop = feed.scrollHeight
+    let complete = false
+    try {
+      complete = await stream(request, delta => {
+        if (!root.isConnected) return
+        const scroller = draft ? text : feed
+        const follow = scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight < 80
+        if (draft) preview.querySelector('strong').textContent = '正在写'+label+' · 尚未保存'
+        tail.querySelector('small').textContent = draft ? '正在写稿…' : '正在回答…'
+        pane.append(delta)
+        if (follow) scroller.scrollTop = scroller.scrollHeight
+      },running.signal) === 'written'
+    } catch (e) { if (!running.signal.aborted) fail(e) }
+    try {
+      const fresh = await room(key)
+      if (!root.isConnected) return
+      display(fresh.turns)
+      if (last?.operation !== operation) return
+      input.value = ''
+      if (draft && last.body) compare(last.body,last.state === 'written' ? '草稿 · 未采用' : '保留的片段 · 未保存')
+      if (draft && complete && !running.signal.aborted && last.state === 'written' &&
+        kind === 'compose' && page.status === 'empty') await adopt(last)
+    } catch (e) { fail(e) }
+    finally { running = null; locks() }
+  }
+  input.oninput = locks
+  $('form').onsubmit = e => { e.preventDefault(); ask('compose') }
+  inlineStop.onclick = stop.onclick = () => running?.abort()
+  $('[data-peek]').onclick = () => ask('preview')
+  $('[data-ask]').onclick = () => ask('discuss')
+  show.onclick = () => compare(last.body,'编剧草稿 · 未保存')
+  approve.onclick = use.onclick = () => adopt(last)
+  display(session.turns)
+  locks()
+  if (!session.enabled) $('form').parentElement.replaceChildren('暂时离线，已保留创作记录。')
+}

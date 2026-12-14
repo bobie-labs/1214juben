@@ -4,13 +4,14 @@ import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
 import { openArchive } from '../../apps/research/adapters/archive.mjs'
 import { evidence } from '../../apps/research/analysis/observations.mjs'
+import { selectMethods } from '../../apps/research/knowledge/select.mjs'
 
 // Development only. The browser receives neither key material nor the operator's paths.
 export async function openAssistant(shelf, root, researchDir) {
   const write = process.env.STUDIO_MODELS_FILE ? await openModels() : undefined
   const archive = researchDir && openArchive(researchDir)
   const journal = openJournal(join(root, 'conversation.sqlite'))
-  const agent = studioAgent({ shelf, journal, write, research:archive && (market => evidence(archive,market)) })
+  const agent = studioAgent({ shelf, journal, write, methods:selectMethods, research:archive && (market => evidence(archive,market)) })
   return { agent, close() { journal.close(); archive?.close() } }
 }
 

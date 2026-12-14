@@ -23,3 +23,48 @@ export function conversation({ project, season, kind, prompt, note, brief, prior
     { role:'user', content:prompt },
   ]
 }
+
+function references(sample) {
+  if (!sample) return
+  // Give each board a voice. Do not let the first list monopolize the selection.
+  const boards = sample.boards.map(({ name, scope, day, status, url, version }) =>
+    ({ name, scope, day, status, url, version }))
+  const works = sample.works.filter(w => w.ranks.some(r => r.rank <= 3))
+  const signals = sample.boards.map(({ id, name, day, scope, status }) => ({
+    name, day, scope, status,
+    works: works.flatMap(({ title, tags, ranks }) =>
+      ranks.filter(r => r.board === id && r.rank <= 3).map(({ rank }) => ({ title, tags, rank }))),
+  }))
+  return { boards, signals }
+}
+
+export async function prepareConversation({ request, key, history, project, read, research }) {
+  const { kind } = request
+  const last = history.at(-1)
+  const entry = document => ({ ...key, document })
+  const page = document => read({ action:'read', target:entry(document) })
+  const note = await page('inspiration')
+  const dependencies = [{target:entry('inspiration'),revision:note.revision}]
+  const target = entry(kind === 'summary' || kind === 'brief' ? kind : 'inspiration')
+  const base = kind === 'talk' || kind === 'ideas' ? note.revision : (await page(kind)).revision
+  let brief
+  if (kind === 'summary') {
+    const approved = await page('brief')
+    if (!(approved.status === 'saved' && approved.receipt.operation === request.after &&
+      last?.kind === 'brief' && (last.dependencies[0].revision ?? last.dependencies[0]).number === note.revision.number))
+      throw new RangeError('请先核对这版简报')
+    brief = approved.text
+    dependencies.push({target:entry('brief'),revision:approved.revision})
+  }
+  // A reply that the author never reacted to cannot be an agreement.
+  // Summaries start from the approved brief, never from discarded suggestions.
+  const discussion = history.filter(t => ['talk','ideas'].includes(t.kind))
+  const prior = kind === 'summary' ? [] : discussion.flatMap((t, i) => [
+    { role:'user', content:t.prompt },
+    ...(t.state === 'written' && (kind !== 'brief' || i < discussion.length - 1)
+      ? [{ role:'assistant', content:t.body }] : []),
+  ])
+  const market = ['talk','ideas'].includes(kind) ? references(research?.(project.market)) : null
+  const messages = conversation({ ...request, project, note:note.text, prior, brief, signals:market?.signals })
+  return { messages, target, base, dependencies, boards:market?.boards ?? [] }
+}

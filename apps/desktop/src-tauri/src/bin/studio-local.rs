@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{env, io, path::PathBuf, process::ExitCode};
-use studio_work::adapters::files::{Error, Shelf};
+use studio_work::adapters::files::{Dependency, Error, Shelf};
 use studio_work::work::history::Market;
 use studio_work::work::{Draft, Revision, Target};
 use uuid::Uuid;
@@ -32,6 +32,8 @@ enum Request {
         operation: Uuid,
         base: Revision,
         text: String,
+        #[serde(default)]
+        dependencies: Vec<Dependency>,
     },
     Restore {
         target: Target,
@@ -63,7 +65,8 @@ fn run() -> Result<Value, Error> {
             operation,
             base,
             text,
-        } => json!(shelf.save(target, operation, Draft { base, text })?),
+            dependencies,
+        } => json!(shelf.save(target, operation, Draft { base, text }, &dependencies)?),
         Request::Restore {
             target,
             operation,

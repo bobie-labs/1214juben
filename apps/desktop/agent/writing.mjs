@@ -85,6 +85,7 @@ export async function prepareWriting({ key, project, request, read, history, met
       '从场内第一个动作或一句对白起笔，最后停在画面里。不写标题、需求说明、镜头清单或加粗标记。',
     ] : []),
     ...(hints.length ? ['optional 是这次可尝试的手法。先看 avoid，若不适用就舍弃。再把 technique 放在这场戏原有的人物之间，按 check 判断动作是否讲得通。别写出方法或评语。'] : []),
+    ...(distant?.memory?.closing ? ['memory.closing 是上一季最后一集的原文结尾。分清计划和已发生的行动，接住前季留下的代价，不重复演一遍。'] : []),
     ...(distant ? ['memory 是按季和段落抽取的前情，非全貌。recap 与 facts 是场记的推测，quote 和节选是证据。alias 和 via 是给编剧检索用的叫法，作者没让揭晓就不要写进戏里。以作者原稿为准。同名、同号不能认成同一事件，不把观众知道的事泄露给人物。缺少关键前因就保留悬念，不自造前史。'] : []),
     '目标是本作第'+key.season+'季，'+ (target.episode ? '第'+part+'集。' : '') + pages[purpose],
     kind==='discuss' ? '只回答作者问题，给具体依据和选择，不声称已修改。' :

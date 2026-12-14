@@ -72,6 +72,15 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
         page,before:原稿,after:原稿.replace('红灯','蓝灯'),reason:'照片里的人和暗房里举的是同一盏灯。'
       }))}))
     }
+    else if (calls.length === 27) {
+      const {continuation}=JSON.parse(input.messages[1].content.split('\n').at(-1))
+      assert.equal(continuation.season,1)
+      assert.match(continuation.summary,/每周一休息/)
+      assert.equal(continuation.memory.closing.episode,2)
+      assert.match(continuation.memory.closing.excerpt,/举着红灯/)
+      assert.doesNotMatch(JSON.stringify(continuation),/举着蓝灯|门童|车票/)
+      output('照片里那盏红灯还亮着。让谁先认出举灯的人？')
+    }
     else if (calls.length === 19) output(JSON.stringify({conflict:true,keep:true,reason:'红伞一直有交代。'}))
     else if (calls.length === 15) output(JSON.stringify({keep:true,reason:'动作承接不变。'}))
     else if (calls.length === 9) {
@@ -415,6 +424,18 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(calls.length,26)
     assert.equal(credits.balance().balance,200_000_000-26*26)
     console.log('Journey verified: linked preview, atomic adoption, reload and grouped undo, charged only for the proposal')
+    await page.locator('[data-move="season"]').click()
+    await page.locator('[data-sequel]').click()
+    await page.locator('.opening p').filter({hasText:'上一季写到了第 2 集'}).waitFor()
+    await shot(page,'sequel')
+    assert.equal(calls.length,26)
+    await input.fill('不跳时间，和我聊聊开头。')
+    await click('发送')
+    await page.locator('.prior-source').filter({hasText:'第 1 季第 2 集的结尾'}).waitFor()
+    assert.match(await page.locator('.turn .reply').innerText(),/举灯的人/)
+    await shot(page,'sequel-chat')
+    assert.equal(calls.length,27)
+    console.log('Journey verified: next season starts with the restored ending, opening it is free')
   } finally {
     resume()
     holdScene.resolve()

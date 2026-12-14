@@ -19,6 +19,7 @@
 .author .icon { background:var(--lime);padding:4px;border-radius:50%;width:24px;height:24px }
 .turn :is(small,details),.composer small { color:var(--muted);font-size:12px }
 .turn summary { width:fit-content;cursor:pointer }
+.prior-source {display:block;margin-top:5px}
 .turn details { margin:10px 0 }
 .turn .idea-source { font-size:12px;background:#ffedc9;color:#704608;padding:6px 12px;border-radius:12px;margin:4px 0 12px;width:fit-content }
 .turn details a { color:var(--ink);text-underline-offset:3px;text-decoration-color:#acacad }

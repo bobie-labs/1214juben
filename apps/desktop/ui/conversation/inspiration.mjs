@@ -20,6 +20,8 @@ function sourceLines(board) {
 }
 
 function turnHtml(turn) {
+  const end=turn.dependencies?.find(d=>d.season_end)
+  const source=end?.revision.number && turn.state==='written' ? `<small class="prior-source">这次参考了第 ${end.target.season} 季第 ${end.target.episode} 集的结尾 · 第 ${end.revision.number} 版</small>` : ''
   const boards = turn.meta?.boards
   const gap=boards?.length && !boards.some(b=>b.status==='current')
   const note=gap || (turn.kind==='ideas' && boards && !boards.length) ?
@@ -30,7 +32,7 @@ function turnHtml(turn) {
     turn.state === 'written' ? '' : '这次没写完。你说的话已保留，没有自动重试。'
   return `<article class="turn"><div class="mine">${esc(turn.prompt)}</div>
     <div class="author">${icon('pencil')} 编剧</div>${note}<div class="reply">${esc(turn.body)}</div>
-    <small>${creditNotice(turn) ?? stopped}</small>${sources}</article>`
+    <small>${creditNotice(turn) ?? stopped}</small>${source}${sources}</article>`
 }
 
 export async function inspiration({ root, book, season, open, dirty, onDraft }) {
@@ -46,11 +48,15 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
   const chat = document.createElement('section')
   chat.className = 'inspiration'
   const project = book.project
+  const end=book.entries.reduce((n,t)=>t.season===season-1?Math.max(n,t.episode ?? 0):n,0)
+  const intro=season===1 ? '有哪一幕，你已经很想看了？<br>哪怕只有一句话也行。还没灵感的话，我可以先想几个方向。' :
+    end ? `上一季写到了第 ${end} 集。想紧接着最后一幕，还是先跳过一段时间？<br>不用从头讲，聊的时候我会回看上一季的结尾和已保存的设定。` :
+      '上一季还没有保存的分集。有什么人或事，你想留到这一季？'
   chat.innerHTML = `<div class="transcript">
     <div class="opening"><div class="spark tint-0">${motif(4)}</div>
     <span class="eyebrow">${market(project.market)}市场　·　第 ${season} 季</span>
     <h1>聊聊<span>《${esc(project.title)}》</span></h1>
-    <p>有哪一幕，你已经很想看了？<br>哪怕只有一句话也行。还没灵感的话，我可以先想几个方向。</p></div>
+    <p>${intro}</p></div>
     <div class="turns"></div></div>
     <div class="composer">
       <p role="alert"></p>

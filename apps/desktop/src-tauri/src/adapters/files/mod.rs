@@ -18,6 +18,8 @@ use uuid::Uuid;
 pub struct Dependency {
     target: Target,
     revision: Revision,
+    #[serde(default)]
+    season_end: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -92,6 +94,30 @@ impl Manifest {
         for dep in dependencies {
             if dep.target.project() != self.history.project.id {
                 return Err(Conflict::DifferentEntry.into());
+            }
+            if dep.season_end {
+                let Target::Episode {
+                    season, episode, ..
+                } = dep.target
+                else {
+                    return Err(Conflict::DifferentEntry.into());
+                };
+                let end = self
+                    .history
+                    .latest()
+                    .filter_map(|c| match c.target {
+                        Target::Episode {
+                            season: s,
+                            episode: n,
+                            ..
+                        } if s == season => Some(n),
+                        _ => None,
+                    })
+                    .max();
+                let expected = (dep.revision.number != 0).then_some(episode);
+                if end != expected {
+                    return Err(Error::new("stale_inputs", "前季结尾已有更新，保留候选。"));
+                }
             }
             let current = match self.history.published(dep.target).next_back() {
                 Some(change) => page(dir, change)?.revision,

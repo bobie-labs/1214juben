@@ -5,16 +5,30 @@ const location = p => ({project:p.project,season:p.season,episode:p.episode})
 export function storyMemory(index, write) {
   async function context({ project, season, episode, prompt, recent, current }) {
     const pages = await index.pages(project)
+    const opening=season>1 && episode===1
     const result = recall(pages,{season,episode,prompt,recent,current})
-    if (!result) return
-    await index.confirm(project,result.used)
-    return {
-      memory:result.memory,
-      dependencies:result.used.map(p=>({
-        target:location(p),
-        revision:{project,season:'s'+p.season,entry:'ep'+p.episode,number:p.revision},
-      })),
+    if (!result && !opening) return
+    const used=result?.used ?? []
+    const memory=result?.memory ?? {}
+    const last=opening && pages.findLast(p=>p.season===season-1)
+    if (last) {
+      if (!used.includes(last)) used.push(last)
+      const tail=Array.from(last.body).slice(-1800).join('')
+      memory.closing={season:last.season,episode:last.episode,revision:last.revision,
+        excerpt:tail,partial:tail.length<last.body.length}
     }
+    await index.confirm(project,used)
+    const dependencies=used.map(p=>({
+      target:location(p),
+      revision:{project,season:'s'+p.season,entry:'ep'+p.episode,number:p.revision},
+      ...(p===last?{season_end:true}:{}),
+    }))
+    if (opening && !last) {
+      memory.closing=null
+      dependencies.push({target:{project,season:season-1,episode:1},
+        revision:{project,season:'s'+(season-1),entry:'ep1',number:0},season_end:true})
+    }
+    return {memory,dependencies}
   }
 
   async function lookup({ project, query = '', operations, operation },signal) {

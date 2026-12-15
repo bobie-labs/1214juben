@@ -1019,3 +1019,22 @@ test('总头是设定或另一季集头时，只读一次 manuscripts 仍按本�
     assert.equal(b.calls.length,2)
   }
 })
+
+test('J107 需要场记索引时，扫描提示用同一个完整 JSON 示例展示改法和索引',()=>{
+  const material={设定:{},前后参照:[{episode:2,text:earlier}],本次范围:[{episode:3,text:later}]}
+  const scan=inspect({season:1,prompt:'检查道具。'},material,[3])
+  const system=scan[0].content
+  const complete=JSON.parse(system.slice(system.indexOf('{'),system.lastIndexOf('}')+1))
+  assert.deepEqual(Object.keys(complete),['核对','场记','edits','notes'])
+  assert.ok(Array.isArray(complete.edits)&&complete.edits.length>0)
+  assert.ok(Array.isArray(complete.notes)&&complete.notes.length>0)
+  const [note]=complete.notes
+  assert.ok(Number.isSafeInteger(note.episode),'notes.episode 应是数字集号')
+  assert.equal(note.episode,3)
+  assert.ok(Array.isArray(note.facts)&&note.facts.length>0)
+  assert.equal(note.facts[0].proof,'3-1')
+  const legacy=inspect({season:1,prompt:'检查道具。'},material)
+  const oldSystem=legacy[0].content
+  const old=JSON.parse(oldSystem.slice(oldSystem.indexOf('{'),oldSystem.lastIndexOf('}')+1))
+  assert.deepEqual(Object.keys(old),['核对','场记','edits'])
+})

@@ -108,3 +108,36 @@ test('正文不说破暗号，场记能以委托里的原称回查。模型臆�
   assert.ok(!JSON.stringify(result.hits).includes('天河'))
   assert.ok(!b.pages.get(2).text.includes('白月牙'))
 })
+
+test('J107 场记回执把索引接在已闭合对象后时整包不写稿，重放也不追加请求',async t=>{
+  const original='她把缺口的铜钱缝进夹袄里。'
+  const revised='她把铜钱藏进夹袄里。'
+  const malformed=JSON.stringify({核对:[],场记:[],edits:[
+    {change:'1-1',proof:'委托-1',reason:'铜钱还在她身上。',after:revised},
+  ]})+',"notes":[{"episode":1,"recap":"她藏好铜钱。","facts":[{"about":"铜钱","alias":"半枚渡资",'+
+    '"knowledge":"铜钱在她身上。","proof":"1-1"}]}]'
+  let scan
+  const b=withMemory(t,(req,n)=>{
+    if(n===1) return original
+    if(n===2){scan=JSON.parse(req.messages[1].content);return malformed}
+    throw new Error('不应再请求模型 '+n)
+  })
+  const request={...b.request,prompt:'铜钱还在她身上，别名叫半枚渡资。',end:1}
+  b.goals.execute(request)
+  await b.goals.wait()
+  assert.deepEqual(scan.新写集号,[1])
+  const status=await b.status()
+  assert.equal(status.state,'done')
+  assert.match(status.concern,/保留原稿/)
+  assert.equal(status.corrections,undefined)
+  assert.equal(b.pages.get(1).text,original)
+  assert.equal(b.pages.get(1).revision.number,1)
+  assert.equal(b.calls.length,2)
+  assert.equal(status.usage.paid,60)
+  const {hits,organized}=await b.memory.lookup({project:b.request.project})
+  assert.equal(organized,0)
+  assert.ok(!hits.some(hit=>hit.note))
+  await b.goals.execute(request)
+  assert.equal(b.calls.length,2)
+  assert.equal((await b.status()).usage.paid,60)
+})

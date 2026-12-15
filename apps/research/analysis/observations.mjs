@@ -48,8 +48,18 @@ export function observe(archive, market, at = new Date()) {
     if (pages[0]?.digest !== last.digest) return { ...base, day, status: 'edition_reversed' }
     const recent = pages.filter(p => age(today, p.edition) < 7)
     const rows = pages[0].rows.map(row => {
-      const appearances = group => group.filter(p => p.rows.some(r => r.id === row.id)).length
-      return { ...row, seen7: appearances(recent), seen30: appearances(pages) }
+      const seen7 = recent.filter(p => p.rows.some(r => r.id === row.id))
+      const seen30 = pages.filter(p => p.rows.some(r => r.id === row.id))
+      const comparisons = []
+      for (const [days, seen] of [[7, seen7], [30, seen30]]) {
+        const first = seen.at(-1)
+        if (!first || first.edition === day) continue
+        const from = { day: first.edition, rank: first.rows.find(r => r.id === row.id).rank }
+        const same = comparisons.find(c => c.from.day === from.day && c.from.rank === from.rank)
+        if (same) same.windows.push(days)
+        else comparisons.push({ windows: [days], from, to: { day, rank: row.rank } })
+      }
+      return { ...row, seen7: seen7.length, seen30: seen30.length, comparisons }
     })
     return { ...base, status: 'current', day, version: last.digest, editions7: recent.length,
       editions30: pages.length, rows }
@@ -62,7 +72,7 @@ export function evidence(archive, market, at) {
   for (const board of boards) {
     for (const row of board.rows ?? []) {
       if (!works.has(row.id)) works.set(row.id, { id: row.id, title: row.title, tags: row.tags, ranks: [] })
-      works.get(row.id).ranks.push({ board: board.id, rank: row.rank, seen7: row.seen7, seen30: row.seen30 })
+      works.get(row.id).ranks.push({ board: board.id, rank: row.rank, seen7: row.seen7, seen30: row.seen30, comparisons: row.comparisons })
     }
   }
   return { boards: boards.map(({ rows, ...info }) => info), works: [...works.values()] }

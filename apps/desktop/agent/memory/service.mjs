@@ -1,5 +1,6 @@
 import { recall, search } from './recall.mjs'
 import { checkedNote, organize } from './notes.mjs'
+import { closingTail } from '../shots.mjs'
 
 const location = p => ({project:p.project,season:p.season,episode:p.episode})
 export function storyMemory(index, write) {
@@ -13,9 +14,7 @@ export function storyMemory(index, write) {
     const last=!quotesOnly && opening && pages.findLast(p=>p.season===season-1)
     if (last) {
       if (!used.includes(last)) used.push(last)
-      const tail=Array.from(last.body).slice(-1800).join('')
-      memory.closing={season:last.season,episode:last.episode,revision:last.revision,
-        excerpt:tail,partial:tail.length<last.body.length}
+      memory.closing={season:last.season,episode:last.episode,revision:last.revision,...closingTail(last.body)}
     }
     await index.confirm(project,used)
     const dependencies=used.map(p=>({

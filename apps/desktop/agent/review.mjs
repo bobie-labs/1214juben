@@ -1,22 +1,10 @@
-import { indexShots, independentShots, proofsUnchanged, shotId } from './shots.mjs'
+import { closingText, indexShots, independentShots, proofsUnchanged, shotId } from './shots.mjs'
 
 function checked(ok) {
   if (!ok) throw new RangeError('建议与原文无法对齐')
 }
 
 const requirementSource = '写这版时的作者要求'
-
-// Keep the closing punctuation as written. A partial head may start mid-sentence,
-// so index only the complete shots after that uncitable fragment.
-function closingText(closing) {
-  const text = closing?.excerpt
-  if (!text) return ''
-  if (!closing.partial) return text
-  const {shots,label}=indexShots()
-  label(text,'closing',false)
-  const first=shots.get('closing-1')
-  return first ? text.slice(first.at+first.quote.length).trimStart() : ''
-}
 
 function sourcesOf({current,material,memory,season,part,requirement}) {
   const items = [{season,part,text:current},...material.map(m=>({

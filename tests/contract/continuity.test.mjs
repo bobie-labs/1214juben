@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { fixture } from './goal-book.mjs'
 import { correct } from '../../apps/desktop/agent/goals/continuity.mjs'
-import { evidence, inspect, sceneNotes } from '../../apps/desktop/agent/goals/scene-check.mjs'
+import { evidence, inspect, adjudicate, sceneNotes } from '../../apps/desktop/agent/goals/scene-check.mjs'
 
 const pause = () => new Promise(resolve => setTimeout(resolve, 5))
 
@@ -233,7 +233,7 @@ test('暂停时收好建议，继续只复核。整个修改已写但响应丢�
   const diff=await b.goals.execute({...b.status(),action:'correction',index:0})
   assert.equal(diff.before,earlier)
   assert.equal(diff.after,fix)
-  assert.ok(diff.work.includes(later))
+  assert.equal(diff.work,'依据「'+later+'」。柜里的伞不能凭空回来。')
 })
 
 test('回忆与同名误判被否决、写入撞手改，原稿仍在且交卷不追加审读',async t=>{
@@ -676,6 +676,308 @@ test('旧在途修订没有冻结依据版本时保留原稿并安全退出',asy
   assert.equal(b.pages.get(1).text,'她带着红伞走了。')
   assert.equal(b.pages.get(1).receipt.operation,original)
   assert.equal(b.calls.length,0)
+})
+
+test('J103 第二季首集连续写作对照上一季正式终场自行纠偏，复核看到前季依据，只改本季原稿',async t=>{
+  const finale='弟弟把右掌贴上玻璃。周荷握紧蓝色折叠伞，没有松手。'
+  const wrong='周荷从柜边重新拿起蓝色折叠伞。弟弟并没动。'
+  const fixed='周荷仍握着蓝色折叠伞，没有松手。'
+  const after=fixed+'弟弟并没动。'
+  const prompt='续写一集，紧接上一季最后一秒。'
+  let scan,review
+  const b=fixture(t,async (req,n)=>{
+    const raw=req.messages[1].content
+    if(n===1) return wrong
+    if(n===2){
+      scan=JSON.parse(raw)
+      const proof=scan.前季终场?.text.match(/【([^】]+)】周荷握紧蓝色折叠伞，没有松手。/u)?.[1]
+      if(!proof) return '{"edits":[]}'
+      return JSON.stringify({edits:[{change:'1-1',proof:'【'+proof+'】',
+        reason:'上一季终场周荷没有松手，不能无依据重新拿起。',after:fixed}]})
+    }
+    if(n===3){
+      review=JSON.parse(raw)
+      return JSON.stringify({conflict:true,keep:true,reason:'上一季终场已写明周荷没有松手，改后接得上。'})
+    }
+    throw new Error('不应再请求模型 '+n)
+  })
+  const target=(episode)=>({project:b.request.project,season:1,episode})
+  for(const [episode,text] of [[1,'第一季开场。'],[30,'第一季中段。'],[200,finale]])
+    b.pages.set(episode,{text,status:'saved',revision:{number:1},
+      receipt:{operation:randomUUID(),target:target(episode)}})
+  const ask={...b.request,season:2,start:1,end:1,prompt,continuity:true}
+  const status=()=>b.goals.execute({...ask,action:'status'})
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state,'done',status().message ?? status().concern)
+  assert.ok(scan && review,'应经过场记扫描与独立复核')
+  assert.equal(scan.本季,2)
+  assert.deepEqual(scan.前后参照,[],'上一季终场不混入本季前后参照')
+  assert.match(scan.本次范围[0].text,/^【1-1】周荷从柜边重新拿起蓝色折叠伞。/u)
+  assert.deepEqual({season:scan.前季终场?.season,episode:scan.前季终场?.episode},{season:1,episode:200})
+  assert.match(scan.前季终场.text,/【1-200-1】弟弟把右掌贴上玻璃。【1-200-2】周荷握紧蓝色折叠伞，没有松手。/u)
+  const row=scan.相邻镜头.find(item=>item.前季===1&&item.前场===200)
+  assert.ok(row,'相邻镜头应连上上一季终场与本季首集')
+  assert.match(row.上场,/【1-200-2】周荷握紧蓝色折叠伞，没有松手。/u)
+  assert.match(row.下场,/【1-1】周荷从柜边重新拿起蓝色折叠伞。/u)
+  assert.equal(review.第几季,2)
+  assert.deepEqual(review.涉及集原稿,[{episode:1,text:wrong}])
+  assert.deepEqual(review.对照,[{原文证据:'周荷握紧蓝色折叠伞，没有松手。',原句:'周荷从柜边重新拿起蓝色折叠伞。',拟改:fixed}])
+  assert.deepEqual(review.前季终场,{season:1,episode:200,text:finale})
+  assert.deepEqual(review.拟改,[{episode:1,text:after}],'前季末集号不进入本季拟改时间线')
+  assert.deepEqual(status().corrections,[{episode:1}])
+  assert.equal(b.pages.get('2:1').text,after)
+  assert.equal(b.pages.get('2:1').revision.number,2)
+  assert.equal(b.pages.get(200).text,finale)
+  assert.equal(b.pages.get(200).revision.number,1)
+  assert.equal(b.calls.length,3)
+  assert.equal(status().usage.paid,90)
+  const change=await b.goals.execute({...ask,action:'correction',index:0})
+  assert.equal(change.before,wrong)
+  assert.equal(change.after,after)
+  assert.equal(change.work,'依据第 1 季第 200 集「周荷握紧蓝色折叠伞，没有松手。」。上一季终场周荷没有松手，不能无依据重新拿起。')
+})
+
+test('J103 前季末集与本季首集集号相同时按真实季集分开编号，只读作证并只改本季',async t=>{
+  const finale='弟弟把右掌贴上玻璃。周荷握紧蓝色折叠伞，没有松手。'
+  const wrong='周荷从柜边重新拿起蓝色折叠伞。弟弟并没动。'
+  const fixed='周荷仍握着蓝色折叠伞，没有松手。'
+  const after=fixed+'弟弟并没动。'
+  const reason='上一季终场周荷没有松手，不能无依据重新拿起。'
+  let scan,review
+  const b=fixture(t,async (req,n)=>{
+    const raw=req.messages[1].content
+    if(n===1) return wrong
+    if(n===2){
+      scan=JSON.parse(raw)
+      const proof=scan.前季终场?.text.match(/【([^】]+)】周荷握紧蓝色折叠伞，没有松手。/u)?.[1]
+      if(!proof) return '{"edits":[]}'
+      return JSON.stringify({edits:[{change:'1-1',proof:'【'+proof+'】',reason,after:fixed}]})
+    }
+    if(n===3){review=JSON.parse(raw);return JSON.stringify({conflict:true,keep:true,reason:'上一季终场没有松手，改后接得上。'})}
+    throw new Error('不应再请求模型 '+n)
+  })
+  b.pages.set(1,{text:finale,status:'saved',revision:{number:1},
+    receipt:{operation:randomUUID(),target:{project:b.request.project,season:1,episode:1}}})
+  const ask={...b.request,season:2,start:1,end:1,prompt:'续写一集，紧接上一季最后一秒。',continuity:true}
+  const status=()=>b.goals.execute({...ask,action:'status'})
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state,'done',status().message ?? status().concern)
+  assert.match(scan.本次范围[0].text,/^【1-1】周荷从柜边重新拿起蓝色折叠伞。/u)
+  assert.deepEqual({season:scan.前季终场?.season,episode:scan.前季终场?.episode},{season:1,episode:1})
+  assert.match(scan.前季终场.text,/【1-1-2】周荷握紧蓝色折叠伞，没有松手。/u)
+  const row=scan.相邻镜头.find(item=>item.前季===1&&item.前场===1)
+  assert.ok(row)
+  assert.match(row.上场,/【1-1-2】/u)
+  assert.match(row.下场,/【1-1】周荷从柜边重新拿起蓝色折叠伞。/u)
+  assert.deepEqual(review.涉及集原稿,[{episode:1,text:wrong}])
+  assert.deepEqual(review.前季终场,{season:1,episode:1,text:finale})
+  assert.deepEqual(review.拟改,[{episode:1,text:after}])
+  assert.deepEqual(status().corrections,[{episode:1}])
+  assert.equal(b.pages.get(1).text,finale)
+  assert.equal(b.pages.get(1).revision.number,1)
+  assert.equal(b.pages.get('2:1').text,after)
+  assert.equal(b.pages.get('2:1').revision.number,2)
+  assert.equal(b.calls.length,3)
+  assert.equal(status().usage.paid,90)
+  const change=await b.goals.execute({...ask,action:'correction',index:0})
+  assert.equal(change.work,'依据第 1 季第 1 集「周荷握紧蓝色折叠伞，没有松手。」。'+reason)
+  const material={设定:{},前后参照:[],本次范围:[{episode:1,text:wrong}],
+    前季终场:{season:1,episode:1,text:finale}}
+  const [edit]=evidence(JSON.stringify({edits:[{change:'1-1',proof:'1-1-2',reason,after:fixed}]}),material,'')
+  assert.equal(edit.sourceFrom,'第 1 季第 1 集')
+  assert.throws(()=>evidence(JSON.stringify({edits:[{change:'1-1-2',proof:'1-1',reason,after:fixed}]}),material,''),RangeError)
+  assert.deepEqual(sceneNotes(JSON.stringify({notes:[{episode:1,recap:'伞还在手里。',
+    facts:[{about:'折叠伞',knowledge:'周荷仍握着。',proof:'1-1-2'}]}]}),material,
+    [{target:{season:2,episode:1},operation:randomUUID()}],''),[])
+})
+
+test('J103 截头终场丢弃含否定词的残句，只留完整句作证',async t=>{
+  const fragment='没有松手。',kept='弟弟把右掌贴上玻璃。'
+  const body='周荷握紧蓝色折叠伞，'+fragment+kept+'雨'.repeat(1800-fragment.length-kept.length-1)+'。'
+  assert.ok(Array.from(body).length>1800)
+  let scan
+  const b=fixture(t,async (req,n)=>{
+    if(n===1) return '周荷从柜边重新拿起蓝色折叠伞。'
+    if(n===2){scan=JSON.parse(req.messages[1].content);return '{"edits":[]}'}
+    throw new Error('不应再请求模型 '+n)
+  })
+  b.pages.set(200,{text:body,status:'saved',revision:{number:1},
+    receipt:{operation:randomUUID(),target:{project:b.request.project,season:1,episode:200}}})
+  const ask={...b.request,season:2,start:1,end:1,prompt:'续写一集，紧接上一季最后一秒。',continuity:true}
+  const status=()=>b.goals.execute({...ask,action:'status'})
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state,'done',status().message ?? status().concern)
+  const ref=scan.前季终场
+  assert.ok(ref,'完整句仍应来自上一季正式末集')
+  assert.equal(ref.episode,200)
+  assert.deepEqual(scan.前后参照,[])
+  assert.equal(ref.text.includes('没有松手'),false,'截头否定残句不能作为证据')
+  assert.equal(ref.text.includes('周荷握紧蓝色折叠伞'),false)
+  assert.match(ref.text,/^【1-200-1】弟弟把右掌贴上玻璃。/u)
+  assert.equal(b.pages.get('2:1').text,'周荷从柜边重新拿起蓝色折叠伞。')
+  assert.equal(b.calls.length,2)
+  assert.equal(status().usage.paid,60)
+})
+
+test('J103 无前季来源时场记和独立复核消息保持原单季格式',()=>{
+  const material={设定:{summary:'她在北城。'},前后参照:[{episode:2,text:earlier}],本次范围:[{episode:3,text:later}]}
+  const scan=inspect({season:2,prompt:'检查道具。'},material)
+  assert.deepEqual(Object.keys(JSON.parse(scan[1].content)),
+    ['本季','作者要求','本次范围','前后参照','设定','相邻镜头','新写集号','复核'])
+  assert.equal(scan[0].content.includes('前季'),false)
+  assert.equal(scan[0].content.includes('跳时'),false)
+  const reviewed=adjudicate({season:2,prompt:'检查道具。'},material,
+    [{episode:3,before:later,after:fix,source:earlier,reason:'伞不能凭空出现。'}])
+  assert.deepEqual(Object.keys(JSON.parse(reviewed[1].content)),
+    ['作者要求','第几季','设定','涉及集原稿','对照','拟改'])
+  assert.equal(reviewed[0].content.includes('前季'),false)
+  assert.equal(reviewed[0].content.includes('跳时'),false)
+})
+
+test('J103 缺前季或本季非首集时不带别季终场',async t=>{
+  await t.test('缺前季',async t=>{
+    let scan
+    const b=fixture(t,async (req,n)=>{
+      if(n===1) return '第二季开篇。'
+      if(n===2){scan=JSON.parse(req.messages[1].content);return '{"edits":[]}'}
+      throw new Error('不应再请求模型 '+n)
+    })
+    const ask={...b.request,season:2,start:1,end:1,prompt:'续写一集。',continuity:true}
+    const status=()=>b.goals.execute({...ask,action:'status'})
+    b.goals.execute(ask)
+    await b.goals.wait()
+    assert.equal(status().state,'done',status().message ?? status().concern)
+    assert.equal(scan.本季,2)
+    assert.equal(scan.前季终场,undefined)
+    assert.deepEqual(scan.前后参照,[])
+    assert.deepEqual(scan.相邻镜头,[])
+    assert.equal(b.pages.get('2:1').text,'第二季开篇。')
+    assert.equal(b.calls.length,2)
+    assert.equal(status().usage.paid,60)
+  })
+  await t.test('本季非首集',async t=>{
+    const finale='弟弟把右掌贴上玻璃。周荷握紧蓝色折叠伞，没有松手。'
+    let scan
+    const b=fixture(t,async (req,n)=>{
+      if(n===1) return '她拿起红色折叠伞走出门。'
+      if(n===2){scan=JSON.parse(req.messages[1].content);return '{"edits":[]}'}
+      throw new Error('不应再请求模型 '+n)
+    })
+    const project=b.request.project
+    b.pages.set(200,{text:finale,status:'saved',revision:{number:1},
+      receipt:{operation:randomUUID(),target:{project,season:1,episode:200}}})
+    b.pages.set('2:1',{text:'她把红色折叠伞留在门口。',status:'saved',revision:{number:1},
+      receipt:{operation:randomUUID(),target:{project,season:2,episode:1}}})
+    const ask={...b.request,season:2,start:2,end:2,prompt:'续写一集。',continuity:true}
+    const status=()=>b.goals.execute({...ask,action:'status'})
+    b.goals.execute(ask)
+    await b.goals.wait()
+    assert.equal(status().state,'done',status().message ?? status().concern)
+    assert.equal(scan.前季终场,undefined)
+    assert.equal(JSON.stringify(scan).includes('没有松手'),false)
+    assert.equal(scan.本次范围[0].episode,2)
+    assert.deepEqual(scan.前后参照.map(p=>p.episode),[1])
+    const row=scan.相邻镜头.find(item=>item.前场===1&&item.后场===2)
+    assert.ok(row)
+    assert.match(row.上场,/【1-1】她把红色折叠伞留在门口。/u)
+    assert.equal(b.pages.get('2:1').text,'她把红色折叠伞留在门口。')
+    assert.equal(b.pages.get('2:2').text,'她拿起红色折叠伞走出门。')
+    assert.equal(b.calls.length,2)
+    assert.equal(status().usage.paid,60)
+  })
+})
+
+test('J103 上季终场改稿或新增末集后旧建议不写回，整组保留原稿且不重复扣用量',async t=>{
+  for (const mode of ['改上季稿','新增末集','写入前新增末集']) {
+    const finale='弟弟把右掌贴上玻璃。周荷握紧蓝色折叠伞，没有松手。'
+    const wrong='周荷从柜边重新拿起蓝色折叠伞。弟弟并没动。'
+    const b=fixture(t,async (req,n)=>{
+      const raw=req.messages[1].content
+      const project=b.request.project
+      if(n===1) return wrong
+      if(n===2){
+        const scan=JSON.parse(raw)
+        const proof=scan.前季终场?.text.match(/【([^】]+)】周荷握紧蓝色折叠伞，没有松手。/u)?.[1]
+        if(mode==='改上季稿')
+          b.pages.set(200,{text:'上一季改成别的收尾。',status:'saved',revision:{number:2},
+            receipt:{operation:randomUUID(),target:{project,season:1,episode:200}}})
+        if(mode==='新增末集')
+          b.pages.set(201,{text:'上一季新增末集的收尾。',status:'saved',revision:{number:1},
+            receipt:{operation:randomUUID(),target:{project,season:1,episode:201}}})
+        if(!proof) return '{"edits":[]}'
+        return JSON.stringify({edits:[{change:'1-1',proof:'【'+proof+'】',
+          reason:'上一季终场周荷没有松手。',after:'周荷仍握着蓝色折叠伞，没有松手。'}]})
+      }
+      if(n===3) return JSON.stringify({conflict:true,keep:true,reason:'上一季终场已写明。'})
+      throw new Error('不应再请求模型 '+n)
+    })
+    b.pages.set(200,{text:finale,status:'saved',revision:{number:1},
+      receipt:{operation:randomUUID(),target:{project:b.request.project,season:1,episode:200}}})
+    if(mode==='写入前新增末集')
+      b.options.beforeRevise=cmd=>{
+        if(!cmd.edits.some(edit=>edit.target.season===2&&edit.target.episode===1)) return
+        b.pages.set(201,{text:'上一季新增末集的收尾。',status:'saved',revision:{number:1},
+          receipt:{operation:randomUUID(),target:{project:b.request.project,season:1,episode:201}}})
+      }
+    const ask={...b.request,season:2,start:1,end:1,prompt:'续写一集，紧接上一季最后一秒。',continuity:true}
+    const status=()=>b.goals.execute({...ask,action:'status'})
+    b.goals.execute(ask)
+    await b.goals.wait()
+    assert.equal(status().state,'done',`${mode}: ${status().message ?? status().concern}`)
+    assert.match(status().concern ?? '',/新修改/)
+    const beforeWrite=mode==='写入前新增末集'
+    assert.equal(b.calls.length,beforeWrite?3:2)
+    assert.equal(status().usage.paid,beforeWrite?90:60)
+    assert.equal(b.pages.get('2:1').text,wrong)
+    assert.equal(b.pages.get('2:1').revision.number,1)
+    assert.equal(status().corrections,undefined)
+  }
+})
+
+test('J103 作者允许跳时时要求仍交给场记和复核，复核反对保留原稿',async t=>{
+  const finale='弟弟把右掌贴上玻璃。周荷握紧蓝色折叠伞，没有松手。'
+  const wrong='几个月后，周荷从柜边重新拿起蓝色折叠伞。弟弟并没动。'
+  const fixed='周荷仍握着蓝色折叠伞，没有松手。'
+  const prompt='可以跳到几个月后，不用紧接上一季最后一秒。'
+  const reason='上一季终场周荷没有松手。'
+  let scan,review
+  const b=fixture(t,async (req,n)=>{
+    const raw=req.messages[1].content
+    if(n===1) return wrong
+    if(n===2){
+      scan=JSON.parse(raw)
+      const proof=scan.前季终场?.text.match(/【([^】]+)】周荷握紧蓝色折叠伞，没有松手。/u)?.[1]
+      if(!proof) return '{"edits":[]}'
+      return JSON.stringify({edits:[{change:'1-1',proof:'【'+proof+'】',reason,after:fixed}]})
+    }
+    if(n===3){
+      review=JSON.parse(raw)
+      return JSON.stringify({conflict:false,keep:false,reason:'作者允许跳到几个月后，原稿不必承接上一季动作。'})
+    }
+    throw new Error('不应再请求模型 '+n)
+  })
+  b.pages.set(200,{text:finale,status:'saved',revision:{number:1},
+    receipt:{operation:randomUUID(),target:{project:b.request.project,season:1,episode:200}}})
+  const ask={...b.request,season:2,start:1,end:1,prompt,continuity:true}
+  const status=()=>b.goals.execute({...ask,action:'status'})
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state,'done',status().message ?? status().concern)
+  assert.ok(scan.作者要求.includes(prompt))
+  assert.equal(review.作者要求,prompt)
+  assert.deepEqual(review.前季终场,{season:1,episode:200,text:finale})
+  assert.match(status().concern,/没有认定原稿有错/)
+  assert.ok(status().concern.includes(wrong.split('。')[0]+'。'))
+  assert.ok(status().concern.includes(fixed))
+  assert.ok(status().concern.includes('作者允许跳到几个月后'))
+  assert.equal(b.pages.get('2:1').text,wrong)
+  assert.equal(b.pages.get('2:1').revision.number,1)
+  assert.equal(status().corrections,undefined)
+  assert.equal(b.calls.length,3)
+  assert.equal(status().usage.paid,90)
 })
 
 test('总头是设定或另一季集头时，只读一次 manuscripts 仍按本季集头核对并提交',async t=>{

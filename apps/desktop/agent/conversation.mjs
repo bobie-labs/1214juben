@@ -136,7 +136,7 @@ export async function prepareConversation({ request, key, history, project, read
   }
   const prior = discussion.flatMap((t, i) => [
     { role:'user', content:t.prompt },
-    ...(t.kind !== 'brief' && (t.state === 'written' || t.state === 'proposed') &&
+    ...(t.kind !== 'brief' && t.state === 'written' &&
       (kind !== 'brief' || request.responded || i < discussion.length - 1)
       ? [{ role:'assistant', content:t.body }] : []),
   ])

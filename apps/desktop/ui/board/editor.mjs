@@ -232,14 +232,14 @@ export async function edit(book, start, home, resumeGoal = false) {
     field.value = page.text
     field.oninput = refresh
     if (target.document === 'inspiration') {
-      inspiration({ root:room, book, season, dirty, open:go,
+      inspiration({ root:room, book, season, dirty, open:(to,handoff=null)=>go(to,false,handoff),
         onDraft(value) { if (room.isConnected) chatDraft = value }
       }).catch(() => {
         if (room.isConnected) notice('暂时没能打开对话。可以先把灵感记在这里。')
       })
     } else {
       writer({ root:room, book, season, target, page, keptInput, dirty:()=>dirty() || busy || !!pending,
-        pendingDraft: handoff,
+        handoff,
         open:part=>go(at(part)),
         onDraft(value) { if (room.isConnected) chatDraft = value },
         update(saved,keep) {

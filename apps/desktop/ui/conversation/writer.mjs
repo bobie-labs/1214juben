@@ -69,7 +69,7 @@ function turnView(t, saved, current, enabled) {
     <small>${t.kind==='review' && t.meta?.route ? (t.meta.route==='backup'?'备用复核 · ':'主力复核 · '):''}${creditNotice(t) ?? tail+timing+charge}</small></section>`
 }
 
-export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update, pendingDraft }) {
+export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update, handoff }) {
   const part = target.episode ?? target.document
   const key = { project:target.project,season,part }
   const session = await room({...key,market:book.project.market})
@@ -174,14 +174,14 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     if (running || accepting) return
     if (dirty()) return fail(new Error('请先保存手上的修改，让编剧按新版继续。'))
     const typed = input.value.trim()
+    if (handoff) kind = handoff.destination === 'paper' && page.status === 'empty' ? 'compose' : 'preview'
     const prompt = handoff ? handoff.prompt :
       selection?.prompt || typed || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
         page.text ? '保住明确设定，给这页做一次有针对性的润色。' : '依据已定内容，写出'+label+'。')
     const operation = handoff ? handoff.operation : crypto.randomUUID()
-    const request = handoff
-      ? { project:key.project, season:key.season, operation, kind:'episode', proposal:handoff.proposal }
-      : { ...key,operation,prompt,kind,revision:page.revision.number,after:last?.operation }
-    if (!handoff) {
+    const request = { ...key,operation,prompt,kind,revision:page.revision.number,after:last?.operation }
+    if (handoff) request.proposal = handoff.proposal
+    else {
       // Only explicit text typed for a full single-episode compose can become a read-only review requirement.
       if (kind==='compose' && Number.isInteger(target?.episode) && typed) request.typed=true
       if (method) request.method=method
@@ -192,7 +192,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     error.textContent = ''
     show.hidden = use.hidden = true
     locks()
-    const draft = handoff ? true : kind !== 'discuss'
+    const draft = kind !== 'discuss'
     feed.insertAdjacentHTML('beforeend',`<section class="exchange"><div class="instruction">${esc(prompt)}</div>
       <p></p><small>正在准备…</small></section>`)
     const tail = feed.lastElementChild
@@ -285,7 +285,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     }
     $('.desk-input').append(history)
   }
-  if (pendingDraft && root.isConnected && session.enabled && Number(target.episode) === pendingDraft.episode &&
-      !session.turns.some(t => t.operation === pendingDraft.operation) && !dirty())
-    await ask('episode', undefined, undefined, pendingDraft)
+  if (handoff && root.isConnected && session.enabled && Number(target.episode) === handoff.episode &&
+      !session.turns.some(t => t.operation === handoff.operation) && !dirty())
+    await ask(undefined, undefined, undefined, handoff)
 }

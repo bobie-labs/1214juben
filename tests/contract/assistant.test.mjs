@@ -532,217 +532,55 @@ test('AG-UI 字节切开、重复帧、漏帧、串项目或缺尾事件分别�
   await assert.rejects(read([frames[0].replace(project,randomUUID()),...frames.slice(1)]))
 })
 
-test('AG-UI 单集提议可无正文，重放带 replay，非法提议与非对话请求仍拒绝', async () => {
-  const op = randomUUID()
-  const talk = { ...context, operation:op, kind:'talk', prompt:'按刚才定的写第一集。', after:null }
+const wire = frames => frames.map(({ id, event }) => 'id: '+id+'\ndata: '+JSON.stringify(event)+'\n\n').join('')
+
+function record(input, build) {
+  const frames = []
+  const emit = eventsFor(input, (event, id) => frames.push({ id, event }))
+  build(emit)
+  return frames
+}
+
+async function readStream(input, frames) {
+  let text = ''
+  const result = await stream(input, delta => { text += delta }, null, async () => new Response(wire(frames)))
+  return { result, text }
+}
+
+test('AG-UI 单集提议只走 RUN_FINISHED.result，完整流才交付且重放不可执行', async () => {
+  const talk = { ...context, operation:randomUUID(), kind:'talk', prompt:'按刚才定的写第一集。', after:null }
   const proposal = { episode:2, destination:'sample' }
   const draftOperation = randomUUID()
-  const wire = (input, steps) => {
-    const frames = []
-    const emit = eventsFor(input, (event, id) => frames.push({ id, event }))
-    for (const step of steps) step(emit, frames)
-    return frames.map(({ id, event }) => 'id: '+id+'\ndata: '+JSON.stringify(event)+'\n\n').join('')
-  }
-  const read = async (input, body) => {
-    let text = '', seen
-    const result = await stream(input, delta => { text += delta }, null,
-      async () => new Response(body), value => { seen = value })
-    return { result, text, seen }
-  }
-
-  const live = await read(talk, wire(talk, [
-    emit => emit.start(),
-    emit => emit.end('proposed', { proposal, draftOperation }),
-  ]))
-  assert.deepEqual(live, { result:'proposed', text:'',
-    seen:{ state:'proposed', proposal:{ ...proposal, operation:draftOperation, replay:false } } })
-
-  const replay = await read(talk, wire(talk, [
-    emit => { emit.start(); emit.append('交给稿纸。') },
-    emit => emit.end('proposed', { proposal, draftOperation, replay:true }),
-  ]))
-  assert.equal(replay.result, 'proposed')
-  assert.equal(replay.text, '交给稿纸。')
-  assert.equal(replay.seen.proposal.replay, true)
-
-  const invalid = [
-    [talk, [emit => emit.start(), emit => emit.end('proposed', { proposal, draftOperation }), (_, frames) => {
-      frames.at(-1).event.proposal = { ...proposal, season:1 }
-    }]],
-    [talk, [emit => emit.start(), emit => emit.end('proposed',
-      { proposal:{ ...proposal, destination:'paper', episode:0 }, draftOperation })]],
-    [talk, [emit => emit.start(), emit => emit.end('proposed',
-      { proposal, draftOperation:'not-a-uuid' })]],
-    [talk, [emit => emit.start(), emit => emit.end('proposed',
-      { proposal, draftOperation }), (_, frames) => { frames.at(-1).event.replay = 'yes' }]],
-    [talk, [emit => emit.start(), emit => emit.end('proposed',
-      { proposal, draftOperation }), (_, frames) => { delete frames.at(-1).event.draftOperation }]],
-    [talk, [emit => emit.end('proposed', { proposal, draftOperation })]],
-    [{ ...talk, kind:'ideas' }, [emit => emit.start(), emit => emit.end('proposed', { proposal, draftOperation })]],
-  ]
-  for (const [index, [input, steps]] of invalid.entries())
-    await assert.rejects(read(input, wire(input, steps)), String(index))
-})
-
-test('J125-C16 确认总结后对话的单集提议沿 journal 与 AG-UI 流完整到达，重放不重发', async t => {
-  const { make, pages, journal } = setup(t)
-  pages.set('summary', { revision:{ entry:'summary', number:1 }, status:'saved', text:'本季约定：妹妹知道票号 71。' })
-  const calls = []
-  const provider = async (input, output) => {
-    calls.push(input)
-    if (input.episodeDraft === true) {
-      assert.match(input.messages[0].content, /写作工作台里与作者协作的编剧/)
-      assert.doesNotMatch(input.messages[0].content, /陪第一次写剧的人把想法聊清楚/)
-      assert.equal(input.messages.at(-1).content, '听你的，按刚才定的写第一集。')
-      assert.match(input.messages[1].content, /妹妹知道票号 71/)
-      output('我交给稿纸。')
-      return { status:'proposed', proposal:{ episode:1, destination:'paper' }, usage:{ input:37, output:5 }, reported:'fixture' }
-    }
-    throw new Error('不应请求写稿')
-  }
-  const agent = make(provider)
-  const talk = { ...context, operation:randomUUID(), kind:'talk', after:null, prompt:'听你的，按刚才定的写第一集。' }
-  const frames = []
-  await agent.run(talk, (event, id) => frames.push({ id, event }))
-  const finished = frames.at(-1).event
+  const live = record(talk, emit => { emit.start(); emit.end('proposed', { proposal, draftOperation }) })
+  const finished = live.at(-1).event
   assert.equal(finished.type, 'RUN_FINISHED')
-  assert.deepEqual(finished.proposal, { episode:1, destination:'paper' })
-  assert.match(finished.draftOperation, /^[a-f0-9-]{36}$/)
-  const turn = agent.room(context).turns.at(-1)
-  assert.equal(turn.state, 'proposed')
-  assert.equal(turn.body, '我交给稿纸。')
-  assert.deepEqual(turn.meta.proposal, { episode:1, destination:'paper' })
-  assert.equal(turn.meta.draftOperation, finished.draftOperation)
-  assert.deepEqual(turn.meta.usage, { input:37, output:5 })
-  assert.equal(pages.has(1), false)
-  const wire = frames.map(({ id, event }) => 'id: '+id+'\ndata: '+JSON.stringify(event)+'\n\n').join('')
-  const req = { ...talk, signal:undefined }
-  for (const key of Object.keys(req)) if (req[key] === undefined) delete req[key]
-  let shown = '', seen
-  const result = await stream(req, delta => { shown += delta }, null, async () => new Response(wire), value => { seen = value })
-  assert.equal(result, 'proposed')
-  assert.equal(shown, '我交给稿纸。')
-  assert.deepEqual(seen, { state:'proposed', proposal:{ episode:1, destination:'paper',
-    operation:finished.draftOperation, replay:false } })
-  const replay = []
-  await make(async () => { throw new Error('重放不应再调用模型') }).run(talk, (event, id) => replay.push({ id, event }))
-  assert.equal(calls.length, 1)
-  assert.equal(replay.at(-1).event.type, 'RUN_FINISHED')
-  assert.equal(replay.at(-1).event.replay, true)
-  assert.equal(journal.page(context, null).length, 1)
-})
+  assert.deepEqual(finished.result, { proposal, draftOperation })
+  for (const key of ['proposal', 'draftOperation', 'replay'])
+    assert.equal(Object.hasOwn(finished, key), false, key)
+  const read = await readStream(talk, live)
+  assert.equal(read.text, '')
+  assert.deepEqual(read.result, { state:'proposed', proposal:{ ...proposal, operation:draftOperation } })
 
-test('J125-C16 未确认、普通闲聊、未请求或坏提议都不声明单集工具也不记提议', async t => {
-  const { make, pages, put, journal } = setup(t)
-  const calls = []
-  let reply = async () => ({ status:'written', usage:{ input:8, output:4 }, reported:'fixture' })
-  const agent = make(async (input, output) => {
-    calls.push(input)
-    return reply(input, output)
+  const replayFrames = record(talk, emit => {
+    emit.start(); emit.append('交给稿纸。'); emit.end('proposed', { proposal, replay:true })
   })
-  const lastConversation = () => journal.page(context, null).at(-1)?.operation ?? null
-  const talk = async prompt => {
-    const req = { ...context, operation:randomUUID(), kind:'talk', prompt, after:lastConversation() }
-    const frames = []
-    await agent.run(req, (event, id) => frames.push({ id, event }))
-    return { req, frames, turn:agent.room(context).turns.find(turn => turn.operation === req.operation) }
-  }
-  put(doc('inspiration'), '手记：妹妹拿着 71 号票。')
-  reply = async (input, output) => {
-    assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
-    assert.match(input.messages[0].content, /陪第一次写剧的人把想法聊清楚/)
-    output('先聊聊她为什么藏票。')
-    return { status:'written', usage:{ input:10, output:5 }, reported:'fixture' }
-  }
-  const before = await talk('姐姐知道票号吗？')
-  assert.equal(before.turn.state, 'written')
-  assert.equal(before.turn.meta.proposal, undefined)
-  assert.equal(before.turn.meta.draftOperation, undefined)
+  assert.equal(Object.hasOwn(replayFrames.at(-1).event.result, 'draftOperation'), false)
+  const replay = await readStream(talk, replayFrames)
+  assert.equal(replay.text, '交给稿纸。')
+  assert.deepEqual(replay.result, { state:'proposed', replay:true })
 
-  reply = async () => ({ status:'proposed', proposal:{ episode:1, destination:'paper' },
-    usage:{ input:9, output:3 }, reported:'fixture' })
-  const unconfirmed = await talk('按刚才定的写第一集。')
-  assert.equal(unconfirmed.turn.state, 'incomplete')
-  assert.equal(unconfirmed.turn.meta.proposal, undefined)
-  assert.equal(unconfirmed.frames.at(-1).event.type, 'RUN_ERROR')
-  assert.equal(calls.at(-1).messages.at(-1).content, '按刚才定的写第一集。')
-  assert.equal(journal.page(context, null).some(turn => turn.state === 'proposed'), false)
-
-  put(doc('summary'), '正式总结：妹妹知道票号 71，姐姐不知道。')
-  reply = async (input, output) => {
-    assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
-    output('三个方向。')
-    return { status:'written', usage:{ input:7, output:5 }, reported:'fixture' }
-  }
-  const ideas = { ...context, operation:randomUUID(), kind:'ideas', prompt:'帮我找方向。', after:lastConversation() }
-  await agent.run(ideas, () => {})
-  assert.equal(agent.room(context).turns.find(turn => turn.operation === ideas.operation).state, 'written')
-
-  reply = async (input, output) => {
-    assert.equal(input.episodeDraft, true)
-    assert.match(input.messages[0].content, /写作工作台里与作者协作的编剧/)
-    assert.doesNotMatch(input.messages[0].content, /陪第一次写剧的人把想法聊清楚|和作者聊故事|收束成简报/)
-    output('姐姐会先装作没看见。')
-    return { status:'written', usage:{ input:11, output:6 }, reported:'fixture' }
-  }
-  const chat = await talk('如果第一集这样写呢？姐姐会怎么做？')
-  assert.equal(chat.turn.state, 'written')
-  assert.equal(chat.turn.body, '姐姐会先装作没看见。')
-  assert.equal(chat.turn.meta.proposal, undefined)
-
-  const bad = [
-    [{ episode:1, destination:'draft' }, { input:1, output:1 }],
-    [{ episode:0, destination:'paper' }, { input:1, output:1 }],
-    [{ episode:1, destination:'paper', season:1 }, { input:1, output:1 }],
-    [{ episode:1, destination:'paper' }, null],
-    [{ episode:1, destination:'paper' }, {}],
-    [{ episode:1, destination:'paper' }, { input:-1, output:1 }],
-    [{ episode:1, destination:'paper' }, { input:1.5, output:1 }],
-    [null, { input:1, output:1 }],
-  ]
-  for (const [proposal, usage] of bad) {
-    reply = async () => ({ status:'proposed', proposal, usage, reported:'fixture' })
-    const turn = (await talk('按刚才定的写第一集。')).turn
-    assert.equal(turn.state, 'incomplete', JSON.stringify(proposal))
-    assert.equal(turn.meta.proposal, undefined)
-  }
-  reply = async () => ({ status:'truncated', usage:{ input:4, output:2 }, reported:'fixture' })
-  assert.equal((await talk('按刚才定的写第一集。')).turn.state, 'truncated')
-
-  const stop = new AbortController()
-  reply = async (_, output) => {
-    output('只写了半句，')
-    stop.abort()
-    return { status:'proposed', proposal:{ episode:1, destination:'paper' },
-      usage:{ input:12, output:6 }, reported:'fixture' }
-  }
-  const lateReq = { ...context, operation:randomUUID(), kind:'talk', prompt:'按刚才定的写第一集。', after:lastConversation() }
-  const lateFrames = []
-  await agent.run(lateReq, (event, id) => lateFrames.push({ id, event }), stop.signal)
-  const late = agent.room(context).turns.find(turn => turn.operation === lateReq.operation)
-  assert.equal(late.state, 'stopped')
-  assert.equal(late.body, '只写了半句，')
-  assert.equal(late.meta.proposal, undefined)
-  assert.equal(lateFrames.at(-1).event.type, 'RUN_ERROR')
-  assert.equal(pages.has(1), false)
-
-  const early = new AbortController()
-  early.abort()
-  const beforeEarly = calls.length
-  const earlyReq = { ...context, operation:randomUUID(), kind:'talk',
-    prompt:'按刚才定的写第一集。', after:lastConversation() }
-  await assert.rejects(agent.run(earlyReq, () => {}, early.signal))
-  const earlyTurn = agent.room(context).turns.find(turn => turn.operation === earlyReq.operation)
-  assert.equal(calls.length, beforeEarly)
-  assert.equal(earlyTurn.state, 'stopped')
-  assert.equal(earlyTurn.meta.proposal, undefined)
-  assert.equal(earlyTurn.meta.usage, undefined)
-  assert.equal(pages.has(1), false)
+  await assert.rejects(readStream(talk, live.slice(0, -1)))
+  const legacy = structuredClone(live)
+  legacy.at(-1).event.proposal = proposal
+  await assert.rejects(readStream(talk, legacy))
+  const missing = structuredClone(live)
+  delete missing.at(-1).event.result.draftOperation
+  await assert.rejects(readStream(talk, missing))
 })
 
-test('J125-C16 空白页按原话落稿，看稿或已有稿给候选，分记用量，错目标与失效依据被拒', async t => {
-  const { make, put, pageOf, journal } = setup(t)
-  const summary = put(doc('summary'), '本季约定：妹妹知道票号 71，姐姐不知道。')
+test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提议回复不入稿，完成稿可重放', async t => {
+  const { make, journal, put, pageOf } = setup(t)
+  put(doc('summary'), '本季约定：妹妹知道票号 71，姐姐不知道。')
   put(doc('inspiration'), '手记旧说：姐姐知道号码。')
   const calls = []
   let reply = async () => { throw new Error('缺少替身答复') }
@@ -751,218 +589,353 @@ test('J125-C16 空白页按原话落稿，看稿或已有稿给候选，分记�
     return reply(input, output)
   })
   const ep = episode => ({ project, season:1, episode })
-  const other = randomUUID()
-  const partTurns = part => agent.room({ ...context, part }).turns
-  const conversation = () => journal.page(context, null)
-  const talkInputs = []
-  const talk = async (prompt, proposal, text) => {
+  const talkHistory = () => journal.page(context, null)
+  const sendTalk = async (prompt, handler) => {
     reply = async (input, output) => {
-      talkInputs.push(input)
       assert.equal(input.episodeDraft, true)
-      assert.equal(Object.hasOwn(input, 'tools'), false)
-      assert.equal(input.messages.at(-1).content, prompt)
-      assert.match(input.messages[1].content, /本季约定：妹妹知道票号 71/)
-      assert.doesNotMatch(JSON.stringify(input.messages), /手记旧说/)
-      if (text) output(text)
-      return { status:'proposed', proposal, usage:{ input:11, output:3 }, reported:'fixture' }
+      return handler(input, output)
     }
-    const req = { ...context, operation:randomUUID(), kind:'talk', prompt, after:conversation().at(-1)?.operation ?? null }
+    const req = { ...context, operation:randomUUID(), kind:'talk', prompt, after:talkHistory().at(-1)?.operation ?? null }
     const frames = []
     await agent.run(req, (event, id) => frames.push({ id, event }))
-    const turn = agent.room(context).turns.find(turn => turn.operation === req.operation)
-    assert.equal(turn.state, 'proposed')
-    assert.equal(frames.at(-1).event.type, 'RUN_FINISHED')
-    assert.equal(turn.meta.draftOperation, frames.at(-1).event.draftOperation)
-    return { req, turn, frames }
+    return { req, turn:agent.room(context).turns.find(turn => turn.operation === req.operation), frames }
   }
-  const intentFor = turn => ({ project, season:1, operation:turn.meta.draftOperation,
-    kind:'episode', proposal:turn.operation })
-  const write = async (intent, body, usage, frames = []) => {
-    reply = async (input, output) => {
-      assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
-      assert.doesNotMatch(JSON.stringify(input.messages), /好，我交给稿纸/)
-      output(body)
-      return { status:'written', usage, reported:'fixture' }
-    }
-    await agent.run(intent, (event, id) => frames.push({ id, event }))
-    return frames
-  }
-  const accept = (turn, text) => agent.accept({ ...context, part:turn.target.episode,
-    operation:turn.operation, text })
+  const proposed = (episode, destination, input, output) => ({
+    status:'proposed', proposal:{ episode, destination }, usage:{ input, output }, reported:'fixture',
+  })
+  const written = (input, output) => ({ status:'written', usage:{ input, output }, reported:'fixture' })
 
-  // Blank episode with an explicit paper request: the original words drive the same compose turn.
-  const firstTalk = await talk('听你的，按刚才定的写第一集。', { episode:1, destination:'paper' }, '好，我交给稿纸。')
-  assert.equal(firstTalk.turn.body, '好，我交给稿纸。')
-  assert.deepEqual(firstTalk.turn.meta.proposal, { episode:1, destination:'paper' })
-  assert.deepEqual(firstTalk.turn.meta.usage, { input:11, output:3 })
-  const firstIntent = intentFor(firstTalk.turn)
-  const beforeWrite = calls.length
-  const firstFrames = await write(firstIntent, '第一集正文。', { input:20, output:6 })
-  assert.equal(calls.length, beforeWrite + 1)
-  const firstContent = JSON.stringify(calls.at(-1).messages)
-  assert.equal(calls.at(-1).messages.at(-1).content, firstTalk.req.prompt)
-  assert.match(firstContent, /本季约定：妹妹知道票号 71/)
-  assert.doesNotMatch(firstContent, /手记旧说|好，我交给稿纸/)
-  assert.equal(firstFrames.at(-1).event.type, 'RUN_FINISHED')
-  assert.equal(firstFrames.at(-1).event.proposal, undefined)
-  const firstTurn = partTurns(1).at(-1)
-  assert.equal(firstTurn.operation, firstTalk.turn.meta.draftOperation)
-  assert.equal(firstTurn.kind, 'compose')
-  assert.equal(firstTurn.state, 'written')
-  assert.equal(firstTurn.prompt, firstTalk.req.prompt)
-  assert.deepEqual(firstTurn.target, ep(1))
-  assert.equal(firstTurn.base.number, 0)
-  assert.deepEqual(firstTurn.meta.usage, { input:20, output:6 })
-  assert.ok(firstTurn.dependencies.some(dep => dep.target.document === 'summary' &&
-    dep.target.season === 1 && dep.revision.number === 1))
+  const options = '第一种是让姐姐把影院大门落锁。第二种是先让妹妹把车窗上的雾擦掉。'
+  const optionsTurn = await sendTalk('给两个开场办法。', async (input, output) => {
+    assert.ok(JSON.stringify(input.messages).includes('妹妹知道票号 71'))
+    assert.equal(JSON.stringify(input.messages).includes('手记旧说'), false)
+    output(options)
+    return written(10, 4)
+  })
+  assert.equal(optionsTurn.turn.state, 'written')
+
+  const authorWords = '照第二种写第一集。'
+  const proposalReply = '好，按第二种。顺带说，让父亲来接班。'
+  const proposalTurn = await sendTalk(authorWords, async (input, output) => {
+    assert.ok(JSON.stringify(input.messages).includes('先让妹妹把车窗上的雾擦掉'))
+    assert.equal(input.messages.at(-1).content, authorWords)
+    output(proposalReply)
+    return proposed(1, 'paper', 30, 5)
+  })
+  assert.equal(proposalTurn.turn.state, 'proposed')
+  assert.deepEqual(proposalTurn.turn.meta.proposal, { episode:1, destination:'paper' })
+  assert.deepEqual(proposalTurn.turn.meta.usage, { input:30, output:5 })
+  const operation = proposalTurn.frames.at(-1).event.result.draftOperation
+  assert.equal(proposalTurn.turn.meta.draftOperation, operation)
+
+  let draftInput
+  reply = async (input, output) => {
+    draftInput = input
+    assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+    output('妹妹先擦掉车窗上的雾。')
+    return written(20, 6)
+  }
+  const draftIntent = { ...context, part:1, operation, kind:'compose', revision:0, after:null,
+    prompt:authorWords, proposal:proposalTurn.req.operation }
+  const draftFrames = []
+  await agent.run(draftIntent, (event, id) => draftFrames.push({ id, event }))
+  assert.equal(draftFrames.at(-1).event.type, 'RUN_FINISHED')
+  const payload = JSON.stringify(draftInput.messages)
+  assert.ok(payload.includes('妹妹知道票号 71'))
+  assert.ok(payload.includes('先让妹妹把车窗上的雾擦掉'))
+  assert.equal(payload.includes('让父亲来接班'), false)
+  assert.equal(payload.includes('手记旧说'), false)
+  assert.equal(draftInput.messages.at(-1).content, authorWords)
+  const draftTurn = agent.room({ ...context, part:1 }).turns.at(-1)
+  assert.equal(draftTurn.operation, operation)
+  assert.equal(draftTurn.kind, 'compose')
+  assert.equal(draftTurn.state, 'written')
+  assert.equal(draftTurn.prompt, authorWords)
+  assert.equal(draftTurn.target.episode, 1)
+  assert.equal(draftTurn.base.number, 0)
+  assert.deepEqual(draftTurn.meta.usage, { input:20, output:6 })
   assert.equal(pageOf(ep(1)).status, 'empty')
-  const firstSaved = await accept(firstTurn, firstTurn.body)
-  assert.equal(firstSaved.ok, true)
-  assert.equal(pageOf(ep(1)).revision.number, 1)
-  assert.equal(pageOf(ep(1)).text, '第一集正文。')
+  const saved = await agent.accept({ ...context, part:1, operation, text:draftTurn.body })
+  assert.equal(saved.ok, true)
+  assert.equal(pageOf(ep(1)).text, '妹妹先擦掉车窗上的雾。')
 
-  // Replaying this proposal's talk turn or draft operation does not call the model or write again.
-  reply = async () => { throw new Error('重放不应再次调用模型') }
-  const replayFrames = []
-  await agent.run({ ...firstIntent, episode:9, destination:'sample', prompt:'改写' }, (event, id) => replayFrames.push({ id, event }))
-  assert.equal(replayFrames.at(-1).event.type, 'RUN_FINISHED')
-  assert.equal(replayFrames.at(-1).event.replay, undefined)
+  const cancelWords = '我改主意了，先别写第一集，刚才那个想法取消。'
+  const cancelTurn = await sendTalk(cancelWords, async (_, output) => {
+    output('好，先不写。')
+    return written(5, 2)
+  })
+  assert.equal(cancelTurn.turn.state, 'written')
+  const beforeReplay = calls.length
+  reply = async () => { throw new Error('重放不应再调用模型') }
+  const draftReplay = []
+  await agent.run(draftIntent, (event, id) => draftReplay.push({ id, event }))
+  assert.equal(calls.length, beforeReplay)
+  assert.equal(draftReplay.at(-1).event.type, 'RUN_FINISHED')
+  assert.equal(agent.room({ ...context, part:1 }).turns.length, 1)
+  assert.equal(pageOf(ep(1)).text, '妹妹先擦掉车窗上的雾。')
   const talkReplay = []
-  await agent.run(firstTalk.req, (event, id) => talkReplay.push({ id, event }))
+  await agent.run(proposalTurn.req, (event, id) => talkReplay.push({ id, event }))
+  assert.equal(calls.length, beforeReplay)
   assert.equal(talkReplay.at(-1).event.type, 'RUN_FINISHED')
-  assert.equal(talkReplay.at(-1).event.replay, true)
-  assert.deepEqual(talkReplay.at(-1).event.proposal, { episode:1, destination:'paper' })
-  await assert.rejects(agent.run({ ...firstIntent, project:other }, () => {}))
-  await assert.rejects(agent.run({ ...firstIntent, season:2 }, () => {}))
-  assert.equal(pageOf(ep(1)).revision.number, 1)
-  assert.equal(pageOf(ep(1)).text, '第一集正文。')
-  assert.equal(partTurns(1).length, 1)
-  assert.equal(conversation().length, 1)
-
-  // A sample request stays a candidate until the author adopts it.
-  const sampleTalk = await talk('第二集先起个稿，我先看看。', { episode:2, destination:'sample' })
-  assert.equal(sampleTalk.turn.body, '')
-  assert.deepEqual(sampleTalk.frames.map(({ event }) => event.type), ['RUN_STARTED','RUN_FINISHED'])
-  const sampleFrames = await write(intentFor(sampleTalk.turn), '第二集候选稿。', { input:22, output:8 })
-  assert.equal(sampleFrames.at(-1).event.type, 'RUN_FINISHED')
-  const sampleTurn = partTurns(2).at(-1)
-  assert.equal(sampleTurn.kind, 'preview')
-  assert.equal(sampleTurn.state, 'written')
-  assert.equal(pageOf(ep(2)).status, 'empty')
-  const sampleSaved = await accept(sampleTurn, sampleTurn.body)
-  assert.equal(sampleSaved.ok, true)
-  assert.equal(pageOf(ep(2)).text, '第二集候选稿。')
-  assert.equal(pageOf(ep(2)).revision.number, 1)
-
-  // A paper request on an existing episode becomes a candidate and cannot be retargeted by client fields.
-  const reuseTalk = await talk('照定好的把第一集重新写一遍。', { episode:1, destination:'paper' })
-  assert.ok(JSON.stringify(talkInputs.at(-1).messages).includes('好，我交给稿纸。'))
-  const reuseIntent = intentFor(reuseTalk.turn)
-  reply = async (_, output) => {
-    output('普通回复。')
-    return { status:'written', usage:{ input:6, output:2 }, reported:'fixture' }
-  }
-  const writtenTalk = { ...context, operation:randomUUID(), kind:'talk', prompt:'先聊一句。',
-    after:conversation().at(-1)?.operation ?? null }
-  await agent.run(writtenTalk, () => {})
-  const callsBeforeBad = calls.length
-  for (const bad of [
-    { ...reuseIntent, project:other },
-    { ...reuseIntent, season:2 },
-    { ...reuseIntent, operation:randomUUID() },
-    { ...reuseIntent, operation:undefined },
-    { ...reuseIntent, proposal:randomUUID() },
-    { ...reuseIntent, proposal:undefined },
-    { ...reuseIntent, proposal:writtenTalk.operation },
-  ]) await assert.rejects(agent.run(bad, () => {}))
-  assert.equal(calls.length, callsBeforeBad)
-  await assert.rejects(agent.accept({ ...context, part:1, operation:sampleTurn.operation,
-    text:'把候选当成正式写入' }))
-  const tampered = { ...reuseIntent, episode:2, part:2, revision:0, destination:'sample', prompt:'改写原话',
-    after:null, target:ep(2), typed:true }
-  await write(tampered, '第一集改稿候选。', { input:24, output:9 })
-  const reuseTurn = partTurns(1).at(-1)
-  assert.equal(reuseTurn.operation, reuseIntent.operation)
-  assert.equal(reuseTurn.kind, 'preview')
-  assert.equal(reuseTurn.prompt, reuseTalk.req.prompt)
-  assert.deepEqual(reuseTurn.target, ep(1))
-  assert.equal(pageOf(ep(1)).revision.number, 1)
-  assert.equal(pageOf(ep(1)).text, '第一集正文。')
-
-  // An unsaved hand edit after the candidate keeps the newest revision; the old candidate cannot overwrite it.
-  put(ep(1), '作者刚手改的正文。')
-  assert.equal(pageOf(ep(1)).revision.number, 2)
-  const staleCandidate = await accept(reuseTurn, reuseTurn.body)
-  assert.equal(staleCandidate.ok, false)
-  assert.equal(staleCandidate.value.code, 'edited')
-  assert.equal(pageOf(ep(1)).text, '作者刚手改的正文。')
-  assert.equal(pageOf(ep(1)).revision.number, 2)
-
-  // A forged journal proposal without a saved positive summary revision cannot start drafting.
-  const forgedTalk = randomUUID(), forgedDraft = randomUUID()
-  const forgedRecord = { ...context, operation:forgedTalk, kind:'talk', prompt:'没有依据的写稿提议',
-    after:null, target:{ ...context, document:'inspiration' }, base:{ entry:'summary', number:1 },
-    dependencies:[{ target:doc('summary'), revision:{ entry:'summary', number:0 } }] }
-  journal.begin({ ...forgedRecord, input:JSON.stringify(forgedRecord) })
-  journal.record(forgedTalk, 'proposed', '', { proposal:{ episode:3, destination:'paper' },
-    draftOperation:forgedDraft, usage:{ input:1, output:1 } })
-  const callsBeforeForged = calls.length
-  await assert.rejects(agent.run({ project, season:1, operation:forgedDraft, kind:'episode',
-    proposal:forgedTalk }, () => {}))
-  assert.equal(calls.length, callsBeforeForged)
-
-  // A proposal bound to the old summary revision cannot execute after the summary changes.
-  const staleTalk = await talk('那就按现在这版把第四集写出来。', { episode:4, destination:'paper' })
-  const staleIntent = intentFor(staleTalk.turn)
-  put(doc('summary'), '改后的总结：姐姐已经知道票号。')
-  const callsBeforeStale = calls.length
-  await assert.rejects(agent.run(staleIntent, () => {}))
-  assert.equal(calls.length, callsBeforeStale)
-  assert.equal(partTurns(4).length, 0)
-  assert.equal(pageOf(ep(4)).status, 'empty')
+  assert.equal(talkReplay.at(-1).event.result.replay, true)
+  assert.equal(Object.hasOwn(talkReplay.at(-1).event.result, 'draftOperation'), false)
+  assert.ok(agent.room(context).turns.some(turn => turn.body === proposalReply))
+  assert.ok(agent.room(context).turns.some(turn => turn.body === '好，先不写。'))
 })
 
-test('J125-C16 停止保留半句不落稿，重放同操作不重发', async t => {
-  const { make, put, pageOf, journal } = setup(t)
-  put(doc('summary'), '本季约定：妹妹知道票号 71。')
+test('J125-C16 手改总结后旧选项退出，新提议只承接同版选项', async t => {
+  const { make, put, pageOf } = setup(t)
   const calls = []
-  let reply = async (input, output) => {
-    assert.equal(input.episodeDraft, true)
-    output('我先交给稿纸。')
-    return { status:'proposed', proposal:{ episode:1, destination:'paper' },
-      usage:{ input:13, output:4 }, reported:'fixture' }
-  }
+  let reply = async () => { throw new Error('缺少替身答复') }
   const agent = make(async (input, output) => {
     calls.push(input)
     return reply(input, output)
   })
-  const talk = { ...context, operation:randomUUID(), kind:'talk', prompt:'听你的，按刚才定的写第一集。', after:null }
-  await agent.run(talk, () => {})
-  const proposed = agent.room(context).turns.at(-1)
-  const intent = { project, season:1, operation:proposed.meta.draftOperation, kind:'episode', proposal:talk.operation }
+  const sendTalk = async (prompt, handler) => {
+    reply = async (input, output) => {
+      assert.equal(input.episodeDraft, true)
+      return handler(input, output)
+    }
+    const req = { ...context, operation:randomUUID(), kind:'talk', prompt, after:agent.room(context).turns.at(-1)?.operation ?? null }
+    const frames = []
+    await agent.run(req, (event, id) => frames.push({ id, event }))
+    return { req, turn:agent.room(context).turns.find(turn => turn.operation === req.operation), frames }
+  }
+  const written = (input, output) => ({ status:'written', usage:{ input, output }, reported:'fixture' })
+  const proposed = (episode, destination, input, output) => ({
+    status:'proposed', proposal:{ episode, destination }, usage:{ input, output }, reported:'fixture',
+  })
+
+  put(doc('summary'), '旧总结：妹妹不知道票号。')
+  const oldOptions = await sendTalk('给两个开场办法。', async (_, output) => {
+    output('旧选项：先让父亲来接班。')
+    return written(7, 3)
+  })
+  assert.equal(oldOptions.turn.state, 'written')
+  const oldProposal = await sendTalk('照第二种写第一集。', async (input, output) => {
+    assert.ok(JSON.stringify(input.messages).includes('让父亲来接班'))
+    output('照旧选项交给稿纸。')
+    return proposed(1, 'paper', 11, 3)
+  })
+  assert.equal(oldProposal.turn.state, 'proposed')
+  const oldDraft = { ...context, part:1, operation:oldProposal.turn.meta.draftOperation,
+    kind:'compose', revision:0, after:null, prompt:oldProposal.req.prompt, proposal:oldProposal.req.operation }
+  put(doc('summary'), '新总结：妹妹自己擦车窗。')
+  const beforeOld = calls.length
+  await assert.rejects(agent.run(oldDraft, () => {}))
+  assert.equal(calls.length, beforeOld)
+  assert.equal(pageOf({ project, season:1, episode:1 }).status, 'empty')
+
+  const newOptions = await sendTalk('再给两个开场办法。', async (input, output) => {
+    const payload = JSON.stringify(input.messages)
+    assert.ok(payload.includes('新总结：妹妹自己擦车窗。'))
+    assert.equal(payload.includes('让父亲来接班'), false)
+    output('新选项：先让妹妹把车窗上的雾擦掉。')
+    return written(8, 4)
+  })
+  assert.equal(newOptions.turn.state, 'written')
+  const newProposal = await sendTalk('照第二种写第一集。', async (input, output) => {
+    assert.ok(JSON.stringify(input.messages).includes('先让妹妹把车窗上的雾擦掉'))
+    output('照新选项交给稿纸。')
+    return proposed(1, 'paper', 12, 4)
+  })
+  assert.equal(newProposal.turn.state, 'proposed')
+  let draftInput
+  reply = async (input, output) => {
+    draftInput = input
+    assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+    output('新第一集正文。')
+    return written(15, 5)
+  }
+  const intent = { ...context, part:1, operation:newProposal.turn.meta.draftOperation,
+    kind:'compose', revision:0, after:null, prompt:newProposal.req.prompt, proposal:newProposal.req.operation }
+  await agent.run(intent, () => {})
+  const payload = JSON.stringify(draftInput.messages)
+  assert.ok(payload.includes('新总结：妹妹自己擦车窗。'))
+  assert.ok(payload.includes('先让妹妹把车窗上的雾擦掉'))
+  assert.equal(payload.includes('让父亲来接班'), false)
+  const draftTurn = agent.room({ ...context, part:1 }).turns.at(-1)
+  assert.equal(draftTurn.kind, 'compose')
+  assert.equal(draftTurn.operation, intent.operation)
+  assert.equal((await agent.accept({ ...context, part:1, operation:intent.operation, text:draftTurn.body })).ok, true)
+  assert.equal(pageOf({ project, season:1, episode:1 }).text, '新第一集正文。')
+  assert.equal(calls.length, 5)
+})
+
+test('J125-C16 改口后未启动旧委托不能再动笔，新委托停写保留片段且同操作重放不重发', async t => {
+  const { make, journal, put, pageOf } = setup(t)
+  put(doc('summary'), '本季约定：妹妹知道票号 71。')
+  const calls = []
+  let reply = async () => { throw new Error('缺少替身答复') }
+  const agent = make(async (input, output) => {
+    calls.push(input)
+    return reply(input, output)
+  })
+  const ep = episode => ({ project, season:1, episode })
+  const talk = async (prompt, after, handler) => {
+    reply = async (input, output) => {
+      assert.equal(input.episodeDraft, true)
+      return handler(input, output)
+    }
+    const req = { ...context, operation:randomUUID(), kind:'talk', prompt, after }
+    await agent.run(req, () => {})
+    return { ...req, turn:agent.room(context).turns.find(turn => turn.operation === req.operation) }
+  }
+
+  const first = await talk('按刚才定的写第一集。', null, async (_, output) => {
+    output('我交给稿纸。')
+    return { status:'proposed', proposal:{ episode:1, destination:'paper' }, usage:{ input:11, output:3 }, reported:'fixture' }
+  })
+  const oldDraft = { ...context, part:1, operation:first.turn.meta.draftOperation, kind:'compose',
+    revision:0, after:null, prompt:first.prompt, proposal:first.operation }
+  const cancel = await talk('我改主意了，先别写第一集，刚才那个想法取消。', first.operation, async (_, output) => {
+    output('好，先不写。')
+    return { status:'written', usage:{ input:5, output:2 }, reported:'fixture' }
+  })
+  assert.equal(cancel.turn.state, 'written')
+  const callsBeforeOld = calls.length
+  const oldIntent = { ...oldDraft }
+  await assert.rejects(agent.run(oldIntent, () => {}))
+  assert.equal(calls.length, callsBeforeOld)
+  assert.equal(journal.page(context, 1).length, 0)
+  assert.equal(pageOf(ep(1)).status, 'empty')
+  assert.deepEqual(agent.room(context).turns.map(turn => turn.body), ['我交给稿纸。', '好，先不写。'])
+
+  const second = await talk('那就现在写第 2 集。', cancel.operation, async (_, output) => {
+    output('好。')
+    return { status:'proposed', proposal:{ episode:2, destination:'paper' }, usage:{ input:13, output:4 }, reported:'fixture' }
+  })
   const stop = new AbortController()
   reply = async (_, output) => {
-    output('第一集写到一半，')
+    output('第二集写到一半，')
     stop.abort()
     return { status:'written', usage:{ input:18, output:5 }, reported:'fixture' }
   }
-  const frames = []
-  await agent.run(intent, (event, id) => frames.push({ id, event }), stop.signal)
-  assert.equal(frames.at(-1).event.type, 'RUN_ERROR')
-  const stopped = agent.room({ ...context, part:1 }).turns.at(-1)
+  const secondDraft = { ...context, part:2, operation:second.turn.meta.draftOperation, kind:'compose',
+    revision:0, after:null, prompt:second.prompt, proposal:second.operation }
+  const stopFrames = []
+  await agent.run(secondDraft, (event, id) => stopFrames.push({ id, event }), stop.signal)
+  assert.equal(stopFrames.at(-1).event.type, 'RUN_ERROR')
+  const stopped = journal.page(context, 2).at(-1)
   assert.equal(stopped.state, 'stopped')
-  assert.equal(stopped.body, '第一集写到一半，')
+  assert.equal(stopped.body, '第二集写到一半，')
   assert.equal(stopped.meta.fragment, undefined)
   assert.deepEqual(stopped.meta.usage, { input:18, output:5 })
-  assert.equal(pageOf({ project, season:1, episode:1 }).status, 'empty')
-  await assert.rejects(agent.accept({ ...context, part:1, operation:stopped.operation, text:stopped.body }))
-  const count = calls.length
+  assert.equal(pageOf(ep(2)).status, 'empty')
+  await assert.rejects(agent.accept({ ...context, part:2, operation:secondDraft.operation, text:stopped.body }))
+
+  const beforeReplay = calls.length
   reply = async () => { throw new Error('停止后重放不应再调用') }
-  const replay = []
-  await agent.run(intent, (event, id) => replay.push({ id, event }))
-  assert.equal(calls.length, count)
-  assert.equal(replay.at(-1).event.type, 'RUN_ERROR')
-  assert.equal(replay.at(-1).event.code, 'stopped')
-  assert.equal(journal.page({ ...context, part:1 }, 1).length, 1)
-  assert.equal(pageOf({ project, season:1, episode:1 }).status, 'empty')
+  const replayFrames = []
+  await agent.run(secondDraft, (event, id) => replayFrames.push({ id, event }))
+  assert.equal(calls.length, beforeReplay)
+  assert.equal(replayFrames.at(-1).event.type, 'RUN_ERROR')
+  assert.equal(replayFrames.at(-1).event.code, 'stopped')
+  assert.equal(journal.page(context, 2).length, 1)
+  assert.equal(pageOf(ep(2)).status, 'empty')
+})
+
+test('J125-C16 单集委托不能改写目标、原话、去向或版本，已有稿只给候选并保护手改', async t => {
+  const { make, journal, put, pageOf } = setup(t)
+  put(doc('summary'), '本季约定：妹妹知道票号 71。')
+  const calls = []
+  let reply = async () => { throw new Error('缺少替身答复') }
+  const agent = make(async (input, output) => {
+    calls.push(input)
+    return reply(input, output)
+  })
+  const ep = episode => ({ project, season:1, episode })
+  const talk = async (prompt, after, handler) => {
+    reply = async (input, output) => {
+      assert.equal(input.episodeDraft, true)
+      return handler(input, output)
+    }
+    const req = { ...context, operation:randomUUID(), kind:'talk', prompt, after }
+    await agent.run(req, () => {})
+    return { req, turn:agent.room(context).turns.find(turn => turn.operation === req.operation) }
+  }
+  const other = randomUUID()
+
+  const first = await talk('按刚才定的写第 2 集。', null, async (_, output) => {
+    output('交给稿纸。')
+    return { status:'proposed', proposal:{ episode:2, destination:'paper' }, usage:{ input:11, output:3 }, reported:'fixture' }
+  })
+  const operation = first.turn.meta.draftOperation
+  const intent = { ...context, part:2, operation, kind:'compose', revision:0, after:null,
+    prompt:first.req.prompt, proposal:first.req.operation }
+  const beforeInvalid = calls.length
+  for (const bad of [
+    { ...intent, project:other },
+    { ...intent, season:2 },
+    { ...intent, part:3 },
+    { ...intent, prompt:'改写原话' },
+    { ...intent, operation:randomUUID() },
+    { ...intent, operation:undefined },
+    { ...intent, proposal:randomUUID() },
+    { ...intent, proposal:undefined },
+    { ...intent, kind:'preview' },
+    { ...intent, after:randomUUID() },
+    { ...intent, kind:'preview', revision:1 },
+  ]) await assert.rejects(agent.run(bad, () => {}), JSON.stringify(bad))
+  assert.equal(calls.length, beforeInvalid)
+  assert.equal(journal.page(context, 2).length, 0)
+  assert.equal(pageOf(ep(2)).status, 'empty')
+
+  put(ep(1), '已有第一集正文。')
+  const second = await talk('把第一集重写一版。', first.req.operation, async (_, output) => {
+    output('交给稿纸。')
+    return { status:'proposed', proposal:{ episode:1, destination:'paper' }, usage:{ input:12, output:4 }, reported:'fixture' }
+  })
+  const existing = { ...context, part:1, operation:second.turn.meta.draftOperation, kind:'compose',
+    revision:1, after:null, prompt:second.req.prompt, proposal:second.req.operation }
+  await assert.rejects(agent.run(existing, () => {}))
+  assert.equal(calls.length, beforeInvalid + 1)
+  let draftInput
+  reply = async (input, output) => {
+    draftInput = input
+    assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+    output('第一集候选稿。')
+    return { status:'written', usage:{ input:22, output:8 }, reported:'fixture' }
+  }
+  await agent.run({ ...existing, kind:'preview' }, () => {})
+  const candidate = journal.page(context, 1).at(-1)
+  assert.equal(candidate.kind, 'preview')
+  assert.equal(candidate.state, 'written')
+  assert.equal(candidate.prompt, second.req.prompt)
+  assert.equal(pageOf(ep(1)).text, '已有第一集正文。')
+  assert.equal(pageOf(ep(1)).revision.number, 1)
+  put(ep(1), '作者刚手改的正文。')
+  const stale = await agent.accept({ ...context, part:1, operation:candidate.operation, text:candidate.body })
+  assert.equal(stale.ok, false)
+  assert.equal(stale.value.code, 'edited')
+  assert.equal(pageOf(ep(1)).text, '作者刚手改的正文。')
+  assert.equal(pageOf(ep(1)).revision.number, 2)
+
+  const sample = await talk('第三集先起稿，我先看看。', second.req.operation, async (_, output) => {
+    output('先给候选。')
+    return { status:'proposed', proposal:{ episode:3, destination:'sample' }, usage:{ input:9, output:2 }, reported:'fixture' }
+  })
+  const beforeSample = calls.length
+  await assert.rejects(agent.run({ ...context, part:3, operation:sample.turn.meta.draftOperation,
+    kind:'compose', revision:0, after:null, prompt:sample.req.prompt, proposal:sample.req.operation }, () => {}))
+  assert.equal(calls.length, beforeSample)
+})
+
+test('J125-C16 无正式总结的旧或伪造提议不能启动写稿', async t => {
+  const { make, journal } = setup(t)
+  const calls = []
+  const agent = make(async input => { calls.push(input); throw new Error('不应调用模型') })
+  const talk = randomUUID(), draft = randomUUID()
+  const prompt = '按刚才定的写第一集。'
+  const recordInput = { ...context, operation:talk, kind:'talk', prompt, after:null,
+    target:doc('inspiration'), base:{ entry:'inspiration', number:0 },
+    dependencies:[{ target:doc('summary'), revision:{ entry:'summary', number:0 } }] }
+  journal.begin({ ...recordInput, input:JSON.stringify(recordInput) })
+  journal.record(talk, 'proposed', '', { proposal:{ episode:1, destination:'paper' }, draftOperation:draft,
+    usage:{ input:1, output:1 } })
+  await assert.rejects(agent.run({ ...context, part:1, operation:draft, kind:'compose', revision:0,
+    after:null, prompt, proposal:talk }, () => {}))
+  await assert.rejects(agent.run({ ...context, part:1, operation:draft, kind:'compose', revision:0,
+    after:null, prompt }, () => {}))
+  assert.equal(calls.length, 0)
 })

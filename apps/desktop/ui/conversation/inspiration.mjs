@@ -243,18 +243,18 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
     const controller = new AbortController()
     running = controller
     const signal = controller.signal
-    let live
+    let outcome
     list.insertAdjacentHTML('beforeend',turnHtml({ prompt, body:'', state:'running' }))
     const reply = list.lastElementChild.querySelector('.reply')
     lock(true)
     jump()
     try {
-      await stream(request, delta => {
+      outcome = await stream(request, delta => {
         if (!isHere()) return
         const follow = feed.scrollHeight - feed.clientHeight - feed.scrollTop < 80
         reply.append(delta)
         if (follow) jump()
-      },signal, undefined, outcome => { live = outcome })
+      },signal)
     } catch (e) {
       if (!signal.aborted) fail(e)
     } finally {
@@ -268,16 +268,16 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
           current = session.turns.at(-1)
         } catch (e) { fail(e) }
         lock(false)
-        if (live?.state === 'proposed' && live.proposal && !live.proposal.replay && !signal.aborted &&
+        if (outcome?.state === 'proposed' && outcome.proposal && !outcome.replay && !signal.aborted &&
             isHere() && current?.operation === operation && current.state === 'proposed' &&
-            current.meta?.proposal && current.meta.proposal.episode === live.proposal.episode &&
-            current.meta.proposal.destination === live.proposal.destination &&
-            current.meta.draftOperation === live.proposal.operation) {
-          const handed = open({ project:book.project.id, season, episode:live.proposal.episode }, {
+            current.meta?.proposal && current.meta.proposal.episode === outcome.proposal.episode &&
+            current.meta.proposal.destination === outcome.proposal.destination &&
+            current.meta.draftOperation === outcome.proposal.operation) {
+          const handed = open({ project:book.project.id, season, episode:outcome.proposal.episode }, {
             proposal: operation,
-            operation: live.proposal.operation,
-            episode: live.proposal.episode,
-            destination: live.proposal.destination,
+            operation: outcome.proposal.operation,
+            episode: outcome.proposal.episode,
+            destination: outcome.proposal.destination,
             prompt,
           })
           if (handed === false) problem.textContent = '这次提议没有自动交给稿纸，请保存手上的文字后再继续。'

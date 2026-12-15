@@ -115,7 +115,7 @@ function adoptedRequirement(current, history, key, part) {
   return typeof turn.prompt === 'string' && turn.prompt.trim() ? turn.prompt : undefined
 }
 
-export async function prepareWriting({ key, project, request, read, history, methods, memory, idea, range, fragment }) {
+export async function prepareWriting({ key, project, request, read, history, methods, memory, idea, range, fragment, proposal, conversation = [] }) {
   const { part, prompt, kind, revision } = request
   const target = manuscript(key, part)
   const purpose = target.document ?? 'episode'
@@ -134,7 +134,8 @@ export async function prepareWriting({ key, project, request, read, history, met
     material.push({ name:stage, text:page.text })
     return true
   }
-  for (const {target:source,revision,text} of await currentSources(key,read)) {
+  const sources = await currentSources(key,read)
+  for (const {target:source,revision,text} of sources) {
     dependencies.push({target:source,revision})
     if (text) material.push({name:source.document,text})
   }
@@ -147,6 +148,24 @@ export async function prepareWriting({ key, project, request, read, history, met
     const page = await read({action:'read',target:prior})
     dependencies.push({target:prior,revision:page.revision})
     if (page.text) material.push({name:'前季灵感总结',text:page.text})
+  }
+  const carried = []
+  if (proposal) {
+    const source = sources.at(-1)
+    if (!source || source.target.document !== 'summary' || !source.text)
+      throw new RangeError('请先确认本季总结。')
+    const basis = recordedDependencies(key, proposal.dependencies)
+    if (!Array.isArray(basis) || !citesSource(basis, source) ||
+        !await currentBasis(basis, dependencies, read, cache, key.project))
+      throw new RangeError('这次对话的依据已有改动，请重新交代。')
+    for (const turn of conversation) {
+      if (turn.operation === proposal.operation || turn.state !== 'written' || turn.meta?.notSent) continue
+      if (!['talk','ideas'].includes(turn.kind)) continue
+      const turnBasis = recordedDependencies(key, turn.dependencies)
+      if (!turnBasis || !citesSource(turnBasis, source)) continue
+      if (!await currentBasis(turnBasis, dependencies, read, cache, key.project)) continue
+      carried.push(turn)
+    }
   }
   // A fresh take skips discussion, old fixes and summaries extracted from this scene,
   // but still draws on matched earlier originals from this request and the kept edges.
@@ -213,6 +232,7 @@ export async function prepareWriting({ key, project, request, read, history, met
     return [
       { role:'system',content:guide.join('\n') },
       { role:'user',content:'本机已保存的素材（序号为数字的是前文集号）\n'+JSON.stringify({...context,optional}) },
+      ...carried.flatMap(t=>[{role:'user',content:t.prompt},{role:'assistant',content:t.body}]),
       ...discussion.flatMap(t=>[{role:'user',content:t.prompt},{role:'assistant',content:t.body}]),
       { role:'user',content:prompt },
     ]

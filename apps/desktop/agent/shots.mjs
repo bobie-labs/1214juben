@@ -37,6 +37,23 @@ export function indexShots() {
   return {shots,label}
 }
 
+// Keep the closing tail at the same length for manual and continuous review.
+// A partial head may start mid-sentence, so only complete shots after it are citable.
+export function closingTail(text='') {
+  const excerpt=Array.from(text).slice(-1800).join('')
+  return {excerpt,partial:excerpt.length<text.length}
+}
+
+export function closingText(closing) {
+  const text=closing?.excerpt
+  if (!text) return ''
+  if (!closing.partial) return text
+  const {shots,label}=indexShots()
+  label(text,'closing',false)
+  const first=shots.get('closing-1')
+  return first ? text.slice(first.at+first.quote.length).trimStart() : ''
+}
+
 export const shotId=s=>typeof s==='string' ? (s.match(/^【([^【】]+)】$/u)?.[1] ?? s) : undefined
 
 // One shot cannot vouch for itself. Any other indexed shot, in this episode or another, can.

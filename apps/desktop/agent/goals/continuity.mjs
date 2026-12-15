@@ -3,6 +3,7 @@ import { afterWriting } from './step.mjs'
 import { basics, doCall, readGroup, unableToCall } from './section.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
 import { inspect, evidence, adjudicate, sceneNotes } from './scene-check.mjs'
+import { closingTail, closingText } from '../shots.mjs'
 
 export const checking=plan=>['scan','judge','repair'].includes(plan.phase)
 const changed='核对时有了新修改。这一段保留最新稿，续写按新稿走。'
@@ -55,6 +56,21 @@ async function frame({plan,read,memory}) {
   const settings=await basics(plan,read)
   const {inputs,material}=await readGroup(plan,read,settings,group,nearby)
   const dependencies=[...settings,...inputs]
+  // Hand off from the previous season's official ending only when its episode 1 is editable.
+  if (season>1 && group.some(item=>item.target.episode===1)) {
+    const previous=heads.filter(h=>h.target.season===season-1)
+      .sort((a,b)=>a.target.episode-b.target.episode).at(-1)
+    if (previous) {
+      const [source]=await read({action:'sources',project,operations:[previous.operation]})
+      const text=closingText(closingTail(source.text))
+      if (text) material.前季终场={season:source.receipt.target.season,
+        episode:source.receipt.target.episode,text}
+      dependencies.push({target:source.receipt.target,revision:source.revision,season_end:true})
+    } else {
+      dependencies.push({target:{project,season:season-1,episode:1},
+        revision:{project,season:'s'+(season-1),entry:'ep1',number:0},season_end:true})
+    }
+  }
   const collect=memory?.remember ? group.filter(item=>fresh.has(item.operation)) : []
   return {group,inputs,material,dependencies,collect,basis,commission:stillOwned(plan,heads)}
 }
@@ -66,8 +82,10 @@ function submit(frame,edits) {
     const index=group.findIndex(h=>h.target.episode===episode)
     const {target,revision:base}=inputs[index]
     const proof=edits.find(e=>e.episode===episode)
-    return {episode,original:group[index].operation,source:proof.source,reason:proof.reason,
+    const fix={episode,original:group[index].operation,source:proof.source,reason:proof.reason,
       edit:{target,operation:randomUUID(),base,replacement:{text}}}
+    if (proof.sourceFrom) fix.sourceFrom=proof.sourceFrom
+    return fix
   })
   return {dependencies,fixes}
 }
@@ -81,9 +99,10 @@ async function saveChanges(env,record) {
     throw new Error('修订尚未读回。')
   const written=[...plan.written]
   const corrections=[...(plan.corrections ?? [])]
-  for (const {episode,original,edit,source,reason} of fixes) {
+  for (const {episode,original,edit,source,reason,sourceFrom} of fixes) {
     written[written.indexOf(original)]=edit.operation
-    corrections.push({episode,original,revised:edit.operation,source,reason})
+    corrections.push({episode,original,revised:edit.operation,source,reason,
+      ...(sourceFrom ? {sourceFrom} : {})})
   }
   await complete(env,{written,corrections},record.notes)
 }
@@ -165,5 +184,6 @@ export async function correctionDiff(plan,read,index) {
   const target={project:plan.project,season:plan.season,episode:change.episode}
   const lookup=operation=>read({action:'lookup',target,operation})
   const before=await lookup(change.original),after=await lookup(change.revised)
-  return {before:before.text,after:after.text,work:'依据「'+change.source+'」。'+change.reason}
+  return {before:before.text,after:after.text,
+    work:'依据'+(change.sourceFrom ?? '')+'「'+change.source+'」。'+change.reason}
 }

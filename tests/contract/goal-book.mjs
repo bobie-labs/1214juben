@@ -24,6 +24,7 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
     }
   }
   const pages = new Pages()
+  const keyOf = target => (target.season ?? 1) === 1 ? target.episode : target.season + ':' + target.episode
   const calls = []
   const versions = new Map()
   const options = {}
@@ -54,7 +55,7 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
         return {ok:false,value:{code:'stale_inputs'}}
       const result=cmd.edits.map(e=>{
         if (!versions.has(e.operation)) {
-          const key=e.target.episode,prev=pages.get(key)
+          const key=keyOf(e.target),prev=pages.get(key)
           assert.equal(prev.revision.number,e.base.number)
           const next={text:e.replacement.text,status:'saved',revision:{number:e.base.number+1},
             receipt:{operation:e.operation,target:e.target}}
@@ -69,7 +70,7 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
       }
       return {ok:true,value:result}
     }
-    const key = cmd.target.episode
+    const key = keyOf(cmd.target)
     if (cmd.action==='save') {
       if (refuseFirst) { refuseFirst=false; return {ok:false,value:{code:'verify',message:'未能确认保存'}} }
       assert.equal(pages.has(key),false)

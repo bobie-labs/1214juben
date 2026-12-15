@@ -869,6 +869,204 @@ test('J125-C16 手改总结后旧选项退出，新提议只承接同版选项',
   assert.equal(calls.length, 5)
 })
 
+test('J45-AL16 灵感提议只带本次所选问答，稿纸同页讨论不混入且零条不带', async t => {
+  const { make, journal, put, pageOf } = setup(t)
+  put(doc('summary'), '本季约定：弟弟先问客人姓氏。')
+  const calls = []
+  let reply = async () => { throw new Error('缺少替身答复') }
+  const agent = make(async (input, output) => {
+    calls.push(input)
+    return reply(input, output)
+  })
+  const ep = episode => ({ project, season:1, episode })
+  const written = (input, output) => ({ status:'written', usage:{ input, output }, reported:'fixture' })
+  const proposed = (episode, destination, input, output) => ({
+    status:'proposed', proposal:{ episode, destination }, usage:{ input, output }, reported:'fixture',
+  })
+  const pageAsk = '第 2 集取照片怎么不用开口？只给两个开场。'
+  const pageOptions = '一是姐姐在相片袋上画圈。二是姐姐朝门口的人挥手。'
+  const discussReq = { ...context, part:2, operation:randomUUID(), kind:'discuss', revision:0, prompt:pageAsk, after:null }
+  reply = async (input, output) => {
+    assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+    assert.equal(input.messages.at(-1).content, pageAsk)
+    output(pageOptions)
+    return written(6, 3)
+  }
+  await agent.run(discussReq, () => {})
+  const pageTurn = journal.page(context, 2).at(-1)
+  assert.equal(pageTurn.kind, 'discuss')
+  assert.equal(pageTurn.state, 'written')
+
+  const sendTalk = async (prompt, handler) => {
+    reply = async (input, output) => {
+      assert.equal(input.episodeDraft, true)
+      assert.equal(input.messages.at(-1).content, prompt)
+      return handler(input, output)
+    }
+    const req = { ...context, operation:randomUUID(), kind:'talk', prompt, after:journal.page(context, null).at(-1)?.operation ?? null }
+    await agent.run(req, () => {})
+    return { req, turn:journal.page(context, null).at(-1) }
+  }
+  const ask = '客人进来谁先开口？给两种开场。'
+  const options = '第一种姐姐说请进。第二种弟弟先问您姓什么。'
+  const askTurn = await sendTalk(ask, async (input, output) => {
+    assert.ok(JSON.stringify(input.messages).includes('本季约定：弟弟先问客人姓氏。'))
+    output(options)
+    return written(10, 4)
+  })
+  assert.equal(askTurn.turn.kind, 'talk')
+  assert.equal(askTurn.turn.state, 'written')
+
+  const authorWords = '就按刚才第二种写第 2 集。'
+  const proposalTurn = await sendTalk(authorWords, async (input, output) => {
+    assert.ok(JSON.stringify(input.messages).includes('弟弟先问您姓什么'))
+    output('交给稿纸。')
+    return proposed(2, 'paper', 30, 5)
+  })
+  assert.equal(proposalTurn.turn.state, 'proposed')
+  assert.deepEqual(proposalTurn.turn.meta.discussion, [askTurn.turn.operation])
+  const composeOp = proposalTurn.turn.meta.draftOperation
+
+  let draftInput
+  reply = async (input, output) => {
+    draftInput = input
+    assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+    output('弟弟问：“您贵姓？”')
+    return written(20, 6)
+  }
+  const draftIntent = { ...context, part:2, operation:composeOp, kind:'compose', revision:0, after:pageTurn.operation,
+    prompt:authorWords, proposal:proposalTurn.req.operation }
+  await agent.run(draftIntent, () => {})
+  const draftPayload = JSON.stringify(draftInput.messages)
+  assert.equal(draftInput.messages.at(-1).content, authorWords)
+  assert.ok(draftPayload.includes(ask))
+  assert.ok(draftPayload.includes(options))
+  assert.equal(draftPayload.includes(pageAsk), false)
+  assert.equal(draftPayload.includes(pageOptions), false)
+  assert.deepEqual(draftInput.messages.filter(row => row.role === 'assistant').map(row => row.content), [options])
+  assert.deepEqual(draftInput.messages.map(row => row.role), ['system', 'user', 'user', 'assistant', 'user'])
+  const draftTurn = journal.page(context, 2).at(-1)
+  assert.equal(draftTurn.kind, 'compose')
+  assert.equal(draftTurn.state, 'written')
+  assert.ok(journal.page(context, 2).some(turn => turn.operation === pageTurn.operation && turn.body === pageOptions))
+
+  const nextWords = '现在写第 2 集，弟弟先开口问客人姓名，先看一版。'
+  const nextProposal = await sendTalk(nextWords, async (input, output) => {
+    const talkPayload = JSON.stringify(input.messages)
+    assert.ok(talkPayload.includes('本季约定：弟弟先问客人姓氏。'))
+    for (const old of [ask, options, authorWords, '交给稿纸。', pageAsk, pageOptions])
+      assert.equal(talkPayload.includes(old), false, old)
+    output('交给稿纸。')
+    return proposed(2, 'sample', 23, 7)
+  })
+  assert.equal(nextProposal.turn.state, 'proposed')
+  assert.deepEqual(nextProposal.turn.meta.discussion, [])
+  let previewInput
+  reply = async (input, output) => {
+    previewInput = input
+    assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+    output('弟弟先问：“您贵姓？”')
+    return written(24, 8)
+  }
+  const previewIntent = { ...context, part:2, operation:nextProposal.turn.meta.draftOperation,
+    kind:'preview', revision:0, after:composeOp, prompt:nextWords, proposal:nextProposal.req.operation }
+  await agent.run(previewIntent, () => {})
+  const previewPayload = JSON.stringify(previewInput.messages)
+  assert.equal(previewInput.messages.at(-1).content, nextWords)
+  assert.deepEqual(previewInput.messages.map(row => row.role), ['system', 'user', 'user'])
+  for (const old of [ask, options, authorWords, '交给稿纸。', pageAsk, pageOptions])
+    assert.equal(previewPayload.includes(old), false, old)
+  const previewTurn = journal.page(context, 2).at(-1)
+  assert.equal(previewTurn.kind, 'preview')
+  assert.equal(previewTurn.state, 'written')
+  assert.equal((await agent.accept({ ...context, part:2, operation:previewIntent.operation, text:previewTurn.body })).ok, true)
+  assert.equal(pageOf(ep(2)).text, '弟弟先问：“您贵姓？”')
+  assert.ok(journal.page(context, 2).some(turn => turn.operation === pageTurn.operation))
+  const beforeReplay = calls.length
+  reply = async () => { throw new Error('重放不应再调用模型') }
+  await agent.run(draftIntent, () => {})
+  await agent.run(previewIntent, () => {})
+  assert.equal(calls.length, beforeReplay)
+  assert.equal(pageOf(ep(2)).text, '弟弟先问：“您贵姓？”')
+})
+
+test('J45-AL16 零选问答的灵感提议不继承稿纸旧讨论的远集依赖，稿纸直写仍拒绝覆盖', async t => {
+  const { make, journal, put, pageOf } = setup(t)
+  put(doc('summary'), '本季约定：弟弟先开口。')
+  const ep = episode => ({ project, season:1, episode })
+  const farTarget = ep(30)
+  put(farTarget, '铜铃上刻的暗号是 DAX941。')
+  const farDep = () => ({ target:farTarget, revision:pageOf(farTarget).revision })
+  const far = dep => dep.target?.season === 1 && dep.target.episode === 30
+  const legacy = (part, prompt, body) => {
+    const operation = randomUUID()
+    const record = { ...context, part, operation, kind:'discuss', revision:0, prompt, after:null,
+      target:ep(part), base:{ number:0 }, dependencies:[farDep()] }
+    journal.begin(record)
+    journal.record(operation, 'written', body, { discussion:[] })
+    return operation
+  }
+  const pageOp = legacy(1, 'DAX941 是什么？', 'DAX941 是第 30 集留下的暗号。')
+  const calls = []
+  let reply = async () => { throw new Error('缺少替身答复') }
+  const agent = make(async (input, output) => {
+    calls.push(input)
+    return reply(input, output)
+  })
+  const talk = { ...context, operation:randomUUID(), kind:'talk', prompt:'现在写第一集，弟弟先开口问客人姓名，先看一版。', after:null }
+  reply = async (input, output) => {
+    output('交给稿纸。')
+    return { status:'proposed', proposal:{ episode:1, destination:'sample' }, usage:{ input:9, output:2 }, reported:'fixture' }
+  }
+  await agent.run(talk, () => {})
+  const proposal = journal.last(context, null)
+  assert.deepEqual(proposal.meta.proposal, { episode:1, destination:'sample' })
+  assert.deepEqual(proposal.meta.discussion, [])
+  let previewInput
+  reply = async (input, output) => {
+    previewInput = input
+    output('弟弟先开口问：“您贵姓？”')
+    return { status:'written', usage:{ input:20, output:6 }, reported:'fixture' }
+  }
+  const candidateOp = proposal.meta.draftOperation
+  const candidateIntent = { ...context, part:1, operation:candidateOp, kind:'preview', revision:0,
+    after:pageOp, prompt:talk.prompt, proposal:talk.operation }
+  await agent.run(candidateIntent, () => {})
+  const payload = JSON.stringify(previewInput.messages)
+  assert.equal(previewInput.messages.at(-1).content, talk.prompt)
+  assert.deepEqual(previewInput.messages.filter(row => row.role === 'assistant'), [])
+  for (const old of ['DAX941', '第 30 集留下的暗号', 'DAX941 是什么？'])
+    assert.equal(payload.includes(old), false, old)
+  const candidate = journal.page(context, 1).at(-1)
+  assert.equal(candidate.kind, 'preview')
+  assert.equal(candidate.state, 'written')
+  assert.equal(candidate.dependencies.some(far), false)
+  put(farTarget, '铜铃上刻的暗号改成了 ZZZ000。')
+  const saved = await agent.accept({ ...context, part:1, operation:candidateOp, text:candidate.body })
+  assert.equal(saved.ok, true)
+  assert.equal(pageOf(ep(1)).text, '弟弟先开口问：“您贵姓？”')
+  assert.ok(journal.page(context, 1).some(turn => turn.operation === pageOp))
+
+  const controlOp = legacy(2, 'DAX941 是什么？', 'DAX941 是第 30 集留下的暗号。')
+  reply = async (input, output) => {
+    previewInput = input
+    output('姐姐朝门口的人挥手。')
+    return { status:'written', usage:{ input:21, output:5 }, reported:'fixture' }
+  }
+  const controlIntent = { ...context, part:2, operation:randomUUID(), kind:'preview', revision:0,
+    after:controlOp, prompt:'照刚才第二种写。' }
+  await agent.run(controlIntent, () => {})
+  const controlPayload = JSON.stringify(previewInput.messages)
+  assert.ok(controlPayload.includes('DAX941 是第 30 集留下的暗号。'))
+  const control = journal.page(context, 2).at(-1)
+  assert.equal(control.dependencies.some(far), true)
+  put(farTarget, '铜铃上刻的暗号改成了 YYY111。')
+  const blocked = await agent.accept({ ...context, part:2, operation:controlIntent.operation, text:control.body })
+  assert.equal(blocked.ok, false)
+  assert.equal(blocked.value.code, 'stale_inputs')
+  assert.equal(pageOf(ep(2)).status, 'empty')
+})
+
 test('J125-C16 改口后未启动旧委托不能再动笔，新委托停写保留片段且同操作重放不重发', async t => {
   const { make, journal, put, pageOf } = setup(t)
   put(doc('summary'), '本季约定：妹妹知道票号 71。')

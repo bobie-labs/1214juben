@@ -594,6 +594,7 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   const sendTalk = async (prompt, handler) => {
     reply = async (input, output) => {
       assert.equal(input.episodeDraft, true)
+      assert.equal(input.messages.at(-1).content, prompt)
       return handler(input, output)
     }
     const req = { ...context, operation:randomUUID(), kind:'talk', prompt, after:talkHistory().at(-1)?.operation ?? null }
@@ -608,7 +609,7 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
 
   const ask = '给两个开场，姐妹手里的是 17 号寄存票。'
   const options = '一是妹妹想撕票。二是姐姐把 17 号寄存票摊在车窗上。'
-  await sendTalk(ask, async (input, output) => {
+  const askTurn = await sendTalk(ask, async (input, output) => {
     assert.ok(JSON.stringify(input.messages).includes('妹妹知道票号 71'))
     assert.equal(JSON.stringify(input.messages).includes('手记旧说'), false)
     output(options)
@@ -626,6 +627,7 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   assert.equal(proposalTurn.turn.state, 'proposed')
   assert.deepEqual(proposalTurn.turn.meta.proposal, { episode:1, destination:'paper' })
   assert.deepEqual(proposalTurn.turn.meta.usage, { input:30, output:5 })
+  assert.deepEqual(proposalTurn.turn.meta.discussion, [askTurn.turn.operation])
   const operation = proposalTurn.frames.at(-1).event.result.draftOperation
   assert.equal(proposalTurn.turn.meta.draftOperation, operation)
 
@@ -655,11 +657,17 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   const edited = draftTurn.body.replace('17', '71')
   put(ep(1), edited)
   const nextWords = '按现在改好的第一集续写第 2 集。'
-  const nextProposal = await sendTalk(nextWords, async (_, output) => {
+  const nextProposal = await sendTalk(nextWords, async (input, output) => {
+    const talkPayload = JSON.stringify(input.messages)
+    assert.ok(talkPayload.includes('妹妹知道票号 71'))
+    for (const old of [ask, options, authorWords, proposalReply, '17 号寄存票'])
+      assert.equal(talkPayload.includes(old), false, old)
+    assert.deepEqual(input.messages.map(message => message.role), ['system', 'user', 'user'])
     output('交给稿纸。')
     return proposed(2, 'paper', 23, 7)
   })
   assert.equal(nextProposal.turn.state, 'proposed')
+  assert.deepEqual(nextProposal.turn.meta.discussion, [])
   let nextInput
   reply = async (input, output) => {
     nextInput = input
@@ -676,7 +684,10 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   assert.equal(nextPayload.includes('17 号寄存票'), false)
   assert.equal(nextPayload.includes(ask), false)
   assert.equal(nextPayload.includes(options), false)
+  assert.equal(nextPayload.includes(authorWords), false)
   assert.equal(nextPayload.includes('让父亲来接班'), false)
+  assert.equal(nextInput.messages.at(-1).content, nextWords)
+  assert.deepEqual(nextInput.messages.map(message => message.role), ['system', 'user', 'user'])
   const nextTurn = agent.room({ ...context, part:2 }).turns.at(-1)
   assert.equal(nextTurn.state, 'written')
   assert.deepEqual(nextTurn.meta.usage, { input:24, output:8 })
@@ -685,16 +696,28 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
 
   const thirdAsk = '再给第三集两个开场办法。'
   const thirdOptions = '第一种先关灯。第二种让妹妹把 71 号票折成纸船。'
-  await sendTalk(thirdAsk, async (_, output) => {
+  const thirdAskTurn = await sendTalk(thirdAsk, async (input, output) => {
+    const talkPayload = JSON.stringify(input.messages)
+    assert.ok(talkPayload.includes('妹妹知道票号 71'))
+    for (const old of [ask, options, authorWords, proposalReply, nextWords, nextProposal.turn.body])
+      assert.equal(talkPayload.includes(old), false, old)
+    assert.deepEqual(input.messages.map(message => message.role), ['system', 'user', 'user'])
     output(thirdOptions)
     return written(9, 3)
   })
   const thirdWords = '照第二种写第 3 集。'
   const thirdProposal = await sendTalk(thirdWords, async (input, output) => {
-    assert.ok(JSON.stringify(input.messages).includes(thirdOptions))
+    const talkPayload = JSON.stringify(input.messages)
+    assert.ok(talkPayload.includes('妹妹知道票号 71'))
+    assert.ok(talkPayload.includes(thirdAsk))
+    assert.ok(talkPayload.includes(thirdOptions))
+    for (const old of [ask, options, authorWords, proposalReply, nextWords, nextProposal.turn.body, '17 号寄存票'])
+      assert.equal(talkPayload.includes(old), false, old)
+    assert.deepEqual(input.messages.map(message => message.role), ['system', 'user', 'user', 'assistant', 'user'])
     output('交给稿纸。')
     return proposed(3, 'paper', 26, 7)
   })
+  assert.deepEqual(thirdProposal.turn.meta.discussion, [thirdAskTurn.turn.operation])
   let thirdInput
   reply = async (input, output) => {
     thirdInput = input
@@ -704,10 +727,20 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   await agent.run({ ...context, part:3, operation:thirdProposal.turn.meta.draftOperation, kind:'compose',
     revision:0, after:null, prompt:thirdWords, proposal:thirdProposal.req.operation }, () => {})
   const thirdPayload = JSON.stringify(thirdInput.messages)
+  assert.ok(thirdPayload.includes(thirdAsk))
   assert.ok(thirdPayload.includes(thirdOptions))
   assert.ok(thirdPayload.includes(edited))
-  assert.equal(thirdPayload.includes('17 号寄存票'), false)
+  for (const old of [ask, options, authorWords, proposalReply, nextWords, nextProposal.turn.body, '17 号寄存票'])
+    assert.equal(thirdPayload.includes(old), false, old)
+  assert.equal(thirdInput.messages.at(-1).content, thirdWords)
+  assert.deepEqual(thirdInput.messages.map(message => message.role), ['system', 'user', 'user', 'assistant', 'user'])
 
+  const visible = agent.room(context).turns
+  assert.ok(visible.some(turn => turn.operation === askTurn.turn.operation && turn.prompt === ask && turn.body === options))
+  assert.ok(visible.some(turn => turn.operation === proposalTurn.req.operation && turn.prompt === authorWords && turn.body === proposalReply))
+  assert.ok(visible.some(turn => turn.operation === nextProposal.req.operation && turn.prompt === nextWords && turn.body === '交给稿纸。'))
+  assert.ok(visible.some(turn => turn.operation === thirdAskTurn.turn.operation && turn.prompt === thirdAsk && turn.body === thirdOptions))
+  assert.ok(visible.some(turn => turn.operation === thirdProposal.req.operation && turn.prompt === thirdWords))
   const beforeReplay = calls.length
   reply = async () => { throw new Error('重放不应再调用模型') }
   const draftReplay = []

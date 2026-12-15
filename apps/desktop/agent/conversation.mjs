@@ -131,15 +131,16 @@ export async function prepareConversation({ request, key, history, project, read
   const discussion = []
   const selected = []
   if (kind !== 'summary') {
+    // Keep the exchange already handed to the paper visible in history, not current.
     let boundary = -1
     for (let index = history.length - 1; index >= 0; index--) {
       if (history[index].meta?.draftOperation) { boundary = index; break }
     }
-    for (const [index, turn] of history.entries()) {
+    for (const turn of history.slice(boundary + 1)) {
       if (!['talk','ideas'].includes(turn.kind) && !turn.responded) continue
       if (!await currentTurn(turn)) continue
       discussion.push(turn)
-      if (index > boundary && turn.state === 'written' && ['talk','ideas'].includes(turn.kind))
+      if (turn.state === 'written' && ['talk','ideas'].includes(turn.kind))
         selected.push(turn)
     }
   }

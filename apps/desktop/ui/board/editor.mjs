@@ -143,15 +143,22 @@ export async function edit(book, start, home, resumeGoal = false) {
     dialog.querySelector('#stay').onclick = () => dialog.close()
   }
 
+  async function loadPage(to, reload, keptInput) {
+    if (reload) {
+      const bookNow=(await shelf('catalog')).find(b=>b.project.id===id)
+      if (!bookNow) throw new Error('没有找到这部作品，请回首页核对。')
+      book.entries=bookNow.entries
+    }
+    const fresh=await shelf('read',{target:to})
+    page=fresh
+    target=to
+    season=target.season ?? season
+    render(keptInput)
+    return fresh
+  }
+
   function openPage(to, reload, keptInput) {
-    return perform(async () => {
-      if (reload) book.entries = (await shelf('catalog')).find(b=>b.project.id===id).entries
-      const fresh = await shelf('read', { target:to })
-      page = fresh
-      target = to
-      season = target.season ?? season
-      render(keptInput)
-    })
+    return perform(() => loadPage(to, reload, keptInput))
   }
 
   function go(to, reload=false) {
@@ -190,6 +197,15 @@ export async function edit(book, start, home, resumeGoal = false) {
     }
   }
 
+  function recoverOriginal(to, focus) {
+    if (busy) return
+    dialog.close()
+    leave(() => perform(async () => {
+      const fresh=await loadPage(to,true,'')
+      await versions(to,fresh.revision,commit,focus)
+    }))
+  }
+
   function openGoal() {
     const last = book.entries.reduce((n,t)=>t.season===season ? Math.max(n,t.episode ?? 0) : n,0)
     const next = target.episode && page.status!=='saved' ? target.episode : last+1
@@ -201,6 +217,7 @@ export async function edit(book, start, home, resumeGoal = false) {
         if (input && input.value===text) {input.value='';chatDraft=false}
       },
       open:n=>go(at(n),true),
+      recover:recoverOriginal,
     })
   }
 

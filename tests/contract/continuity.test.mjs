@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { fixture } from './goal-book.mjs'
-import { correct } from '../../apps/desktop/agent/goals/continuity.mjs'
+import { correct, correctionDiff } from '../../apps/desktop/agent/goals/continuity.mjs'
 import { evidence, inspect, adjudicate, sceneNotes } from '../../apps/desktop/agent/goals/scene-check.mjs'
 
 const pause = () => new Promise(resolve => setTimeout(resolve, 5))
@@ -209,6 +209,11 @@ test('S4 从第 150 集回查第 30 集，修第 148 集后再写完。模拟两
   assert.equal(b.pages.get(148).text,right)
   assert.deepEqual(b.status().corrections,[{episode:148}])
   assert.equal(b.status().usage.paid,268*30)
+  const change=await b.goals.execute({...b.request,action:'correction',index:0})
+  assert.deepEqual(change.target,{project:b.request.project,season:1,episode:148})
+  assert.deepEqual([change.beforeRevision,change.afterRevision],[1,2])
+  assert.equal(change.before,wrong)
+  assert.equal(change.after,right)
 })
 
 test('暂停时收好建议，继续只复核。整个修改已写但响应丢失，按操作号恢复且能对照',async t=>{
@@ -736,6 +741,10 @@ test('J103 第二季首集连续写作对照上一季正式终场自行纠偏，
   assert.equal(change.before,wrong)
   assert.equal(change.after,after)
   assert.equal(change.work,'依据第 1 季第 200 集「周荷握紧蓝色折叠伞，没有松手。」。上一季终场周荷没有松手，不能无依据重新拿起。')
+  assert.deepEqual(change.target,{project:b.request.project,season:2,episode:1})
+  assert.deepEqual([change.beforeRevision,change.afterRevision],[1,2])
+  assert.notEqual(change.beforeOperation,b.pages.get(200).receipt.operation)
+  assert.equal(Object.hasOwn(change,'afterOperation'),false)
 })
 
 test('J103 前季末集与本季首集集号相同时按真实季集分开编号，只读作证并只改本季',async t=>{
@@ -783,6 +792,9 @@ test('J103 前季末集与本季首集集号相同时按真实季集分开编号
   assert.equal(status().usage.paid,90)
   const change=await b.goals.execute({...ask,action:'correction',index:0})
   assert.equal(change.work,'依据第 1 季第 1 集「周荷握紧蓝色折叠伞，没有松手。」。'+reason)
+  assert.deepEqual(change.target,{project:b.request.project,season:2,episode:1})
+  assert.deepEqual([change.beforeRevision,change.afterRevision],[1,2])
+  assert.equal(Object.hasOwn(change,'afterOperation'),false)
   const material={设定:{},前后参照:[],本次范围:[{episode:1,text:wrong}],
     前季终场:{season:1,episode:1,text:finale}}
   const [edit]=evidence(JSON.stringify({edits:[{change:'1-1',proof:'1-1-2',reason,after:fixed}]}),material,'')
@@ -1037,4 +1049,101 @@ test('J107 需要场记索引时，扫描提示用同一个完整 JSON 示例展
   const oldSystem=legacy[0].content
   const old=JSON.parse(oldSystem.slice(oldSystem.indexOf('{'),oldSystem.lastIndexOf('}')+1))
   assert.deepEqual(Object.keys(old),['核对','场记','edits'])
+})
+
+test('J110 同集两次修正各自指向改前原版，之后手改也不改变已记录的版本',async t=>{
+  const ep1='院里起风了。',ep2='门童把红伞放进柜子。',ep4='门童两手空空。'
+  const first3='雨敲着窗。门童把红伞举在手里。'
+  const second3='雨敲着窗。门童把红伞放进柜子。'
+  const third3='雨敲着窗。门童把红伞夹在腋下。'
+  const accepted='{"conflict":true,"keep":true,"reason":"红伞的位置接得上。"}'
+  const b=fixture(t,(req,n)=>{
+    if(n===1)return ep1
+    if(n===2)return ep2
+    if(n===3)return first3
+    if(n===4)return JSON.stringify({edits:[{change:'3-2',proof:'2-1',
+      reason:'伞已经放进柜子，手里不能又拿着。',after:'门童把红伞放进柜子。'}]})
+    if(n===5){
+      const review=JSON.parse(req.messages[1].content)
+      assert.equal(review.对照[0].原文证据,ep2)
+      assert.equal(review.对照[0].原句,'门童把红伞举在手里。')
+      return accepted
+    }
+    if(n===6)return ep4
+    if(n===7)return '第五集。'
+    if(n===8)return '第六集。'
+    if(n===9){
+      const scan=JSON.parse(req.messages[1].content)
+      assert.ok(scan.本次范围.some(page=>page.episode===3&&page.text.includes('【3-2】门童把红伞放进柜子。')))
+      return JSON.stringify({edits:[{change:'3-2',proof:'4-1',
+        reason:'门童手里空着，红伞不能又回到手里。',after:'门童把红伞夹在腋下。'}]})
+    }
+    if(n===10){
+      const review=JSON.parse(req.messages[1].content)
+      assert.equal(review.对照[0].原句,'门童把红伞放进柜子。')
+      assert.equal(review.对照[0].拟改,'门童把红伞夹在腋下。')
+      return accepted
+    }
+    throw new Error('不应再请求模型 '+n)
+  })
+  b.request.end=6
+  launch(b)
+  await b.goals.wait()
+  assert.equal(b.status().state,'done',b.status().message ?? b.status().concern)
+  assert.deepEqual(b.status().corrections,[{episode:3},{episode:3}])
+  assert.equal(b.pages.get(3).text,third3)
+  assert.equal(b.pages.get(3).revision.number,3)
+  assert.equal(b.pages.get(4).text,ep4)
+  assert.equal(b.calls.length,10)
+  const first=await b.goals.execute({...b.request,action:'correction',index:0})
+  const second=await b.goals.execute({...b.request,action:'correction',index:1})
+  assert.equal(first.before,first3)
+  assert.equal(first.after,second3)
+  assert.equal(second.before,second3)
+  assert.equal(second.after,third3)
+  assert.deepEqual(first.target,{project:b.request.project,season:1,episode:3})
+  assert.deepEqual(second.target,first.target)
+  assert.deepEqual([first.beforeRevision,first.afterRevision],[1,2])
+  assert.deepEqual([second.beforeRevision,second.afterRevision],[2,3])
+  assert.deepEqual(Object.keys(first).sort(),
+    ['after','afterRevision','before','beforeOperation','beforeRevision','target','work'])
+  assert.deepEqual(Object.keys(second),Object.keys(first))
+  assert.notEqual(first.beforeOperation,second.beforeOperation)
+  const originalLookup=await b.shelf({action:'lookup',target:first.target,operation:first.beforeOperation})
+  assert.equal(originalLookup.value.text,first3)
+  assert.equal(originalLookup.value.revision.number,1)
+  const secondLookup=await b.shelf({action:'lookup',target:second.target,operation:second.beforeOperation})
+  assert.equal(secondLookup.value.text,second3)
+  assert.equal(secondLookup.value.revision.number,2)
+  const revised=await b.shelf({action:'revise',project:b.request.project,edits:[{
+    target:first.target,operation:randomUUID(),base:{number:3},replacement:{text:'作者后来手改的。'}}]})
+  assert.equal(revised.ok,true)
+  assert.equal(b.pages.get(3).text,'作者后来手改的。')
+  assert.equal(b.pages.get(3).revision.number,4)
+  const later=await b.shelf({action:'read',target:first.target})
+  assert.equal(later.value.revision.number,4)
+  assert.deepEqual(await b.goals.execute({...b.request,action:'correction',index:0}),first)
+  assert.deepEqual(await b.goals.execute({...b.request,action:'correction',index:1}),second)
+})
+
+test('J110 回执与改动记录或目标对不上时不返回可恢复版本',async()=>{
+  const project=randomUUID(),original=randomUUID(),revised=randomUUID()
+  const plan={project,season:2,corrections:[{episode:1,original,revised,source:'上一季终场。',reason:'接不上。'}]}
+  const target={project,season:2,episode:1}
+  const page=(operation,{number=1,receipt={}}={})=>({status:'saved',text:'原文。',
+    revision:{number},receipt:{operation,target,...receipt}})
+  const readFrom=pages=>async cmd=>{
+    assert.equal(cmd.action,'lookup')
+    return cmd.operation===original?pages.before:pages.after
+  }
+  await assert.rejects(()=>correctionDiff(plan,readFrom({
+    before:page(original),after:page(revised,{number:2,receipt:{operation:original}}),
+  }),0),RangeError)
+  await assert.rejects(()=>correctionDiff(plan,readFrom({
+    before:page(original,{receipt:{target:{project,season:1,episode:200}}}),
+    after:page(revised,{number:2}),
+  }),0),RangeError)
+  await assert.rejects(()=>correctionDiff(plan,readFrom({
+    before:undefined,after:page(revised,{number:2}),
+  }),0),RangeError)
 })

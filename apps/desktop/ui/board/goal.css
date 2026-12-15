@@ -25,8 +25,12 @@ dialog:has(.goal) {width:min(550px,94vw)}
 .goal .next-pass button {text-align:left;border-radius:16px;padding:12px;font-weight:650;line-height:1.5}
 .goal .next-pass small,.goal .finish-level small {display:block;font-size:12px;line-height:1.55;font-weight:400;text-wrap:pretty;margin-top:3px}
 .goal .next-pass p,.goal .finish-caption,.goal .batch-diff p {font-size:13px;line-height:1.65;color:#535553;margin:8px 0 12px}
-.goal .batch-diff label {display:flex;align-items:center;justify-content:space-between}
-.goal .batch-diff select {width:auto;font-size:14px;padding:6px 12px;border-radius:14px}
+.goal .batch-diff label {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.goal .batch-diff select {width:auto;max-width:100%;font-size:14px;padding:6px 12px;border-radius:14px}
+.goal .repair-version {font-weight:550;color:#343634}
+.goal .repair-original {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:10px 0 4px}
+.goal .repair-original:empty {display:none}
+.goal .repair-original small {font-size:12px;line-height:1.65;color:#535553;flex:1 1 190px;text-wrap:pretty}
 .goal [data-diff] {white-space:pre-wrap;max-height:26vh;overflow:auto;padding:12px;background:white;border-radius:14px;line-height:1.75;font-size:14px;overflow-wrap:anywhere}
 .goal [data-diff] del {background:#fce1d7}
 .goal [data-diff] ins {background:#cdf3e4;text-decoration:none}

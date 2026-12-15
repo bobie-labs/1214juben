@@ -144,7 +144,7 @@ function requestJsonBody(req) {
   })
 }
 
-function raw(origin, { method = 'POST', path = '/v1/credits', headers = {}, body } = {}) {
+function raw(origin, { method = 'POST', path = '/v1/credits', headers = {}, body, chunks, timeout = 5000 } = {}) {
   const url = new URL(origin)
   const payload = body === undefined ? undefined
     : Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))
@@ -153,22 +153,41 @@ function raw(origin, { method = 'POST', path = '/v1/credits', headers = {}, body
     host: url.host,
     ...headers,
     ...(payload === undefined ? {} : { 'content-length': String(payload.length) }),
-    ...(payload !== undefined && !has('content-type') ? { 'content-type': 'application/json' } : {}),
+    ...((payload !== undefined || chunks !== undefined) && !has('content-type')
+      ? { 'content-type': 'application/json' } : {}),
   }
   return new Promise((resolve, reject) => {
+    let settled = false
+    let timer
+    const settle = (complete, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      complete(value)
+    }
     const req = httpRequest({
       hostname: '127.0.0.1', port: Number(url.port), method, path, headers: all, agent: false,
     }, response => {
-      const chunks = []
-      response.on('data', chunk => chunks.push(chunk))
-      response.on('end', () => resolve({
+      const received = []
+      response.on('data', chunk => received.push(chunk))
+      response.on('end', () => settle(resolve, {
         status: response.statusCode, headers: response.headers,
-        text: Buffer.concat(chunks).toString('utf8'),
+        text: Buffer.concat(received).toString('utf8'),
       }))
-      response.on('error', reject)
+      response.on('error', error => settle(reject, error))
     })
-    req.on('error', reject)
-    req.end(payload)
+    timer = setTimeout(() => {
+      const error = new Error('网关请求超时')
+      settle(reject, error)
+      req.destroy(error)
+    }, timeout)
+    req.on('error', error => settle(reject, error))
+    if (chunks === undefined) {
+      req.end(payload)
+      return
+    }
+    for (const chunk of chunks) req.write(chunk)
+    req.end()
   })
 }
 
@@ -327,7 +346,7 @@ test('J79 客户端中途断开不当作零用量，重连旧号和新号都不�
   })
 })
 
-test('J79 拒绝越权字段、端点注入和超长请求，敏感信息不进入响应、日志或账本', async () => {
+test('J79 拒绝越权字段和端点注入，敏感信息不进入响应、日志或账本', async () => {
   await withGateway(async ({ directory, file, ledger, gateway, control, credentialA, credentialB }) => {
     const code = ledger.issue()
     const origin = gateway.origin
@@ -379,13 +398,6 @@ test('J79 拒绝越权字段、端点注入和超长请求，敏感信息不进�
       ]) {
         assert.equal((await send({ headers: auth(credentialA), path: '/v1/write', body })).status, 400)
       }
-      assert.equal((await send({
-        headers: auth(credentialA), body: { voucher: 'a'.repeat(5000) },
-      })).status, 413)
-      assert.equal((await send({
-        headers: auth(credentialA), path: '/v1/write',
-        body: { ...task, messages: [{ role: 'user', content: '雨'.repeat(1_400_000) }] },
-      })).status, 413)
       const malformedVoucher = await send({ headers: auth(credentialA), body: { voucher: 'not-a-code' } })
       assert.equal(malformedVoucher.status, 409)
       assert.equal(JSON.parse(malformedVoucher.text).message, '请核对兑换码。')
@@ -415,6 +427,59 @@ test('J79 拒绝越权字段、端点注入和超长请求，敏感信息不进�
       assert.equal(readFileSync(path).includes(Buffer.from(credentialB)), false)
     }
     assert.equal(control.calls.length, 0)
+  })
+})
+
+test('J79 超长请求：声明超限直接拒绝，未声明分块读数仍核对限额，模型调用与核销为零', async () => {
+  await withGateway(async ({ file, ledger, gateway, control, credentialA }) => {
+    const code = ledger.issue()
+    const origin = gateway.origin
+    const logs = []
+    const saved = { log: console.log, warn: console.warn, error: console.error, info: console.info, debug: console.debug }
+    for (const key of Object.keys(saved)) console[key] = (...args) => logs.push(args.map(String).join(' '))
+    try {
+      const declaredSmall = await raw(origin, {
+        headers: {
+          ...auth(credentialA), 'content-type': 'application/json', 'content-length': String(4096 + 1),
+        },
+      })
+      assert.equal(declaredSmall.status, 413)
+      assert.deepEqual(JSON.parse(declaredSmall.text), { message: '请求内容过大。' })
+      const declaredLarge = await raw(origin, {
+        path: '/v1/write',
+        headers: {
+          ...auth(credentialA), 'content-type': 'application/json',
+          'content-length': String(4 * 1024 * 1024 + 1),
+        },
+      })
+      assert.equal(declaredLarge.status, 413)
+      assert.deepEqual(JSON.parse(declaredLarge.text), { message: '请求内容过大。' })
+
+      const payload = Buffer.from(' '.repeat(5000) + JSON.stringify({ voucher: code }))
+      const chunks = []
+      for (let offset = 0; offset < payload.length; offset += 1024) chunks.push(payload.subarray(offset, offset + 1024))
+      const streamed = await raw(origin, {
+        headers: { ...auth(credentialA), 'transfer-encoding': 'chunked' },
+        chunks,
+      })
+      assert.equal(streamed.status, 413)
+      assert.deepEqual(JSON.parse(streamed.text), { message: '请求内容过大。' })
+      assert.equal(streamed.text.includes(code), false)
+      assert.equal(control.calls.length, 0)
+
+      const small = await raw(origin, { headers: auth(credentialA), body: { voucher: code } })
+      assert.equal(small.status, 200)
+      assert.equal(JSON.parse(small.text).added, 200_000_000)
+      assert.equal(control.calls.length, 0)
+    } finally {
+      Object.assign(console, saved)
+    }
+    assert.deepEqual(logs, [])
+    for (const path of [file, file + '-wal']) {
+      if (!existsSync(path)) continue
+      assert.equal(readFileSync(path).includes(Buffer.from(credentialA)), false)
+      assert.equal(readFileSync(path).includes(Buffer.from(code)), false)
+    }
   })
 })
 

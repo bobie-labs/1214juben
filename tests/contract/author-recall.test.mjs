@@ -1131,20 +1131,28 @@ test('J45-AL16 未选问答的灵感提议不带稿纸旧讨论的远集依赖',
   seed(book, '铜铃上刻的暗号是 DAX941。')
   const ask = 'DAX941 是什么？'
   const answer = 'DAX941 是第 30 集留下的暗号。'
+  const summaryTarget = { project:book.project, season:2, document:'summary' }
+  const summary = { status:'saved', text:'本季约定。',
+    revision:{ project:book.project, season:'s2', entry:'summary', number:1 },
+    receipt:{ operation:randomUUID(), target:summaryTarget } }
+  const shelf = book.shelf
+  book.shelf = request => request.action === 'read' && request.target?.project === book.project &&
+    request.target.season === 2 && request.target.document === 'summary'
+    ? Promise.resolve({ ok:true, value:summary }) : shelf(request)
   const { agent, journal } = openWriting(t, book, { provider: async () => answer })
   const key = { project: book.project, season: 2 }
   await agent.run({ ...key, part:1, operation:randomUUID(), kind:'discuss', revision:0, prompt:ask, after:null }, () => {})
   const far = dep => dep.target?.season === 1 && dep.target.episode === 30
-  assert.ok(journal.page(key, 1).at(-1).dependencies.some(far))
-  const summary = { target:{ project:book.project, season:2, document:'summary' }, revision:{ number:1 }, text:'本季约定。' }
-  const read = request => request.action === 'read' && request.target.season === 2 && request.target.document === 'summary'
-    ? Promise.resolve(summary) : book.shelf(request).then(result => result.value)
+  const discussed = journal.page(key, 1).at(-1)
+  assert.ok(discussed.dependencies.some(far))
+  assert.ok(discussed.dependencies.some(dep => dep.target?.document === 'summary' && dep.revision.number === 1))
+  const read = request => book.shelf(request).then(result => result.value)
   const prompt = '弟弟先开口问客人姓名。'
   const preview = await prepareWriting({
     key, project:{ title:'潮汐账本', market:'CN' },
     request:{ part:1, prompt, revision:0, kind:'preview' },
     read, history: journal.page(key, 1),
-    proposal:{ dependencies:[{ target:summary.target, revision:summary.revision }], meta:{ discussion:[] } },
+    proposal:{ dependencies:[{ target:summaryTarget, revision:summary.revision }], meta:{ discussion:[] } },
     conversation: journal.page(key, null),
   })
   assert.equal(preview.messages.at(-1).content, prompt)

@@ -4,14 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { openShelf } from '../../ops/preview/shelf.mjs'
-import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
-import { openJournal } from '../../apps/desktop/agent/journal.mjs'
-import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
-import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
-import { studioAgent } from '../../apps/desktop/agent/session.mjs'
-import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
-import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
-import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { closeOpenedServices, closeSeasonService, contextOf, openSeasonService, runSeasonJourney } from './season-common.mjs'
 
 const EPISODES = 200
 const STOP_AFTER = 100
@@ -27,13 +20,7 @@ const draft150 = '第150集：她照着铜钮上刻着的「听潮」，把灯�
 const scene = episode => `第${episode}集：她把写着「${episode}号回执」的纸条叠成小船，推进第${episode}号抽屉。`
 const range = (from, to) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
 
-function contextOf(messages) {
-  const text = messages[1].content
-  return JSON.parse(text.slice(text.indexOf('\n') + 1))
-}
-
 export async function season200Journey(bin) {
-  const folder = createTempDirectory(workspaceRoot, 'season-200-')
   const report = {
     completed: 0,
     stop: null,
@@ -45,31 +32,7 @@ export async function season200Journey(bin) {
     firstDeviation: null,
     phase: 'setup',
   }
-  const started = Date.now()
-  let failure = null
-  try {
-    await runSeason200(bin, folder, report)
-    report.phase = 'complete'
-    report.elapsedMs = Date.now() - started
-    console.log('Season 200 journey verified: ' + JSON.stringify(report))
-  } catch (error) {
-    failure = error
-    report.elapsedMs = Date.now() - started
-    report.firstDeviation = {
-      phase: report.phase,
-      message: error instanceof Error ? error.message : String(error),
-    }
-    console.error('Season 200 journey failed: ' + JSON.stringify(report))
-    throw error
-  } finally {
-    try {
-      removeTempDirectory(workspaceRoot, folder)
-    } catch (error) {
-      if (!failure) throw error
-      failure.cleanupError = error
-      console.error('Season 200 cleanup failed: ' + error.message)
-    }
-  }
+  await runSeasonJourney({ prefix: 'season-200-', label: 'Season 200', bin, report, run: runSeason200 })
 }
 
 async function runSeason200(bin, folder, report) {
@@ -77,10 +40,6 @@ async function runSeason200(bin, folder, report) {
   const state = join(folder, '资料')
   await mkdir(books)
   await mkdir(state)
-  const ledgerFile = join(state, 'gateway.sqlite')
-  const journalFile = join(state, 'conversation.sqlite')
-  const indexFile = join(state, 'story-index.sqlite')
-  const plansFile = join(state, 'writing-plans.sqlite')
   const rawShelf = await openShelf(bin, books)
   const call = async request => {
     const result = await rawShelf(request)
@@ -156,33 +115,10 @@ async function runSeason200(bin, folder, report) {
   }
 
   async function openService(fresh) {
-    const ledger = openLedger(ledgerFile)
-    const credits = bindDevice(ledger, OWNER, provider)
-    if (fresh) assert.equal(credits.redeem(ledger.issue()).added, 200_000_000)
-    const journal = openJournal(journalFile)
-    const index = openIndex(indexFile, shelf)
-    const memory = storyMemory(index, credits.write)
-    const agent = studioAgent({ shelf, journal, write: credits.write, memory })
-    const goals = openGoals({ file: plansFile, journal, agent, shelf, credits, memory })
-    const service = {
-      ledger, credits, journal, index, memory, agent, goals,
-      async close() {
-        await goals.close()
-        journal.close()
-        index.close()
-        ledger.close()
-      },
-    }
-    currentGoals = goals
+    const service = await openSeasonService({ state, shelf, provider, owner: OWNER, fresh })
+    currentGoals = service.goals
     opened.push(service)
     return service
-  }
-
-  async function closeService(service) {
-    const index = opened.indexOf(service)
-    if (index < 0) return
-    opened.splice(index, 1)
-    await service.close()
   }
 
   let failure = null
@@ -214,7 +150,7 @@ async function runSeason200(bin, folder, report) {
     report.completed = stopped.saved
     report.stop = { savedAt: stopped.saved, cursor: stopped.cursor, planId }
     report.usage = { tokens: stopped.usage.tokens, paid: stopped.usage.paid, pending: stopped.usage.pending }
-    await closeService(service1)
+    await closeSeasonService(opened, service1)
 
     report.phase = 'edit-episode-30'
     const beforeEdit = await call({ action: 'read', target: target(30) })
@@ -259,7 +195,7 @@ async function runSeason200(bin, folder, report) {
       dep.target.season === 1 && dep.target.episode === 30 && dep.revision?.number === 2))
     report.completed = done.saved
     report.usage = { tokens: done.usage.tokens, paid: done.usage.paid, pending: done.usage.pending }
-    await closeService(service2)
+    await closeSeasonService(opened, service2)
 
     report.phase = 'reopen-verify-and-replay'
     const service3 = await openService(false)
@@ -302,23 +238,12 @@ async function runSeason200(bin, folder, report) {
     assert.deepEqual([newLookup.text, newLookup.revision.number], [newText, 2])
     assert.equal(calls.length, EPISODES)
     assert.equal(service3.credits.balance().balance, 199_988_000)
-    await closeService(service3)
+    await closeSeasonService(opened, service3)
   } catch (error) {
     failure = error
     throw error
   } finally {
-    const cleanupErrors = []
-    for (const service of opened.splice(0).reverse()) {
-      try { await service.close() } catch (error) { cleanupErrors.push(error) }
-    }
-    if (cleanupErrors.length) {
-      if (failure) {
-        failure.cleanupErrors = cleanupErrors
-        console.error('Season 200 cleanup failed: ' + cleanupErrors.map(error => error instanceof Error ? error.message : String(error)).join('; '))
-      } else {
-        throw cleanupErrors[0]
-      }
-    }
+    await closeOpenedServices(opened, failure, 'Season 200')
   }
 }
 

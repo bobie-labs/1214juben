@@ -62,9 +62,9 @@ function openBook(t) {
   return { project, add, shelf, index, reads, digest }
 }
 
-function seed(book) {
+function seed(book, episode30 = `铜铃上刻的两个字是「${answer}」。`) {
   const script = {
-    30: `铜铃上刻的两个字是「${answer}」。`,
+    30: episode30,
     80: '排练厅墙上的大字：自查动作和道具。',
     81: '他没法改变局面，也没有别的选择。',
     82: '她不愿再回忆那场排练，白板上列着时间、姓名和道具。',
@@ -79,13 +79,13 @@ function parseContext(messages) {
   return JSON.parse(text.slice(text.indexOf('\n') + 1))
 }
 
-const card = query => [{
+const card = (query, expected = author) => [{
   id: 'T1', version: 1, title: '测试手法', source: '本机测试',
-  technique: query === author ? '作者原话手法' : '编排附文手法',
+  technique: query === expected ? '作者原话手法' : '编排附文手法',
   avoid: '避免套话', check: '核对动作',
 }]
 
-function openWriting(t, book, { provider } = {}) {
+function openWriting(t, book, { provider, expected = author } = {}) {
   const ledger = openLedger(':memory:')
   const calls = []
   const queries = []
@@ -101,7 +101,7 @@ function openWriting(t, book, { provider } = {}) {
   const memory = storyMemory(book.index, credits.write)
   const methods = args => {
     queries.push(args)
-    return card(args.query)
+    return card(args.query, expected)
   }
   const agent = studioAgent({ shelf: book.shelf, journal, write: credits.write, memory, methods })
   const goals = openGoals({ file: ':memory:', journal, agent, shelf: book.shelf, credits, memory })
@@ -116,7 +116,7 @@ function openWriting(t, book, { provider } = {}) {
 test('P05 连续写作短委托按作者原话取回第30集，排程附文只给写作者看', async t => {
   const book = openBook(t)
   seed(book)
-  const { goals, journal, calls, queries } = openWriting(t, book)
+  const { goals, journal, calls, queries, credits } = openWriting(t, book)
   const request = { project: book.project, season: 1, id: randomUUID(), action: 'start', start: 150, end: 150, prompt: author }
   goals.execute(request)
   await goals.wait()
@@ -146,6 +146,44 @@ test('P05 连续写作短委托按作者原话取回第30集，排程附文只�
   const turn = journal.page({ project: book.project, season: 1 }, 150).at(-1)
   assert.ok(turn.dependencies.some(dep => dep.target?.season === 1 && dep.target.episode === 30 && dep.revision.number === 1))
   assert.equal((await book.shelf({ action: 'read', target: { project: book.project, season: 1, episode: 150 } })).value.text, '第150集，她念出那两个字。')
+  assert.equal(credits.balance().balance, 199_999_970)
+})
+
+test('P05 中英混写委托正确切开交界，实际请求带回第30集票号 71', async t => {
+  for (const prompt of ['请她读出VIP票号。', '让AI念出票号。']) {
+    const book = openBook(t)
+    seed(book, '票号印的是「71」。')
+    const { goals, calls, queries } = openWriting(t, book, { expected: prompt })
+    const request = { project: book.project, season: 1, id: randomUUID(), action: 'start', start: 150, end: 150, prompt }
+    goals.execute(request)
+    await goals.wait()
+    const status = goals.execute({ ...request, action: 'status' })
+    assert.equal(status.state, 'done')
+    assert.equal(status.saved, 1)
+    assert.equal(calls.length, 1)
+    assert.equal(queries.length, 1)
+    assert.equal(queries[0].query, prompt)
+    const context = parseContext(calls[0].messages)
+    const evidence = context.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+    assert.ok(evidence, prompt + ' model messages must carry S1E30: ' + JSON.stringify(context.memory?.sources))
+    assert.match(evidence.text, /71/)
+    assert.equal(context.optional[0].technique, '作者原话手法')
+  }
+})
+
+test('P05 中英混排保留英文数字与完整原句匹配', async t => {
+  const book = openBook(t)
+  seed(book, '票号印的是「71」，旁边写着VIP。')
+  const memory = storyMemory(book.index)
+  const exact = await memory.lookup({ project: book.project, query: '票号印的是「71」，旁边写着VIP。' })
+  assert.equal(exact.hits[0].episode, 30)
+  assert.equal(exact.hits[0].exact, true)
+  for (const query of ['请她读出VIP票号。', '让AI念出票号。', '71', 'VIP']) {
+    const { hits } = await memory.lookup({ project: book.project, query })
+    const hit = hits.find(row => row.season === 1 && row.episode === 30)
+    assert.ok(hit, query + ' must find S1E30: ' + JSON.stringify(hits.map(row => row.episode)))
+    assert.match(hit.text, /71/)
+  }
 })
 
 test('P05 系统编排与中断片段仍给写作者参考，但不主导资料和方法查找', async t => {

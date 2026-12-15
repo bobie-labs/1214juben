@@ -5,14 +5,14 @@ const before = (p, season, episode) => p.season<season || p.season===season && (
 
 function terms(text) {
   const found = new Set()
-  for (const word of normalize(text).match(/[\p{Script=Han}]+|[\p{Letter}]+|\d+/gu) ?? []) {
+  // Han is also Letter; keep non-Han runs from swallowing adjacent Han characters.
+  for (const word of normalize(text).match(/[\p{Script=Han}]+|(?:(?!\p{Script=Han})[\p{Letter}])+|\d+/gu) ?? []) {
     if (!/^\p{Script=Han}/u.test(word) || word.length<3) found.add(word)
     else for (let n=1;n<word.length;n++) found.add(word.slice(n-1,n+1))
   }
   return [...found]
 }
 
-// Keep query work linear in the prompt: inspect each page once instead of testing every query term.
 function profile(text) {
   const keys = terms(text)
   const pairs = new Map(), singles = new Map(), rest = []
@@ -24,6 +24,7 @@ function profile(text) {
   return { keys, pairs, singles, rest }
 }
 
+// Han pairs and single characters are scanned in one pass; other terms still check includes per term.
 function scan(text, { pairs, singles, rest }, take) {
   if (pairs.size || singles.size) {
     for (const run of text.match(/[\p{Script=Han}]+/gu) ?? []) {

@@ -21,9 +21,16 @@ export function openJournal(file) {
   const update = db.prepare(`UPDATE turns SET state=?,body=?,meta=? WHERE operation=? AND state='running'`)
   function view({ operation, request, state, body, meta, created }) {
     const { kind, prompt, base, target, dependencies, responded, after } = JSON.parse(request)
+    const details = JSON.parse(meta)
+    // Chat-only season-end basis lives in meta so proposal dependencies can omit it;
+    // older records still keep it directly in dependencies.
+    const closing = details?.closing
+    if (closing) delete details.closing
     // The summary request is accepted only against the saved brief identified by "after".
     const source = kind === 'summary' && after ? { briefOperation:after } : {}
-    return { operation, kind, prompt, base, target, dependencies, responded, state, body, meta:JSON.parse(meta), created, ...source }
+    return { operation, kind, prompt, base, target,
+      dependencies: closing ? [closing, ...(dependencies ?? [])] : dependencies,
+      responded, state, body, meta:details, created, ...source }
   }
   return {
     find: operation => {

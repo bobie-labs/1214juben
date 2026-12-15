@@ -1,5 +1,5 @@
 import { closingText } from './shots.mjs'
-import { currentSources, currentBasis, recordedDependencies, citesSource } from './writing.mjs'
+import { currentSources, currentBasis, recordedDependencies, citesSource, sameTarget } from './writing.mjs'
 
 const jobs = {
   talk: '和作者聊故事。先接住刚说的具体细节，给一个可想象的动作。只追问当下最有启发的一件事。作者问你问题就先回答，别发调查表。没想法时给两三种真正不同的走向供选，也可以都不选。',
@@ -98,7 +98,7 @@ async function continuation(key,read,memory,prompt,dependencies) {
   return {season,summary,original,characters,world,memory:distant?.memory}
 }
 
-async function currentClosing(key, entries, read, dependencies) {
+async function currentClosing(key, entries, read) {
   const episode = entries.reduce((last, target) => target?.project === key.project && target.season === key.season &&
     Number.isSafeInteger(target.episode) && target.episode > last ? target.episode : last, 0)
   if (!episode) return
@@ -106,8 +106,10 @@ async function currentClosing(key, entries, read, dependencies) {
   const page = await read({ action:'read', target })
   const text = closingText(page.text)
   if (!text) return
-  dependencies.push({ target, revision:page.revision, season_end:true })
-  return { season:key.season, episode, revision:page.revision.number, text }
+  return {
+    dependency:{ target, revision:page.revision, season_end:true },
+    context:{ season:key.season, episode, revision:page.revision.number, text },
+  }
 }
 
 export async function prepareConversation({ request, key, history, project, read, research, memory, entries }) {
@@ -126,14 +128,15 @@ export async function prepareConversation({ request, key, history, project, read
   const cache = { pages:new Map(), ends:null }
   async function currentTurn(turn) {
     const basis = recordedDependencies(key, turn?.dependencies)
-    if (!basis || !citesSource(basis, source)) return false
-    return currentBasis(basis, dependencies, read, cache, key.project)
+    if (!basis || !citesSource(basis, source)) return
+    return await currentBasis(basis, dependencies, read, cache, key.project) ? basis : undefined
   }
   const approved = kind === 'summary' ? await page('brief') : undefined
   const proposed = last?.kind === 'brief' || (last?.kind === 'talk' && last.meta?.briefBase)
   const ready = kind !== 'summary' || (approved.status === 'saved' && approved.receipt.operation === request.after && proposed)
   const closing = kind === 'talk' && source.target.document === 'summary' ?
-    await currentClosing(key, entries, read, dependencies) : undefined
+    await currentClosing(key, entries, read) : undefined
+  if (closing) dependencies.push(closing.dependency)
   const carry = ready ? await continuation(key,read,memory,request.prompt,dependencies) : undefined
   let approvedText
   if (kind === 'summary') {
@@ -145,6 +148,7 @@ export async function prepareConversation({ request, key, history, project, read
   // Summaries start from the approved brief, never from discarded suggestions or an older source revision.
   const discussion = []
   const selected = []
+  let closingSelected = false
   if (kind !== 'summary') {
     // Keep the exchange already handed to the paper visible in history, not current.
     let boundary = -1
@@ -153,12 +157,20 @@ export async function prepareConversation({ request, key, history, project, read
     }
     for (const turn of history.slice(boundary + 1)) {
       if (!['talk','ideas'].includes(turn.kind) && !turn.responded) continue
-      if (!await currentTurn(turn)) continue
+      const basis = await currentTurn(turn)
+      if (!basis) continue
+      if (closing && turn.state === 'written' && ['talk','ideas'].includes(turn.kind) &&
+          basis.some(dep => dep?.season_end && sameTarget(dep.target, closing.dependency.target) &&
+            dep.revision?.number === closing.dependency.revision.number))
+        closingSelected = true
       discussion.push(turn)
       if (turn.state === 'written' && ['talk','ideas'].includes(turn.kind))
         selected.push(turn)
     }
   }
+  // Only a selected exchange that cited this closing keeps it as a proposal's writing basis.
+  const chatClosing = closing && !closingSelected ? closing.dependency : undefined
+  const handoffDependencies = chatClosing ? dependencies.filter(dep => dep !== chatClosing) : dependencies
   const prior = discussion.flatMap((t, i) => [
     { role:'user', content:t.prompt },
     ...(t.kind !== 'brief' && t.state === 'written' &&
@@ -169,8 +181,8 @@ export async function prepareConversation({ request, key, history, project, read
   const material = kind === 'summary' ? {} :
     source.target.document === 'summary' ? { summary:source.text } : { note:source.text }
   const messages = conversation({ ...request, project, season:key.season, ...material, prior, ...approvedText,
-    signals:market?.signals, continuation:carry, closing })
+    signals:market?.signals, continuation:carry, closing:closing?.context })
   const episodeDraft = kind === 'talk' && source.target.document === 'summary' && source.text.length > 0
-  return { messages, target, base, briefBase, dependencies, boards:market?.boards ?? [], episodeDraft,
-    discussion:selected.map(t => t.operation) }
+  return { messages, target, base, briefBase, dependencies, handoffDependencies, chatClosing,
+    boards:market?.boards ?? [], episodeDraft, discussion:selected.map(t => t.operation) }
 }

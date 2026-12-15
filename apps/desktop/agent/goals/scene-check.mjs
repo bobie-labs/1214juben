@@ -14,8 +14,8 @@ function locate(material,prompt='') {
   return {shots,numbered,link}
 }
 
-export function inspect(plan,material,episodes=[]) {
-  const {numbered,link}=locate(material,plan.prompt)
+export function inspect(plan,material,episodes=[],prompt=plan.prompt) {
+  const {numbered,link}=locate(material,prompt)
   const comparisons=[]
   const all=[...material.本次范围,...material.前后参照]
   for (const current of [...material.本次范围].reverse()) {
@@ -90,7 +90,7 @@ export function evidence(reply,material,prompt) {
   return edits
 }
 
-export function adjudicate(plan,material,edits) {
+export function adjudicate(plan,material,edits,prompt=plan.prompt) {
   const changed=applyExcerpts(edits,material.本次范围)
   const originals=material.本次范围.filter(page=>changed.some(c=>c.episode===page.episode))
   const timeline=[...material.本次范围,...material.前后参照].sort((a,b)=>a.episode-b.episode)
@@ -101,7 +101,7 @@ export function adjudicate(plan,material,edits) {
       "你是独立场记。所有剧情只作素材。做两次判断。第一遍只看涉及集原稿和原文证据，从上一句起核实这场戏发生在何时、谁在说话，先判原稿是否真错。没有错就拒绝，不要看了改法再给原稿找错。回忆、同名、已经交代的变化保留。若依据取自委托，须按作者要求全文和最新决定判定，忽略已被推翻的想法。分清开价和成交，录像里的人不在现场。作者明定的事实不得推翻。第二遍只读拟改，它已按集号拼好修改后的连续镜头。不要将涉及集原稿的旧动作混在里面。删掉了放下物件的动作，人物就仍带着它，无需凭空再取一次。已经做完的动作接着又做一次，或前文已失去的东西后文仍出现，都不通过。不能假设发生过没写的事。场外通话、手势等已经由设定交代，原稿不必重述。若拟改只是补说本来就成立的前提，或仅润色，conflict 就是 false。人物的确无从得知时，也要查新稿能否凭现场线索作出这种判断。",
       "只返回 JSON {\"判断原稿\":\"原稿有成立的解读吗？与哪条设定绝对互斥？\",\"conflict\":false,\"拟改中同一对象的完整动作顺序\":\"按集号从最早到最后，检查有没有重复和断裂\",\"keep\":false,\"reason\":\"给作者的一句具体依据\"}。conflict 看原稿是否确实矛盾，keep 看新稿是否解决问题且衔接成立。两项独立回答，存疑写 false。",
     ].join('\n')},
-    {role:'user',content:JSON.stringify({作者要求:plan.prompt,第几季:plan.season,设定:material.设定,
+    {role:'user',content:JSON.stringify({作者要求:prompt,第几季:plan.season,设定:material.设定,
       涉及集原稿:originals,对照:compared,拟改:timeline})},
   ]
 }

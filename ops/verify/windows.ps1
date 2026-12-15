@@ -84,7 +84,9 @@ try {
     if ($LASTEXITCODE) { throw 'Workspace checks failed' }
     if ([string]::IsNullOrWhiteSpace($env:PREVIEW_DIR)) { throw 'Missing preview directory' }
     if ([string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ID) -or
-        [string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ATTEMPT)) { throw 'Missing preview context' }
+        [string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ATTEMPT) -or
+        $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or
+        $env:GITHUB_RUN_ATTEMPT -cnotmatch '^[0-9]+$') { throw 'Unexpected preview context' }
     if ([string]::IsNullOrWhiteSpace($env:GITHUB_ENV)) { throw 'Missing GitHub env file' }
     $previewName = "preview-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
     if ($env:PREVIEW_DIR -cnotin @("target/$previewName", "target\$previewName")) { throw 'Unexpected preview directory' }

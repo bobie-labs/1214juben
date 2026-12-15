@@ -1,4 +1,10 @@
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ID) -or
+    [string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ATTEMPT) -or
+    $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or
+    $env:GITHUB_RUN_ATTEMPT -cnotmatch '^[0-9]+$') {
+    throw 'Unexpected workflow run context'
+}
 $dir = (Resolve-Path -LiteralPath $env:PREVIEW_DIR).Path
 $root = (Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path
 if ($dir -ne (Join-Path $root "target\preview-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT")) {

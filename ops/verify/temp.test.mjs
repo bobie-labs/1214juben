@@ -13,25 +13,11 @@ const linkType = process.platform === 'win32' ? 'junction' : 'dir'
 const removeLink = path => process.platform === 'win32' ? rmdirSync(path) : unlinkSync(path)
 
 function runPreviewCleanup(env) {
-  const workflow = readFileSync(join(root, '.github/workflows/windows.yml'), 'utf8').split(/\r?\n/)
-  const step = workflow.findIndex(line => line.includes('- name: 清理本次预览副本'))
-  if (step < 0) throw new Error('Windows cleanup step is missing')
-  const run = workflow.findIndex((line, index) => index > step && /^\s+run: \|\s*$/.test(line))
-  if (run < 0) throw new Error('Windows cleanup script is missing')
-  const indent = workflow[run].search(/\S/) + 2
-  const lines = []
-  for (let index = run + 1; index < workflow.length; index++) {
-    const line = workflow[index]
-    if (line.trim() === '') { lines.push(''); continue }
-    const width = line.length - line.trimStart().length
-    if (width < indent) break
-    lines.push(line.slice(indent))
-  }
-  const script = lines.join('\n')
+  const script = join(root, 'ops/verify/cleanup-preview.ps1')
   let missing
   for (const command of ['powershell', 'pwsh']) {
     const result = spawnSync(command, [
-      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script,
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
     ], {
       cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 15000,
     })
@@ -259,26 +245,44 @@ test('writing 入口在加载外部目录依赖和写入前拒绝非受控目录
 
 test('独立长篇样本只用 temp.mjs 的仓内 tmp 目录并拒绝外部临时目录参数', () => {
   const cwd = fixture()
+  const script = join(root, 'tests/journeys/long-story.mjs')
   try {
     const rejected = join(cwd, 'scratch')
-    const extra = spawnSync(process.execPath, ['tests/journeys/long-story.mjs', join(cwd, 'missing-bin'), rejected], {
-      cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    const extra = spawnSync(process.execPath, [script, join(cwd, 'missing-bin'), rejected], {
+      cwd, encoding: 'utf8', windowsHide: true, timeout: 10000,
     })
     assert.notEqual(extra.status, 0)
     assert.match(extra.stderr, /只接受作品库程序/)
+    assert.doesNotMatch(extra.stderr, /MODULE_NOT_FOUND|Cannot find module/)
     assert.equal(existsSync(rejected), false)
+    assert.deepEqual(readdirSync(cwd), [])
 
-    const before = readdirSync(join(root, 'tmp')).sort()
-    const standalone = spawnSync(process.execPath, ['tests/journeys/long-story.mjs', join(cwd, 'missing-bin')], {
+    const standalone = spawnSync(process.execPath, [script, join(cwd, 'missing-bin')], {
       cwd, encoding: 'utf8', windowsHide: true, timeout: 10000,
     })
     assert.notEqual(standalone.status, 0)
+    assert.match(standalone.stderr, /ENOENT/)
+    assert.match(standalone.stderr, /missing-bin/)
+    assert.doesNotMatch(standalone.stderr, /MODULE_NOT_FOUND|Cannot find module/)
     assert.equal(existsSync(join(cwd, 'tmp')), false)
-    assert.deepEqual(readdirSync(join(root, 'tmp')).sort(), before)
     assert.deepEqual(readdirSync(cwd), [])
   } finally {
     removeTempDirectory(root, cwd)
   }
+})
+
+test('Windows 截图上传与清理只在本次预览已归属时执行', () => {
+  const workflow = readFileSync(join(root, '.github/workflows/windows.yml'), 'utf8')
+  const screenshots = workflow.indexOf('name: studio-screens-')
+  assert.ok(screenshots > 0)
+  const upload = workflow.slice(workflow.lastIndexOf('      - uses:', screenshots), screenshots)
+  assert.match(upload, /if: \$\{\{ !cancelled\(\) && env\.PREVIEW_OWNER != '' \}\}/)
+  const cleanup = workflow.indexOf('- name: 清理本次预览副本')
+  assert.ok(cleanup > 0)
+  const end = workflow.indexOf('\n      - ', cleanup + 1)
+  const block = workflow.slice(cleanup, end < 0 ? undefined : end)
+  assert.match(block, /if: \$\{\{ always\(\) && env\.PREVIEW_OWNER != '' \}\}/)
+  assert.match(block, /run: \.\/ops\/verify\/cleanup-preview\.ps1/)
 })
 
 test('Windows 预览清理只删本次归属目录，旧目录、替换目录和链接保留', { skip: process.platform !== 'win32' }, () => {
@@ -336,6 +340,23 @@ test('Windows 预览清理只删本次归属目录，旧目录、替换目录和
       result = runPreviewCleanup({ ...env, PREVIEW_OWNER: owner })
       assert.notEqual(result.status, 0)
       assert.equal(readFileSync(join(preview, 'victim.txt'), 'utf8'), 'victim')
+    }
+    {
+      const { cwd, env } = make()
+      for (const [name, runId, attempt] of [
+        ['victim-1', 'a\\..\\..\\victim', '1'],
+        ['victim', '123', '1\\..\\..\\victim'],
+      ]) {
+        const victim = join(cwd, name)
+        mkdirSync(victim, { recursive: true })
+        writeFileSync(join(victim, '.preview-owner'), owner)
+        writeFileSync(join(victim, 'victim.txt'), 'traversal')
+        const result = runPreviewCleanup({
+          ...env, PREVIEW_OWNER: owner, GITHUB_RUN_ID: runId, GITHUB_RUN_ATTEMPT: attempt,
+        })
+        assert.notEqual(result.status, 0)
+        assert.equal(readFileSync(join(victim, 'victim.txt'), 'utf8'), 'traversal')
+      }
     }
     {
       const { cwd, env } = make()

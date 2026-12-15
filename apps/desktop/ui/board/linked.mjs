@@ -8,14 +8,20 @@ const states={
   unchanged:'没有收到需要联动的改动',failed:'这次没有改动原稿',
   stale:'作品已有新版，请重新核对',interrupted:'上次中断，请查看最近用量',running:'编剧正在对照各页',
 }
+const whereOf=({季,位置})=>[季?'第 '+季+' 季':'',位置?.replace(/^第(\d+)集$/,'第 $1 集')].filter(Boolean).join(' · ')
+const basisCard=(原文,where,removable)=>`<section class="link-basis"><h3>作者选定的只读依据</h3>
+  <p class="where">${esc(where)}</p><blockquote>${esc(原文)}</blockquote>
+  <small>每批都会带上这句作参照，依据页保持原样。</small>
+  ${removable?'<button type="button" class="mini" data-drop>撤下引用</button>':''}</section>`
 
-export function linkedEdit(project,draft,onSaved) {
+export function linkedEdit(project,draft,onSaved,selection) {
   modal('联动改稿','<section class="linked"></section>')
   const box=dialog.querySelector('.linked')
-  let busy=false, cancel, changed=false
+  let busy=false, cancel, changed=false, picked=selection || null
   const active=()=>box.isConnected && dialog.open
   const $=key=>box.querySelector(key)
   const alert=text=>{if(active()) $('[role=alert]').textContent=text}
+  const source=()=>({operation:picked.operation,start:picked.start,end:picked.end})
   dialog.addEventListener('close',()=>{
     cancel?.abort()
     if (changed) onSaved()
@@ -40,7 +46,7 @@ export function linkedEdit(project,draft,onSaved) {
   }
 
   function compose(prompt='',filter='',previous=false) {
-    mount(`<form><label>这次决定改什么？
+    mount(`<form>${picked?basisCard(picked.quote,picked.where,true):''}<label>这次决定改什么？
       <textarea rows="4" maxlength="8000" required placeholder="把父亲留下的票号从 17 改成 71，保留 17 路公交。"></textarea></label>
       <label>只看含这个词的页（可留空）<input maxlength="120" placeholder="留空会检查整部作品"></label>
       <p class="muted">对照全剧人物、世界观、各季灵感总结、大纲和分集。保留原始灵感和简报。可以先看提议，再决定是否采用。</p>
@@ -49,6 +55,8 @@ export function linkedEdit(project,draft,onSaved) {
     const input=$('textarea'),query=$('input'),info=$('.scope')
     input.value=prompt
     query.value=filter
+    const drop=$('[data-drop]')
+    if (drop) drop.onclick=()=>{picked=null;compose(input.value,query.value,previous)}
     input.focus()
     $('form').oninput=()=>{info.replaceChildren();alert('');$('form .button').hidden=false}
     $('form').onsubmit=e=>{
@@ -57,11 +65,19 @@ export function linkedEdit(project,draft,onSaved) {
       if (!question) return alert('用一句话说说你确定要改的事。')
       run(async()=>{
         info.textContent='正在找最新的原稿…'
-        const scope=await linked({project,action:'scope',query:keyword})
+        const scope=await linked({project,action:'scope',query:keyword,...(picked?{source:source()}:{})})
         if (!active()) return
-        if (!scope.selected) {info.textContent='没找到可核对的稿件。可以换个词再找。';return}
-        info.innerHTML=`<div class="link-total"><strong>${scope.selected} / ${scope.total} 页</strong>
-          <p>${keyword?'只送含这个词的整页。另有 '+(scope.total-scope.selected)+' 页未送审。':''}共 ${scope.requests} 次模型请求，按实际用量扣积分。</p>
+        if (!scope.selected) {
+          info.textContent=scope.citation?'除选作只读依据的这一页外，没有找到可改的稿件。可以换个词再找，或撤下引用。':'没找到可核对的稿件。可以换个词再找。'
+          return
+        }
+        const where=scope.citation?whereOf(scope.citation):''
+        const left=scope.total-scope.selected-1
+        const note=scope.citation
+          ? `${keyword?'只送含这个词的整页。':''}本次只改这 ${scope.selected} 页，选作依据的「${esc(where)}」不改这一页。${keyword&&left?'另有 '+left+' 页不送修改。':''}`
+          : (keyword?'只送含这个词的整页。另有 '+(scope.total-scope.selected)+' 页未送审。':'')
+        info.innerHTML=`<div class="link-total"><strong>${scope.citation?'改动范围 ':''}${scope.selected} / ${scope.total} 页</strong>
+          <p>${note}共 ${scope.requests} 次模型请求，按实际用量扣积分。</p>
           <button class="button">请编剧先给提议</button></div>`
         $('form .button').hidden=true
         const operation=crypto.randomUUID()
@@ -69,7 +85,7 @@ export function linkedEdit(project,draft,onSaved) {
           cancel=new AbortController()
           info.innerHTML='<p>正在逐页核对，暂不改稿…</p><button class="mini">停止</button>'
           $('div.scope button').onclick=()=>cancel.abort()
-          const view=await linked({project,operation,prompt:question,action:'propose',query:keyword,basis:scope.basis},cancel.signal)
+          const view=await linked({project,operation,prompt:question,action:'propose',query:keyword,basis:scope.basis,...(picked?{source:source()}:{})},cancel.signal)
           if(active()) display(view)
         }).finally(()=>{cancel=null;if (info.isConnected){info.replaceChildren();$('form .button').hidden=false}})
       })
@@ -80,9 +96,11 @@ export function linkedEdit(project,draft,onSaved) {
     if (view.state==='idle') return compose(draft)
     const {state,scope,usage,operation,changes=[],message}=view
     const action=state==='proposed'?'apply':state==='applied'?'undo':null
+    const citation=scope?.citation
     mount(`<div class="link-total"><strong>${states[state]}</strong>
-      <p>${esc(view.prompt)}</p><small>${scope?'核对范围 '+scope.selected+' / '+scope.total+' 页　':''}
+      <p>${esc(view.prompt)}</p><small>${scope?`${citation?'改动范围':'核对范围'} ${scope.selected} / ${scope.total} 页　`:''}
       ${usage?'已扣 '+amount(usage.paid)+' 积分'+(usage.pending?' · 用量待核':''):'用量待核'}</small></div>
+      ${citation?basisCard(citation.原文,whereOf(citation),false):''}
       ${message?'<p>'+esc(message)+'</p>':''}
       <div class="link-diffs"></div>
       <div class="choices"><button data-new>${state==='running'?'查看进度':'新的改动'}</button>${action?`<button class="button" data-apply>${action==='apply'?'整组采用':'撤回这组改动'} · ${changes.length} 页</button>`:''}</div>`)

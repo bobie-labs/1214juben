@@ -7,6 +7,11 @@ dialog:has(.linked) {width:min(560px,94vw)}
 .link-total button {margin-top:14px}
 .linked p {font-size:14px;line-height:1.7;margin:7px 0}
 .linked small {display:block;color:#4d504f;overflow-wrap:anywhere}
+.linked .link-basis {margin:12px 0 16px;padding:14px 16px;border:1px solid #d8dadc;border-radius:14px;background:#f7f5ee}
+.linked .link-basis h3 {margin:0 0 4px;font-size:14px}
+.linked .link-basis .where {margin:0 0 6px;font-size:13px;color:#4d504f}
+.linked .link-basis blockquote {margin:0 0 8px;padding-left:10px;border-left:3px solid #c6a84c;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.linked .link-basis .mini {margin-top:4px}
 .link-diffs section {padding:16px 0;border-bottom:1px solid #e3e4df}
 .link-diffs h3 {margin:0;font-size:15px}
 .link-diffs p {white-space:pre-wrap}

@@ -18,6 +18,12 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const paused = new Promise(resolve => { resume = resolve })
   const journal = openJournal(':memory:')
   const sample = '车票是 71 号。票面有一滴蓝漆。'
+  const linkedBasis = '姐姐留下的寄存票是 71 号。'
+  const linkedEp1 = linkedBasis + '站台只剩一盏灯。'
+  const linkedEp2 = '妹妹坐上 17 路公交。她把姐姐留下的 17 号寄存票夹进书里。'
+  const linkedAfter = '妹妹坐上 17 路公交。她把姐姐留下的 71 号寄存票夹进书里。'
+  const linkedPrompt = '按选定的原句改同一张寄存票，17 路公交不变。'
+  const linkedNoBasisPrompt = '再核对一次票号，车次不变。'
   const calls = []
   const chatTitle = '雨夜末班车'
   const chatSummary = '本季约定：妹妹知道票号 71，姐姐不知道。'
@@ -190,6 +196,25 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     else if (calls.length === 30) output('背到身后')
     else if (calls.length === 31) output('妹妹把底片留在了水里。')
     else if (calls.length === 32) output('妹妹先用手遮住了哥哥的眼睛。')
+    else if (calls.length === 33) {
+      const payload=JSON.parse(input.messages[1].content)
+      assert.equal(input.slot,'primary')
+      assert.deepEqual(payload.作者选定的只读依据,{季:1,位置:'第1集',原文:linkedBasis})
+      assert.equal(payload.本次决定,linkedPrompt)
+      assert.deepEqual(payload.稿件.map(p=>[p.page,p.季,p.位置]),[[1,1,'第2集']])
+      assert.equal(payload.稿件[0].原稿,linkedEp2)
+      assert.equal(input.messages[0].content.includes(linkedBasis),false)
+      output(JSON.stringify({edits:payload.稿件.map(({page})=>({
+        page,before:'17 号寄存票',after:'71 号寄存票',reason:'按第 1 集选定的只读依据改同一张寄存票。',
+      }))}))
+    }
+    else if (calls.length === 34) {
+      const payload=JSON.parse(input.messages[1].content)
+      assert.equal('作者选定的只读依据' in payload,false)
+      assert.equal(payload.本次决定,linkedNoBasisPrompt)
+      assert.deepEqual(payload.稿件.map(p=>[p.季,p.位置,p.原稿]),[[1,'第1集',linkedEp1],[1,'第2集',linkedEp2]])
+      output(JSON.stringify({edits:[]}))
+    }
     else if (calls.length === 19) output(JSON.stringify({conflict:true,keep:true,reason:'红伞一直有交代。'}))
     else if (calls.length === 15) output(JSON.stringify({keep:true,reason:'动作承接不变。'}))
     else if (calls.length === 9) {
@@ -1112,6 +1137,105 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('作品首页')
     await page.getByLabel('搜索作品').fill('')
     await resumePanel.locator('.resume-pager').waitFor()
+
+    const linkedProject=await readShelf({action:'create',title:'末班车联动',market:'CN'})
+    const linkedSave=async(episode,text)=>{
+      const target={project:linkedProject.id,season:1,episode}
+      const base=(await readShelf({action:'read',target})).revision
+      await readShelf({action:'save',target,operation:crypto.randomUUID(),base,text})
+    }
+    await linkedSave(1,linkedEp1)
+    await linkedSave(2,linkedEp2)
+    await page.goto(host.origin)
+    await page.locator('button.row[data-project="'+linkedProject.id+'"]').click()
+    await page.locator('[data-ep="1"]').click()
+    await page.getByRole('heading',{name:'第 1 季 · 第 1 集'}).waitFor()
+    assert.equal(await field.inputValue(),linkedEp1)
+    const selectBasis=(text=linkedBasis)=>field.evaluate((node,value)=>{
+      const start=node.value.indexOf(value)
+      node.focus()
+      node.setSelectionRange(start,start+value.length)
+    },text)
+    const closeReload=async()=>{
+      await field.evaluate(node=>{node.dataset.reloading='1'})
+      await click('关闭')
+      await page.waitForFunction(()=>{
+        const node=document.querySelector('#text')
+        return node && !node.dataset.reloading && !node.readOnly
+      })
+    }
+    await selectBasis()
+    await click('联动改稿')
+    await page.locator('.linked .link-basis').waitFor()
+    assert.equal(await page.locator('.linked .link-basis blockquote').textContent(),linkedBasis)
+    assert.match(await page.locator('.linked .link-basis').innerText(),/第 1 季 · 第 1 集/)
+    assert.match(await page.locator('.linked .link-basis').innerText(),/只读依据[\s\S]*依据页保持原样/)
+    assert.equal(await page.getByRole('button',{name:'撤下引用',exact:true}).count(),1)
+    await page.locator('.linked textarea').fill(linkedPrompt)
+    await page.locator('.linked input').fill('寄存票')
+    await click('查看涉及范围 · 免费')
+    await page.locator('.linked .scope .link-total').waitFor()
+    const rangeText=await page.locator('.linked .scope .link-total').innerText()
+    assert.match(rangeText,/改动范围 1 \/ 2 页/)
+    assert.match(rangeText,/本次只改这 1 页[\s\S]*第 1 季 · 第 1 集[\s\S]*不改这一页/)
+    assert.match(rangeText,/共 1 次模型请求/)
+    assert.equal(calls.length,32)
+    await shot(page,'linked-basis')
+    await click('请编剧先给提议')
+    await page.waitForFunction(()=>document.querySelectorAll('.link-diffs section').length===1)
+    const entry=page.locator('.link-diffs section')
+    assert.equal(await entry.count(),1)
+    assert.equal(await entry.locator('h3').innerText(),'第 1 季 · 第 2 集')
+    const line=entry.locator('p')
+    assert.equal(await line.count(),1)
+    assert.deepEqual([await line.locator('del').innerText(),await line.locator('ins').innerText()],['17','71'])
+    assert.equal(await line.evaluate(node=>node.lastChild.textContent),' 号寄存票')
+    assert.equal(await line.evaluate(node=>node.textContent),'17 → 71 号寄存票')
+    assert.equal((await readShelf({action:'read',target:{project:linkedProject.id,season:1,episode:2}})).text,linkedEp2)
+    await click('关闭')
+    await field.evaluate(node=>node.setSelectionRange(0,0))
+    await click('联动改稿')
+    await page.getByText('提议已备好，原稿未动',{exact:true}).waitFor()
+    assert.equal(await page.locator('.linked .link-basis blockquote').textContent(),linkedBasis)
+    await click('整组采用 · 1 页')
+    await page.getByText('整组已保存',{exact:true}).waitFor()
+    await closeReload()
+    assert.equal(await field.inputValue(),linkedEp1)
+    assert.equal((await readShelf({action:'read',target:{project:linkedProject.id,season:1,episode:2}})).text,linkedAfter)
+    assert.equal(credits.balance().balance,200_000_000-33*26)
+    await field.evaluate(node=>node.setSelectionRange(0,0))
+    await click('联动改稿')
+    await page.getByText('整组已保存',{exact:true}).waitFor()
+    await click('撤回这组改动 · 1 页')
+    await page.getByText('已撤回这次联动',{exact:true}).waitFor()
+    await closeReload()
+    assert.equal(await field.inputValue(),linkedEp1)
+    assert.equal((await readShelf({action:'read',target:{project:linkedProject.id,season:1,episode:2}})).text,linkedEp2)
+    assert.equal(calls.length,33)
+    const newBasis='站台只剩一盏灯'
+    await selectBasis(newBasis)
+    await click('联动改稿')
+    await page.getByText('已撤回这次联动',{exact:true}).waitFor()
+    assert.equal(await page.locator('.linked .link-basis blockquote').textContent(),linkedBasis)
+    await click('新的改动')
+    await page.getByRole('button',{name:'撤下引用',exact:true}).waitFor()
+    assert.equal(await page.locator('.linked .link-basis blockquote').textContent(),newBasis)
+    await click('撤下引用')
+    assert.equal(await page.locator('.linked .link-basis').count(),0)
+    await page.locator('.linked textarea').fill(linkedNoBasisPrompt)
+    await page.locator('.linked input').fill('寄存票')
+    await click('查看涉及范围 · 免费')
+    await page.locator('.linked .scope .link-total').waitFor()
+    const plainRange=await page.locator('.linked .scope .link-total').innerText()
+    assert.match(plainRange,/2 \/ 2 页/)
+    assert.doesNotMatch(plainRange,/改动范围|只读依据|不改这一页/)
+    await click('请编剧先给提议')
+    await page.getByText('没有收到需要联动的改动',{exact:true}).waitFor()
+    assert.equal(await page.locator('.linked .link-basis').count(),0)
+    assert.equal(calls.length,34)
+    assert.equal(credits.balance().balance,200_000_000-34*26)
+    await click('关闭')
+    console.log('Journey verified: saved selection is shown as read-only shared basis and excluded from editable range, can be removed before sending, travels once per batch, and apply/undo keep the basis page intact')
     const sameNameBooks = []
     for (let i = 0; i < 2; i++) sameNameBooks.push(await readShelf({ action:'create', title:chatTitle, market:'CN' }))
     for (const book of sameNameBooks) {

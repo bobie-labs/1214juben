@@ -63,9 +63,8 @@ function adoptedRequirement(current, history, key, part) {
   return typeof turn.prompt === 'string' && turn.prompt.trim() ? turn.prompt : undefined
 }
 
-export async function prepareWriting({ key, project, request, read, history, methods, memory, idea, intent }) {
+export async function prepareWriting({ key, project, request, read, history, methods, memory, idea, range, fragment }) {
   const { part, prompt, kind, revision } = request
-  const requestText = intent ?? prompt
   const target = manuscript(key, part)
   const purpose = target.document ?? 'episode'
   if (!Object.hasOwn(pages,purpose)) throw new RangeError('请先选好目标稿件')
@@ -101,20 +100,21 @@ export async function prepareWriting({ key, project, request, read, history, met
   if (kind==='retake') {
     const sides=retained(current.text,request.cut)
     const kept=[sides.left,sides.right].join('\n').trim()
-    const distant=await memory?.context({ ...key, episode:target.episode, prompt:requestText,
+    const distant=await memory?.context({ ...key, episode:target.episode, prompt,
       recent:'', current:kept, quotesOnly:true })
     if (distant) dependencies.push(...distant.dependencies)
     return {target,base:current.revision,dependencies,
       ...retake(sides,material,project,target,prompt,distant?.memory)}
   }
-  const distant = await memory?.context({ ...key, episode:target.episode, prompt:requestText,
+  const distant = await memory?.context({ ...key, episode:target.episode, prompt,
     recent:material.filter(m=>Number.isInteger(m.name)).map(m=>m.text).join('\n'), current:current.text,
     ...(kind==='review' ? {completeQuotes:true} : {}) })
   if (distant) dependencies.push(...distant.dependencies)
-  const hints = techniques(methods,project.market,purpose,{ ...request, prompt:requestText })
+  const hints = techniques(methods,project.market,purpose,request)
   const possible = await suggestion(idea,dependencies,read)
   const requirement = kind === 'review' ? adoptedRequirement(current, history, key, part) : undefined
   const context = { title:project.title, market:project.market, season:key.season, part, material,
+    ...(range ? { range } : {}), ...(fragment ? { fragment: fragment.slice(-2000) } : {}),
     memory:distant?.memory, current:current.text, possible, ...(requirement ? { requirement } : {}) }
   const discussion = history.filter(t=>t.kind==='discuss' && t.state==='written' &&
     t.base?.number===revision && (t.target.episode ?? t.target.document)===part)
@@ -126,10 +126,12 @@ export async function prepareWriting({ key, project, request, read, history, met
       '故事里的角色只能知道自己见过、被告知或能推断的事。分清缺席、死亡、回忆和误传。核实姓名、数字、道具和前因。市场是目标观众，不自动改变故事所在地。',
       '像在现场给演员排戏。按作者给的两端摆好距离和障碍，够不到就不能接东西。物件移位要有来路，不重复交接。先写能传到角色那里的线索，再写他合乎分寸的反应。能觉察异常，不代表能定位来处或断定真相。检查每句判断，凭据不足就把猜测留给观众，别凭空加一段前史替人物作证。只输出委托内容。',
       ...(target.episode && ['compose','preview'].includes(kind) ? [
-        ...(possible ? ['possible 是对整段走向的设想，不能当成已经发生的事。只推进本集该到的那一步，按作者要求和前文校正。对照上一场最后的时间、物件和知情人，不重做已经完成的动作，不提前揭开留到后面的答案。最后一集要用看得见的行动兑现作者要求。'] : []),
+        ...(possible ? ['possible 是对整段走向的设想，不能当成已经发生的事。只推进本集该到的那一步，按作者要求和前文校正。对照上一场最后的时间、物件和知情人，不重做已经完成的动作，不提前揭开留到后面的答案。'] : []),
         '按作者最后的委托锁住人物关系、代词所指、各自要保住的东西与明确禁区。让两个人都有自己的道理。每次转折发生在刚才的行动之后，也要因它而起。用具体动作或对方的回应让人看懂，不靠写一句旁人震惊替观众感受。',
         '从场内第一个动作或一句对白起笔，最后停在画面里。不写标题、需求说明、镜头清单或加粗标记。',
       ] : []),
+      ...(range ? ['range 是这次连续委托的起止集，本次只交付其中第'+part+'集。'] : []),
+      ...(fragment ? ['fragment 是中断前留下的未采用片段，不算已保存正文或事实，只在重写本集时参考，不当作前文依据。'] : []),
       ...(optional.length ? ['optional 是这次可尝试的手法。先看 avoid，若不适用就舍弃。再把 technique 放在这场戏原有的人物之间，按 check 判断动作是否讲得通。别写出方法或评语。'] : []),
       ...(distant?.memory?.closing ? ['memory.closing 是上一季最后一集的原文结尾。分清计划和已发生的行动，接住前季留下的代价，不重复演一遍。'] : []),
       ...(distant ? ['memory 是按季和段落抽取的前情，非全貌。recap 与 facts 是场记的推测，quote 和节选是证据。alias 和 via 是给编剧检索用的叫法，作者没让揭晓就不要写进戏里。以作者原稿为准。同名、同号不能认成同一事件，不把观众知道的事泄露给人物。缺少关键前因就保留悬念，不自造前史。'] : []),

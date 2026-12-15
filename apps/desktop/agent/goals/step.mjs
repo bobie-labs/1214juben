@@ -10,21 +10,6 @@ const blocked = {
   truncated:'回复被截断，已保留片段，请核对这一集。',
 }
 
-function command(plan,prior) {
-  const aim = [
-    plan.prompt,
-    '这是作者委托连续创作的第'+plan.season+'季第'+plan.start+'至'+plan.end+'集。',
-    '本次只交付第'+plan.cursor+'集。根据总篇幅分配节奏。承接上集动作，用人物选择改变局面。不要重复介绍。',
-    '交稿前自查人物的生死、知情范围、时间和道具。回忆要让观众辨认。避免套话和重复收尾。直接写可拍正文。',
-  ]
-  if (prior) aim.push('中断前未完成的片段，仅供重写本集时参考：'+prior.slice(-2000))
-  if (plan.arc) {
-    aim.push('按作者给的篇幅写，前文只供查证。承接刚发生的事，让一个新选择产生后果就收。')
-    if (plan.cursor===plan.end) aim.push('这是本次委托的最后一集。逐一兑现作者留给本集的要求。该揭的答案要让观众看明白，该发生的事要在画面里做完，不要停在即将发生。')
-  }
-  return aim.join('\n')
-}
-
 export function afterWriting(plan) {
   if (plan.cursor<=plan.end) return {phase:'write'}
   return plan.level ? {phase:'prepare'} : {state:'done',phase:'write',finished:Date.now()}
@@ -71,11 +56,12 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
       token = attempt(plan,after)
       store.save(plan,{pending:token})
     }
-    const prompt = command(plan,turn?.body)
+    const prompt = plan.prompt
     await agent.run({ ...key,operation:token.operation,kind:'compose',revision:0,after,prompt },
       event=>{if (event.type==='TEXT_MESSAGE_CONTENT') stream(event.delta)},signal,
-      {id:plan.id,title:'连续写作 · 第 '+part+' 集\n'+plan.prompt,intent:plan.prompt,
-        idea:plan.arc && {text:plan.arc,basis:store.get(plan.id,'arc-basis')}})
+      {id:plan.id,title:'连续写作 · 第 '+part+' 集\n'+plan.prompt,
+        idea:plan.arc && {text:plan.arc,basis:store.get(plan.id,'arc-basis')},
+        range:{start:plan.start,end:plan.end},fragment:turn?.body})
     turn = journal.find(token.operation)?.turn
   }
   if (signal.aborted) return

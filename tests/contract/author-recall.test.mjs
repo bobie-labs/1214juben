@@ -803,9 +803,9 @@ test('J61 续季短委托自动场记用近况窗口查回约定，并覆盖长�
 
 test('J61 再查时由同季召回补进可改首集，也带回前季终场与末集保护', async t => {
   const prompt = '值班员的橘色手环后来怎么了。'
-  const wrong = '值班员把橘色手环忘在门把手上。'
-  const fixed = '值班员把橘色手环挂在门把手上。'
-  const finale = '值班员交班前把橘色手环锁进值班柜。'
+  const wrong = '值班员从右腕解下橘色手环，挂在门把手上。'
+  const fixed = '值班员从左腕解下橘色手环，挂在门把手上。'
+  const finale = '开门前，唯一那只橘色手环还套在值班员的左腕上。'
   let first, second, commit
   const b = withClosingMemory(t, (req, n) => {
     if (n === 1) return wrong
@@ -819,9 +819,9 @@ test('J61 再查时由同季召回补进可改首集，也带回前季终场与�
       const change = second.本次范围.find(row => row.episode === 1)?.text.match(/^【([^】]+)】/u)?.[1]
       if (!proof || !change) return '{"edits":[]}'
       return JSON.stringify({ edits: [{ change, proof,
-        reason: '前季终场写明手环锁进值班柜，改掉遗落的写法。', after: fixed }] })
+        reason: '前季终场写明唯一那只手环套在左腕，改掉从右腕解下的写法。', after: fixed }] })
     }
-    if (n === 7) return JSON.stringify({ conflict: true, keep: true, reason: '改后手环只是挂在门把手上，没有写成遗落。' })
+    if (n === 7) return JSON.stringify({ conflict: true, keep: true, reason: '改后从左腕解下手环挂在门把手上，左右手与终场一致。' })
     throw new Error('不应再请求模型 ' + n)
   })
   b.options.beforeRevise = cmd => { commit = cmd }
@@ -833,7 +833,7 @@ test('J61 再查时由同季召回补进可改首集，也带回前季终场与�
   assert.equal(status().state, 'done', status().message ?? status().concern)
   assert.ok(first && second)
   assert.deepEqual(first.本次范围.map(row => row.episode), [1, 2, 3])
-  assert.match(first.前季终场?.text ?? '', /^【1-200-1】值班员交班前把橘色手环锁进值班柜。$/u)
+  assert.match(first.前季终场?.text ?? '', /^【1-200-1】开门前，唯一那只橘色手环还套在值班员的左腕上。$/u)
   assert.deepEqual(second.本次范围.map(row => row.episode), [1, 2, 3, 4])
   assert.equal(second.前季终场?.text, first.前季终场.text)
   assert.ok(commit)

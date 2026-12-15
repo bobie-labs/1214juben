@@ -6,17 +6,7 @@ function checked(ok) {
 
 const requirementSource = '写这版时的作者要求'
 
-// Recall adds one boundary ellipsis; leave original pairs such as "……" untouched.
-function withoutCut(text) {
-  const trim = (s, tail) => {
-    const run = s.match(tail ? /…+$/u : /^…+/u)?.[0].length ?? 0
-    if (!run || run % 2 === 0) return s
-    return tail ? s.slice(0, -1) : s.slice(1)
-  }
-  return trim(trim(text, false), true)
-}
-
-// The closing tail keeps original punctuation. A partial head may start mid-sentence,
+// Keep the closing punctuation as written. A partial head may start mid-sentence,
 // so index only the complete shots after that uncitable fragment.
 function closingText(closing) {
   const text = closing?.excerpt
@@ -35,12 +25,10 @@ function sourcesOf({current,material,memory,season,part,requirement}) {
   const closingTail=memory?.closing
   const closing=closingText(closingTail)
   if (closing) items.push({season:closingTail.season,part:closingTail.episode,text:closing})
-  const closingRaw=closingTail?.excerpt ?? ''
   for (const s of memory?.sources ?? []) {
-    const same=closingRaw && s.season===closingTail.season && s.episode===closingTail.episode
-    for (const raw of [s.text,...(s.facts ?? []).map(f=>f.quote)]) {
-      const text=raw ? withoutCut(raw) : ''
-      if (!text || (same && closingRaw.includes(text))) continue
+    const same=closing && s.season===closingTail.season && s.episode===closingTail.episode
+    for (const text of [s.text ? s.text.replace(/^…|…$/g,'') : '',...(s.facts ?? []).map(f=>f.quote)]) {
+      if (!text || (same && closing.includes(text))) continue
       items.push({season:s.season,part:s.episode,text})
     }
   }

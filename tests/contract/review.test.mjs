@@ -342,7 +342,7 @@ test('J45 新改口采用后取代旧要求，未采用候选不按聊天顺序�
   }
 })
 
-test('J101 手动审第二季首集带上上季正式结尾，同片段不重复，仍须作者采用',async t=>{
+test('J101 手动审第二季首集带上上季正式结尾，同片段不重复，外集同句仍保留，仍须作者采用',async t=>{
   const finale='周荷从柜边重新拿起蓝色折叠伞。男孩抬头看着她。弟弟把右掌贴上玻璃。周荷握紧蓝色折叠伞，没有松手。'
   const current='周荷从柜边重新拿起蓝色折叠伞。弟弟并没动。'
   const queries=[]
@@ -353,6 +353,7 @@ test('J101 手动审第二季首集带上上季正式结尾，同片段不重复
       sources:[
         {season:1,episode:200,text:'…周荷从柜边重新拿起蓝色折叠伞。男孩抬头看着她。…'},
         {season:1,episode:40,text:'上季中段她曾把伞留在柜台。'},
+        {season:1,episode:30,text:'周荷握紧蓝色折叠伞，没有松手。'},
       ],
     }}
   }}
@@ -364,9 +365,16 @@ test('J101 手动审第二季首集带上上季正式结尾，同片段不重复
     const ref=finals[0]
     assert.equal((ref.text.match(/周荷从柜边重新拿起蓝色折叠伞。/gu)??[]).length,1)
     assert.match(ref.text,/【[^】]+】周荷握紧蓝色折叠伞，没有松手。/u)
+    const early=refs.filter(p=>p.season===1&&p.part===30)
+    assert.equal(early.length,1)
+    assert.match(early[0].text,/【[^】]+】周荷握紧蓝色折叠伞，没有松手。/u)
     assert.ok(request.相邻镜头参考.some(p=>p.上次==='周荷握紧蓝色折叠伞，没有松手。'))
     const proof=ref.text.match(/【([^】]+)】周荷握紧蓝色折叠伞，没有松手。/u)[1]
-    return JSON.stringify([{change:'0-1',proof:'【'+proof+'】',reason:'上季终场她没有松手。',after:'周荷站在原地，没有松手。'}])
+    const earlyProof=early[0].text.match(/【([^】]+)】周荷握紧蓝色折叠伞，没有松手。/u)[1]
+    return JSON.stringify([
+      {change:'0-1',proof:'【'+proof+'】',reason:'上季终场她没有松手。',after:'周荷站在原地，没有松手。'},
+      {change:'0-2',proof:'【'+earlyProof+'】',reason:'外集同句仍可独立作证。',after:'弟弟退后一步。'},
+    ])
   },memory,2)
   book.setPage(1,current,randomUUID(),1)
   const review={...book.key,part:1,revision:1,kind:'review',operation:randomUUID(),prompt:'查本集穿帮',after:null}
@@ -380,7 +388,11 @@ test('J101 手动审第二季首集带上上季正式结尾，同片段不重复
   assert.equal(turn.meta.edits[0].part,200)
   assert.equal(turn.meta.edits[0].source,'周荷握紧蓝色折叠伞，没有松手。')
   assert.equal(turn.meta.edits[0].before,'周荷从柜边重新拿起蓝色折叠伞。')
-  assert.equal(turn.body,'周荷站在原地，没有松手。弟弟并没动。')
+  assert.equal(turn.meta.edits[1].season,1)
+  assert.equal(turn.meta.edits[1].part,30)
+  assert.equal(turn.meta.edits[1].source,'周荷握紧蓝色折叠伞，没有松手。')
+  assert.equal(turn.meta.edits[1].before,'弟弟并没动。')
+  assert.equal(turn.body,'周荷站在原地，没有松手。弟弟退后一步。')
   assert.equal(book.saves.length,0)
   const accepted=await book.agent.accept({...review,text:turn.body})
   assert.equal(accepted.ok,true)
@@ -388,12 +400,13 @@ test('J101 手动审第二季首集带上上季正式结尾，同片段不重复
   assert.equal(book.saves.at(-1).base.number,1)
 })
 
-test('J101 截断的前季结尾不让半句作证，同集另一片段仍保留，原文省略号照留',async()=>{
+test('J101 截断的前季结尾只按有效保留部分去重，同集其他原句与事实标点照留',async()=>{
   const half='色的折叠伞，周荷没有松手。'
   const finals='弟弟把右掌贴上玻璃。周荷握紧蓝色折叠伞，没有松手……'
   const tail=half+finals
   const other='前季开头男孩从车上拿下蓝色折叠伞。'
-  const oldEllipsis='……她当时把伞放在柜台……'
+  const oldFact='她没有松手…'
+  const doubleFact='她站在门边……'
   const requirement='必须在本集拿回伞。'
   const scene={
     current:'周荷从柜边重新拿起蓝色折叠伞。弟弟并没动。',
@@ -403,7 +416,7 @@ test('J101 截断的前季结尾不让半句作证，同集另一片段仍保留
       sources:[
         {season:1,episode:200,text:'…'+half+'弟弟把右掌贴上玻璃。…'},
         {season:1,episode:200,text:other},
-        {season:1,episode:30,text:oldEllipsis},
+        {season:1,episode:30,text:'她当时把伞放在柜台。',facts:[{quote:oldFact},{quote:doubleFact}]},
         {season:1,episode:31,text:'…他把门锁上。…'},
       ],
     },
@@ -416,21 +429,27 @@ test('J101 截断的前季结尾不让半句作证，同集另一片段仍保留
   },{},scene,'查本集穿帮',()=>{})
   const refs=sent.本集及参考原文
   const sameEpisode=refs.filter(p=>p.season===1&&p.part===200)
-  assert.equal(sameEpisode.length,2)
+  assert.equal(sameEpisode.length,3)
   assert.equal(sameEpisode[0].text,'【2-1】弟弟把右掌贴上玻璃。【2-2】周荷握紧蓝色折叠伞，没有松手……')
   assert.doesNotMatch(sameEpisode[0].text,/色的折叠伞/u)
-  assert.equal(sameEpisode[1].text,'【3-1】'+other)
-  assert.equal(refs.find(p=>p.season===1&&p.part===30).text,'【4-1】'+oldEllipsis)
-  assert.equal(refs.find(p=>p.season===1&&p.part===31).text,'【5-1】他把门锁上。')
-  assert.equal(refs.find(p=>p.part==='写这版时的作者要求').text,'【6-1】'+requirement)
+  assert.equal(sameEpisode[1].text,'【3-1】色的折叠伞，周荷没有松手。【3-2】弟弟把右掌贴上玻璃。')
+  assert.equal(sameEpisode[2].text,'【4-1】'+other)
+  assert.equal(refs.find(p=>p.season===1&&p.part===30&&p.text.includes('柜台')).text,'【5-1】她当时把伞放在柜台。')
+  assert.equal(refs.find(p=>p.text==='【6-1】'+oldFact).part,30)
+  assert.equal(refs.find(p=>p.text==='【7-1】'+doubleFact).part,30)
+  assert.equal(refs.find(p=>p.season===1&&p.part===31).text,'【8-1】他把门锁上。')
+  assert.equal(refs.find(p=>p.part==='写这版时的作者要求').text,'【9-1】'+requirement)
   assert.equal(result.edits[0].season,1)
   assert.equal(result.edits[0].part,200)
   assert.equal(result.edits[0].source,'周荷握紧蓝色折叠伞，没有松手……')
   const apply=(proof,change='0-1')=>compareReview(JSON.stringify([{change,proof,reason:'核对。',after:'周荷站在原地。'}]),scene)
   assert.equal(apply('2-1').edits[0].source,'弟弟把右掌贴上玻璃。')
-  assert.equal(apply('4-1').edits[0].source,oldEllipsis)
-  assert.equal(apply('5-1').edits[0].source,'他把门锁上。')
-  const asked=apply('6-1')
+  assert.equal(apply('4-1').edits[0].source,other)
+  assert.equal(apply('5-1').edits[0].source,'她当时把伞放在柜台。')
+  assert.equal(apply('6-1').edits[0].source,oldFact)
+  assert.equal(apply('7-1').edits[0].source,doubleFact)
+  assert.equal(apply('8-1').edits[0].source,'他把门锁上。')
+  const asked=apply('9-1')
   assert.equal(asked.edits[0].source,requirement)
   assert.equal(asked.edits[0].part,'写这版时的作者要求')
   assert.equal(asked.edits[0].season,2)

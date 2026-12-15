@@ -73,21 +73,19 @@ export function uncoveredText(text,covered) {
   return sentencesOf(text).filter(row=>!taken.has(row.quote)).map(row=>row.quote).join('\n')
 }
 
-// Keep the closing tail at the same length for manual and continuous review.
-// A partial head may start mid-sentence, so only complete shots after it are citable.
+// Keep the 1800-character tail shown to writing and discussion.
 export function closingTail(text='') {
   const excerpt=Array.from(text).slice(-1800).join('')
   return {excerpt,partial:excerpt.length<text.length}
 }
 
-export function closingText(closing) {
-  const text=closing?.excerpt
-  if (!text) return ''
-  if (!closing.partial) return text
-  const {shots,label}=indexShots()
-  label(text,'closing',false)
-  const first=shots.get('closing-1')
-  return first ? text.slice(first.at+first.quote.length).trimStart() : ''
+// Read complete closing shots from the full manuscript after the tail cut.
+export function closingText(text='') {
+  const tail=closingTail(text)
+  if (!tail.partial) return text
+  const cut=text.length-tail.excerpt.length
+  const first=sentencesOf(text).find(row=>row.at>=cut)
+  return first ? text.slice(first.at) : ''
 }
 
 export const shotId=s=>typeof s==='string' ? (s.match(/^【([^【】]+)】$/u)?.[1] ?? s) : undefined

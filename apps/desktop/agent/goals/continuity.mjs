@@ -3,7 +3,7 @@ import { afterWriting } from './step.mjs'
 import { basics, doCall, readGroup, requireReplay, sameDependencies, sameTarget, unableToCall } from './section.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
 import { inspect, evidence, adjudicate, sceneNotes } from './scene-check.mjs'
-import { closingTail, closingText, uncoveredText } from '../shots.mjs'
+import { closingText, uncoveredText } from '../shots.mjs'
 
 export const checking=plan=>['scan','judge','repair'].includes(plan.phase)
 const changed='核对时有了新修改。这一段保留最新稿，续写按新稿走。'
@@ -54,7 +54,7 @@ async function frame({plan,read,memory}) {
     if (!previous) return {dependency:{target:{project,season:season-1,episode:1},
       revision:{project,season:'s'+(season-1),entry:'ep1',number:0},season_end:true}}
     const [source]=await read({action:'sources',project,operations:[previous.operation]})
-    const text=closingText(closingTail(source.text))
+    const text=closingText(source.text)
     return {
       closing:text ? {season:source.receipt.target.season,episode:source.receipt.target.episode,text} : undefined,
       dependency:{target:source.receipt.target,revision:source.revision,season_end:true},

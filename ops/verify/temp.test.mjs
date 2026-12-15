@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runCheck, root } from './check.mjs'
@@ -11,6 +11,9 @@ import { verifyPortable } from './portable.mjs'
 const fixture = () => createTempDirectory(root, 'temp-test-')
 const linkType = process.platform === 'win32' ? 'junction' : 'dir'
 const removeLink = path => process.platform === 'win32' ? rmdirSync(path) : unlinkSync(path)
+const removeFixtureLink = path => {
+  if (path && lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) removeLink(path)
+}
 
 function runPreviewCleanup(env) {
   const script = join(root, 'ops/verify/cleanup-preview.ps1')
@@ -215,7 +218,7 @@ test('受控预览目录只接受本次 target/preview-，拒绝其他目录和�
     removeLink(link)
     link = null
   } finally {
-    if (link && existsSync(link)) removeLink(link)
+    removeFixtureLink(link)
     removeTempDirectory(root, cwd)
   }
 })
@@ -383,7 +386,7 @@ test('Windows 预览清理只删本次归属目录，旧目录、替换目录和
       assert.equal(readFileSync(join(outside, 'victim.txt'), 'utf8'), 'linked-preview')
     }
   } finally {
-    for (const link of links) if (existsSync(link)) removeLink(link)
+    for (const link of links) removeFixtureLink(link)
     for (const cwd of fixtures) removeTempDirectory(root, cwd)
   }
 })
@@ -443,8 +446,29 @@ test('tmp 父目录被符号链接或 Win32 junction 重定向时拒绝写入，
     replaced = null
     assert.equal(readFileSync(join(sibling, 'keep.txt'), 'utf8'), 'keep')
   } finally {
-    if (replaced && existsSync(replaced)) removeLink(replaced)
-    if (existsSync(link)) removeLink(link)
+    removeFixtureLink(replaced)
+    removeFixtureLink(link)
+    removeTempDirectory(root, cwd)
+  }
+})
+
+test('样本链接清理只认仍是链接的项，同名普通目录保留', () => {
+  const cwd = fixture()
+  try {
+    const target = join(cwd, 'target')
+    const link = join(cwd, 'link')
+    const plain = join(cwd, 'plain')
+    mkdirSync(target)
+    mkdirSync(plain)
+    symlinkSync(target, link, linkType)
+    removeFixtureLink(join(cwd, 'missing'))
+    removeFixtureLink(plain)
+    removeFixtureLink(link)
+    assert.equal(lstatSync(plain).isDirectory(), true)
+    assert.equal(lstatSync(plain).isSymbolicLink(), false)
+    assert.equal(existsSync(link), false)
+    assert.equal(lstatSync(target).isDirectory(), true)
+  } finally {
     removeTempDirectory(root, cwd)
   }
 })

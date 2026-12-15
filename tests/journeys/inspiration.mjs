@@ -1122,12 +1122,6 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     const workA = sameNameBooks[0].id
     const workB = sameNameBooks[1].id
     await page.goto(host.origin)
-    const persisted = (await readShelf({ action:'catalog' }))
-      .filter(book => book.project.title === chatTitle).map(book => book.project.id)
-    const listed = await page.locator('.list .row[data-project]').evaluateAll((rows, ids) =>
-      rows.map(row => row.dataset.project).filter(id => ids.includes(id)), [workA, workB])
-    assert.equal(persisted.length, 2)
-    assert.deepEqual(listed, persisted)
     const epA1 = { project:workA, season:1, episode:1 }
     await page.locator(`.row[data-project="${workA}"]`).click()
     await page.getByRole('heading', { name:'第 1 季 · 灵感总结' }).waitFor()

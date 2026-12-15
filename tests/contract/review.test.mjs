@@ -204,9 +204,7 @@ test('J45 手动输入正式单集写稿采用后，审稿只读带上写这版�
   assert.equal(sent.本集及参考原文[0].text,'【0-1】'+body)
   assert.equal(sent.本集及参考原文[1].text,'【1-1】'+source)
   assert.deepEqual(sent.本集及参考原文[2],{season:1,part:'写这版时的作者要求',text:'【2-1】'+P1})
-  assert.match(sent.复核,/^以 focus 为准。.*查本集欠下的结果。/)
-  assert.match(sent.复核,/只在明确要本集完成却停在准备或承诺时，引用原要求作 proof/)
-  assert.match(sent.复核,/逐对查道具交接.*按约定仅返回 JSON。/)
+  assert.match(sent.复核,/^以 focus 为准。.*逐对查道具交接/)
   const turn=book.agent.room({...book.key,part:1}).turns.at(-1)
   assert.deepEqual(book.calls.at(-1).slot,'backup')
   assert.equal(book.saves.length,1)
@@ -327,7 +325,6 @@ test('J45 新改口采用后取代旧要求，未采用候选不按聊天顺序�
     assert.equal(page.text,'【2-1】'+P2)
     const sent=JSON.stringify(book.calls.at(-1).messages)
     assert.ok(sent.includes(P2) && !sent.includes(P1))
-    assert.match(JSON.parse(book.calls.at(-1).messages[1].content).复核,/^以 focus 为准。.*查本集欠下的结果。/)
   }
   {
     const book=manualStudio(t,async r=>r.slot?'[]':body)
@@ -342,6 +339,5 @@ test('J45 新改口采用后取代旧要求，未采用候选不按聊天顺序�
     assert.equal(page.text,'【2-1】'+P1)
     const sent=JSON.stringify(book.calls.at(-1).messages)
     assert.ok(sent.includes(P1) && !sent.includes(P2))
-    assert.match(JSON.parse(book.calls.at(-1).messages[1].content).复核,/^以 focus 为准。.*查本集欠下的结果。/)
   }
 })

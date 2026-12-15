@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parsePreviewArgs } from '../../ops/preview/options.mjs'
@@ -122,6 +122,82 @@ test('J84 操作员命令行显式选择独立网关，旧入口保留并拒绝�
     assert.match(result.stderr, pattern)
   }
 })
+
+test('J84 目录独立检查核验真实路径，拒绝经 junction 重叠、未创建子目录与坏链或普通文件路径',
+  { skip: !windows, timeout: 30000 }, async t => {
+    const base = tempDir(t, 'preview-links-')
+    const books = join(base, 'books')
+    const nested = join(books, 'sub')
+    const opaque = join(base, 'opaque')
+    const empty = join(base, 'device')
+    const plainFile = join(base, 'plain-file')
+    const broken = join(base, 'broken')
+    mkdirSync(nested, { recursive: true })
+    mkdirSync(empty)
+    writeFileSync(plainFile, 'not a directory')
+    symlinkSync(books, opaque, 'junction')
+    symlinkSync(join(base, 'missing'), broken, 'junction')
+
+    const freshDevice = join(base, 'new-device')
+    assert.deepEqual(parsePreviewArgs(['studio-local.exe', books, '--gateway', loopback, '--device', empty], {}),
+      { bin: 'studio-local.exe', root: books, researchDir: undefined, gateway: loopback, device: empty })
+    assert.deepEqual(parsePreviewArgs(['studio-local.exe', books, '--gateway', loopback, '--device', freshDevice], {}),
+      { bin: 'studio-local.exe', root: books, researchDir: undefined, gateway: loopback, device: freshDevice })
+
+    const overlap = /凭据目录必须与作品目录独立/
+    const unverifiedPath = /无法核实凭据目录与作品目录的真实路径/
+    const rejections = [
+      [books, opaque, overlap],
+      [books, join(opaque, 'device'), overlap],
+      [books, join(opaque, 'new', 'device'), overlap],
+      [opaque, join(books, 'device'), overlap],
+      [nested, opaque, overlap],
+      [join(opaque, 'sub'), books, overlap],
+      [books, broken, unverifiedPath],
+      [books, join(broken, 'device'), unverifiedPath],
+      [broken, empty, unverifiedPath],
+      [books, plainFile, unverifiedPath],
+      [plainFile, empty, unverifiedPath],
+      [books, join(plainFile, 'device'), unverifiedPath],
+    ]
+    for (const [rootPath, devicePath, pattern] of rejections) {
+      assert.throws(() => parsePreviewArgs(['studio-local.exe', rootPath, '--gateway', loopback, '--device', devicePath], {}),
+        pattern, rootPath + ' / ' + devicePath)
+    }
+
+    for (const [rootPath, devicePath, pattern] of rejections) {
+      const result = spawnSync(process.execPath, ['ops/preview/studio.mjs', 'studio-local.exe', rootPath,
+        '--gateway', loopback, '--device', devicePath], { cwd: root, env: {}, encoding: 'utf8', windowsHide: true, timeout: 10000 })
+      assert.notEqual(result.status, 0, devicePath)
+      assert.match(result.stderr, pattern, devicePath)
+    }
+
+    const shelf = async () => ({ ok: true, value: {} })
+    for (const [rootPath, devicePath, pattern] of rejections) {
+      let assistant, failure
+      try {
+        assistant = await openAssistant(shelf, rootPath, undefined, undefined, { origin: loopback, device: devicePath })
+      } catch (error) { failure = error }
+      await assistant?.close()
+      assert.ok(failure instanceof RangeError, devicePath)
+      assert.match(failure.message, pattern, devicePath)
+    }
+    assert.equal(existsSync(join(books, 'device')), false)
+    assert.equal(existsSync(join(books, 'device', 'device-v1.bin')), false)
+    assert.equal(existsSync(join(empty, 'device-v1.bin')), false)
+    assert.deepEqual(readdirSync(books), ['sub'])
+    assert.deepEqual(readdirSync(nested), [])
+    assert.deepEqual(readdirSync(empty), [])
+
+    let assistant
+    try {
+      assistant = await openAssistant(shelf, books, undefined, undefined, { origin: loopback, device: empty })
+      assert.equal(existsSync(join(empty, 'device-v1.bin')), true)
+      assert.equal(existsSync(join(books, 'device-v1.bin')), false)
+    } finally {
+      await assistant?.close()
+    }
+  })
 
 test('J84 预览只转达网关白名单业务拒绝，任意响应文案不出现，断网不冒充零积分', async t => {
   let mode = 'bound'

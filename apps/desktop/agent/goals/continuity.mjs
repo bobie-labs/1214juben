@@ -18,8 +18,10 @@ function stillOwned(plan,heads) {
 // Only exact revisions still owned by this assignment are eligible for an edit.
 async function frame({plan,read,memory}) {
   const {project,season,written}=plan
-  const basis=(await read({action:'manuscripts',project}))[0]?.operation
-  const heads=await read({action:'episodes',project})
+  // One read fixes the total head and all episode heads to the same version.
+  const manuscripts=await read({action:'manuscripts',project})
+  const basis=manuscripts[0]?.operation
+  const heads=manuscripts.filter(h=>h.target?.episode!==undefined)
   const current=heads.filter(h=>h.target.season===season && h.target.episode<=plan.last)
     .sort((a,b)=>a.target.episode-b.target.episode)
   const owned=new Set(written)

@@ -677,3 +677,43 @@ test('旧在途修订没有冻结依据版本时保留原稿并安全退出',asy
   assert.equal(b.pages.get(1).receipt.operation,original)
   assert.equal(b.calls.length,0)
 })
+
+test('总头是设定或另一季集头时，只读一次 manuscripts 仍按本季集头核对并提交',async t=>{
+  const heads=[
+    ['summary',project=>({project,season:1,document:'summary'})],
+    ['older',project=>({project,season:2,episode:9})],
+  ]
+  for(const [key,target] of heads){
+    const b=fixture(t,(_req,n)=>n===1?proposed('1-1','委托-1','她带着蓝伞走了。'):
+      '{"conflict":true,"keep":true,"reason":"作者指定蓝伞。"}')
+    const work={project:b.request.project,season:1,episode:1}
+    const operation=randomUUID(),headOperation=randomUUID()
+    b.pages.set(1,{text:'她带着红伞走了。',status:'saved',revision:{number:1},receipt:{operation,target:work}})
+    b.pages.set(key,{text:'另一份文稿。',status:'saved',revision:{number:1},
+      receipt:{operation:headOperation,target:target(b.request.project)}})
+    const plan={...b.request,prompt:'她拿的是蓝伞。',written:[operation],saved:1,phase:'scan',end:1,cursor:2,last:1,state:'running'}
+    const rows=new Map(),reads=[]
+    let commit
+    const store={get:(_,name)=>rows.get(name),save:(_p,patch,extra)=>{
+      Object.assign(plan,patch)
+      if(extra)rows.set(extra.key,extra.data)
+    }}
+    b.options.beforeRevise=cmd=>{commit=cmd}
+    const env={plan,store,credits:b.credits,signal:new AbortController().signal,read:async cmd=>{
+      reads.push(cmd.action)
+      const result=await b.shelf(cmd)
+      assert.equal(result.ok,true)
+      return result.value
+    }}
+    await correct(env)
+    await correct(env)
+    await correct(env)
+    assert.equal(plan.state,'done')
+    assert.equal(b.pages.get(1).text,'她带着蓝伞走了。')
+    assert.equal(b.pages.get(1).revision.number,2)
+    assert.deepEqual(plan.corrections.map(({episode})=>episode),[1])
+    assert.equal(commit.basis,headOperation)
+    assert.equal(reads.includes('episodes'),false)
+    assert.equal(b.calls.length,2)
+  }
+})

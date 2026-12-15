@@ -33,7 +33,8 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
   }
   const shelf = async cmd=>{
     if (cmd.action==='list') return {ok:true,value:[{id:project,title:'末班车',market:'CN'}]}
-    if (cmd.action==='episodes') return {ok:true,value:[...pages.values()].map(p=>({
+    if (cmd.action==='episodes') return {ok:true,value:[...pages.values()]
+      .filter(p=>!p.receipt.target || p.receipt.target.episode!==undefined).map(p=>({
       ...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')
     }))}
     if (cmd.action==='manuscripts') return {ok:true,value:[...order.keys()].reverse().flatMap(key=>{

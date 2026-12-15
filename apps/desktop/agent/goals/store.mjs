@@ -1,6 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 
+export const identifier = s => typeof s==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(s)
+export const number = n => Number.isSafeInteger(n) && n>0 && n<=4294967295
+
 export function requirePlan(valid, message) {
   if (!valid) throw new RangeError(message)
 }
@@ -27,6 +30,49 @@ export function planStore(file) {
   }
   const put=db.prepare('INSERT OR REPLACE INTO sections VALUES(?,?,?)')
   const part=db.prepare('SELECT body FROM sections WHERE plan=? AND name=?')
+  const latestPlans=db.prepare(`SELECT body FROM plans WHERE rowid IN (
+    SELECT MAX(rowid) FROM plans GROUP BY project, season)`)
+  const states=new Set(['running','stopping','paused','done','ended'])
+  const count=n=>Number.isSafeInteger(n)&&n>=0
+  const time=n=>Number.isSafeInteger(n)&&n>0
+  function summary(row) {
+    let plan
+    try { plan=JSON.parse(row.body) } catch { return }
+    if (!plan || typeof plan!=='object') return
+    if (!identifier(plan.id) || !identifier(plan.project) || !number(plan.season) ||
+        !number(plan.start) || !number(plan.end) || plan.start>plan.end ||
+        !number(plan.cursor) || !count(plan.saved) || !count(plan.skipped) ||
+        !states.has(plan.state) || !number(plan.pid) || !time(plan.began)) return
+    if (plan.phase!==undefined && typeof plan.phase!=='string') return
+    if (plan.onlyPolish!==undefined && typeof plan.onlyPolish!=='boolean') return
+    if (plan.level!=null && typeof plan.level!=='string') return
+    if (plan.total!=null && !count(plan.total)) return
+    if (plan.finishedItems!=null && !count(plan.finishedItems)) return
+    if (plan.finished!=null && !time(plan.finished)) return
+    if (plan.state==='done' && plan.finished==null) return
+    // id and pid stay internal for live-state checks; the engine strips them from the homepage summary.
+    return {
+      id:plan.id, pid:plan.pid,
+      project:plan.project, season:plan.season, state:plan.state,
+      phase:plan.phase ?? 'write',
+      cursor:plan.cursor, start:plan.start, end:plan.end,
+      saved:plan.saved, skipped:plan.skipped,
+      onlyPolish:plan.onlyPolish===true,
+      level:plan.level ?? null,
+      total:plan.total ?? null,
+      finishedItems:plan.finishedItems ?? null,
+      finished:plan.finished ?? null,
+      began:plan.began,
+    }
+  }
+  function summaries() {
+    const list=[]
+    for (const row of latestPlans.all()) {
+      const plan=summary(row)
+      if (plan) list.push(plan)
+    }
+    return list
+  }
   function get(id,name) {
     const row=part.get(id,name)
     return row && JSON.parse(row.body)
@@ -53,7 +99,7 @@ export function planStore(file) {
     }
     Object.assign(plan,next)
   }
-  return { current, create, save, get, close:()=>db.close() }
+  return { current, create, save, get, summaries, close:()=>db.close() }
 }
 
 export function attempt(plan, after) {

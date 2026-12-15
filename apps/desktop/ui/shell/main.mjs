@@ -1,5 +1,6 @@
 import { app, dialog, esc, events, modal, notice } from './common.mjs'
 import { shelf } from '../bridge/api.mjs'
+import { goal as goalRequest } from '../bridge/assistant.mjs'
 import { icon } from './graphics.mjs'
 import { marketDesk } from './market.mjs'
 import { library } from './library.mjs'
@@ -12,8 +13,12 @@ const filters = { query: '', region: '', section: 'home' }
 async function home() {
   app.setAttribute('aria-busy', 'true')
   try {
-    const books = await shelf('catalog')
-    library(books, filters, open, create)
+    const [books, plans] = await Promise.all([
+      shelf('catalog'),
+      // Progress is optional; a missing or broken assistant must not hide local books.
+      goalRequest({ action: 'progress' }).catch(() => []),
+    ])
+    library(books, filters, open, create, Array.isArray(plans) ? plans : [])
   } catch (e) {
     app.innerHTML = `<section class="failure"><h1>作品库暂时打不开</h1>
       <p>${esc(e.message)}</p><button class="button" id="again">重新读取</button></section>`
@@ -22,11 +27,11 @@ async function home() {
     app.removeAttribute('aria-busy')
   }
 }
-async function open(book, target) {
+async function open(book, target, resumeGoal = false) {
   if (app.inert) return
   app.inert = true
   try {
-    await edit(book, target, home)
+    await edit(book, target, home, resumeGoal)
   } catch (e) {
     notice(e.message)
   } finally {

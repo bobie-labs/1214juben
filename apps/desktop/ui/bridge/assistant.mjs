@@ -22,7 +22,7 @@ export async function stream(input, onText, signal, send = request) {
   let alternative=0
   let state = 'waiting'
   let expected = 1
-  let result
+  let result, outcome
   const check = valid => {
     if (!valid) throw new Error('这段文字没有收全，正在核对本机记录。')
   }
@@ -52,16 +52,40 @@ export async function stream(input, onText, signal, send = request) {
           break
         case 'TEXT_MESSAGE_END': check(matches && state === 'writing'); state = 'ended'; break
         case 'RUN_ERROR': check(state !== 'waiting'); result = 'unfinished'; break
-        case 'RUN_FINISHED':
+        case 'RUN_FINISHED': {
+          check(!Object.hasOwn(event,'proposal') && !Object.hasOwn(event,'draftOperation') && !Object.hasOwn(event,'replay'))
+          const proposed = input.kind === 'talk' && event.result && typeof event.result === 'object' &&
+            !Array.isArray(event.result) && (Object.hasOwn(event.result,'proposal') || Object.hasOwn(event.result,'replay'))
+          if (proposed) {
+            check(run && (state === 'ended' || state === 'active'))
+            check(event.result.replay === undefined || event.result.replay === true)
+            if (event.result.replay === true) {
+              check(!Object.hasOwn(event.result,'draftOperation'))
+              outcome = { state:'proposed', replay:true }
+            } else {
+              const proposal = event.result.proposal
+              check(proposal && typeof proposal === 'object' && !Array.isArray(proposal) &&
+                typeof event.result.draftOperation === 'string' && event.result.draftOperation.length > 0)
+              outcome = { state:'proposed', proposal:{ episode:proposal.episode,
+                destination:proposal.destination, operation:event.result.draftOperation } }
+            }
+            result = 'proposed'
+            break
+          }
           check(input.kind!=='compare' || alternative===1)
-          check(run && (state === 'ended' ||
-            (state === 'active' && input.kind === 'review' && event.result?.changed === false)))
+          if (input.kind === 'review') {
+            check(run && (state === 'ended' ? event.result === undefined :
+              state === 'active' && event.result?.changed === false))
+          } else {
+            check(run && state === 'ended' && event.result === undefined)
+          }
           result = 'written'
           break
+        }
         default: check(false)
       }
     }
   }
   check(result && !pending.trim())
-  return result
+  return outcome ?? result
 }

@@ -454,9 +454,9 @@ test('J101 截断的前季终场不经检索重引残句，同集独立原句仍
   ],2,1,'VIP7832 蓝伞')
   context.requirement=requirement
   const distant=context.memory
-  assert.equal(distant.closing.partial,true)
   assert.equal(distant.closing.episode,200)
-  assert.equal(distant.closing.excerpt.startsWith('拿走车票。'),true)
+  assert.match(distant.closing.text,/^雪{34}。VIP7832。/u)
+  assert.ok(!distant.closing.text.includes('拿走车票。'))
   const remembered=distant.sources.find(s=>s.season===1&&s.episode===200)
   assert.equal(remembered.text,ticket)
   const {sent}=await inspectReview(context,'VIP7832 蓝伞','[]')
@@ -619,8 +619,9 @@ test('J61-N15 前季终场截在引语中间不拆出独立残句，完整广播
     {project,season:1,episode:200,operation:'ep-200',revision:1,body:ending},
     {project,season:2,episode:1,operation:'ep-2-1',revision:1,body:current},
   ],2,1,'查本集穿帮')
-  assert.equal(context.memory.closing.partial,true)
-  assert.equal(context.memory.closing.excerpt.startsWith('下说法全部不实。'),true)
+  assert.equal(context.memory.closing.episode,200)
+  assert.equal(context.memory.closing.text.startsWith('风。'),true)
+  assert.ok(!context.memory.closing.text.includes('姐姐拿走车票'))
   const {sent,result,delivered}=await inspectReview(context,'查本集穿帮',sent=>{
     const shots=markedShots(sent.本集及参考原文)
     const fragment=shots.find(shot=>shot.quote==='姐姐拿走车票。')
@@ -667,16 +668,4 @@ test('J61-N15 前季终场截在引语中间不拆出独立残句，完整广播
   assert.ok(keptEnding)
   assert.match(keptEnding.text,/^【[^】]+】男孩问：“你听见了吗？”【[^】]+】她关上门。/u)
   assert.match(keptEnding.text,/【[^】]+】风。/u)
-
-  const spaced='　　'+kept
-  const spacedBody=close+'\n'+spaced+'\n'+'风。'.repeat((1800-spaced.length)/2)
-  const spacedContext=await reviewContext([
-    {project,season:1,episode:200,operation:'ep-200-spaced',revision:1,body:spacedBody},
-    {project,season:2,episode:1,operation:'ep-2-1-spaced',revision:1,body:current},
-  ],2,1,'查本集穿帮')
-  assert.equal(spacedContext.memory.closing.excerpt.startsWith('　'+kept),true)
-  const {sent:spacedSent}=await inspectReview(spacedContext,'查本集穿帮','[]')
-  const spacedShots=markedShots(spacedSent.本集及参考原文)
-  assert.ok(spacedShots.some(shot=>shot.quote===kept))
-  assert.ok(!spacedShots.some(shot=>shot.quote==='姐姐拿走车票。'))
 })

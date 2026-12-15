@@ -9,8 +9,8 @@ export function storyMemory(index, write) {
     const opening=season>1 && episode===1
     const previous=opening && !quotesOnly ? pages.findLast(p=>p.season===season-1) : undefined
     const last=!quotesOnly && opening ? previous : undefined
-    const tail=previous ? closingTail(previous.body) : undefined
-    const ending=tail ? closingText(tail) : ''
+    const tail=previous && !completeQuotes ? closingTail(previous.body) : undefined
+    const ending=previous ? closingText(previous.body) : ''
     const closing=supplied ?? (ending ? {season:previous.season,episode:previous.episode,text:ending} : undefined)
     const result = recall(pages,{season,episode,prompt,recent,current,quotesOnly,olderChars,completeQuotes,
       ...(closing?.text ? {closing} : {})})
@@ -19,7 +19,9 @@ export function storyMemory(index, write) {
     const memory=result?.memory ?? {}
     if (last) {
       if (!used.includes(last)) used.push(last)
-      memory.closing={season:last.season,episode:last.episode,revision:last.revision,...tail}
+      memory.closing=completeQuotes
+        ? {season:last.season,episode:last.episode,revision:last.revision,text:ending}
+        : {season:last.season,episode:last.episode,revision:last.revision,...tail}
     }
     await index.confirm(project,used)
     const dependencies=used.map(p=>({

@@ -121,6 +121,7 @@ test('第 2 季的聊天和简报从第 200 集结尾接，不取最近编辑的
     assert.equal(carry.memory.closing.episode,200)
     assert.equal([...carry.memory.closing.excerpt].length,1800)
     assert(carry.memory.closing.partial)
+    assert.deepEqual(Object.keys(carry.memory.closing).sort(),['episode','excerpt','partial','revision','season'])
     for(const text of [...Object.values(docs),'撕碎了欠条']) assert.ok(JSON.stringify(carry).includes(text))
     assert.doesNotMatch(JSON.stringify(carry),/另一部|第二季之后/)
     assert.deepEqual(dependencies.filter(d=>d.season_end).map(d=>d.target),[{project,season:1,episode:200}])

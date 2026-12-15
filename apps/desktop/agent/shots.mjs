@@ -73,30 +73,19 @@ export function uncoveredText(text,covered) {
   return sentencesOf(text).filter(row=>!taken.has(row.quote)).map(row=>row.quote).join('\n')
 }
 
-// Keep the closing tail at the same length for manual and continuous review.
-// Split the full manuscript first, then skip the shot that crosses the tail cut.
+// Keep the 1800-character tail shown to writing and discussion.
 export function closingTail(text='') {
   const excerpt=Array.from(text).slice(-1800).join('')
-  const partial=excerpt.length<text.length
-  if (!partial) return {excerpt,partial}
-  const cut=text.length-excerpt.length
-  let skip=0
-  bySpeech(text,(span,start)=>{
-    const quote=span.trim()
-    if (!quote) return span
-    const at=start+span.indexOf(quote), end=at+quote.length
-    if (at<cut && cut<end) skip=end-cut
-    return span
-  })
-  return {excerpt,partial,skip}
+  return {excerpt,partial:excerpt.length<text.length}
 }
 
-export function closingText(closing) {
-  const text=closing?.excerpt
-  if (!text) return ''
-  if (!closing.partial) return text
-  if (!Number.isSafeInteger(closing.skip) || closing.skip<0 || closing.skip>text.length) return ''
-  return text.slice(closing.skip).trimStart()
+// Read complete closing shots from the full manuscript after the tail cut.
+export function closingText(text='') {
+  const tail=closingTail(text)
+  if (!tail.partial) return text
+  const cut=text.length-tail.excerpt.length
+  const first=sentencesOf(text).find(row=>row.at>=cut)
+  return first ? text.slice(first.at) : ''
 }
 
 export const shotId=s=>typeof s==='string' ? (s.match(/^【([^【】]+)】$/u)?.[1] ?? s) : undefined

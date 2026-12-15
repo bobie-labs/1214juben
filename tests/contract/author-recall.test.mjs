@@ -958,6 +958,55 @@ test('J61 续季短委托自动场记用近况窗口查回约定，并覆盖长�
   })
 })
 
+test('J45-AB15 有效讨论随续写保留保存依赖，未再命中的远集复查一次且待采用时手改不落稿', async t => {
+  const book = openBook(t)
+  seed(book, '铜铃上刻的暗号是 DAX941。')
+  const shelf = book.shelf
+  const reads = []
+  book.shelf = request => {
+    if (request.action === 'read' && request.target) reads.push(request.target)
+    return shelf(request)
+  }
+  const ask = 'DAX941 是什么？'
+  const answer = 'DAX941 是第 30 集留下的暗号。'
+  const follow = '第二条怎么演？'
+  const { agent, journal, calls, credits } = openWriting(t, book, {
+    provider: async input => input.messages.at(-1).content === ask ? answer : '第二季第一集正文。',
+  })
+  const key = { project:book.project, season:2 }
+  const thread = { ...key, part:1, operation:randomUUID(), kind:'discuss', revision:0, prompt:ask, after:null }
+  await agent.run(thread, () => {})
+  const far = dep => dep.target?.season === 1 && dep.target.episode === 30
+  const discussed = journal.page(key, 1).at(-1)
+  assert.ok(discussed.dependencies.some(dep => far(dep) && dep.revision.number === 1))
+  assert.match(calls[0].messages[1].content, /DAX941/)
+  const bid = { ...thread, operation:randomUUID(), kind:'compose', prompt:follow, after:thread.operation }
+  await agent.run(bid, () => {})
+  assert.equal(calls.length, 2)
+  assert.equal(JSON.stringify(parseContext(calls[1].messages).memory ?? {}).includes('DAX941'), false)
+  assert.ok(calls[1].messages.some(row => row.role === 'assistant' && row.content === answer))
+  assert.equal(calls[1].messages.at(-1).content, follow)
+  const turn = journal.page(key, 1).at(-1)
+  assert.equal(turn.operation, bid.operation)
+  assert.equal(turn.dependencies.filter(far).length, 1)
+  assert.equal(turn.dependencies.find(far).revision.number, 1)
+  assert.equal(reads.filter(target => target.project === book.project && target.season === 1 && target.episode === 30).length, 1)
+  book.add(30, '铜铃上刻的暗号改成了 ZZZ000。')
+  const stale = await agent.accept({ ...bid, text: turn.body })
+  assert.equal(stale.ok, false)
+  assert.equal(stale.value.code, 'stale_inputs')
+  const paid = credits.balance().balance
+  assert.equal(paid, 200_000_000 - 60)
+  await agent.run(bid, () => {})
+  assert.equal(calls.length, 2)
+  assert.equal(credits.balance().balance, paid)
+  const again = { ...bid, operation:randomUUID(), after:bid.operation }
+  await agent.run(again, () => {})
+  assert.equal(calls.length, 3)
+  assert.equal(calls[2].messages.some(row => row.role === 'assistant' && row.content === answer), false)
+  assert.equal(credits.balance().balance, 200_000_000 - 90)
+})
+
 test('J61 再查时由同季召回补进可改首集，也带回前季终场与末集保护', async t => {
   const prompt = '值班员的橘色手环后来怎么了。'
   const wrong = '值班员从右腕解下橘色手环，挂在门把手上。'

@@ -35,17 +35,55 @@ function techniques(methods,market,task,{method,prompt}) {
   return [choice]
 }
 
+const sameTarget = (a,b) => Boolean(a && b) && a.project===b.project && a.season===b.season &&
+  a.episode===b.episode && a.document===b.document
+const sourceKey = target => [target.project,target.season,target.episode ?? '',target.document ?? ''].join('\n')
+
 // The same source revisions must still be current both at drafting and at save.
-async function suggestion(idea,dependencies,read) {
-  if (!idea?.basis) return
+async function currentBasis(basis,dependencies,read,cache,project) {
+  if (!Array.isArray(basis)) return null
   const more=[]
-  for (const {target,revision} of idea.basis) {
-    const seen=dependencies.find(dep=>dep.target.document===target.document &&
-      dep.target.season===target.season && dep.target.episode===target.episode)
-    const page=seen ?? await read({action:'read',target})
-    if (page.revision.number!==revision.number) return
-    if (!seen) more.push({target,revision})
+  for (const dep of basis) {
+    const {target,revision}=dep ?? {}
+    if (!target || target.project!==project || !Number.isSafeInteger(revision?.number)) return null
+    const known=dependencies.find(item=>sameTarget(item.target,target))
+    let page=known
+    if (!page) {
+      const key=sourceKey(target)
+      if (!cache.pages.has(key)) cache.pages.set(key,await read({action:'read',target}))
+      page=cache.pages.get(key)
+    }
+    if (page.revision?.number!==revision.number) return null
+    if (dep.season_end) {
+      if (target.document!==undefined || !Number.isSafeInteger(target.episode) || target.episode<1) return null
+      const end=dependencies.find(item=>item.season_end && item.target?.project===project &&
+        item.target.season===target.season && item.target.document===undefined)
+      if (end) {
+        if (!sameTarget(end.target,target) || end.revision?.number!==revision.number) return null
+      } else {
+        cache.ends ??= read({action:'episodes',project}).then(heads=>{
+          const ends=new Map()
+          for (const head of heads) {
+            const one=head?.target
+            if (!one || one.project!==project || one.document!==undefined || !Number.isSafeInteger(one.episode)) continue
+            if (!ends.has(one.season) || ends.get(one.season)<one.episode) ends.set(one.season,one.episode)
+          }
+          return ends
+        })
+        const end=(await cache.ends).get(target.season) ?? null
+        if (end!==(revision.number===0 ? null : target.episode)) return null
+      }
+    }
+    if (!known && !more.some(item=>sameTarget(item.target,target)))
+      more.push({target,revision,...(dep.season_end ? {season_end:true} : {})})
   }
+  return more
+}
+
+async function suggestion(idea,dependencies,read,cache,project) {
+  if (!idea?.basis) return
+  const more=await currentBasis(idea.basis,dependencies,read,cache,project)
+  if (!more) return
   dependencies.push(...more)
   return idea.text
 }
@@ -73,6 +111,7 @@ export async function prepareWriting({ key, project, request, read, history, met
   if (current.revision.number !== revision) throw new RangeError('作者已经改动稿纸')
   const dependencies = []
   const material = []
+  const cache = { pages:new Map(), ends:null }
   const include = async stage => {
     if (stage === part) return false
     const page = await load(stage)
@@ -111,13 +150,25 @@ export async function prepareWriting({ key, project, request, read, history, met
     ...(kind==='review' ? {completeQuotes:true} : {}) })
   if (distant) dependencies.push(...distant.dependencies)
   const hints = techniques(methods,project.market,purpose,request)
-  const possible = await suggestion(idea,dependencies,read)
+  const possible = await suggestion(idea,dependencies,read,cache,key.project)
+  const discussion = []
+  // Review builds its own evidence; only prompts that carry discussion inherit its dependencies.
+  if (kind !== 'review') {
+    for (const turn of [...history].reverse()) {
+      if (discussion.length === 3) break
+      if (turn.kind !== 'discuss' || turn.state !== 'written' ||
+          turn.base?.number !== revision || !sameTarget(turn.target,target)) continue
+      const more = await currentBasis(turn.dependencies,dependencies,read,cache,key.project)
+      if (!more) continue
+      dependencies.push(...more)
+      discussion.push(turn)
+    }
+    discussion.reverse()
+  }
   const requirement = kind === 'review' ? adoptedRequirement(current, history, key, part) : undefined
   const context = { title:project.title, market:project.market, season:key.season, part, material,
     ...(range ? { range } : {}), ...(fragment ? { fragment: fragment.slice(-2000) } : {}),
     memory:distant?.memory, current:current.text, possible, ...(requirement ? { requirement } : {}) }
-  const discussion = history.filter(t=>t.kind==='discuss' && t.state==='written' &&
-    t.base?.number===revision && (t.target.episode ?? t.target.document)===part)
   const reference=hints.map(({id,version,title,source,technique,avoid,check})=>({id,version,title,source,technique,avoid,check}))
   context.optional=hints.map(({technique,avoid,check})=>({technique,avoid,check}))
   function draft(optional) {
@@ -142,7 +193,7 @@ export async function prepareWriting({ key, project, request, read, history, met
     return [
       { role:'system',content:guide.join('\n') },
       { role:'user',content:'本机已保存的素材（序号为数字的是前文集号）\n'+JSON.stringify({...context,optional}) },
-      ...discussion.slice(-3).flatMap(t=>[{role:'user',content:t.prompt},{role:'assistant',content:t.body}]),
+      ...discussion.flatMap(t=>[{role:'user',content:t.prompt},{role:'assistant',content:t.body}]),
       { role:'user',content:prompt },
     ]
   }

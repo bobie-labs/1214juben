@@ -1,15 +1,21 @@
 import { dialog, esc, modal, targetLabel } from '../shell/common.mjs'
 import { shelf } from '../bridge/api.mjs'
 
-export async function versions(target, revision, apply) {
-  const list = await shelf('history', { target })
-  if (!list.length) throw new Error('第一次保存后，这里会留下可恢复的版本。')
+export async function versions(target, revision, apply, focus) {
+  const history = await shelf('history', { target })
+  if (!history.length) throw new Error('第一次保存后，这里会留下可恢复的版本。')
+  const list = [...history].reverse()
+  let picked = 0
+  if (focus) {
+    picked = list.findIndex(r => r.operation === focus.operation && r.base + 1 === focus.revision)
+    if (picked < 0) throw new Error('这一集的历史版本里没有这次修正前的原稿，请重新打开核对。')
+  }
   modal('历史版本', `<form>
-    <label>${esc(targetLabel(target))}<select name="version">${list.reverse().map((r, i) =>
-      `<option value="${i}">第 ${r.base+1} 版${r.base+1 === revision.number ? ' · 当前打开' : ''}${r.restored_from ? '　从第 '+r.restored_from+' 版恢复' : ''}</option>`
+    <label>${esc(targetLabel(target))}<select name="version">${list.map((r, i) =>
+      `<option value="${i}"${i === picked ? ' selected' : ''}>第 ${r.base+1} 版${r.base+1 === revision.number ? ' · 当前打开' : ''}${r.restored_from ? '　从第 '+r.restored_from+' 版恢复' : ''}</option>`
     ).join('')}</select></label>
     <pre class="version-text"></pre>
-    <p class="muted">恢复后会多存一个版本，原稿仍可找回。</p>
+    <p class="muted">恢复会把整集换成所选版本，并新存一个版本；当前稿仍可找回。</p>
     <p role="alert"></p>
     <button class="button" disabled>恢复这一版</button>
   </form>`)
@@ -27,11 +33,11 @@ export async function versions(target, revision, apply) {
     output.textContent = '正在读取…'
     try {
       const page = await shelf('lookup', { target, operation:entry.operation })
-      if (request !== id) return
+      if (request !== id || !form.isConnected) return
       output.textContent = page.text
       confirm.disabled = page.revision.number === revision.number
     } catch (e) {
-      if (request !== id) return
+      if (request !== id || !form.isConnected) return
       output.textContent = ''
       error.textContent = e.message
     }

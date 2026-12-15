@@ -34,7 +34,7 @@ const progress = plan => {
     ${aftercare(plan)}`
 }
 
-export function goalPanel(key,next,idea,{open,start:onStart,blocked,exportSeason}) {
+export function goalPanel(key,next,idea,{open,start:onStart,blocked,exportSeason,recover}) {
   modal('连续写作 · 第 '+key.season+' 季','<div class="goal"><section></section><p role="alert"></p></div>')
   const root = dialog.querySelector('.goal')
   const area = root.querySelector('section')
@@ -120,7 +120,7 @@ export function goalPanel(key,next,idea,{open,start:onStart,blocked,exportSeason
               start:plan.start,end:plan.end,prompt:plan.prompt,level}
           }
           run(request)
-        },warn)
+        },warn,recover)
         const view = area.querySelector('[data-view]')
         if (view) view.onclick = ()=>{dialog.close();open(plan.last)}
         const take=area.querySelector('[data-deliver]')

@@ -800,3 +800,47 @@ test('J61 续季短委托自动场记用近况窗口查回约定，并覆盖长�
     }
   })
 })
+
+test('J61 再查时由同季召回补进可改首集，也带回前季终场与末集保护', async t => {
+  const prompt = '值班员的橘色手环后来怎么了。'
+  const wrong = '值班员把橘色手环忘在门把手上。'
+  const fixed = '值班员把橘色手环挂在门把手上。'
+  const finale = '值班员交班前把橘色手环锁进值班柜。'
+  let first, second, commit
+  const b = withClosingMemory(t, (req, n) => {
+    if (n === 1) return wrong
+    if (n === 2) return '值班员在值班室擦桌子。'
+    if (n === 3) return '值班员把登记簿合上。'
+    if (n === 4) { first = JSON.parse(req.messages[1].content); return '{"edits":[]}' }
+    if (n === 5) return '值班员伸手要摘门把手上的橘色手环。'
+    if (n === 6) {
+      second = JSON.parse(req.messages[1].content)
+      const proof = second.前季终场?.text.match(/^【([^】]+)】/u)?.[1]
+      const change = second.本次范围.find(row => row.episode === 1)?.text.match(/^【([^】]+)】/u)?.[1]
+      if (!proof || !change) return '{"edits":[]}'
+      return JSON.stringify({ edits: [{ change, proof,
+        reason: '前季终场写明手环锁进值班柜，改掉遗落的写法。', after: fixed }] })
+    }
+    if (n === 7) return JSON.stringify({ conflict: true, keep: true, reason: '改后手环只是挂在门把手上，没有写成遗落。' })
+    throw new Error('不应再请求模型 ' + n)
+  })
+  b.options.beforeRevise = cmd => { commit = cmd }
+  savePage(b, 1, 200, finale)
+  const ask = { ...b.request, season: 2, start: 1, end: 4, prompt, continuity: true }
+  const status = () => b.goals.execute({ ...ask, action: 'status' })
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state, 'done', status().message ?? status().concern)
+  assert.ok(first && second)
+  assert.deepEqual(first.本次范围.map(row => row.episode), [1, 2, 3])
+  assert.match(first.前季终场?.text ?? '', /^【1-200-1】值班员交班前把橘色手环锁进值班柜。$/u)
+  assert.deepEqual(second.本次范围.map(row => row.episode), [1, 2, 3, 4])
+  assert.equal(second.前季终场?.text, first.前季终场.text)
+  assert.ok(commit)
+  const ends = commit.dependencies.filter(dep => dep.target?.season === 1 && dep.target.episode === 200)
+  assert.equal(ends.length, 1)
+  assert.equal(ends[0].season_end, true)
+  assert.equal(b.pages.get('2:1').text, fixed)
+  assert.equal(b.pages.get('2:1').revision.number, 2)
+  assert.equal(b.calls.length, 7)
+})

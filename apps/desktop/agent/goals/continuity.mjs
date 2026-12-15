@@ -50,21 +50,20 @@ async function frame({plan,read,memory}) {
     recent.push(page.operation)
   }
   if (!recent.length) return
-  const ownsOpening=season>1 && current.some(item=>item.target.episode===1 && selected.has(item) && writable(item))
-  let handoff
-  if (ownsOpening) {
+  const ownsOpening=()=>season>1 && current.some(item=>item.target.episode===1 && selected.has(item) && writable(item))
+  const readHandoff=async()=>{
     const previous=heads.filter(h=>h.target.season===season-1)
       .sort((a,b)=>a.target.episode-b.target.episode).at(-1)
-    if (previous) {
-      const [source]=await read({action:'sources',project,operations:[previous.operation]})
-      const text=closingText(closingTail(source.text))
-      handoff={
-        closing:text ? {season:source.receipt.target.season,episode:source.receipt.target.episode,text} : undefined,
-        dependency:{target:source.receipt.target,revision:source.revision,season_end:true},
-      }
-    } else handoff={dependency:{target:{project,season:season-1,episode:1},
+    if (!previous) return {dependency:{target:{project,season:season-1,episode:1},
       revision:{project,season:'s'+(season-1),entry:'ep1',number:0},season_end:true}}
+    const [source]=await read({action:'sources',project,operations:[previous.operation]})
+    const text=closingText(closingTail(source.text))
+    return {
+      closing:text ? {season:source.receipt.target.season,episode:source.receipt.target.episode,text} : undefined,
+      dependency:{target:source.receipt.target,revision:source.revision,season_end:true},
+    }
   }
+  let handoff=ownsOpening() ? await readHandoff() : undefined
   let olderHits=[],recalls
   if (memory && (current.length>selected.size || season>1)) {
     const pages=await read({action:'sources',project,operations:recent})
@@ -87,6 +86,8 @@ async function frame({plan,read,memory}) {
     if (writable(item)) group.push(item)
     else nearby.push(item)
   }
+  // Same-season recall can bring the editable opening into this check after the first pass.
+  if (!handoff && ownsOpening()) handoff=await readHandoff()
   const settings=await basics(plan,read)
   const {inputs,material}=await readGroup(plan,read,settings,group,nearby)
   const dependencies=[...settings,...inputs]

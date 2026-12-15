@@ -2,23 +2,23 @@ import { createHash, randomUUID } from 'node:crypto'
 import { afterWriting } from './step.mjs'
 import { basics, doCall, readGroup, unableToCall } from './section.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
-import { inspect, evidence, adjudicate, sceneNotes, fromCommission } from './scene-check.mjs'
+import { inspect, evidence, adjudicate, sceneNotes } from './scene-check.mjs'
 
 export const checking=plan=>['scan','judge','repair'].includes(plan.phase)
 const changed='核对时有了新修改。这一段保留最新稿，续写按新稿走。'
+const unlocated='上次核对的版本已无法定位，保留原稿。'
 
-// The frozen commission still speaks for this plan only while every page the plan
-// adopted is its own current revision (including a repair already published for replay).
-function stillOwned(plan,heads,fixes=[]) {
+// The frozen commission stands only while every page the plan adopted is still its current revision.
+function stillOwned(plan,heads) {
   const current=new Set(heads.filter(h=>h.target.season===plan.season).map(h=>h.operation))
-  const pending=new Map(fixes.map(f=>[f.original,f.edit.operation]))
-  return (plan.written ?? []).every(op=>current.has(op) || (pending.has(op) && current.has(pending.get(op))))
+  return (plan.written ?? []).every(op=>current.has(op))
 }
 
 // Include the new scenes, their immediate predecessors and relevant older shots.
 // Only exact revisions still owned by this assignment are eligible for an edit.
 async function frame({plan,read,memory}) {
   const {project,season,written}=plan
+  const basis=(await read({action:'manuscripts',project}))[0]?.operation
   const heads=await read({action:'episodes',project})
   const current=heads.filter(h=>h.target.season===season && h.target.episode<=plan.last)
     .sort((a,b)=>a.target.episode-b.target.episode)
@@ -54,7 +54,7 @@ async function frame({plan,read,memory}) {
   const {inputs,material}=await readGroup(plan,read,settings,group,nearby)
   const dependencies=[...settings,...inputs]
   const collect=memory?.remember ? group.filter(item=>fresh.has(item.operation)) : []
-  return {group,inputs,material,dependencies,collect,prompt:stillOwned(plan,heads) ? plan.prompt : ''}
+  return {group,inputs,material,dependencies,collect,basis,commission:stillOwned(plan,heads)}
 }
 
 function submit(frame,edits) {
@@ -72,12 +72,9 @@ function submit(frame,edits) {
 
 async function saveChanges(env,record) {
   const {plan,read}=env
-  const {dependencies,fixes}=record
-  const heads=await read({action:'episodes',project:plan.project})
-  if (!stillOwned(plan,heads,fixes) && fixes.some(f=>fromCommission(plan.prompt,f.source)))
-    throw new RangeError(changed)
+  const {dependencies,fixes,basis}=record
   const edits=fixes.map(row=>row.edit)
-  const result=await read({action:'revise',project:plan.project,edits,dependencies})
+  const result=await read({action:'revise',project:plan.project,edits,dependencies,basis})
   if (result.length!==edits.length || result.some((r,n)=>r.operation!==edits[n].operation))
     throw new Error('修订尚未读回。')
   const written=[...plan.written]
@@ -102,6 +99,7 @@ export async function correct(env) {
   const note=concern=>complete(env,{concern},record?.notes)
   if (plan.phase==='repair') {
     if (signal.aborted) return
+    if (typeof record?.basis!=='string' || !record.basis || typeof record.commission!=='boolean') return note(unlocated)
     try {return await saveChanges(env,record)}
     catch (error) {
       if (error instanceof RangeError) return note(changed)
@@ -113,17 +111,20 @@ export async function correct(env) {
   if (block) return store.save(plan,{state:'paused',pending:null,message:block})
   const group=await frame(env)
   if (signal.aborted) return
-  if (!group || record && JSON.stringify(record.dependencies)!==JSON.stringify(group.dependencies)) return note(changed)
-  const {material,dependencies,collect,prompt}=group
+  if (!group) return note(changed)
+  if (record && (typeof record.basis!=='string' || !record.basis || typeof record.commission!=='boolean')) return note(unlocated)
+  if (record && (record.basis!==group.basis || record.commission!==group.commission ||
+      JSON.stringify(record.dependencies)!==JSON.stringify(group.dependencies))) return note(changed)
+  const {material,dependencies,collect,basis,commission}=group
   const scanning=plan.phase==='scan'
-  if (!scanning && !prompt && record?.edits?.some(e=>fromCommission(plan.prompt,e.source))) return note(changed)
+  const prompt=commission ? plan.prompt : ''
   const messages=scanning ? inspect(plan,material,collect.map(h=>h.target.episode),prompt) : adjudicate(plan,material,record.edits,prompt)
   if (scanning) {
     // A paid reply from an earlier build may refer to different sentence boundaries.
     const numbered=createHash('sha256').update(messages[1].content).digest('hex')
     if (plan.pending?.returned && record?.numbered!==numbered)
       return note('上次核对的原文编号与现在不同，保留原稿，不再扣费。')
-    if (!plan.pending) store.save(plan,{}, {key,data:{dependencies,numbered}})
+    if (!plan.pending) store.save(plan,{}, {key,data:{dependencies,numbered,basis,commission}})
   }
   const reply=await doCall(plan,store,credits,messages)
   if (!reply) return store.save(plan,{state:'paused',pending:null,message:'核对没有收到完整结果。已写的集已保存，继续会再核这一步。'})
@@ -133,7 +134,7 @@ export async function correct(env) {
       const edits=evidence(reply,material,prompt)
       const notes=sceneNotes(reply,material,collect,prompt)
       if (!edits.length) return complete(env,{},notes)
-      next={dependencies,edits,notes}
+      next={dependencies,edits,notes,basis,commission}
     } else {
       const verdict=parseReply(reply)
       if (typeof verdict?.conflict!=='boolean' || typeof verdict.keep!=='boolean' ||
@@ -147,7 +148,7 @@ export async function correct(env) {
           '复核对这次提议的意见　'+verdict.reason.slice(0,1200),
         ].join('\n'))
       }
-      next={...submit(group,record.edits),notes:record.notes}
+      next={...submit(group,record.edits),notes:record.notes,basis:record.basis,commission:record.commission}
     }
   } catch (error) {
     if (!(error instanceof RangeError || error instanceof SyntaxError)) throw error

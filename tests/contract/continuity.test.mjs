@@ -594,3 +594,86 @@ test('本计划合法纠正后新修订仍归本计划，未改变的委托可�
   assert.equal(b.calls.length,8)
   assert.equal(b.status().usage.paid,240)
 })
+
+test('组外旧集在第二次扫描落盘前手改，basis 原子拦住旧委托改写第六集',async t=>{
+  const prompt='这家人都姓夏。'
+  const ep=n=>n===6?'她写下冬字。':`她写下夏字，第${n}封。`
+  let commit,scanned
+  const b=fixture(t,(req,n)=>{
+    if(n<=3)return ep(n)
+    if(n===4)return '{"edits":[]}'
+    if(n<=7)return ep(n-1)
+    if(n===8){
+      scanned=JSON.parse(req.messages[1].content)
+      return proposed('6-1','委托-1','她写下夏字。')
+    }
+    if(n===9)return ticketOk
+    throw new Error('不应再请求模型 '+n)
+  })
+  b.options.beforeRevise=cmd=>{
+    if(!cmd.edits.some(e=>e.target.episode===6))return
+    commit=cmd
+    const p=b.pages.get(1)
+    b.pages.set(1,{...p,text:'她写下冬字，第1封。',revision:{number:2},receipt:{...p.receipt,operation:randomUUID()}})
+  }
+  b.goals.execute({...b.request,prompt,end:6,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.pages.get(1).text,'她写下冬字，第1封。')
+  assert.equal(b.pages.get(6).text,'她写下冬字。')
+  assert.equal(b.status().corrections,undefined)
+  assert.ok(scanned.作者要求.includes('这家人都姓夏。'))
+  assert.equal(commit.dependencies.some(d=>d.target.episode===1),false)
+  assert.equal(typeof commit.basis,'string')
+  assert.match(b.status().concern,/新修改/)
+  assert.equal(b.calls.length,9)
+  assert.equal(b.status().usage.paid,270)
+})
+
+test('当前原文与旧委托句子相同，仍按原文来源独立作证',async t=>{
+  const prompt='窗外下着雨。'
+  let scanned
+  const b=fixture(t,(req,n)=>{
+    if(n===1)return '她推开窗。'
+    if(n===2){
+      const p=b.pages.get(1)
+      b.pages.set(1,{...p,text:'她关上窗。',revision:{number:2},receipt:{...p.receipt,operation:randomUUID()}})
+      return '窗外下着雨。她收好伞。'
+    }
+    if(n===3)return '她把伞撑开。'
+    if(n===4){scanned=JSON.parse(req.messages[1].content);return proposed('3-1','2-1','她把伞收进包里。')}
+    if(n===5)return ticketOk
+    throw new Error('不应再请求模型 '+n)
+  })
+  b.goals.execute({...b.request,prompt,end:3,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.pages.get(1).text,'她关上窗。')
+  assert.equal(b.pages.get(2).text,'窗外下着雨。她收好伞。')
+  assert.equal(b.pages.get(3).text,'她把伞收进包里。')
+  assert.equal(scanned.作者要求,'')
+  assert.deepEqual(b.status().corrections,[{episode:3}])
+  assert.equal(b.calls.length,5)
+  assert.equal(b.status().usage.paid,150)
+})
+
+test('旧在途修订没有冻结依据版本时保留原稿并安全退出',async t=>{
+  const b=fixture(t,()=>{throw new Error('不应请求模型')})
+  const work={project:b.request.project,season:1,episode:1}
+  const original=randomUUID(),revised=randomUUID()
+  b.pages.set(1,{text:'她带着红伞走了。',status:'saved',revision:{number:1},receipt:{operation:original,target:work}})
+  const plan={...b.request,prompt:'她拿的是蓝伞。',written:[original],saved:1,phase:'repair',end:1,cursor:2,last:1}
+  const rows=new Map([['continuity/1',{dependencies:[],fixes:[{episode:1,original,source:'她拿的是蓝伞。',
+    reason:'颜色不对。',edit:{target:work,operation:revised,base:{number:1},replacement:{text:'她带着蓝伞走了。'}}}]}]])
+  const store={get:(_,key)=>rows.get(key),save:(_p,patch,extra)=>{
+    Object.assign(plan,patch)
+    if(extra)rows.set(extra.key,extra.data)
+  }}
+  const env={plan,store,credits:b.credits,read:async cmd=>(await b.shelf(cmd)).value,signal:new AbortController().signal}
+  await correct(env)
+  assert.equal(plan.state,'done')
+  assert.match(plan.concern,/保留原稿/)
+  assert.equal(b.pages.get(1).text,'她带着红伞走了。')
+  assert.equal(b.pages.get(1).receipt.operation,original)
+  assert.equal(b.calls.length,0)
+})

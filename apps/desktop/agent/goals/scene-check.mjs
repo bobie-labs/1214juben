@@ -105,12 +105,3 @@ export function adjudicate(plan,material,edits,prompt=plan.prompt) {
       涉及集原稿:originals,对照:compared,拟改:timeline})},
   ]
 }
-
-// Saved proposals keep the proof quote, not its shot index. Use the exact indexed
-// prompt shots only to tell whether a replayed proposal cited the frozen commission.
-export function fromCommission(prompt,source) {
-  if (typeof prompt!=='string' || !prompt || typeof source!=='string') return false
-  const {shots,label}=indexShots()
-  label(prompt,'委托',false)
-  return [...shots.values()].some(s=>s.origin==='委托' && s.quote===source)
-}

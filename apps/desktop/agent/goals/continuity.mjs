@@ -3,11 +3,44 @@ import { afterWriting } from './step.mjs'
 import { basics, doCall, readGroup, unableToCall } from './section.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
 import { inspect, evidence, adjudicate, sceneNotes } from './scene-check.mjs'
-import { closingTail, closingText } from '../shots.mjs'
+import { closingTail, closingText, indexShots } from '../shots.mjs'
 
 export const checking=plan=>['scan','judge','repair'].includes(plan.phase)
 const changed='核对时有了新修改。这一段保留最新稿，续写按新稿走。'
 const unlocated='上次核对的版本已无法定位，保留原稿。'
+const olderLimits={pages:4,chars:600,budget:1800}
+
+// Return the complete original sentences covering a recall hit, never a cut head or tail.
+function referenceText(body,hit,origin) {
+  const raw=typeof hit?.text==='string' ? hit.text : ''
+  if (!raw) return
+  const pieces=[raw]
+  if (raw.startsWith('…')) pieces.push(raw.slice(1))
+  if (raw.endsWith('…')) pieces.push(raw.slice(0,-1))
+  if (raw.startsWith('…') && raw.endsWith('…')) pieces.push(raw.slice(1,-1))
+  let best
+  for (const piece of pieces) {
+    if (!piece) continue
+    let at=-1
+    while ((at=body.indexOf(piece,at+1))>=0) {
+      const end=at+piece.length
+      const startLine=body.slice(0,at).split('\n').length
+      const endLine=body.slice(0,end).split('\n').length
+      const line=Number.isSafeInteger(hit.line) ? hit.line : startLine
+      const distance=line>=startLine && line<=endLine ? 0 : Math.min(Math.abs(line-startLine),Math.abs(line-endLine))
+      if (!best || distance<best.distance || distance===best.distance && piece.length>best.piece.length)
+        best={at,end,piece,distance}
+    }
+  }
+  if (!best) return
+  const {shots,label}=indexShots()
+  label(body,origin,false)
+  const covered=[...shots.values()].filter(shot=>shot.origin===origin &&
+    shot.at<best.end && shot.at+shot.quote.length>best.at).sort((a,b)=>a.at-b.at)
+  if (!covered.length) return
+  const first=covered[0], last=covered.at(-1)
+  return body.slice(first.at,last.at+last.quote.length)
+}
 
 // The frozen commission stands only while every page the plan adopted is still its current revision.
 function stillOwned(plan,heads) {
@@ -35,16 +68,20 @@ async function frame({plan,read,memory}) {
     recent.push(page.operation)
   }
   if (!recent.length) return
-  if (memory && current.length>selected.size) {
+  let olderHits=[]
+  if (memory && (current.length>selected.size || season>1)) {
     const pages=await read({action:'sources',project,operations:recent})
     const section=pages.map(p=>p.text).join('\n')
     const recalls=await memory.context({project,season,episode:plan.last+1,prompt:plan.prompt,
-      current:section,recent:section})
+      current:section,recent:section,...(current.length>selected.size ? {} : {quotesOnly:true})})
     for (const hit of recalls?.memory?.sources ?? []) {
       if (hit.season!==season) continue
       const row=current.find(h=>h.target.episode===hit.episode)
       if (row) selected.add(row)
     }
+    if (season>1) olderHits=(recalls?.memory?.sources ?? [])
+      .filter(hit=>Number.isSafeInteger(hit.season) && hit.season>0 && hit.season<season &&
+        Number.isSafeInteger(hit.episode) && hit.episode>0 && typeof hit.text==='string' && hit.text.trim())
   }
   const group=[],nearby=[]
   for (const item of current) {
@@ -57,18 +94,56 @@ async function frame({plan,read,memory}) {
   const {inputs,material}=await readGroup(plan,read,settings,group,nearby)
   const dependencies=[...settings,...inputs]
   // Hand off from the previous season's official ending only when its episode 1 is editable.
+  let closing
   if (season>1 && group.some(item=>item.target.episode===1)) {
     const previous=heads.filter(h=>h.target.season===season-1)
       .sort((a,b)=>a.target.episode-b.target.episode).at(-1)
     if (previous) {
       const [source]=await read({action:'sources',project,operations:[previous.operation]})
       const text=closingText(closingTail(source.text))
-      if (text) material.前季终场={season:source.receipt.target.season,
-        episode:source.receipt.target.episode,text}
+      if (text) {
+        closing={season:source.receipt.target.season,episode:source.receipt.target.episode,text}
+        material.前季终场=closing
+      }
       dependencies.push({target:source.receipt.target,revision:source.revision,season_end:true})
     } else {
       dependencies.push({target:{project,season:season-1,episode:1},
         revision:{project,season:'s'+(season-1),entry:'ep1',number:0},season_end:true})
+    }
+  }
+  if (olderHits.length) {
+    const candidates=[],seen=new Set()
+    for (const hit of olderHits) {
+      const origin=hit.season+'-'+hit.episode
+      if (closing && origin===closing.season+'-'+closing.episode) continue
+      if (seen.has(origin)) continue
+      const row=heads.find(h=>h.target.project===project && h.target.season===hit.season &&
+        h.target.episode===hit.episode)
+      if (!row) continue
+      seen.add(origin)
+      candidates.push({hit,row,origin})
+      if (candidates.length>=olderLimits.pages) break
+    }
+    if (candidates.length) {
+      const pages=await read({action:'sources',project,operations:candidates.map(c=>c.row.operation)})
+      const refs=[]
+      let budget=olderLimits.budget
+      for (const [i,{hit,row,origin}] of candidates.entries()) {
+        const source=pages[i]
+        if (!source || source.receipt?.operation!==row.operation ||
+            source.receipt.target?.project!==project || source.receipt.target?.season!==hit.season ||
+            source.receipt.target?.episode!==hit.episode ||
+            source.revision?.number!==hit.revision || typeof source.text!=='string') continue
+        const text=referenceText(source.text,hit,origin)
+        if (!text || text.length>olderLimits.chars || text.length>budget) continue
+        budget-=text.length
+        refs.push({season:hit.season,episode:hit.episode,text,
+          target:source.receipt.target,revision:source.revision})
+      }
+      if (refs.length) {
+        material.跨季参照=refs.map(({season,episode,text})=>({season,episode,text}))
+        dependencies.push(...refs.map(({target,revision})=>({target,revision})))
+      }
     }
   }
   const collect=memory?.remember ? group.filter(item=>fresh.has(item.operation)) : []

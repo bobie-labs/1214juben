@@ -57,6 +57,8 @@ export async function edit(book, start, home, resumeGoal = false) {
     const history = $('[data-move="versions"]')
     history.disabled = busy || !!pending || page.status !== 'saved'
     history.hidden = page.status !== 'saved'
+    for (const button of app.querySelectorAll('#directory button, .menu-open, .idea-room > header button, [data-jump]'))
+      button.disabled = busy
   }
 
   async function perform(fn) {

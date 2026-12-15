@@ -301,9 +301,28 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await finishedCard.getByText('已交稿',{exact:true}).waitFor()
     await finishedCard.getByRole('button',{name:/查看交稿/}).click()
     await page.locator('.goal-progress').filter({hasText:'已交稿'}).waitFor()
+    const readStarted = Promise.withResolvers()
+    const resumeRead = Promise.withResolvers()
+    let holdEpisode4 = true
+    const delayEpisode4 = async route => {
+      const request = route.request().postDataJSON()
+      if (holdEpisode4 && request.action === 'read' && request.target?.episode === 4) {
+        holdEpisode4 = false
+        readStarted.resolve()
+        await resumeRead.promise
+      }
+      return route.continue()
+    }
+    await page.route('**/api/shelf',delayEpisode4)
     await click('看第 4 集')
+    await readStarted.promise
     await page.getByRole('heading',{name:'第 1 季 · 第 4 集'}).waitFor()
     assert.match(await field.inputValue(),/父亲的领带/)
+    assert.equal(await page.getByRole('button',{name:'第 1 集',exact:true}).isDisabled(),true)
+    assert.equal(await page.locator('#directory button:not(:disabled)').count(),0)
+    resumeRead.resolve()
+    await page.waitForFunction(()=>!document.querySelector('[data-ep="1"]').disabled)
+    await page.unroute('**/api/shelf',delayEpisode4)
     await click('第 1 集')
     await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
     assert.equal(await field.inputValue(),mine)

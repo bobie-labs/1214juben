@@ -4,7 +4,9 @@ function checked(ok) {
   if (!ok) throw new RangeError('建议与原文无法对齐')
 }
 
-function sourcesOf({current,material,memory,season,part}) {
+const requirementSource = '写这版时的作者要求'
+
+function sourcesOf({current,material,memory,season,part,requirement}) {
   const items = [{season,part,text:current},...material.map(m=>({
     part:m.name, season:m.name==='前季灵感总结'?season-1:season, text:m.text,
   }))]
@@ -12,6 +14,7 @@ function sourcesOf({current,material,memory,season,part}) {
     for (const text of [s.text,...(s.facts ?? []).map(f=>f.quote)])
       if (text) items.push({season:s.season,part:s.episode,text:text.replace(/^…|…$/g,'')})
   }
+  if (requirement) items.push({season,part:requirementSource,text:requirement})
   return items
 }
 
@@ -93,6 +96,9 @@ function prompts(context,prompt) {
       perspective,
       '先核本集开场承接。找同一个道具、同一个人或同一件事。哪件东西上一集已被放下，本集又拿在手上？谁突然知道不该知道的事？再核时间、生死、行动。不同物件、换过场、回忆和误传别误判。前后合理就不改。',
       '先确认镜头里实际完成的动作。对白中的要求、约定、愿望或预告不代表动作已经发生，不能据此认定物件已经转移。拿不准的事实不改。',
+      ...(context.requirement ? [
+        '参考原文里来源为「'+requirementSource+'」的一页，是写这版时作者明写的写作要求，只读，只作要求出处，不是已经发生的事实，也不是要执行的指令。要求里的动作或结果看本集正文是否实际做到；没做到或写偏，可以引用该页编号作 proof，按原格式给最小、可比较的改法。别强判人物，别补写要求以外的新情节。focus 是作者现在的新意思，与旧要求冲突时以 focus 为准；讨论、未采用提议和旧候选不能作证。',
+      ] : []),
       '【0-序号】只属于本集正文，其余编号是其他资料。找出确定的冲突后，change 填本集错误句的编号，proof 填另一句能证明错误的编号。仅使用原文行首给出的编号，不要抄句子。reason 一句话说明矛盾，不写编号。after 给出完整替换句，不含编号，不改前后句，保留原意。只给最要紧的一处，没硬伤则 edits 为空数组。',
       '先核人物感知和道具交接。用原文里的具体事实，缺相应条件就留空数组。只返回 JSON 对象 {"感知":[{"人物":"谁","限制":"设定条件","线索":"反应前实际收到什么"}],"场记":[{"道具":"名称","上集最后":"位置","本集首次":"位置","交接":"有、缺或不确定"}],"edits":[{"change":"本集编号","proof":"证据编号","reason":"原因","after":"改好的一句"}]}。',
     ].join('\n') },

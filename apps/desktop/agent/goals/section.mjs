@@ -2,22 +2,32 @@ import { randomUUID } from 'node:crypto'
 import { manuscript, currentSources } from '../writing.mjs'
 
 const keyOf = plan=>({project:plan.project,season:plan.season})
-const docKey = page => [page.project??'',page.season??'',page.document].join('\0')
-const docRows = rows => (Array.isArray(rows) ? rows : [])
-  .filter(dep=>dep?.target?.document)
-  .map(({target,revision})=>({project:target.project,season:target.season??null,
-    document:target.document,number:revision?.number}))
-  .sort((a,b)=>docKey(a).localeCompare(docKey(b)))
+const sameTarget=(a,b)=>a?.project===b?.project && a?.season===b?.season &&
+  a?.episode===b?.episode && a?.document===b?.document
+const absentNote = dep => dep?.target?.document==='inspiration' && dep.revision?.number===0
 
+// Old records also listed an absent note as revision 0; that is not a second source.
 export function mixedSources(plan, rows) {
   const own = (rows ?? []).filter(dep=>dep?.target?.project===plan.project &&
-    dep.target.season===plan.season)
+    dep.target.season===plan.season && dep.revision?.number>0)
   return own.some(dep=>dep.target.document==='inspiration') &&
-    own.some(dep=>dep.target.document==='summary' && dep.revision?.number>0)
+    own.some(dep=>dep.target.document==='summary')
 }
 
-export function sameBasics(dependencies, pages) {
-  return JSON.stringify(docRows(dependencies))===JSON.stringify(docRows(pages))
+export function sameDependencies(recorded, current) {
+  const compare = rows => JSON.stringify((rows ?? []).filter(dep=>!absentNote(dep)))
+  return compare(recorded)===compare(current)
+}
+
+export async function operationSaved(read, target, operation) {
+  try {
+    const page=await read({action:'lookup',target,operation})
+    return page?.receipt?.operation===operation && sameTarget(page.receipt.target,target) &&
+      page.revision?.number>0
+  } catch (error) {
+    if (error?.code==='unknown') return false
+    throw error
+  }
 }
 
 export async function basics(plan,read) {

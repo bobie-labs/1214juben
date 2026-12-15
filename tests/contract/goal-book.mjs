@@ -11,10 +11,13 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
   const request = {project,season:1,id:randomUUID(),action:'start',start:1,end:3,prompt:'从第一集写到第三集。'}
   const journal = openJournal(file)
   const order = new Map()
+  const calls = []
+  const versions = new Map()
   class Pages extends Map {
     set(key,value) {
       const previous = this.get(key)
       super.set(key,value)
+      if (value?.receipt?.operation) versions.set(value.receipt.operation,value)
       if (!previous || previous.receipt?.operation!==value?.receipt?.operation ||
           previous.revision?.number!==value?.revision?.number || previous.text!==value?.text) {
         order.delete(key)
@@ -27,10 +30,10 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
   const keyOf = target => target.document !== undefined
     ? (target.season === undefined ? target.document : 's'+target.season+':'+target.document)
     : (target.season ?? 1) === 1 ? target.episode : target.season + ':' + target.episode
+  const sameTarget = (a,b) => a?.project===b?.project && a?.season===b?.season &&
+    a?.episode===b?.episode && a?.document===b?.document
   const isManuscript = page => !page?.receipt?.target ||
     !['inspiration','brief'].includes(page.receipt.target.document)
-  const calls = []
-  const versions = new Map()
   const options = {}
   const head = () => {
     for (const key of [...order.keys()].reverse()) {
@@ -64,7 +67,12 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
       const p=[...pages.values()].find(p=>p.receipt.operation===id)
       return {...p,receipt:{...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')}}
     })}
-    if (cmd.action==='lookup') return {ok:true,value:versions.get(cmd.operation)}
+    if (cmd.action==='lookup') {
+      const page=versions.get(cmd.operation)
+      if (!page || !sameTarget(page.receipt?.target,cmd.target))
+        return {ok:false,value:{code:'unknown',message:'没有找到本集的操作记录'}}
+      return {ok:true,value:page}
+    }
     if (cmd.action==='revise') {
       if (options.conflict) return {ok:false,value:{code:'stale_inputs'}}
       options.beforeRevise?.(cmd)
@@ -77,8 +85,16 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
         if (!versions.has(e.operation)) {
           const key=keyOf(e.target),prev=pages.get(key)
           assert.equal(prev.revision.number,e.base.number)
-          const next={text:e.replacement.text,status:'saved',revision:{number:e.base.number+1},
-            receipt:{operation:e.operation,target:e.target}}
+          let text=e.replacement.text,restored_from
+          if (e.replacement.restore!==undefined) {
+            const old=[...versions.values()].find(p=>sameTarget(p.receipt?.target,e.target) &&
+              p.revision?.number===e.replacement.restore)
+            assert.ok(old,'没有找到恢复的历史版本')
+            text=old.text
+            restored_from=e.replacement.restore
+          }
+          const next={text,status:'saved',revision:{number:e.base.number+1},
+            receipt:{operation:e.operation,target:e.target,...(restored_from?{restored_from}:{})}}
           versions.set(e.operation,next)
           pages.set(key,next)
         }

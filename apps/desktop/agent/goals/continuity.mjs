@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { afterWriting } from './step.mjs'
-import { basics, doCall, readGroup, sameBasics, unableToCall } from './section.mjs'
+import { basics, doCall, mixedSources, operationSaved, readGroup, sameDependencies, unableToCall } from './section.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
 import { inspect, evidence, adjudicate, sceneNotes } from './scene-check.mjs'
 import { closingTail, closingText, uncoveredText } from '../shots.mjs'
@@ -170,7 +170,17 @@ export async function correct(env) {
   if (plan.phase==='repair') {
     if (signal.aborted) return
     if (typeof record?.basis!=='string' || !record.basis || typeof record.commission!=='boolean') return note(unlocated)
-    if (!sameBasics(record.dependencies, await basics(plan,read))) return note(changed)
+    if (mixedSources(plan,record.dependencies)) {
+      const fixes=Array.isArray(record.fixes) ? record.fixes : []
+      let written=fixes.length>0
+      for (const fix of fixes) {
+        if (!fix?.edit || !await operationSaved(read,fix.edit.target,fix.edit.operation)) {
+          written=false
+          break
+        }
+      }
+      if (!written) return note(changed)
+    }
     try {return await saveChanges(env,record)}
     catch (error) {
       if (error instanceof RangeError) return note(changed)
@@ -186,7 +196,7 @@ export async function correct(env) {
   if (!group) return note(changed)
   if (record && (typeof record.basis!=='string' || !record.basis || typeof record.commission!=='boolean')) return note(unlocated)
   if (record && (record.basis!==group.basis || record.commission!==group.commission ||
-      JSON.stringify(record.dependencies)!==JSON.stringify(group.dependencies))) return note(changed)
+      !sameDependencies(record.dependencies, group.dependencies))) return note(changed)
   const {material,dependencies,collect,basis,commission}=group
   const scanning=plan.phase==='scan'
   const prompt=commission ? plan.prompt : ''

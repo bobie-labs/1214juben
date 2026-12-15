@@ -759,6 +759,70 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   assert.equal(calls.length, 8)
 })
 
+test('J45 对话提议正式单集原样采用后，审稿只带作者原话，预览和连续排程不带', async t => {
+  const authorWords = '照第二种写第一集，姐姐隔窗把钥匙交给妹妹，写到妹妹收下为止。'
+  const body = '姐姐把钥匙递进小窗。妹妹收下了。'
+  const proposalReply = '交给稿纸。顺带说，让父亲来接班。'
+  for (const mode of ['paper','sample','goal']) {
+    const { make, journal, put } = setup(t)
+    put(doc('summary'), '本季约定：妹妹知道票号 71，姐姐不知道。')
+    let reply = async () => { throw new Error('缺少替身答复') }
+    const agent = make(async (input, output) => {
+      return reply(input, output)
+    })
+    const talk = { ...context, operation:randomUUID(), kind:'talk', prompt:authorWords, after:null }
+    reply = async (input, output) => {
+      assert.equal(input.episodeDraft, true)
+      output(proposalReply)
+      return { status:'proposed', proposal:{ episode:1, destination:mode === 'sample' ? 'sample' : 'paper' },
+        usage:{ input:11, output:3 }, reported:'fixture' }
+    }
+    await agent.run(talk, () => {})
+    const proposed = journal.page(context, null).at(-1)
+    assert.equal(proposed.state, 'proposed')
+    const draft = { ...context, part:1, operation:proposed.meta.draftOperation,
+      kind:mode === 'sample' ? 'preview' : 'compose', revision:0, after:null,
+      prompt:authorWords, proposal:talk.operation }
+    reply = async (input, output) => {
+      assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+      output(body)
+      return { status:'written', usage:{ input:12, output:4 }, reported:'fixture' }
+    }
+    const task = mode === 'goal' ? { id:randomUUID(), title:'连续写作 · 第 1 集\n'+authorWords } : undefined
+    await agent.run(draft, () => {}, undefined, task)
+    const written = journal.page({ ...context, part:1 }, 1).at(-1)
+    assert.equal(written.state, 'written')
+    if (mode === 'paper') {
+      assert.equal(written.meta.typed, true)
+      assert.equal(Object.hasOwn(written.meta, 'origin'), false)
+    } else assert.equal(Object.hasOwn(written.meta, 'typed'), false)
+    assert.equal((await agent.accept({ ...context, part:1, operation:draft.operation, text:body })).ok, true)
+
+    let reviewInput
+    reply = async (input, output) => {
+      assert.equal(input.slot, 'primary')
+      reviewInput = input
+      output('[]')
+      return { status:'written', usage:{ input:20, output:2 }, reported:'fixture' }
+    }
+    await agent.run({ ...context, part:1, revision:1, kind:'review', operation:randomUUID(),
+      prompt:'对照前文，检查本集有无穿帮。', after:draft.operation }, () => {})
+    const request = JSON.parse(reviewInput.messages[1].content)
+    const requirement = request.本集及参考原文.find(page => page.part === '写这版时的作者要求')
+    const payload = JSON.stringify(reviewInput.messages)
+    if (mode === 'paper') {
+      assert.ok(requirement)
+      assert.equal(requirement.season, 1)
+      assert.ok(requirement.text.endsWith(authorWords))
+      assert.ok(payload.includes(authorWords))
+      assert.equal(payload.includes(proposalReply), false)
+    } else {
+      assert.equal(requirement, undefined)
+      assert.equal(payload.includes(authorWords), false)
+    }
+  }
+})
+
 test('J125-C16 手改总结后旧选项退出，新提议只承接同版选项', async t => {
   const { make, put, pageOf } = setup(t)
   const calls = []

@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{env, io, path::PathBuf, process::ExitCode};
-use studio_work::adapters::files::{Backup, Dependency, Edit, Error, Shelf};
+use studio_work::adapters::files::{Backup, Dependency, Edit, EpisodeDraft, Error, Shelf};
 use studio_work::work::history::Market;
 use studio_work::work::{Draft, Revision, Target};
 use uuid::Uuid;
@@ -26,6 +26,11 @@ enum Request {
     ImportCopy {
         backup: Backup,
         title: String,
+    },
+    ImportDrafts {
+        title: String,
+        market: Market,
+        episodes: Vec<EpisodeDraft>,
     },
     Episodes {
         project: Uuid,
@@ -87,6 +92,11 @@ fn run() -> Result<Value, Error> {
         Request::Backup { project } => json!(shelf.backup(project)?),
         Request::InspectBackup { backup } => json!(backup.inspect()?),
         Request::ImportCopy { backup, title } => json!(shelf.import_copy(backup, title)?),
+        Request::ImportDrafts {
+            title,
+            market,
+            episodes,
+        } => json!(shelf.import_drafts(title, market, episodes)?),
         Request::Episodes { project } => json!(shelf.episodes(project)?),
         Request::Manuscripts { project } => json!(shelf.manuscripts(project)?),
         Request::Sources {

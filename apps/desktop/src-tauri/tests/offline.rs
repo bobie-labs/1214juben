@@ -207,6 +207,239 @@ fn no_partial_copy_or_backup_of_a_broken_version() {
 }
 
 #[test]
+fn drafted_episodes_import_as_one_independent_first_season_and_open_the_next() {
+    let shelf = Shelf::new();
+    let old = shelf.create();
+    let original = "原作留在原来的项目里。";
+    shelf.run(shelf.edit(&old, original));
+    let imported = shelf.run(json!({
+        "action":"import_drafts",
+        "title":"末班车",
+        "market":"CN",
+        "episodes":[
+            {"episode":10,"text":"第十集：风起。\r\n尾行  "},
+            {"episode":1,"text":"第一集：<b>票号 17</b> & \"引号\"\n\n"},
+            {"episode":2,"text":"第二集：😀 表情与标点，保留空白  \n"}
+        ]
+    }));
+    assert_eq!(imported["title"], "末班车");
+    assert_eq!(imported["market"], "CN");
+    assert_ne!(imported["id"], old["project"]);
+    let id = imported["id"].clone();
+    let books = shelf.run(json!({"action":"catalog"}));
+    let books = books.as_array().unwrap();
+    assert_eq!(books.len(), 2);
+    let book = books.iter().find(|book| book["project"]["id"] == id).unwrap();
+    let entries = book["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    let mut numbers: Vec<u64> = entries
+        .iter()
+        .map(|target| {
+            assert_eq!(target["season"], 1);
+            assert!(target.get("document").is_none());
+            target["episode"].as_u64().unwrap()
+        })
+        .collect();
+    numbers.sort();
+    assert_eq!(numbers, vec![1, 2, 10]);
+
+    let expected = [
+        (1, "第一集：<b>票号 17</b> & \"引号\"\n\n"),
+        (2, "第二集：😀 表情与标点，保留空白  \n"),
+        (10, "第十集：风起。\r\n尾行  "),
+    ];
+    for (episode, text) in expected {
+        let target = json!({"project":id,"season":1,"episode":episode});
+        let page = shelf.read(&target);
+        assert_eq!(page["status"], "saved");
+        assert_eq!(page["revision"]["number"], 1);
+        assert_eq!(page["text"], text);
+        assert_eq!(page["receipt"]["base"], 0);
+        assert!(page["receipt"]["restored_from"].is_null());
+        assert_eq!(
+            shelf.run(json!({"action":"history","target":target}))
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+    assert_eq!(shelf.read(&old)["text"], original);
+    assert_eq!(shelf.read(&old)["revision"]["number"], 1);
+
+    let first = json!({"project":id,"season":1,"episode":1});
+    let edited = shelf.run(shelf.edit(&first, "作者改过的第一集。"));
+    assert_eq!(edited["revision"]["number"], 2);
+    assert_eq!(shelf.read(&first)["text"], "作者改过的第一集。");
+    let tail = json!({"project":id,"season":1,"episode":10});
+    assert_eq!(shelf.read(&tail)["revision"]["number"], 1);
+    let backup = shelf.run(json!({"action":"backup","project":id}));
+    let info = shelf.run(json!({"action":"inspect_backup","backup":backup}));
+    assert_eq!(info["episodes"], 3);
+    assert_eq!(info["versions"], 4);
+
+    let next = json!({"project":id,"season":2,"episode":1});
+    let mut draft = shelf.edit(&next, "第二季第一集承接风起。");
+    draft["dependencies"] =
+        json!([{"target":tail,"revision":shelf.read(&tail)["revision"],"season_end":true}]);
+    let opened = shelf.run(draft);
+    assert_eq!(opened["revision"]["number"], 1);
+    assert_eq!(shelf.read(&next)["text"], "第二季第一集承接风起。");
+}
+
+#[test]
+fn bad_draft_batches_are_rejected_whole_without_creating_a_project() {
+    let shelf = Shelf::new();
+    let existing = shelf.create();
+    let batch = |episodes: Value| {
+        json!({
+            "action":"import_drafts","title":"不应出现","market":"NA","episodes":episodes
+        })
+    };
+    for (episodes, code) in [
+        (
+            json!([{"episode":1,"text":"甲"},{"episode":1,"text":"乙"}]),
+            "drafts",
+        ),
+        (json!([{"episode":0,"text":"零"}]), "drafts"),
+        (json!([{"episode":4294967296u64,"text":"太大"}]), "drafts"),
+        (json!([{"episode":1,"text":" \r\n\t"}]), "drafts"),
+        (json!([]), "drafts"),
+    ] {
+        assert_eq!(shelf.call(batch(episodes), false)["code"], code);
+    }
+    let blank_title = shelf.call(
+        json!({
+            "action":"import_drafts","title":" ","market":"CN",
+            "episodes":[{"episode":1,"text":"正文"}]
+        }),
+        false,
+    );
+    assert_eq!(blank_title["code"], "title");
+
+    let mut smuggled = batch(json!([{"episode":1,"text":"正文"}]));
+    smuggled["project"] = existing["project"].clone();
+    assert_eq!(shelf.call(smuggled, false)["code"], "format");
+    let mut path = batch(json!([{"episode":1,"text":"正文"}]));
+    path["path"] = json!("../越界");
+    assert_eq!(shelf.call(path, false)["code"], "format");
+    let named = batch(json!([{"episode":1,"text":"正文","name":"1.txt"}]));
+    assert_eq!(shelf.call(named, false)["code"], "format");
+
+    let nul = shelf.call(
+        batch(json!([
+            {"episode":1,"text":"正常正文"},
+            {"episode":2,"text":"S\u{0}o\u{0}u\u{0}t\u{0}h\u{0}"}
+        ])),
+        false,
+    );
+    assert_eq!(nul["code"], "drafts");
+    assert!(nul["message"].as_str().unwrap().contains("NUL"));
+    assert!(nul["message"].as_str().unwrap().contains("另存为 UTF-8"));
+
+    let oversized = "a".repeat(4 * 1024 * 1024 + 1);
+    let error = shelf.call(batch(json!([{"episode":1,"text":oversized}])), false);
+    assert_eq!(error["code"], "drafts");
+    assert!(error["message"].as_str().unwrap().contains("48,000"));
+    let too_many: Vec<Value> = (1..=1001u64)
+        .map(|episode| json!({"episode":episode,"text":"x"}))
+        .collect();
+    assert_eq!(shelf.call(batch(json!(too_many)), false)["code"], "drafts");
+    let chunk = "风".repeat(48_000);
+    let too_heavy: Vec<Value> = (1..=59u64)
+        .map(|episode| json!({"episode":episode,"text":chunk.clone()}))
+        .collect();
+    let heavy = shelf.call(batch(json!(too_heavy)), false);
+    assert_eq!(heavy["code"], "drafts");
+    assert!(heavy["message"].as_str().unwrap().contains("8 MiB"));
+
+    assert_eq!(
+        shelf.run(json!({"action":"catalog"}))
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let folders: Vec<String> = fs::read_dir(&shelf.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(
+        folders,
+        vec![existing["project"].as_str().unwrap().to_owned()]
+    );
+}
+
+#[test]
+fn draft_limit_boundary_keeps_one_episode_editable_and_rejects_overflow() {
+    let shelf = Shelf::new();
+    let exact = "😀".repeat(24_000);
+    let imported = shelf.run(json!({
+        "action":"import_drafts","title":"边界","market":"NA",
+        "episodes":[{"episode":1,"text":exact}]
+    }));
+    let id = imported["id"].clone();
+    let page = shelf.read(&json!({"project":id,"season":1,"episode":1}));
+    assert_eq!(page["text"], exact.as_str());
+    let over = shelf.call(
+        json!({
+            "action":"import_drafts","title":"过长","market":"NA",
+            "episodes":[{"episode":1,"text":"a".repeat(48_001)}]
+        }),
+        false,
+    );
+    assert_eq!(over["code"], "drafts");
+    assert!(over["message"].as_str().unwrap().contains("48,000"));
+    assert_eq!(
+        shelf.run(json!({"action":"catalog"}))
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn two_hundred_anonymous_drafts_import_with_their_own_first_versions() {
+    let shelf = Shelf::new();
+    let episodes: Vec<Value> = (1..=200u64)
+        .rev()
+        .map(|episode| json!({"episode":episode,"text":format!("匿名第{episode}集\n正文😀 {episode}")}))
+        .collect();
+    let project = shelf.run(json!({
+        "action":"import_drafts","title":"两百集样稿","market":"CN","episodes":episodes
+    }));
+    let id = project["id"].clone();
+    let books = shelf.run(json!({"action":"catalog"}));
+    let book = &books.as_array().unwrap()[0];
+    assert_eq!(book["entries"].as_array().unwrap().len(), 200);
+    let heads = shelf.run(json!({"action":"episodes","project":id}));
+    let heads = heads.as_array().unwrap();
+    assert_eq!(heads.len(), 200);
+    let mut numbers: Vec<u64> = heads
+        .iter()
+        .map(|change| {
+            assert_eq!(change["base"], 0);
+            assert!(change["restored_from"].is_null());
+            assert!(change["project_version"].is_u64());
+            assert_eq!(change["target"]["season"], 1);
+            change["target"]["episode"].as_u64().unwrap()
+        })
+        .collect();
+    numbers.sort();
+    assert_eq!(numbers, (1..=200).collect::<Vec<_>>());
+    let backup = shelf.run(json!({"action":"backup","project":id}));
+    let info = shelf.run(json!({"action":"inspect_backup","backup":backup}));
+    assert_eq!(info["episodes"], 200);
+    assert_eq!(info["versions"], 200);
+    for episode in [1u64, 200] {
+        let page = shelf.read(&json!({"project":id,"season":1,"episode":episode}));
+        assert_eq!(page["revision"]["number"], 1);
+        assert_eq!(page["text"], format!("匿名第{episode}集\n正文😀 {episode}"));
+    }
+}
+
+#[test]
 fn polish_switches_all_or_nothing_and_restores_without_rewriting_history() {
     let shelf = Shelf::new();
     let a = shelf.create();

@@ -23,10 +23,10 @@ function details(item) {
 
 function chargeSummary(view) {
   const versions=view.versions ?? []
-  if (versions.length && versions.every(version=>version?.notSent)) return '两版都没有发出请求'
+  if (!versions.length || versions.every(version=>version?.notSent)) return '两版都没有发出请求'
   const charge=view.charge
-  if (!charge || charge.pending || !(charge.paid>0)) return '两版实际扣分待核'
-  return '两版实际扣 '+amount(charge.paid)+' 积分'+(charge.paid<charge.tokens?' · 本次扣至零':'')
+  if (!charge || charge.pending || !(charge.paid>0)) return '本次实际扣分待核'
+  return '本次实际扣 '+amount(charge.paid)+' 积分'+(charge.paid<charge.tokens?' · 本次扣至零':'')
 }
 
 function sheets(view) {

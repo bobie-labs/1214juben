@@ -286,6 +286,24 @@ test('S5 用量读取失败不破坏决定与两稿，重新查看可核回且�
   assert.deepEqual([calls.length,saves.length,page.text],[2,0,'她藏起船票。'])
 })
 
+test('S5 首次发送前停止时 versions 为空且不读取账本',async t=>{
+  const stop=new AbortController()
+  let reads=0
+  const taskUsage=async()=>{
+    reads++
+    return {tokens:52,paid:39,pending:0}
+  }
+  const {req,agent,control,page,saves,calls}=stage(t,undefined,{taskUsage})
+  stop.abort()
+  await agent.run(req,()=>{},stop.signal)
+  const view=await control('status')
+  assert.equal(view.state,'stopped')
+  assert.deepEqual(view.versions,[])
+  assert.equal(view.charge,null)
+  assert.equal(reads,0)
+  assert.deepEqual([calls.length,saves.length,page.text],[0,0,'她藏起船票。'])
+})
+
 test('S5 无匹配记录、未结清或未发出都不能报已结或零扣',async t=>{
   const missing=ledgerFor(t,{owner:'c'.repeat(64)})
   const empty=stage(t,undefined,{taskUsage:missing.device.taskUsage})

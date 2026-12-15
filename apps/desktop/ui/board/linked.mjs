@@ -11,7 +11,7 @@ const states={
 const whereOf=({季,位置})=>[季?'第 '+季+' 季':'',位置?.replace(/^第(\d+)集$/,'第 $1 集')].filter(Boolean).join(' · ')
 const basisCard=(原文,where,removable)=>`<section class="link-basis"><h3>作者选定的只读依据</h3>
   <p class="where">${esc(where)}</p><blockquote>${esc(原文)}</blockquote>
-  <small>每一批都带上这句作为共同依据。这一页本次只读，不改这一页。</small>
+  <small>每批都会带上这句作参照，依据页保持原样。</small>
   ${removable?'<button type="button" class="mini" data-drop>撤下引用</button>':''}</section>`
 
 export function linkedEdit(project,draft,onSaved,selection) {
@@ -72,13 +72,13 @@ export function linkedEdit(project,draft,onSaved,selection) {
           return
         }
         const where=scope.citation?whereOf(scope.citation):''
-        info.innerHTML=scope.citation
-          ? `<div class="link-total"><strong>改动范围 ${scope.selected} / ${scope.total} 页</strong>
-              <p>${keyword?'只送含这个词的整页。':''}「${esc(where)}」是选定的只读依据，不改这一页，也不计入可改页。${keyword?'其余 '+(scope.total-scope.selected-1)+' 页不送修改。':''}共 ${scope.requests} 次模型请求，按实际用量扣积分。</p>
-              <button class="button">请编剧先给提议</button></div>`
-          : `<div class="link-total"><strong>${scope.selected} / ${scope.total} 页</strong>
-              <p>${keyword?'只送含这个词的整页。另有 '+(scope.total-scope.selected)+' 页未送审。':''}共 ${scope.requests} 次模型请求，按实际用量扣积分。</p>
-              <button class="button">请编剧先给提议</button></div>`
+        const left=scope.total-scope.selected-1
+        const note=scope.citation
+          ? `${keyword?'只送含这个词的整页。':''}本次只改这 ${scope.selected} 页，选作依据的「${esc(where)}」不改这一页。${keyword&&left?'另有 '+left+' 页不送修改。':''}`
+          : (keyword?'只送含这个词的整页。另有 '+(scope.total-scope.selected)+' 页未送审。':'')
+        info.innerHTML=`<div class="link-total"><strong>${scope.citation?'改动范围 ':''}${scope.selected} / ${scope.total} 页</strong>
+          <p>${note}共 ${scope.requests} 次模型请求，按实际用量扣积分。</p>
+          <button class="button">请编剧先给提议</button></div>`
         $('form .button').hidden=true
         const operation=crypto.randomUUID()
         $('div.scope button').onclick=()=>run(async()=>{

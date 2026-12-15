@@ -15,9 +15,8 @@ function readSource(source) {
   return {operation,start,end}
 }
 
-function requestInput({basis,prompt,query='',source}) {
-  const selection=readSource(source)
-  return JSON.stringify(selection ? [basis,prompt,query,selection] : [basis,prompt,query])
+function requestInput(basis,prompt,query,source) {
+  return JSON.stringify(source ? [basis,prompt,query,source] : [basis,prompt,query])
 }
 
 // The journal owns proposals. Only Shelf publishes a group or restores an old version.
@@ -70,9 +69,8 @@ export function linkDesk({shelf,journal,credits}) {
     return view
   }
 
-  async function propose(project,input,signal) {
+  async function propose(project,input,source,serialized,signal) {
     const {operation,basis,prompt,query=''}=input
-    const source=readSource(input.source)
     check(typeof prompt==='string' && prompt.trim() && prompt.length<=8000)
     check(!running.has(project),'这部剧正在准备修改建议。')
     check(credits?.write,'请先连接编剧。')
@@ -84,7 +82,7 @@ export function linkDesk({shelf,journal,credits}) {
       const {scope,groups}=await collect(project,query,source)
       check(scope.requests && basis===scope.basis,'稿件已变化，请重新查看范围。')
       if (signal?.aborted) return {state:'stopped'}
-      const request={project,season:1,part:'linked',kind:'linked',operation,prompt,input:requestInput({basis,prompt,query,source})}
+      const request={project,season:1,part:'linked',kind:'linked',operation,prompt,input:serialized}
       const prior=journal.begin(request)
       if (prior) return show(project,prior)
       const changes=[]
@@ -126,8 +124,9 @@ export function linkDesk({shelf,journal,credits}) {
     const existing=journal.find(operation)
     if (existing) check(existing.turn.kind==='linked' && journal.last({project,season:1},'linked')?.operation===operation)
     if (action==='propose') {
-      if (!existing) return propose(project,input,signal)
-      check(existing.input===requestInput({basis:input.basis,prompt:input.prompt,query,source}))
+      const serialized=requestInput(input.basis,input.prompt,query,source)
+      if (!existing) return propose(project,input,source,serialized,signal)
+      check(existing.input===serialized)
       return show(project,existing.turn)
     }
     const turn=existing?.turn

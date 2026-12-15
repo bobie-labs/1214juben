@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { afterWriting } from './step.mjs'
-import { basics, doCall, readGroup, unableToCall } from './section.mjs'
+import { basics, doCall, readGroup, sameBasics, unableToCall } from './section.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
 import { inspect, evidence, adjudicate, sceneNotes } from './scene-check.mjs'
 import { closingTail, closingText, uncoveredText } from '../shots.mjs'
@@ -161,7 +161,7 @@ async function complete({plan,store,memory},patch={},notes) {
 }
 
 export async function correct(env) {
-  const {plan,store,credits,signal}=env
+  const {plan,store,read,credits,signal}=env
   const key='continuity/'+plan.saved
   const record=store.get(plan.id,key)
   let collected=[]
@@ -170,6 +170,7 @@ export async function correct(env) {
   if (plan.phase==='repair') {
     if (signal.aborted) return
     if (typeof record?.basis!=='string' || !record.basis || typeof record.commission!=='boolean') return note(unlocated)
+    if (!sameBasics(record.dependencies, await basics(plan,read))) return note(changed)
     try {return await saveChanges(env,record)}
     catch (error) {
       if (error instanceof RangeError) return note(changed)

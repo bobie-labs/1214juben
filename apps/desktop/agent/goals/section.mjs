@@ -1,11 +1,29 @@
 import { randomUUID } from 'node:crypto'
-import { manuscript } from '../writing.mjs'
+import { manuscript, currentSources } from '../writing.mjs'
 
 const keyOf = plan=>({project:plan.project,season:plan.season})
+const docKey = page => [page.project??'',page.season??'',page.document].join('\0')
+const docRows = rows => (Array.isArray(rows) ? rows : [])
+  .filter(dep=>dep?.target?.document)
+  .map(({target,revision})=>({project:target.project,season:target.season??null,
+    document:target.document,number:revision?.number}))
+  .sort((a,b)=>docKey(a).localeCompare(docKey(b)))
+
+export function mixedSources(plan, rows) {
+  const own = (rows ?? []).filter(dep=>dep?.target?.project===plan.project &&
+    dep.target.season===plan.season)
+  return own.some(dep=>dep.target.document==='inspiration') &&
+    own.some(dep=>dep.target.document==='summary' && dep.revision?.number>0)
+}
+
+export function sameBasics(dependencies, pages) {
+  return JSON.stringify(docRows(dependencies))===JSON.stringify(docRows(pages))
+}
 
 export async function basics(plan,read) {
   const pages=[]
-  for (const part of ['summary','inspiration','characters','world','outline']) {
+  for (const {target,revision} of await currentSources(keyOf(plan),read)) pages.push({target,revision})
+  for (const part of ['characters','world','outline']) {
     const target=manuscript(keyOf(plan),part)
     const page=await read({action:'read',target})
     pages.push({target,revision:page.revision})
@@ -14,6 +32,7 @@ export async function basics(plan,read) {
 }
 
 export async function readGroup(plan,read,baselines,group,nearby) {
+  if (mixedSources(plan,baselines)) throw new RangeError('作者已有新修改，原计划不会覆盖。')
   const pages=await read({action:'sources',project:plan.project,operations:[...group,...nearby].map(p=>p.operation)})
   const inputs=pages.map(p=>({target:p.receipt.target,revision:p.revision}))
   const material={}

@@ -24,14 +24,32 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
     }
   }
   const pages = new Pages()
-  const keyOf = target => (target.season ?? 1) === 1 ? target.episode : target.season + ':' + target.episode
+  const keyOf = target => target.document !== undefined
+    ? (target.season === undefined ? target.document : 's'+target.season+':'+target.document)
+    : (target.season ?? 1) === 1 ? target.episode : target.season + ':' + target.episode
+  const isManuscript = page => !page?.receipt?.target ||
+    !['inspiration','brief'].includes(page.receipt.target.document)
   const calls = []
   const versions = new Map()
   const options = {}
   const head = () => {
-    const key = [...order.keys()].at(-1)
-    return pages.get(key)?.receipt?.operation
+    for (const key of [...order.keys()].reverse()) {
+      const page = pages.get(key)
+      if (isManuscript(page)) return page?.receipt?.operation
+    }
   }
+  const inputsStale = dependencies => (dependencies ?? []).some(dep=>{
+    if (!dep?.target || dep.target.project!==project) return true
+    if (dep.season_end) {
+      const episodes=[...pages.values()].filter(p=>p.receipt?.target?.season===dep.target.season &&
+        p.receipt?.target?.episode!==undefined).map(p=>p.receipt.target.episode)
+      const last=episodes.length ? Math.max(...episodes) : null
+      const expected=dep.revision?.number!==0 ? dep.target.episode : null
+      if (last!==expected) return true
+    }
+    const current=pages.get(keyOf(dep.target))
+    return (current?.revision?.number ?? 0)!==dep.revision?.number
+  })
   const shelf = async cmd=>{
     if (cmd.action==='list') return {ok:true,value:[{id:project,title:'末班车',market:'CN'}]}
     if (cmd.action==='episodes') return {ok:true,value:[...pages.values()]
@@ -40,7 +58,7 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
     }))}
     if (cmd.action==='manuscripts') return {ok:true,value:[...order.keys()].reverse().flatMap(key=>{
       const p=pages.get(key)
-      return p ? [{...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')}] : []
+      return p && isManuscript(p) ? [{...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')}] : []
     })}
     if (cmd.action==='sources') return {ok:true,value:cmd.operations.map(id=>{
       const p=[...pages.values()].find(p=>p.receipt.operation===id)
@@ -52,6 +70,8 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
       options.beforeRevise?.(cmd)
       const replay=cmd.edits.every(e=>versions.has(e.operation))
       if (!replay && cmd.basis!==undefined && cmd.basis!==head())
+        return {ok:false,value:{code:'stale_inputs'}}
+      if (!replay && inputsStale(cmd.dependencies))
         return {ok:false,value:{code:'stale_inputs'}}
       const result=cmd.edits.map(e=>{
         if (!versions.has(e.operation)) {

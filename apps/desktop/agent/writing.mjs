@@ -14,6 +14,18 @@ export function manuscript(key, part) {
   throw new RangeError('未指定有效的文稿')
 }
 
+// A saved summary replaces the earlier note; its absent revision still guards first creation.
+export async function currentSources(key, read) {
+  const summaryTarget=manuscript(key,'summary')
+  const summary=await read({action:'read',target:summaryTarget})
+  const pages=[{target:summaryTarget,revision:summary.revision,text:summary.text}]
+  if (summary.text) return pages
+  const noteTarget=manuscript(key,'inspiration')
+  const note=await read({action:'read',target:noteTarget})
+  pages.push({target:noteTarget,revision:note.revision,text:note.text})
+  return pages
+}
+
 function techniques(methods,market,task,{method,prompt}) {
   if (!method) return methods?.({ market, task, query:prompt }) ?? []
   // Resolve against the work's current market. A card in an old window grants no authority.
@@ -70,7 +82,11 @@ export async function prepareWriting({ key, project, request, read, history, met
     material.push({ name:stage, text:page.text })
     return true
   }
-  if (!await include('summary')) await include('inspiration')
+  for (const {target:source,revision,text} of await currentSources(key,read)) {
+    if (source.document === part) continue
+    dependencies.push({target:source,revision})
+    if (text) material.push({name:source.document,text})
+  }
   for (const stage of ['world','characters','outline']) await include(stage)
   if (target.episode) {
     for (let n=Math.max(1,part-3);n<part;n++) await include(n)

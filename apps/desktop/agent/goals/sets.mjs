@@ -1,4 +1,5 @@
 import { manuscript } from '../writing.mjs'
+import { mixedSources } from './section.mjs'
 
 const target=(plan,part)=>manuscript({project:plan.project,season:plan.season},part)
 function rows(plan,store) {
@@ -25,6 +26,7 @@ export async function publish(plan,store,read,signal) {
   const {pages,inputs,selected,retained}=rows(plan,store)
   const restoring=plan.phase==='restoring'
   if (selected.length) {
+    if (!restoring && mixedSources(plan,pages)) throw new RangeError('作者已有新修改，原计划不会覆盖。')
     const edits=selected.map(({proposal,old})=>{
       const {target,revision}=inputs.get(old.episode)
       const base=restoring ? {...revision,number:revision.number+1} : revision

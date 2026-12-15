@@ -2,10 +2,27 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { fixture } from './goal-book.mjs'
+import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
+import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 import { correct, correctionDiff } from '../../apps/desktop/agent/goals/continuity.mjs'
 import { evidence, inspect, adjudicate, sceneNotes } from '../../apps/desktop/agent/goals/scene-check.mjs'
 
 const pause = () => new Promise(resolve => setTimeout(resolve, 5))
+
+function withMemory(t,run) {
+  const b=fixture(t,run)
+  const index=openIndex(':memory:',b.shelf)
+  t.after(index.close)
+  Object.assign(b.memory,storyMemory(index,b.credits.write))
+  b.request.continuity=true
+  return b
+}
+
+function saved(b,season,episode,text,{revision=1,operation=randomUUID(),restored_from}={}) {
+  b.pages.set(season===1?episode:season+':'+episode,{text,status:'saved',revision:{number:revision},
+    receipt:{operation,target:{project:b.request.project,season,episode},...(restored_from?{restored_from}:{})}})
+  return operation
+}
 
 test('场记能从相邻镜头直接定位物件的三个出处，即使中间出现了另一份资料',()=>{
   const [,task]=inspect({season:1},{设定:{},前后参照:[],本次范围:[
@@ -1146,4 +1163,431 @@ test('J110 回执与改动记录或目标对不上时不返回可恢复版本',a
   await assert.rejects(()=>correctionDiff(plan,readFrom({
     before:undefined,after:page(revised,{number:2}),
   }),0),RangeError)
+})
+
+test('J61 同季旧稿仍沿用本季前后参照，无跨季命中的续季不新增跨季参照',async t=>{
+  await t.test('同季',async t=>{
+    let scan
+    const b=withMemory(t,(req,n)=>{
+      if(n===1) return '女儿打开信封。'
+      if(n===2){scan=JSON.parse(req.messages[1].content);return '{"edits":[]}'}
+      throw new Error('不应再请求模型 '+n)
+    })
+    saved(b,1,1,'父亲的遗嘱写明房子归女儿。')
+    for(const episode of [2,3,4,5]) saved(b,1,episode,'第'+episode+'集的旧事。')
+    const ask={...b.request,season:1,start:6,end:6,prompt:'核对遗嘱约定。',continuity:true}
+    const status=()=>b.goals.execute({...ask,action:'status'})
+    b.goals.execute(ask)
+    await b.goals.wait()
+    assert.equal(status().state,'done',status().message??status().concern)
+    assert.equal(Object.hasOwn(scan,'跨季参照'),false)
+    assert.equal(Object.hasOwn(scan,'前季终场'),false)
+    const earlier=scan.前后参照.find(page=>page.episode===1)
+    assert.ok(earlier)
+    assert.match(earlier.text,/^【1-1】父亲的遗嘱写明房子归女儿。$/u)
+    assert.equal(b.calls.length,2)
+    assert.equal(status().usage.paid,60)
+  })
+  await t.test('无跨季命中',async t=>{
+    let scan
+    const b=withMemory(t,(req,n)=>{
+      if(n===1) return '露比把车停下。'
+      if(n===2){scan=JSON.parse(req.messages[1].content);return '{"edits":[]}'}
+      throw new Error('不应再请求模型 '+n)
+    })
+    saved(b,1,30,'甲乙丙丁。'); saved(b,1,200,'女儿放下空椅。')
+    const ask={...b.request,season:2,start:1,end:1,prompt:'续写一集，紧接上一季最后一秒。',continuity:true}
+    const status=()=>b.goals.execute({...ask,action:'status'})
+    b.goals.execute(ask)
+    await b.goals.wait()
+    assert.equal(status().state,'done',status().message??status().concern)
+    assert.equal(Object.hasOwn(scan,'跨季参照'),false)
+    assert.equal(Object.hasOwn(scan,'前季终场'),true)
+    assert.deepEqual(Object.keys(scan),
+      ['本季','作者要求','本次范围','前后参照','设定','前季终场','相邻镜头','新写集号','复核'])
+    assert.equal(b.calls.length,2)
+    assert.equal(status().usage.paid,60)
+  })
+})
+
+test('J61 F15 中国剧场续季冲突稿核对收到第一季第 30 集原句，引用后只改本季并标季集出处',async t=>{
+  const finale='女儿把空椅摆到台前。前排观众朝台上喊话。'
+  const rule='父亲听不见。',wrong='父亲听清前排观众那人的喊话，照话走了。'
+  const fixed='父亲看着女儿的手势，照话走了。',prompt='续写一集，紧接上一季最后一秒。'
+  let scan,review,dependency
+  const b=withMemory(t,(req,n)=>{
+    if(n===1) return wrong
+    const data=JSON.parse(req.messages[1].content)
+    if(n===2){
+      scan=data
+      const proof=scan.跨季参照?.[0]?.text.match(/【([^】]+)】父亲听不见。/u)?.[1]
+      if(!proof) return '{"edits":[]}'
+      return JSON.stringify({edits:[{change:'1-1',proof:'【'+proof+'】',
+        reason:'第一季第 30 集已写明父亲听不见。',after:fixed}]})
+    }
+    if(n===3){
+      review=data
+      return JSON.stringify({conflict:true,keep:true,reason:'第一季第 30 集父亲听不见，改后只凭手势。'})
+    }
+    throw new Error('不应再请求模型 '+n)
+  })
+  b.options.beforeRevise=cmd=>{dependency=cmd.dependencies.find(d=>d.target.season===1&&d.target.episode===30)}
+  saved(b,1,30,rule); saved(b,1,200,finale)
+  const ask={...b.request,season:2,start:1,end:1,prompt,continuity:true}
+  const status=()=>b.goals.execute({...ask,action:'status'})
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state,'done',status().message??status().concern)
+  assert.ok(scan&&review,'应经过场记扫描与独立复核')
+  assert.equal(scan.本季,2)
+  assert.match(scan.作者要求,/【委托-1】续写一集，紧接上一季最后一秒。/u)
+  assert.deepEqual(scan.跨季参照,[{season:1,episode:30,text:'【1-30-1】父亲听不见。'}])
+  assert.match(scan.前季终场.text,/^【1-200-1】女儿把空椅摆到台前。【1-200-2】前排观众朝台上喊话。$/u)
+  assert.equal(scan.相邻镜头.some(item=>item.前场===30),false,'早期参照不能冒充上一镜')
+  assert.ok(scan.相邻镜头.some(item=>item.前季===1&&item.前场===200&&item.后场===1))
+  assert.deepEqual(review.跨季参照,[{season:1,episode:30,text:rule}])
+  assert.deepEqual({season:review.前季终场.season,episode:review.前季终场.episode},{season:1,episode:200})
+  assert.equal(review.作者要求,prompt)
+  assert.deepEqual(review.对照,[{原文证据:rule,原句:wrong,拟改:fixed}])
+  assert.deepEqual(review.拟改,[{episode:1,text:fixed}])
+  assert.deepEqual(status().corrections,[{episode:1}])
+  assert.equal(b.pages.get('2:1').text,fixed)
+  assert.equal(b.pages.get(30).text,rule)
+  assert.equal(b.pages.get(30).revision.number,1)
+  assert.equal(b.pages.get(200).text,finale)
+  assert.equal(b.pages.get(200).revision.number,1)
+  assert.equal(b.calls.length,3)
+  assert.equal(status().usage.paid,90)
+  assert.deepEqual(dependency.target,{project:b.request.project,season:1,episode:30})
+  assert.equal(dependency.revision.number,1)
+  assert.equal(dependency.season_end,undefined)
+  const change=await b.goals.execute({...ask,action:'correction',index:0})
+  assert.deepEqual(change.target,{project:b.request.project,season:2,episode:1})
+  assert.equal(change.before,wrong)
+  assert.equal(change.after,fixed)
+  assert.equal(change.work,'依据第 1 季第 30 集「父亲听不见。」。第一季第 30 集已写明父亲听不见。')
+})
+
+test('J61 F15 中国剧场正常稿带到第一季第 30 集原句但不误改',async t=>{
+  const finale='女儿把空椅摆到台前。前排观众朝台上喊话。'
+  const rule='父亲听不见。',normal='父亲看见女儿在台边打手势，点了点头。'
+  let scan
+  const b=withMemory(t,(_req,n)=>{
+    if(n===1) return normal
+    if(n===2){scan=JSON.parse(_req.messages[1].content);return '{"edits":[]}'}
+    throw new Error('不应再请求模型 '+n)
+  })
+  saved(b,1,30,rule); saved(b,1,200,finale)
+  const ask={...b.request,season:2,start:1,end:1,prompt:'续写一集，紧接上一季最后一秒。',continuity:true}
+  const status=()=>b.goals.execute({...ask,action:'status'})
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state,'done',status().message??status().concern)
+  assert.deepEqual(scan.跨季参照,[{season:1,episode:30,text:'【1-30-1】父亲听不见。'}])
+  assert.match(scan.前季终场.text,/^【1-200-1】女儿把空椅摆到台前。【1-200-2】前排观众朝台上喊话。$/u)
+  assert.equal(scan.相邻镜头.some(item=>item.前场===30),false)
+  assert.equal(b.pages.get('2:1').text,normal)
+  assert.equal(b.pages.get('2:1').revision.number,1)
+  assert.equal(status().corrections,undefined)
+  assert.equal(b.calls.length,2)
+  assert.equal(status().usage.paid,60)
+})
+
+test('J61 F15 北美赛场冲突稿核对收到第一季第 30 集规则，纠偏只改本季并标真实季集',async t=>{
+  const finale='露比最后把车按向左侧。'
+  const rule='赛车碰到左侧护栏就退赛。',wrong='母亲把按左侧认作继续，示意露比继续开。'
+  const fixed='母亲见露比把车按向左侧，立刻示意她退赛。',prompt='续写一集，紧接上一季最后一秒。'
+  let scan,review
+  const b=withMemory(t,(req,n)=>{
+    if(n===1) return wrong
+    const data=JSON.parse(req.messages[1].content)
+    if(n===2){
+      scan=data
+      const proof=scan.跨季参照?.[0]?.text.match(/【([^】]+)】赛车碰到左侧护栏就退赛。/u)?.[1]
+      if(!proof) return '{"edits":[]}'
+      return JSON.stringify({edits:[{change:'1-1',proof:'【'+proof+'】',
+        reason:'第一季第 30 集写明碰到左侧就退赛。',after:fixed}]})
+    }
+    if(n===3){
+      review=data
+      return JSON.stringify({conflict:true,keep:true,reason:'第一季第 30 集规则是碰左侧退赛，改后按规则处理。'})
+    }
+    throw new Error('不应再请求模型 '+n)
+  })
+  saved(b,1,30,rule); saved(b,1,200,finale)
+  const ask={...b.request,season:2,start:1,end:1,prompt,continuity:true}
+  const status=()=>b.goals.execute({...ask,action:'status'})
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state,'done',status().message??status().concern)
+  assert.deepEqual(scan.跨季参照,[{season:1,episode:30,text:'【1-30-1】赛车碰到左侧护栏就退赛。'}])
+  assert.match(scan.前季终场.text,/^【1-200-1】露比最后把车按向左侧。$/u)
+  assert.equal(scan.相邻镜头.some(item=>item.前场===30),false)
+  assert.deepEqual(review.跨季参照,[{season:1,episode:30,text:rule}])
+  assert.equal(review.前季终场.episode,200)
+  assert.deepEqual(review.对照,[{原文证据:rule,原句:wrong,拟改:fixed}])
+  assert.deepEqual(review.拟改,[{episode:1,text:fixed}])
+  assert.equal(b.pages.get('2:1').text,fixed)
+  assert.equal(b.pages.get(30).text,rule)
+  assert.equal(b.pages.get(200).text,finale)
+  assert.equal(b.calls.length,3)
+  assert.equal(status().usage.paid,90)
+  const change=await b.goals.execute({...ask,action:'correction',index:0})
+  assert.equal(change.work,'依据第 1 季第 30 集「赛车碰到左侧护栏就退赛。」。第一季第 30 集写明碰到左侧就退赛。')
+})
+
+test('J61 F15 北美赛场对照稿带到第一季第 30 集规则但不误改',async t=>{
+  const finale='露比最后把车按向左侧。'
+  const rule='赛车碰到左侧护栏就退赛。',normal='母亲举牌，裁判交叉两臂，车停下。'
+  let scan
+  const b=withMemory(t,(_req,n)=>{
+    if(n===1) return normal
+    if(n===2){scan=JSON.parse(_req.messages[1].content);return '{"edits":[]}'}
+    throw new Error('不应再请求模型 '+n)
+  })
+  saved(b,1,30,rule); saved(b,1,200,finale)
+  const ask={...b.request,season:2,start:1,end:1,prompt:'续写北美赛场：碰到左侧退赛。',continuity:true}
+  const status=()=>b.goals.execute({...ask,action:'status'})
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state,'done',status().message??status().concern)
+  assert.deepEqual(scan.跨季参照,[{season:1,episode:30,text:'【1-30-1】赛车碰到左侧护栏就退赛。'}])
+  assert.match(scan.前季终场.text,/^【1-200-1】露比最后把车按向左侧。$/u)
+  assert.equal(b.pages.get('2:1').text,normal)
+  assert.equal(b.pages.get('2:1').revision.number,1)
+  assert.equal(status().corrections,undefined)
+  assert.equal(b.calls.length,2)
+  assert.equal(status().usage.paid,60)
+})
+
+test('J61 续季同号分集分开编号，往季原句只作 proof 且不能作 change，仍只改本季同号集',async t=>{
+  const rule='父亲听不见。',wrong='父亲听清喊声。',fixed='父亲看着手势起身。'
+  let scan,review
+  const b=withMemory(t,(req,n)=>{
+    if(n===1) return wrong
+    const data=JSON.parse(req.messages[1].content)
+    if(n===2){
+      scan=data
+      const proof=scan.跨季参照?.[0]?.text.match(/【([^】]+)】父亲听不见。/u)?.[1]
+      if(!proof) return '{"edits":[]}'
+      return JSON.stringify({edits:[{change:'30-1',proof:'【'+proof+'】',
+        reason:'第一季同号集已写明父亲听不见。',after:fixed}]})
+    }
+    if(n===3){
+      review=data
+      return JSON.stringify({conflict:true,keep:true,reason:'第一季第 30 集父亲听不见，改后不依赖听觉。'})
+    }
+    throw new Error('不应再请求模型 '+n)
+  })
+  saved(b,1,30,rule); saved(b,1,200,'女儿放下空椅。')
+  const ask={...b.request,season:2,start:30,end:30,prompt:'续写一集，紧接上一季最后一秒。',continuity:true}
+  const status=()=>b.goals.execute({...ask,action:'status'})
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state,'done',status().message??status().concern)
+  assert.equal(scan.本次范围[0].text,'【30-1】'+wrong)
+  assert.deepEqual(scan.跨季参照,[{season:1,episode:30,text:'【1-30-1】父亲听不见。'}])
+  assert.equal(Object.hasOwn(scan,'前季终场'),false)
+  assert.deepEqual(scan.相邻镜头,[])
+  assert.deepEqual(review.跨季参照,[{season:1,episode:30,text:rule}])
+  assert.deepEqual(review.拟改,[{episode:30,text:fixed}])
+  assert.equal(b.pages.get(30).text,rule)
+  assert.equal(b.pages.get(30).revision.number,1)
+  assert.equal(b.pages.get('2:30').text,fixed)
+  assert.equal(b.pages.get('2:30').revision.number,2)
+  assert.deepEqual(status().corrections,[{episode:30}])
+  assert.equal(b.calls.length,3)
+  const change=await b.goals.execute({...ask,action:'correction',index:0})
+  assert.deepEqual(change.target,{project:b.request.project,season:2,episode:30})
+  assert.ok(change.work.startsWith('依据第 1 季第 30 集「父亲听不见。」。'))
+  const material={设定:{},前后参照:[],本次范围:[{episode:30,text:wrong}],
+    跨季参照:[{season:1,episode:30,text:rule}]}
+  assert.throws(()=>evidence(JSON.stringify({edits:[{change:'1-30-1',proof:'30-1',
+    reason:'想改旧季。',after:'父亲后来能听见。'}]}),material,''),RangeError)
+})
+
+test('J61 跨季取证页改稿或同文恢复成新版后旧建议不再写回',async t=>{
+  const rule='父亲听不见。',wrong='父亲听清前排喊声。',fixed='父亲看着手势起身。',prompt='续写一集，紧接上一季最后一秒。'
+  for (const mode of ['扫描后改稿','扫描后同文恢复','写入前改稿','写入前同文恢复']) {
+    await t.test(mode,async t=>{
+      const edited=mode.endsWith('改稿')
+      const restore=()=>saved(b,1,30,edited?'父亲后来能听见了。':rule,{revision:2,...(edited?{}:{restored_from:1})})
+      let commit
+      const b=withMemory(t,(req,n)=>{
+        if(n===1) return wrong
+        const data=JSON.parse(req.messages[1].content)
+        if(n===2){
+          const proof=data.跨季参照?.[0]?.text.match(/【([^】]+)】父亲听不见。/u)?.[1]
+          if(!proof) return '{"edits":[]}'
+          if(mode.startsWith('扫描后')) restore()
+          return JSON.stringify({edits:[{change:'1-1',proof:'【'+proof+'】',
+            reason:'第一季第 30 集父亲听不见。',after:fixed}]})
+        }
+        if(n===3) return '{"conflict":true,"keep":true,"reason":"原稿与第一季第 30 集不符。"}'
+        throw new Error('不应再请求模型 '+n)
+      })
+      saved(b,1,30,rule); saved(b,1,200,'女儿放下空椅。')
+      if(mode.startsWith('写入前'))
+        b.options.beforeRevise=cmd=>{
+          if(!cmd.edits.some(edit=>edit.target.season===2&&edit.target.episode===1)) return
+          commit=cmd
+          restore()
+        }
+      const ask={...b.request,season:2,start:1,end:1,prompt,continuity:true}
+      const status=()=>b.goals.execute({...ask,action:'status'})
+      b.goals.execute(ask)
+      await b.goals.wait()
+      assert.equal(status().state,'done',status().message??status().concern)
+      assert.match(status().concern??'',/新修改/)
+      assert.equal(b.pages.get('2:1').text,wrong)
+      assert.equal(b.pages.get('2:1').revision.number,1)
+      assert.equal(b.pages.get(30).revision.number,2)
+      assert.equal(b.pages.get(30).text,edited?'父亲后来能听见了。':rule)
+      assert.equal(status().corrections,undefined)
+      assert.equal(b.calls.length,mode.startsWith('扫描后')?2:3)
+      assert.equal(status().usage.paid,mode.startsWith('扫描后')?60:90)
+      if(mode.startsWith('写入前')){
+        assert.ok(commit)
+        const frozen=commit.dependencies.find(d=>d.target.season===1&&d.target.episode===30)
+        assert.deepEqual(frozen.target,{project:b.request.project,season:1,episode:30})
+        assert.equal(frozen.revision.number,1)
+        assert.equal(frozen.season_end,undefined)
+      }
+    })
+  }
+})
+
+test('J61 跨季旧句仍交场记和复核判断，作者改口、允许跳时或复核否决时保留原稿',async t=>{
+  const wrong='父亲听清前排那人的喊声，照话走了。',fixed='父亲看着女儿的手势，照话走了。'
+  const cases=[
+    ['作者改口','这一季父亲已经治好耳朵，能听见喊声。','作者已经改口说父亲治好耳朵，不能按旧季设定改。'],
+    ['允许跳时','作者允许跳到多年后，父亲已经能听见。','作者允许跳到多年后，原稿不必再接旧季限制。'],
+  ]
+  for (const [label,prompt,reason] of cases) {
+    await t.test(label,async t=>{
+      let scan,review
+      const b=withMemory(t,(req,n)=>{
+        if(n===1) return wrong
+        const data=JSON.parse(req.messages[1].content)
+        if(n===2){
+          scan=data
+          const proof=scan.跨季参照?.[0]?.text.match(/【([^】]+)】父亲听不见。/u)?.[1]
+          if(!proof) return '{"edits":[]}'
+          return JSON.stringify({edits:[{change:'1-1',proof:'【'+proof+'】',
+            reason:'第一季第 30 集父亲听不见。',after:fixed}]})
+        }
+        if(n===3){review=data;return JSON.stringify({conflict:false,keep:false,reason})}
+        throw new Error('不应再请求模型 '+n)
+      })
+      saved(b,1,30,'父亲听不见。'); saved(b,1,200,'女儿把空椅摆到台前。前排观众喊话。')
+      const ask={...b.request,season:2,start:1,end:1,prompt,continuity:true}
+      const status=()=>b.goals.execute({...ask,action:'status'})
+      b.goals.execute(ask)
+      await b.goals.wait()
+      assert.equal(status().state,'done',status().message??status().concern)
+      assert.ok(scan&&review)
+      assert.equal(scan.作者要求.includes(prompt),true)
+      assert.equal(review.作者要求,prompt)
+      assert.deepEqual(review.跨季参照,[{season:1,episode:30,text:'父亲听不见。'}])
+      assert.match(status().concern,/没有认定原稿有错/)
+      assert.ok(status().concern.includes(wrong))
+      assert.ok(status().concern.includes(fixed))
+      assert.ok(status().concern.includes(reason))
+      assert.equal(b.pages.get('2:1').text,wrong)
+      assert.equal(b.pages.get('2:1').revision.number,1)
+      assert.equal(status().corrections,undefined)
+      assert.equal(b.calls.length,3)
+      assert.equal(status().usage.paid,90)
+    })
+  }
+})
+
+test('J61 跨季依据改稿响应丢失后重放沿用原修订与依赖，不追加模型调用或扣费',async t=>{
+  const rule='父亲听不见。',wrong='父亲听清前排喊声。',fixed='父亲看着手势起身。'
+  const b=withMemory(t,(req,n)=>{
+    if(n===1) return wrong
+    const data=JSON.parse(req.messages[1].content)
+    if(n===2){
+      const proof=data.跨季参照?.[0]?.text.match(/【([^】]+)】父亲听不见。/u)?.[1]
+      if(!proof) return '{"edits":[]}'
+      return JSON.stringify({edits:[{change:'1-1',proof:'【'+proof+'】',
+        reason:'第一季第 30 集父亲听不见。',after:fixed}]})
+    }
+    if(n===3) return '{"conflict":true,"keep":true,"reason":"第一季第 30 集父亲听不见。"}'
+    throw new Error('不应再请求模型 '+n)
+  })
+  b.options.lost=true
+  saved(b,1,30,rule); saved(b,1,200,'女儿放下空椅。')
+  const ask={...b.request,season:2,start:1,end:1,prompt:'续写一集，紧接上一季最后一秒。',continuity:true}
+  const status=()=>b.goals.execute({...ask,action:'status'})
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state,'paused')
+  assert.equal(status().phase,'repair')
+  assert.equal(b.pages.get('2:1').text,fixed)
+  assert.equal(b.pages.get('2:1').revision.number,2)
+  assert.equal(b.calls.length,3)
+  assert.equal(status().usage.paid,90)
+  b.goals.execute({...status(),action:'resume'})
+  await b.goals.wait()
+  assert.equal(status().state,'done',status().message??status().concern)
+  assert.equal(b.pages.get('2:1').text,fixed)
+  assert.equal(b.pages.get('2:1').revision.number,2)
+  assert.deepEqual(status().corrections,[{episode:1}])
+  assert.equal(b.calls.length,3)
+  assert.equal(status().usage.paid,90)
+  const change=await b.goals.execute({...ask,action:'correction',index:0})
+  assert.equal(change.before,wrong)
+  assert.equal(change.after,fixed)
+  assert.ok(change.work.startsWith('依据第 1 季第 30 集「父亲听不见。」。'))
+})
+
+test('J61 门禁编号长旧集检索只截到残句，连写核对仍取完整原句且不把丢否定词的残句编号',async t=>{
+  const second='值班员在值班室反复核对登记本上的旧记录，当晚又逐项认真复核了旧登记簿上'+
+    '门禁编号7832。'
+  const rule='陈思根本没拿走箱子。'
+  const source=rule+second+'楼下的人随后把登记簿送回档案室，谁也没有再动过那只箱子。'.repeat(4)+'第二十段旧闻。'
+  const wrong='陈思拿走箱子后把门禁编号7832的登记改到自己名下。'
+  const fixed='陈思没有拿走箱子，只核对了门禁编号7832的登记。'
+  let scan,review
+  const b=withMemory(t,(req,n)=>{
+    if(n===1) return wrong
+    const data=JSON.parse(req.messages[1].content)
+    if(n===2){
+      scan=data
+      const proof=scan.跨季参照?.[0]?.text.match(/【([^】]+)】陈思根本没拿走箱子。/u)?.[1]
+      if(!proof) return '{"edits":[]}'
+      return JSON.stringify({edits:[{change:'1-1',proof:'【'+proof+'】',
+        reason:'第一季第 30 集原句写明陈思根本没拿走箱子。',after:fixed}]})
+    }
+    if(n===3){review=data;return JSON.stringify({conflict:true,keep:true,reason:'第一季第 30 集原句写明没拿。'})}
+    throw new Error('不应再请求模型 '+n)
+  })
+  saved(b,1,30,source); saved(b,1,200,'第一季终场：众人散场。')
+  const lookup=await b.memory.lookup({project:b.request.project,query:'门禁编号7832'})
+  const hit=lookup.hits.find(row=>row.season===1&&row.episode===30)
+  assert.ok(hit)
+  assert.equal(hit.text.startsWith('…拿走箱子。'),true,hit.text)
+  assert.equal(hit.text.includes('陈思根本没'),false)
+  const ask={...b.request,season:2,start:1,end:1,prompt:'门禁编号7832',continuity:true}
+  const status=()=>b.goals.execute({...ask,action:'status'})
+  b.goals.execute(ask)
+  await b.goals.wait()
+  assert.equal(status().state,'done',status().message??status().concern)
+  assert.equal(scan.跨季参照.length,1)
+  const ref=scan.跨季参照[0]
+  assert.equal(ref.season,1); assert.equal(ref.episode,30)
+  assert.match(ref.text,/^【1-30-1】陈思根本没拿走箱子。/u)
+  assert.equal(/】拿走箱子。/u.test(ref.text),false,'丢了否定词的残句不能独立编号')
+  assert.equal(ref.text.includes('第二十段旧闻'),false,'不带整集长文')
+  assert.ok(ref.text.length<=600)
+  assert.equal(review.跨季参照[0].text,source.slice(0,ref.text.replace(/【[^】]+】/gu,'').length))
+  assert.ok(review.跨季参照[0].text.startsWith(rule))
+  assert.equal(b.pages.get('2:1').text,fixed)
+  assert.equal(b.pages.get(30).text,source)
+  assert.equal(b.pages.get(30).revision.number,1)
+  const change=await b.goals.execute({...ask,action:'correction',index:0})
+  assert.equal(change.before,wrong)
+  assert.equal(change.after,fixed)
+  assert.ok(change.work.startsWith('依据第 1 季第 30 集「'+rule+'」。'))
 })

@@ -87,6 +87,119 @@ test('同日订正只算一期，7/30 天按实际观察报告，后续错误不
   assert.equal(evidence(db,'CN',now()).works.length,0)
 })
 
+test('同一榜单同一分季按实际最早一期对照当期，相反历史不再得到相同结果', t => {
+  const at = new Date('2026-12-15T14:00:00Z')
+  const blue = { id:'season-blue', title:'匿名作品', tags:['都市'] }
+  const others = Array.from({ length:19 }, (_, i) => ({ id:'season-'+i, title:'匿名作品'+(i+1), tags:['都市'] }))
+  const rowsFor = (blueRank, day) => {
+    const order = day % 2 ? others : others.toReversed()
+    let i = 0
+    return Array.from({ length:20 }, (_, index) => {
+      const rank = index + 1
+      return rank === blueRank ? { ...blue, rank } : { ...order[i++], rank }
+    })
+  }
+  const build = ranks => {
+    const db = setup(t)
+    ranks.forEach((rank, i) => {
+      const day = '2026-12-' + String(9 + i).padStart(2, '0')
+      db.record('hot', new Date(day + 'T00:00:00Z'), { day, rows:rowsFor(rank, i) })
+    })
+    return db
+  }
+  const one = observe(build([19,16,9,6,5,4,3]), 'CN', at).find(b => b.id === 'hot')
+  const two = observe(build([1,1,1,2,2,2,3]), 'CN', at).find(b => b.id === 'hot')
+  assert.deepEqual(one.rows.map(({ comparisons, ...rest }) => rest), two.rows.map(({ comparisons, ...rest }) => rest))
+  assert.equal(one.editions7, 7)
+  assert.equal(one.editions30, 7)
+  const first = one.rows.find(r => r.id === blue.id)
+  const second = two.rows.find(r => r.id === blue.id)
+  assert.equal(first.seen7, 7)
+  assert.equal(first.seen30, 7)
+  assert.deepEqual(first.comparisons, [{ windows:[7,30], from:{ day:'2026-12-09', rank:19 }, to:{ day:'2026-12-15', rank:3 } }])
+  assert.deepEqual(second.comparisons, [{ windows:[7,30], from:{ day:'2026-12-09', rank:1 }, to:{ day:'2026-12-15', rank:3 } }])
+})
+
+test('缺日期、7/30 天临界、同排名、同名不同季和仅当期都不补造对照', t => {
+  const db = setup(t)
+  const at = new Date('2026-12-15T14:00:00Z')
+  const rows = entries => entries.map(([id, rank]) => ({
+    id, title:id === 'season-a' || id === 'season-d' ? '同名短剧' : '匿名作品', rank,
+  }))
+  const put = (day, entries, hour = '00') =>
+    db.record('hot', new Date(`${day}T${hour}:00:00Z`), { day, rows:rows(entries) })
+  put('2026-11-15', [['season-b', 2]])
+  put('2026-11-16', [['season-c', 5]])
+  put('2026-12-02', [['season-a', 10]])
+  put('2026-12-08', [['season-a', 8]])
+  put('2026-12-13', [['season-a', 4]])
+  put('2026-12-15', [['season-a', 4], ['season-b', 1], ['season-c', 9], ['season-d', 7]])
+  const board = observe(db, 'CN', at).find(b => b.id === 'hot')
+  assert.equal(board.editions7, 2)
+  assert.equal(board.editions30, 5)
+  const byId = Object.fromEntries(board.rows.map(row => [row.id, row]))
+  assert.equal(byId['season-a'].seen7, 2)
+  assert.equal(byId['season-a'].seen30, 4)
+  assert.deepEqual(byId['season-a'].comparisons, [
+    { windows:[7], from:{ day:'2026-12-13', rank:4 }, to:{ day:'2026-12-15', rank:4 } },
+    { windows:[30], from:{ day:'2026-12-02', rank:10 }, to:{ day:'2026-12-15', rank:4 } },
+  ])
+  assert.deepEqual(byId['season-c'].comparisons, [
+    { windows:[30], from:{ day:'2026-11-16', rank:5 }, to:{ day:'2026-12-15', rank:9 } },
+  ])
+  assert.equal(byId['season-b'].seen7, 1)
+  assert.equal(byId['season-b'].seen30, 1)
+  assert.deepEqual(byId['season-b'].comparisons, [])
+  assert.equal(byId['season-d'].title, '同名短剧')
+  assert.deepEqual(byId['season-d'].comparisons, [])
+})
+
+test('同日订正按最后版本算一期，对照端点和当期名次都取订正后', t => {
+  const db = setup(t)
+  const at = new Date('2026-12-15T14:00:00Z')
+  const put = (day, rank, hour) =>
+    db.record('hot', new Date(`${day}T${hour}:00:00Z`), { day, rows:[{ id:'season-a', title:'匿名作品', rank }] })
+  put('2026-12-12', 5, '00')
+  put('2026-12-12', 2, '06')
+  put('2026-12-15', 6, '00')
+  put('2026-12-15', 3, '08')
+  const board = observe(db, 'CN', at).find(b => b.id === 'hot')
+  assert.equal(board.day, '2026-12-15')
+  assert.equal(board.editions7, 2)
+  assert.equal(board.editions30, 2)
+  assert.deepEqual(board.rows[0], {
+    id:'season-a', title:'匿名作品', rank:3, seen7:2, seen30:2,
+    comparisons:[{ windows:[7,30], from:{ day:'2026-12-12', rank:2 }, to:{ day:'2026-12-15', rank:3 } }],
+  })
+})
+
+test('跨榜同一分季各用本榜历史，不互相借用；缺榜市场不产生作品和对照', t => {
+  const db = setup(t)
+  const at = new Date('2026-12-15T14:00:00Z')
+  const put = (board, day, rank) =>
+    db.record(board, new Date(`${day}T00:00:00Z`), { day, rows:[{ id:'season-a', title:'匿名作品', rank }] })
+  put('hot', '2026-12-13', 2)
+  put('hot', '2026-12-15', 1)
+  put('new', '2026-12-13', 15)
+  put('new', '2026-12-15', 10)
+  const boards = observe(db, 'CN', at)
+  const hot = boards.find(b => b.id === 'hot')
+  const fresh = boards.find(b => b.id === 'new')
+  assert.deepEqual(hot.rows[0].comparisons, [
+    { windows:[7,30], from:{ day:'2026-12-13', rank:2 }, to:{ day:'2026-12-15', rank:1 } },
+  ])
+  assert.deepEqual(fresh.rows[0].comparisons, [
+    { windows:[7,30], from:{ day:'2026-12-13', rank:15 }, to:{ day:'2026-12-15', rank:10 } },
+  ])
+  const { works } = evidence(db, 'CN', at)
+  const work = works.find(w => w.id === 'season-a')
+  assert.deepEqual(work.ranks.map(r => r.board), ['hot', 'new'])
+  assert.deepEqual(work.ranks[0].comparisons, hot.rows[0].comparisons)
+  assert.deepEqual(work.ranks[1].comparisons, fresh.rows[0].comparisons)
+  assert.ok(observe(db, 'NA', at).every(board => !board.rows))
+  assert.equal(evidence(db, 'NA', at).works.length, 0)
+})
+
 test('试验资料有反例与可查版本，检索正文；撤回、跨区和无关场次都不选', () => {
   const request = { market:'NA', task:'episode', query:'只给观众看的镜头' }
   assert.deepEqual(selectMethods(request),[])

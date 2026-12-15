@@ -138,9 +138,10 @@ function openWriting(t, book, { provider, expected = author } = {}) {
   const ledger = openLedger(':memory:')
   const calls = []
   const queries = []
+  const contextQueries = []
   const write = async (request, emit) => {
     calls.push(request)
-    const body = await provider?.(request, calls.length) ?? '第150集，她念出那两个字。'
+    const body = await provider?.(request, calls.length, emit) ?? '第150集，她念出那两个字。'
     emit(body)
     return { status: 'written', usage: { input: 20, output: 10 } }
   }
@@ -148,6 +149,8 @@ function openWriting(t, book, { provider, expected = author } = {}) {
   credits.redeem(ledger.issue())
   const journal = openJournal(':memory:')
   const memory = storyMemory(book.index, credits.write)
+  const recall = memory.context
+  memory.context = input => { contextQueries.push(input); return recall(input) }
   const methods = args => {
     queries.push(args)
     return card(args.query, expected)
@@ -159,13 +162,13 @@ function openWriting(t, book, { provider, expected = author } = {}) {
     journal.close()
     ledger.close()
   })
-  return { agent, goals, credits, journal, memory, calls, queries }
+  return { agent, goals, credits, journal, memory, calls, queries, contextQueries }
 }
 
-test('P05 连续写作短委托按作者原话取回第30集，排程附文只给写作者看', async t => {
+test('P05 连续写作短委托按作者原话取回第30集，起止集另在材料里', async t => {
   const book = openBook(t)
   seed(book)
-  const { goals, journal, calls, queries, credits } = openWriting(t, book)
+  const { goals, journal, calls, queries, contextQueries, credits } = openWriting(t, book)
   const request = { project: book.project, season: 1, id: randomUUID(), action: 'start', start: 150, end: 150, prompt: author }
   goals.execute(request)
   await goals.wait()
@@ -178,21 +181,24 @@ test('P05 连续写作短委托按作者原话取回第30集，排程附文只�
   const context = parseContext(calls[0].messages)
   assert.equal(context.season, 1)
   assert.equal(context.part, 150)
+  assert.deepEqual(context.range, { start: 150, end: 150 })
+  assert.equal(context.fragment, undefined)
   const evidence = context.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
   assert.ok(evidence, 'model messages must carry S1E30: ' + JSON.stringify(context.memory?.sources))
   assert.match(evidence.text, /听潮/)
   assert.ok(!context.memory.sources.some(row => row.episode >= 80 && row.episode <= 84))
   const sent = calls[0].messages.at(-1).content
-  assert.ok(sent.startsWith(author))
-  assert.match(sent, /这是作者委托连续创作的第1季第150至150集/)
-  assert.match(sent, /本次只交付第150集/)
+  assert.equal(sent, author)
+  assert.equal(contextQueries.length, 1)
+  assert.equal(contextQueries[0].prompt, author)
   assert.equal(queries.length, 1)
   assert.equal(queries[0].query, author)
-  assert.doesNotMatch(queries[0].query, /连续创作|中断前未完成|自查人物/)
   assert.equal(queries[0].market, 'CN')
   assert.equal(queries[0].task, 'episode')
   assert.equal(context.optional[0].technique, '作者原话手法')
   const turn = journal.page({ project: book.project, season: 1 }, 150).at(-1)
+  assert.equal(turn.prompt, '连续写作 · 第 150 集\n' + author)
+  assert.equal(JSON.parse(journal.find(turn.operation).input).prompt, author)
   assert.ok(turn.dependencies.some(dep => dep.target?.season === 1 && dep.target.episode === 30 && dep.revision.number === 1))
   assert.equal((await book.shelf({ action: 'read', target: { project: book.project, season: 1, episode: 150 } })).value.text, '第150集，她念出那两个字。')
   assert.equal(credits.balance().balance, 199_999_970)
@@ -235,37 +241,186 @@ test('P05 中英混排保留英文数字与完整原句匹配', async t => {
   }
 })
 
-test('P05 系统编排与中断片段仍给写作者参考，但不主导资料和方法查找', async t => {
+test('J45-AA15 起止集与未采用片段只随任务进入写作材料，不写进作者原话也不主导检索和方法', async t => {
   const book = openBook(t)
   seed(book)
   const memory = storyMemory(book.index)
   const queries = []
+  const contexts = []
+  const recall = memory.context
+  memory.context = input => {
+    contexts.push(input)
+    return recall(input)
+  }
   const methods = args => {
     queries.push(args)
     return card(args.query)
   }
-  const prompt = [
-    author,
-    '这是作者委托连续创作的第1季第150至150集。',
-    '本次只交付第150集。根据总篇幅分配节奏。承接上集动作，用人物选择改变局面。不要重复介绍。',
-    '交稿前自查人物的生死、知情范围、时间和道具。回忆要让观众辨认。避免套话和重复收尾。直接写可拍正文。',
-    '中断前未完成的片段，仅供重写本集时参考：雨停。雨停。',
-  ].join('\n')
   const read = request => book.shelf(request).then(result => result.value)
+  const fragment = '中断残稿：她把蓝鲨标本锁进抽屉。'
   const result = await prepareWriting({
     key: { project: book.project, season: 1 },
     project: { title: '潮汐账本', market: 'CN' },
-    request: { part: 150, prompt, revision: 0, kind: 'compose' },
-    read, history: [], methods, memory, intent: author,
+    request: { part: 150, prompt: author, revision: 0, kind: 'compose' },
+    read, history: [], methods, memory, range: { start: 150, end: 152 }, fragment,
   })
   const context = parseContext(result.messages)
   const evidence = context.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
-  assert.ok(evidence, 'compound prompt must still retrieve S1E30: ' + JSON.stringify(context.memory?.sources))
+  assert.ok(evidence, 'author prompt must still retrieve S1E30: ' + JSON.stringify(context.memory?.sources))
   assert.match(evidence.text, /听潮/)
-  assert.equal(result.messages.at(-1).content, prompt)
+  assert.equal(result.messages.at(-1).content, author)
+  assert.deepEqual(context.range, { start: 150, end: 152 })
+  assert.equal(context.fragment, fragment)
+  assert.match(result.messages[0].content, /range/)
+  assert.match(result.messages[0].content, /fragment/)
+  assert.equal(JSON.stringify(context.material).includes('蓝鲨'), false)
+  assert.equal(JSON.stringify(context.memory ?? {}).includes('蓝鲨'), false)
+  assert.equal(contexts.length, 1)
+  assert.equal(contexts[0].prompt, author)
+  assert.equal(contexts[0].prompt.includes('蓝鲨'), false)
   assert.equal(queries.length, 1)
   assert.equal(queries[0].query, author)
   assert.equal(context.optional[0].technique, '作者原话手法')
+})
+
+test('J45-AA15 连写三集交给编剧的作者原话逐字一致，起止集与构思单列，末集不追加收束', async t => {
+  const prompt = '第150集必须在本集把录音笔放回抽屉；第151集才决定公布；第152集把交不交原件留给下一季。再让她念出铜铃刻字。'
+  const sketch = '录音笔要到最后一集才被再次打开。她先压住想公布的念头。'
+  for (const planAhead of [false, true]) {
+    await t.test(planAhead ? '有可选构思' : '无构思', async t => {
+      const book = openBook(t)
+      seed(book)
+      const expected = prompt
+      const { goals, journal, calls, queries, contextQueries, credits } = openWriting(t, book, {
+        expected,
+        provider: (_req, n) => planAhead && n === 1 ? sketch : '第' + (150 + n - (planAhead ? 2 : 1)) + '集正文。',
+      })
+      const request = { project: book.project, season: 1, id: randomUUID(), action: 'start', start: 150, end: 152, prompt, planAhead }
+      goals.execute(request)
+      await goals.wait()
+      const status = goals.execute({ ...request, action: 'status' })
+      assert.equal(status.state, 'done')
+      assert.equal(status.saved, 3)
+      assert.equal(status.skipped, 0)
+      const writes = planAhead ? calls.slice(1) : calls
+      assert.equal(calls.length, planAhead ? 4 : 3)
+      assert.equal(status.usage.paid, (planAhead ? 4 : 3) * 30)
+      assert.equal(status.arc, planAhead ? sketch : undefined)
+      assert.equal(writes.length, 3)
+      assert.equal(contextQueries.length, planAhead ? 4 : 3)
+      assert.equal(queries.length, 3)
+      for (const [index, call] of writes.entries()) {
+        assert.equal(call.messages.at(-1).content, prompt)
+        assert.doesNotMatch(JSON.stringify(call.messages),
+          /用人物选择改变局面|这是本次委托的最后一集|最后一集要用看得见的行动兑现作者要求|根据总篇幅分配节奏|中断前未完成的片段，仅供重写本集时参考/)
+        const context = parseContext(call.messages)
+        assert.equal(context.part, 150 + index)
+        assert.deepEqual(context.range, { start: 150, end: 152 })
+        assert.equal(context.fragment, undefined)
+        assert.equal(context.possible, planAhead ? sketch : undefined)
+        assert.equal(JSON.stringify(context.material).includes(sketch), false)
+        assert.equal(JSON.stringify(context.memory ?? {}).includes(sketch), false)
+        assert.equal(context.optional[0].technique, '作者原话手法')
+        const evidence = context.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+        assert.ok(evidence, 'episode ' + context.part + ' must carry S1E30: ' + JSON.stringify(context.memory?.sources))
+        assert.match(evidence.text, /听潮/)
+        assert.equal((await book.shelf({ action: 'read', target: { project: book.project, season: 1, episode: 150 + index } })).value.text,
+          '第' + (150 + index) + '集正文。')
+      }
+      for (const call of contextQueries) {
+        assert.equal(call.prompt, prompt)
+        assert.equal(call.prompt.includes(sketch), false)
+      }
+      for (const call of queries) assert.equal(call.query, prompt)
+      for (const part of [150, 151, 152]) {
+        const [turn] = journal.page({ project: book.project, season: 1 }, part)
+        assert.equal(turn.prompt, '连续写作 · 第 ' + part + ' 集\n' + prompt)
+        assert.equal(JSON.parse(journal.find(turn.operation).input).prompt, prompt)
+      }
+      const replay = goals.execute(request)
+      assert.equal(replay.state, 'done')
+      assert.equal(calls.length, planAhead ? 4 : 3)
+      assert.equal(credits.balance().balance, 200_000_000 - (planAhead ? 4 : 3) * 30)
+    })
+  }
+})
+
+test('J45-AA15 中断续写只把未采用片段按参考交给写作入口，不改写作者原话也不混进检索', async t => {
+  const book = openBook(t)
+  seed(book)
+  const prompt = '第150集只让她把录音笔放进抽屉，别让任何人作新选择。再让她念出铜铃刻字。'
+  const fragment = '未采用的残稿：她把录音笔藏进蓝鲨标本柜。'
+  const ready = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  const { goals, journal, calls, queries, contextQueries, credits } = openWriting(t, book, {
+    expected: prompt,
+    provider: async (_req, n, emit) => {
+      if (n === 1) {
+        emit(fragment)
+        ready.resolve()
+        await gate.promise
+        return ''
+      }
+      return '第150集，她把录音笔放进抽屉。'
+    },
+  })
+  const request = { project: book.project, season: 1, id: randomUUID(), action: 'start', start: 150, end: 150, prompt }
+  goals.execute(request)
+  await ready.promise
+  goals.execute({ ...request, action: 'stop' })
+  gate.resolve()
+  await goals.wait()
+  const paused = goals.execute({ ...request, action: 'status' })
+  assert.equal(paused.state, 'paused')
+  assert.equal(paused.saved, 0)
+  const stopped = calls[0].operation
+  goals.execute({ ...paused, action: 'resume' })
+  await goals.wait()
+  const status = goals.execute({ ...request, action: 'status' })
+  assert.equal(status.state, 'done')
+  assert.equal(status.saved, 1)
+  assert.equal(calls.length, 2)
+  assert.equal(status.usage.paid, 60)
+  const prior = journal.find(stopped)
+  assert.equal(prior.turn.state, 'stopped')
+  assert.equal(prior.turn.body, fragment)
+  assert.equal(prior.turn.prompt, '连续写作 · 第 150 集\n' + prompt)
+  assert.equal(JSON.parse(prior.input).prompt, prompt)
+  assert.notEqual(calls[1].operation, stopped)
+  assert.equal(JSON.parse(journal.find(calls[1].operation).input).after, stopped)
+  const resumed = calls[1]
+  assert.equal(resumed.messages.at(-1).content, prompt)
+  const context = parseContext(resumed.messages)
+  assert.equal(context.part, 150)
+  assert.deepEqual(context.range, { start: 150, end: 150 })
+  assert.equal(context.fragment, fragment)
+  assert.equal(context.possible, undefined)
+  assert.equal(JSON.stringify(context.material).includes('蓝鲨'), false)
+  assert.equal(JSON.stringify(context.memory ?? {}).includes('蓝鲨'), false)
+  assert.equal(context.optional[0].technique, '作者原话手法')
+  const evidence = context.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+  assert.ok(evidence, 'resumed request must carry S1E30 from author prompt: ' + JSON.stringify(context.memory?.sources))
+  assert.match(evidence.text, /听潮/)
+  const turns = journal.page({ project: book.project, season: 1 }, 150)
+  assert.equal(turns.length, 2)
+  assert.equal(turns[0].operation, stopped)
+  assert.equal(turns[0].state, 'stopped')
+  assert.equal(turns[0].body, fragment)
+  assert.equal(turns[1].state, 'written')
+  assert.equal(turns[1].prompt, '连续写作 · 第 150 集\n' + prompt)
+  assert.equal(JSON.parse(journal.find(resumed.operation).input).prompt, prompt)
+  assert.equal(turns[1].operation, resumed.operation)
+  for (const call of contextQueries) {
+    assert.equal(call.prompt, prompt)
+    assert.equal(call.prompt.includes('蓝鲨'), false)
+  }
+  for (const call of queries) {
+    assert.equal(call.query, prompt)
+    assert.equal(call.query.includes('蓝鲨'), false)
+  }
+  assert.equal((await book.shelf({ action: 'read', target: { project: book.project, season: 1, episode: 150 } })).value.text,
+    '第150集，她把录音笔放进抽屉。')
+  assert.equal(credits.balance().balance, 199_999_940)
 })
 
 test('P05 正常非 Goal 写作仍由作者原话驱动检索与方法，不额外发请求', async t => {
@@ -278,6 +433,8 @@ test('P05 正常非 Goal 写作仍由作者原话驱动检索与方法，不额�
   assert.equal(queries.length, 1)
   assert.equal(queries[0].query, author)
   const context = parseContext(calls[0].messages)
+  assert.equal(context.range, undefined)
+  assert.equal(context.fragment, undefined)
   assert.equal(context.optional[0].technique, '作者原话手法')
   const evidence = context.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
   assert.ok(evidence, 'normal compose must carry S1E30: ' + JSON.stringify(context.memory?.sources))

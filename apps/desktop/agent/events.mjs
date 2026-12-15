@@ -21,10 +21,13 @@ export function eventsFor({ operation, project, season, kind }, send) {
       opened=false
       messageId=operation+'/2'
     },
-    end(state) {
+    end(state, result) {
       if (opened) emit('TEXT_MESSAGE_END', { messageId })
-      if (state === 'written') emit('RUN_FINISHED',
-        kind === 'review' && !opened ? { ...run, result:{ changed:false } } : run)
+      if (state === 'written' || state === 'proposed') {
+        const fields = result !== undefined ? { ...run, result }
+          : kind === 'review' && !opened ? { ...run, result:{ changed:false } } : run
+        emit('RUN_FINISHED', fields)
+      }
       else emit('RUN_ERROR', { code:state, message:'本次没有完整写完，请回看已保存的片段。' })
     },
   }

@@ -11,6 +11,7 @@ import { creditNotice, notSent } from '../settings/credits.mjs'
 function summaryLinks(book, season) {
   const last = book.entries.reduce((n,t) => t.season === season ? Math.max(n,t.episode ?? 0) : n,0)
   return `<p>先想人，还是直接开场？随时都可以回来改。</p>
+    <button class="next-sheet" data-jump="inspiration">${icon('chat')} 回到灵感对话 ${icon('arrow')}</button>
     <button class="next-sheet" data-jump="characters">${icon('people')} 全剧人物 ${icon('arrow')}</button>
     <button class="next-sheet" data-jump="outline">${icon('books')} 故事大纲 ${icon('arrow')}</button>
     <button class="next-sheet" data-jump="${last+1}">${icon('film')} 第 ${last+1} 集稿纸 ${icon('arrow')}</button>`
@@ -68,7 +69,7 @@ function turnView(t, saved, current, enabled) {
     <small>${t.kind==='review' && t.meta?.route ? (t.meta.route==='backup'?'备用复核 · ':'主力复核 · '):''}${creditNotice(t) ?? tail+timing+charge}</small></section>`
 }
 
-export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update }) {
+export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update, handoff }) {
   const part = target.episode ?? target.document
   const key = { project:target.project,season,part }
   const session = await room({...key,market:book.project.market})
@@ -169,19 +170,24 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     } catch (e) { fail(e) }
     finally { accepting = false; locks() }
   }
-  async function ask(kind,method,selection) {
+  async function ask(kind,method,selection,handoff) {
     if (running || accepting) return
     if (dirty()) return fail(new Error('请先保存手上的修改，让编剧按新版继续。'))
     const typed = input.value.trim()
-    const prompt = selection?.prompt || typed || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
-      page.text ? '保住明确设定，给这页做一次有针对性的润色。' : '依据已定内容，写出'+label+'。')
-    const operation = crypto.randomUUID()
+    if (handoff) kind = handoff.destination === 'paper' && page.status === 'empty' ? 'compose' : 'preview'
+    const prompt = handoff ? handoff.prompt :
+      selection?.prompt || typed || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
+        page.text ? '保住明确设定，给这页做一次有针对性的润色。' : '依据已定内容，写出'+label+'。')
+    const operation = handoff ? handoff.operation : crypto.randomUUID()
     const request = { ...key,operation,prompt,kind,revision:page.revision.number,after:last?.operation }
-    // Only explicit text typed for a full single-episode compose can become a read-only review requirement.
-    if (kind==='compose' && Number.isInteger(target?.episode) && typed) request.typed=true
-    if (method) request.method=method
-    if (selection) request.cut=selection.cut
-    if (kind==='review') request.reviewRoute = $('.check-scene select').value
+    if (handoff) request.proposal = handoff.proposal
+    else {
+      // Only explicit text typed for a full single-episode compose can become a read-only review requirement.
+      if (kind==='compose' && Number.isInteger(target?.episode) && typed) request.typed=true
+      if (method) request.method=method
+      if (selection) request.cut=selection.cut
+      if (kind==='review') request.reviewRoute = $('.check-scene select').value
+    }
     running = new AbortController()
     error.textContent = ''
     show.hidden = use.hidden = true
@@ -207,14 +213,14 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       },running.signal) === 'written'
     } catch (e) { if (!running.signal.aborted) fail(e) }
     try {
-      const fresh = await room(key)
+      const fresh = await room(running.signal.aborted ? { ...key, operation } : key)
       if (!root.isConnected) return
       display(fresh.turns)
       if (last?.operation !== operation) return
       if (!selection && !notSent(last)) input.value = ''
       if (draft && last.body) showDraft()
       if (draft && complete && !running.signal.aborted && last.state === 'written' &&
-        kind === 'compose' && page.status === 'empty') await adopt(last)
+        last.kind === 'compose' && page.status === 'empty') await adopt(last)
     } catch (e) { fail(e) }
     finally { running = null; locks() }
   }
@@ -279,4 +285,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     }
     $('.desk-input').append(history)
   }
+  if (handoff && root.isConnected && session.enabled && Number(target.episode) === handoff.episode &&
+      !session.turns.some(t => t.operation === handoff.operation) && !dirty())
+    await ask(undefined, undefined, undefined, handoff)
 }

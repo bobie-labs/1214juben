@@ -134,16 +134,17 @@ export async function edit(book, start, home, resumeGoal = false) {
     })
   }
 
-  function leave(next) {
-    if (busy) return
-    if (pending) return notice('上次保存还没核对，请先点「核对保存」。')
+  function leave(next, discard = next) {
+    if (busy) return false
+    if (pending) { notice('上次保存还没核对，请先点「核对保存」。'); return false }
     if (!dirty() && !chatDraft) return next()
     modal('这几句还没保存', '<p>留在这里可以继续修改。直接离开会放弃未保存的改动。</p><div class="choices"><button id="discard">放弃修改</button><button id="stay" autofocus class="button">继续编辑</button></div>')
-    dialog.querySelector('#discard').onclick = () => { dialog.close(); next() }
+    dialog.querySelector('#discard').onclick = () => { dialog.close(); discard() }
     dialog.querySelector('#stay').onclick = () => dialog.close()
+    return false
   }
 
-  async function loadPage(to, reload, keptInput) {
+  async function loadPage(to, reload, keptInput, handoff) {
     if (reload) {
       const bookNow=(await shelf('catalog')).find(b=>b.project.id===id)
       if (!bookNow) throw new Error('没有找到这部作品，请回首页核对。')
@@ -153,17 +154,18 @@ export async function edit(book, start, home, resumeGoal = false) {
     page=fresh
     target=to
     season=target.season ?? season
-    render(keptInput)
+    render(keptInput, handoff)
     return fresh
   }
 
-  function openPage(to, reload, keptInput) {
-    return perform(() => loadPage(to, reload, keptInput))
+  function openPage(to, reload, keptInput, handoff) {
+    return perform(() => loadPage(to, reload, keptInput, handoff))
   }
 
-  function go(to, reload=false) {
-    if (!reload && same(target,to)) return $('.book-room')?.classList.remove('expanded')
-    leave(() => openPage(to,reload))
+  function go(to, reload=false, handoff=null) {
+    if (!reload && same(target,to)) { $('.book-room')?.classList.remove('expanded'); return true }
+    // A blocked handoff is dropped; discarding unsaved edits navigates without drafting.
+    return leave(() => openPage(to,reload,'',handoff), handoff ? () => openPage(to,reload,'') : undefined)
   }
 
   function jump(kind) {
@@ -221,7 +223,7 @@ export async function edit(book, start, home, resumeGoal = false) {
     })
   }
 
-  function render(keptInput = '') {
+  function render(keptInput = '', handoff = null) {
     chatDraft = !!keptInput
     document.title = book.project.title + ' · 漫剧工坊'
     app.innerHTML = paper(book,target,season)
@@ -230,13 +232,14 @@ export async function edit(book, start, home, resumeGoal = false) {
     field.value = page.text
     field.oninput = refresh
     if (target.document === 'inspiration') {
-      inspiration({ root:room, book, season, dirty, open:go,
+      inspiration({ root:room, book, season, dirty, open:(to,handoff=null)=>go(to,false,handoff),
         onDraft(value) { if (room.isConnected) chatDraft = value }
       }).catch(() => {
         if (room.isConnected) notice('暂时没能打开对话。可以先把灵感记在这里。')
       })
     } else {
       writer({ root:room, book, season, target, page, keptInput, dirty:()=>dirty() || busy || !!pending,
+        handoff,
         open:part=>go(at(part)),
         onDraft(value) { if (room.isConnected) chatDraft = value },
         update(saved,keep) {

@@ -68,6 +68,10 @@ function turnView(t, saved, current, enabled) {
     <small>${t.kind==='review' && t.meta?.route ? (t.meta.route==='backup'?'备用复核 · ':'主力复核 · '):''}${creditNotice(t) ?? tail+timing+charge}</small></section>`
 }
 
+// Only explicit text typed for a full single-episode compose can become a read-only review requirement.
+export const isTypedCompose = (kind, text, target) =>
+  kind === 'compose' && Number.isInteger(target?.episode) && !!text.trim()
+
 export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update }) {
   const part = target.episode ?? target.document
   const key = { project:target.project,season,part }
@@ -172,10 +176,12 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   async function ask(kind,method,selection) {
     if (running || accepting) return
     if (dirty()) return fail(new Error('请先保存手上的修改，让编剧按新版继续。'))
-    const prompt = selection?.prompt || input.value.trim() || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
+    const typed = input.value.trim()
+    const prompt = selection?.prompt || typed || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
       page.text ? '保住明确设定，给这页做一次有针对性的润色。' : '依据已定内容，写出'+label+'。')
     const operation = crypto.randomUUID()
     const request = { ...key,operation,prompt,kind,revision:page.revision.number,after:last?.operation }
+    if (isTypedCompose(kind,typed,target)) request.typed=true
     if (method) request.method=method
     if (selection) request.cut=selection.cut
     if (kind==='review') request.reviewRoute = $('.check-scene select').value

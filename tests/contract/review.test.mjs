@@ -176,10 +176,28 @@ function manualStudio(t, write) {
   }
 }
 
-test('J45 手动写稿采用后，审稿只读带上写这版时的明确要求与中文出处，建议仍须主动采用',async t=>{
+let writerRules
+async function writerModule() {
+  if (!writerRules) {
+    const previous=globalThis.document
+    globalThis.document={querySelector:()=>null}
+    try { writerRules=await import('../../apps/desktop/ui/conversation/writer.mjs') }
+    finally { if (previous===undefined) delete globalThis.document; else globalThis.document=previous }
+  }
+  return writerRules
+}
+
+test('J45 手动输入正式单集写稿采用后，审稿只读带上写这版时的明确要求与中文出处，建议仍须主动采用',async t=>{
   const P1='必须在本集里拿17号车票换回伞。'
   const body='她攥着17号车票，站在检票口。'
   const fixed='她拿17号车票换回了那把伞。'
+  const {isTypedCompose}=await writerModule()
+  const episode={episode:1}
+  assert.equal(isTypedCompose('compose',P1,episode),true)
+  assert.equal(isTypedCompose('compose','  \n',episode),false)
+  assert.equal(isTypedCompose('compose',P1,{document:'outline'}),false)
+  assert.equal(isTypedCompose('preview',P1,episode),false)
+  assert.equal(isTypedCompose('retake',P1,episode),false)
   const book=manualStudio(t,async r=>{
     if (!r.slot) return body
     const refs=JSON.parse(r.messages[1].content).本集及参考原文
@@ -187,9 +205,16 @@ test('J45 手动写稿采用后，审稿只读带上写这版时的明确要求�
     return page ? JSON.stringify([{change:'0-1',proof:page.text.match(/^【([^】]+)】/)[1],
       reason:'作者要求本集拿17号车票换回伞，原稿只写攥票。',after:fixed}]) : '[]'
   })
-  const compose={...book.key,part:1,revision:0,kind:'compose',operation:randomUUID(),prompt:P1,after:null}
+  const compose={...book.key,part:1,revision:0,kind:'compose',operation:randomUUID(),prompt:P1,after:null,
+    ...(isTypedCompose('compose',P1,{episode:1})?{typed:true}:{})}
   await book.agent.run(compose,()=>{})
   assert.equal((await book.agent.accept({...compose,text:body})).ok,true)
+  const written=book.journal.find(compose.operation)
+  assert.equal(written.turn.meta.typed,true)
+  assert.equal(Object.hasOwn(written.turn.meta,'origin'),false)
+  assert.ok(!written.input.includes('"typed"'))
+  await book.agent.run({...compose,typed:true},()=>{})
+  assert.equal(book.calls.length,1)
   const review={...book.key,part:1,revision:1,kind:'review',reviewRoute:'backup',operation:randomUUID(),
     prompt:'对照前文，检查本集有无穿帮。',after:compose.operation}
   await book.agent.run(review,()=>{})
@@ -213,18 +238,18 @@ test('J45 手动写稿采用后，审稿只读带上写这版时的明确要求�
   assert.equal(book.saves.at(-1).operation,review.operation)
 })
 
-test('J45 采用前改字、手改、同文恢复、Goal 排程、旧归属与错季都不把旧要求当本版要求',async t=>{
+test('J45 采用前改字、手改、同文恢复、Goal 排程、预览、选段、空输入、旧记录与错季都不把旧要求当本版要求',async t=>{
   const P1='必须在本集里拿17号车票换回伞。'
   const body='她攥着17号车票，站在检票口。'
-  for (const mode of ['edited-before-adopt','hand-edit','same-text-restore','goal','legacy','wrong-season']) {
+  for (const mode of ['edited-before-adopt','hand-edit','same-text-restore','goal','preview','retake','empty-default','legacy','wrong-season']) {
     const book=manualStudio(t,async r=>r.slot?'[]':body)
-    let op
+    let op, forbidden=P1
     if (mode==='legacy') {
       op=randomUUID()
       const req={...book.key,part:1,kind:'compose',operation:op,prompt:P1,after:null,revision:0}
       const target={...book.key,episode:1}
       assert.equal(book.journal.begin({...req,target,base:{number:0},dependencies:[],input:JSON.stringify(req)}),null)
-      book.journal.record(op,'written',body,{usage:{input:1,output:1}})
+      book.journal.record(op,'written',body,{origin:'manual',usage:{input:1,output:1}})
       book.setPage(1,body,op,1)
     } else if (mode==='goal') {
       op=randomUUID()
@@ -232,9 +257,36 @@ test('J45 采用前改字、手改、同文恢复、Goal 排程、旧归属与�
         prompt:'这是内部排程，不是手动写作。'+P1,after:null},()=>{},undefined,
         {id:randomUUID(),title:'连续写作 · 第 1 集\n'+P1,intent:P1})
       assert.equal((await book.agent.accept({...book.key,part:1,operation:op,text:body})).ok,true)
+      const meta=book.journal.find(op).turn.meta
+      assert.ok(!Object.hasOwn(meta,'typed') && !Object.hasOwn(meta,'origin'))
+    } else if (mode==='preview') {
+      op=randomUUID()
+      await book.agent.run({...book.key,part:1,revision:0,kind:'preview',operation:op,prompt:P1,typed:true,after:null},()=>{})
+      assert.equal((await book.agent.accept({...book.key,part:1,operation:op,text:body})).ok,true)
+      const meta=book.journal.find(op).turn.meta
+      assert.ok(!Object.hasOwn(meta,'typed') && !Object.hasOwn(meta,'origin'))
+    } else if (mode==='retake') {
+      const first=randomUUID()
+      await book.agent.run({...book.key,part:1,revision:0,kind:'compose',operation:first,
+        prompt:'依据已定内容，写出第1集。',after:null},()=>{})
+      assert.equal((await book.agent.accept({...book.key,part:1,operation:first,text:body})).ok,true)
+      op=randomUUID()
+      await book.agent.run({...book.key,part:1,revision:1,kind:'retake',operation:op,prompt:P1,
+        cut:{start:0,end:body.length},typed:true,after:first},()=>{})
+      assert.equal((await book.agent.accept({...book.key,part:1,operation:op,text:body})).ok,true)
+      const meta=book.journal.find(op).turn.meta
+      assert.ok(!Object.hasOwn(meta,'typed') && !Object.hasOwn(meta,'origin'))
+    } else if (mode==='empty-default') {
+      const fallback='依据已定内容，写出第1集。'
+      forbidden=fallback
+      op=randomUUID()
+      await book.agent.run({...book.key,part:1,revision:0,kind:'compose',operation:op,prompt:fallback,after:null},()=>{})
+      assert.equal((await book.agent.accept({...book.key,part:1,operation:op,text:body})).ok,true)
+      const meta=book.journal.find(op).turn.meta
+      assert.ok(!Object.hasOwn(meta,'typed') && !Object.hasOwn(meta,'origin'))
     } else if (mode==='wrong-season') {
       op=randomUUID()
-      await book.agent.run({...book.key,part:1,revision:0,kind:'compose',operation:op,prompt:P1,after:null},()=>{})
+      await book.agent.run({...book.key,part:1,revision:0,kind:'compose',operation:op,prompt:P1,typed:true,after:null},()=>{})
       assert.equal((await book.agent.accept({...book.key,part:1,operation:op,text:body})).ok,true)
       const season2={project:book.project,season:2}
       book.pages.set(1,{status:'saved',revision:{number:1},text:body,
@@ -242,12 +294,12 @@ test('J45 采用前改字、手改、同文恢复、Goal 排程、旧归属与�
       await book.agent.run({...season2,part:1,revision:1,kind:'review',operation:randomUUID(),
         prompt:'查看第二季。',after:null},()=>{})
       const sent=JSON.stringify(book.calls.at(-1).messages)
-      assert.ok(!sent.includes(P1),mode)
+      assert.ok(!sent.includes(forbidden),mode)
       assert.ok(!sent.includes('写这版时的作者要求'),mode)
       continue
     } else {
       op=randomUUID()
-      await book.agent.run({...book.key,part:1,revision:0,kind:'compose',operation:op,prompt:P1,after:null},()=>{})
+      await book.agent.run({...book.key,part:1,revision:0,kind:'compose',operation:op,prompt:P1,typed:true,after:null},()=>{})
       if (mode==='edited-before-adopt')
         assert.equal((await book.agent.accept({...book.key,part:1,operation:op,text:body+'她回头看了一眼。'})).ok,true)
       else {
@@ -264,7 +316,7 @@ test('J45 采用前改字、手改、同文恢复、Goal 排程、旧归属与�
       prompt:'对照前文，检查本集有无穿帮。',after:op}
     await book.agent.run(review,()=>{})
     const sent=JSON.stringify(book.calls.at(-1).messages)
-    assert.ok(!sent.includes(P1),mode)
+    assert.ok(!sent.includes(forbidden),mode)
     assert.ok(!sent.includes('写这版时的作者要求'),mode)
   }
 })
@@ -277,10 +329,10 @@ test('J45 新改口采用后取代旧要求，未采用候选不按聊天顺序�
   {
     const bodies=[body,updated]
     const book=manualStudio(t,async r=>r.slot?'[]':bodies.shift())
-    const first={...book.key,part:1,revision:0,kind:'compose',operation:randomUUID(),prompt:P1,after:null}
+    const first={...book.key,part:1,revision:0,kind:'compose',operation:randomUUID(),prompt:P1,typed:true,after:null}
     await book.agent.run(first,()=>{})
     assert.equal((await book.agent.accept({...first,text:body})).ok,true)
-    const second={...book.key,part:1,revision:1,kind:'compose',operation:randomUUID(),prompt:P2,after:first.operation}
+    const second={...book.key,part:1,revision:1,kind:'compose',operation:randomUUID(),prompt:P2,typed:true,after:first.operation}
     await book.agent.run(second,()=>{})
     assert.equal((await book.agent.accept({...second,text:updated})).ok,true)
     await book.agent.run({...book.key,part:1,revision:2,kind:'review',operation:randomUUID(),
@@ -292,10 +344,10 @@ test('J45 新改口采用后取代旧要求，未采用候选不按聊天顺序�
   }
   {
     const book=manualStudio(t,async r=>r.slot?'[]':body)
-    const adopted={...book.key,part:1,revision:0,kind:'compose',operation:randomUUID(),prompt:P1,after:null}
+    const adopted={...book.key,part:1,revision:0,kind:'compose',operation:randomUUID(),prompt:P1,typed:true,after:null}
     await book.agent.run(adopted,()=>{})
     assert.equal((await book.agent.accept({...adopted,text:body})).ok,true)
-    const candidate={...book.key,part:1,revision:1,kind:'compose',operation:randomUUID(),prompt:P2,after:adopted.operation}
+    const candidate={...book.key,part:1,revision:1,kind:'compose',operation:randomUUID(),prompt:P2,typed:true,after:adopted.operation}
     await book.agent.run(candidate,()=>{})
     await book.agent.run({...book.key,part:1,revision:1,kind:'review',operation:randomUUID(),
       prompt:'检查已采用的版本。',after:candidate.operation},()=>{})

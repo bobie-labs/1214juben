@@ -38,15 +38,14 @@ async function suggestion(idea,dependencies,read) {
   return idea.text
 }
 
-// Only a manually written turn that was adopted verbatim for this revision can supply its requirement.
-const writingRounds = ['compose','preview','retake']
+// Only an explicitly typed manual compose turn adopted verbatim for this revision can supply its requirement.
 function adoptedRequirement(current, history, key, part) {
   const receipt = current.receipt
   if (!receipt || receipt.restored_from != null || !receipt.target) return
   const { project, season, episode } = receipt.target
   if (project !== key.project || season !== key.season || episode !== part) return
   const turn = history.find(t => t.operation === receipt.operation)
-  if (!turn || turn.meta?.origin !== 'manual' || turn.state !== 'written' || !writingRounds.includes(turn.kind)) return
+  if (!turn || turn.meta?.typed !== true || turn.state !== 'written' || turn.kind !== 'compose') return
   if (turn.target?.project !== key.project || turn.target?.season !== key.season || turn.target?.episode !== part) return
   if (typeof turn.body !== 'string' || turn.body !== current.text) return
   return typeof turn.prompt === 'string' && turn.prompt.trim() ? turn.prompt : undefined

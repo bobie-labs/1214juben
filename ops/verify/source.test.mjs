@@ -1,15 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, sep } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, relative, sep } from 'node:path'
 import { builtBinary, verifySource } from './source.mjs'
 import { manifest, root, syntheticTests } from './check.mjs'
+import { createTempDirectory, removeTempDirectory } from './temp.mjs'
 
 function fixture() {
-  const tmp = join(root, 'tmp')
-  mkdirSync(tmp, { recursive: true })
-  const dir = mkdtempSync(join(tmp, 'source-test-'))
+  const dir = createTempDirectory(root, 'source-test-')
   const crate = join(dir, 'apps/desktop/src-tauri')
   mkdirSync(crate, { recursive: true })
   writeFileSync(join(crate, 'Cargo.toml'), '[package]\nname = "studio-work"\nrust-version = "1.89"\n')
@@ -32,6 +31,11 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
     const platform = process.platform
     const fakeRun = (command, args, options = {}) => {
       calls.push({ command, args, options })
+      if (options.env) {
+        assert.equal(options.env.TMP, options.env.TEMP)
+        assert.equal(options.env.TMPDIR, options.env.TEMP)
+        assert.ok(existsSync(options.env.TEMP))
+      }
       if (command === 'cargo' && args[0] === '--version') return 'cargo 1.96.0'
       if (command === 'rustc' && args[0] === '--version') return 'rustc 1.96.0'
       if (command === 'cargo' && args[0] === 'build') {
@@ -57,12 +61,17 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
     const portable = calls.find(call => call.args[0] === 'ops/verify/portable.mjs')
     assert.equal(portable.command, process.execPath)
     assert.deepEqual(portable.args, ['ops/verify/portable.mjs', result.binary])
+    const temp = join(dirname(result.binary), 'temp')
+    const isolated = [synthetic, ...cargo, portable]
+    assert.ok(isolated.every(call => call.options.env.TEMP === temp))
+    assert.equal(existsSync(temp), false)
 
     assert.equal(dirname(target), dirname(result.binary))
     assert.equal(dirname(dirname(result.binary)), join(cwd, 'tmp'))
     assert.equal(existsSync(target), false)
     assert.equal(readFileSync(result.binary, 'utf8'), bytes)
     assert.deepEqual(readdirSync(result.workshop), [])
+    assert.deepEqual(readdirSync(dirname(result.binary)).sort(), ['provenance.json', basename(result.binary), 'workshop'].sort())
     const provenance = JSON.parse(readFileSync(join(dirname(result.binary), 'provenance.json'), 'utf8'))
     assert.deepEqual(provenance, result.provenance)
     assert.equal(provenance.kind, 'source-package')
@@ -73,21 +82,26 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
     assert.ok(lines.some(line => line.includes('不运行 Git 索引 G01/G02')))
     assert.ok(lines.some(line => line.includes(result.command)))
   } finally {
-    rmSync(cwd, { recursive: true, force: true })
+    removeTempDirectory(root, cwd)
   }
 })
 
-test('空库核验失败时停止并回收本次程序与目录，不打印预览', () => {
+test('空库核验失败时停止并回收本次程序与目录，不打印预览，保留同处旧物', () => {
   const cwd = fixture()
   try {
+    const old = join(cwd, 'tmp', 'source-old')
+    mkdirSync(old, { recursive: true })
+    writeFileSync(join(old, 'keep.txt'), 'old bytes')
     const lines = []
     let build = false
     let portable = false
+    let runDir
     const fakeRun = (command, args, options = {}) => {
       if (command === 'cargo' && args[0] === '--version') return 'cargo 1.96.0'
       if (command === 'rustc' && args[0] === '--version') return 'rustc 1.96.0'
       if (command === 'cargo' && args[0] === 'build') {
         build = true
+        runDir = dirname(options.env.CARGO_TARGET_DIR)
         const file = builtBinary(options.env.CARGO_TARGET_DIR)
         mkdirSync(dirname(file), { recursive: true })
         writeFileSync(file, 'bytes')
@@ -100,10 +114,40 @@ test('空库核验失败时停止并回收本次程序与目录，不打印预�
     assert.throws(() => verifySource({ cwd, runCommand: fakeRun, log: line => lines.push(line) }), /empty catalog rejected/)
     assert.equal(build, true)
     assert.equal(portable, true)
-    assert.deepEqual(readdirSync(join(cwd, 'tmp')), [])
+    assert.ok(runDir && !existsSync(runDir))
+    assert.deepEqual(readdirSync(join(cwd, 'tmp')), ['source-old'])
+    assert.equal(readFileSync(join(old, 'keep.txt'), 'utf8'), 'old bytes')
     assert.equal(lines.some(line => line.includes('node ops/verify/preview.mjs')), false)
   } finally {
-    rmSync(cwd, { recursive: true, force: true })
+    removeTempDirectory(root, cwd)
+  }
+})
+
+test('项目 tmp 被符号链接或 Win32 junction 重定向时拒绝写入且旧物不动', () => {
+  const cwd = fixture()
+  const link = join(cwd, 'tmp')
+  try {
+    const outside = join(cwd, 'outside')
+    mkdirSync(outside)
+    writeFileSync(join(outside, 'keep.txt'), 'old bytes')
+    symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir')
+    let ran = false
+    const fakeRun = (command, args) => {
+      if (command === 'cargo' && args[0] === '--version') return 'cargo 1.96.0'
+      if (command === 'rustc' && args[0] === '--version') return 'rustc 1.96.0'
+      ran = true
+      throw new Error('不应继续执行 ' + command)
+    }
+    assert.throws(() => verifySource({ cwd, runCommand: fakeRun, log: () => {} }), /tmp/)
+    assert.equal(ran, false)
+    assert.deepEqual(readdirSync(outside), ['keep.txt'])
+    assert.equal(readFileSync(join(outside, 'keep.txt'), 'utf8'), 'old bytes')
+  } finally {
+    if (existsSync(link)) {
+      if (process.platform === 'win32') rmdirSync(link)
+      else unlinkSync(link)
+    }
+    removeTempDirectory(root, cwd)
   }
 })
 
@@ -118,12 +162,13 @@ test('Rust 版本不足时直说缺项并停止，不创建临时目录', () => 
     assert.throws(() => verifySource({ cwd, runCommand: fakeRun, log: () => {} }), /需要 Rust 1\.89\+/)
     assert.equal(existsSync(join(cwd, 'tmp')), false)
   } finally {
-    rmSync(cwd, { recursive: true, force: true })
+    removeTempDirectory(root, cwd)
   }
 })
 
 test('Git 入口保留 G01/G02 与合成测试，并接入源码包轻检', () => {
   assert.ok(syntheticTests.includes('ops/verify/repository.test.mjs'))
+  assert.ok(syntheticTests.includes('ops/verify/temp.test.mjs'))
   assert.ok(syntheticTests.includes('ops/verify/source.test.mjs'))
   assert.ok(syntheticTests.includes('tests/contract/*.test.mjs'))
   assert.equal(builtBinary(join('x', 'target'), 'win32'), join('x', 'target', 'debug', 'studio-local.exe'))

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { fetchCargo, manifest, root, run, runSynthetic, testCargo } from './check.mjs'
+import { createTempDirectory, removeTempChild, removeTempDirectory, tempEnvironment } from './temp.mjs'
 
 const lock = 'apps/desktop/src-tauri/Cargo.lock'
 const portable = 'ops/verify/portable.mjs'
@@ -57,27 +58,22 @@ export function verifySource({
   log('源码包验收（不运行 Git 索引 G01/G02）：依次运行合成测试、锁定 Rust 测试与编译、空库核验。')
   if (existsSync(join(cwd, '.git'))) log('检测到 .git：此命令仍只作源码包验收，不替代 node ops/verify/check.mjs 的 Git 与 CI 检查。')
 
-  const tmp = join(cwd, 'tmp')
-  if (existsSync(tmp)) {
-    const info = lstatSync(tmp)
-    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('项目 tmp 路径不是仓内普通目录，拒绝写入。')
-  } else {
-    mkdirSync(tmp)
-  }
-
   let runDir
   let done = false
   try {
-    runDir = mkdtempSync(join(tmp, 'source-'))
+    runDir = createTempDirectory(cwd, 'source-')
+    const temp = join(runDir, 'temp')
+    mkdirSync(temp)
     const target = join(runDir, 'cargo-target')
     if (existsSync(target)) throw new Error('临时编译目录已存在，停止以免复用旧产物。')
-    const cargoEnv = { ...process.env, CARGO_TARGET_DIR: target }
+    const runEnv = tempEnvironment(temp)
+    const cargoEnv = { ...runEnv, CARGO_TARGET_DIR: target }
     delete cargoEnv.CARGO_BUILD_TARGET
     const cargoTomlSha256 = digest(join(cwd, manifest))
     const cargoLockSha256 = digest(join(cwd, lock))
 
     log('合成测试：')
-    runSynthetic({ cwd, runCommand })
+    runSynthetic({ cwd, runCommand, env: runEnv })
     log('按锁获取依赖并离线运行 Rust 测试：')
     fetchCargo({ cwd, env: cargoEnv, runCommand })
     testCargo({ cwd, env: cargoEnv, runCommand })
@@ -97,7 +93,7 @@ export function verifySource({
     const binarySha256 = digest(binary)
 
     log('空库核验：')
-    runCommand(process.execPath, [portable, binary], { cwd })
+    runCommand(process.execPath, [portable, binary], { cwd, env: runEnv })
     const workshop = join(runDir, 'workshop')
     mkdirSync(workshop)
     if (readdirSync(workshop).length) throw new Error('新建的预览目录不是空目录，已停止。')
@@ -114,12 +110,13 @@ export function verifySource({
       sha256: binarySha256,
     }
     writeFileSync(join(runDir, 'provenance.json'), JSON.stringify(provenance, null, 2) + '\n')
-    rmSync(target, { recursive: true, force: true })
+    removeTempChild(runDir, 'cargo-target')
+    removeTempChild(runDir, 'temp')
     done = true
 
     const command = ['node', preview, display(cwd, binary), display(cwd, workshop)].join(' ')
     log('源码包验收通过（不含 Git G01/G02）。')
-    log(`编译来源：${cwd}；本次全新构建目录已清理，产物：${provenance.binary}`)
+    log(`编译来源：${cwd}；本次全新构建目录与临时目录已清理，产物：${provenance.binary}`)
     log(`SHA256：${binarySha256}；Cargo.lock SHA256：${cargoLockSha256}`)
     log(`工具：Node ${nodeVersion}；${cargoVersion}；${rustcVersion}`)
     log('空库核验：ops/verify/portable.mjs 通过，隔离目录已回收。')
@@ -128,7 +125,7 @@ export function verifySource({
     log('预览只使用这个新建空目录，清除模型与积分变量后调用现有预览服务，不读取已有作品或研究资料。')
     return { binary, workshop, provenance, command }
   } finally {
-    if (runDir && !done) rmSync(runDir, { recursive: true, force: true })
+    if (runDir && !done) removeTempDirectory(cwd, runDir)
   }
 }
 

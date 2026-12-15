@@ -4,7 +4,13 @@ $root = (Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path
 if ($dir -ne (Join-Path $root "target\preview-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT")) {
     throw 'Use only this workflow run directory'
 }
-$env:TEMP = $env:TMP = $dir
+foreach ($path in @((Join-Path $root 'target'), $dir)) {
+    if (!(Test-Path -LiteralPath $path -PathType Container) -or
+        ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Unexpected journey workspace link'
+    }
+}
+$env:TEMP = $env:TMP = $env:TMPDIR = $dir
 $env:npm_config_cache = Join-Path $dir 'npm-cache'
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $dir 'browsers'
 # Keep the dependency, any browser download and temporary browser profiles inside the disposable tree.

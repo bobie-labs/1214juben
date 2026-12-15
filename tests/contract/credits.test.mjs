@@ -1,24 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtempSync, unlinkSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { serveCredits } from '../../ops/preview/credits.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
+import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.mjs'
 
+const root = fileURLToPath(new URL('../../', import.meta.url))
 const A = 'a'.repeat(64)
 const B = 'b'.repeat(64)
 function fixture(t) {
-  const dir = mkdtempSync(join(import.meta.dirname,'wallet-'))
+  const dir = createTempDirectory(root, 'wallet-')
   const file = join(dir,'test.sqlite')
   const db = openLedger(file)
   const peer = openLedger(file)
   t.after(()=>{
     peer.close()
     db.close()
-    unlinkSync(file)
-    rmdirSync(dir)
+    removeTempDirectory(root, dir)
   })
   return { file, db, peer }
 }

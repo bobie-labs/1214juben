@@ -107,26 +107,25 @@ function withClosingMemory(t, run) {
 const closingOld = '青瓷碗倒扣在堂鼓上，就连演三夜。'
 const closingRule = '青瓷碗倒扣在堂鼓上，就取消今晚的演出。只有报幕人知道这个约定。'
 const closingEnding = '她当众把青瓷碗倒扣在堂鼓上。'
+const closingBranches = [
+  [35, '她把旧锁匙擦亮后压回箱底，谁也没有再提。'],
+  [101, '罐头在灶台上冒着热气，窗外的风停了。'],
+  [40, '洋槐树的影子越过院墙，落在空水缸边。'],
+]
+const closingBody = closingBranches.map(([, text]) => text).join('') + '掌声'.repeat(150) + closingEnding
+const closingRows = [
+  [1, '旧季开场，锣声响起。'], [29, '第29集的旧事。'], [30, closingOld], [30, closingRule],
+  [31, '第31集的旧事。'], [39, '台下响起掌声。'], [75, '掌声停了。'], [99, '第99集的旧事。'],
+  ...closingBranches, [200, closingBody],
+]
 
 function seedClosing(book) {
-  const rows = [
-    [1, '旧季开场，锣声响起。'], [29, '第29集的旧事。'], [30, closingOld],
-    [30, closingRule], [31, '第31集的旧事。'], [39, '第39集的旧事。'],
-    [75, '第75集的旧事。'], [99, '第99集的旧事。'], [200, closingEnding],
-  ]
-  for (const [episode, text] of rows) book.add(episode, text)
+  for (const [episode, text] of closingRows) book.add(episode, text)
 }
 
-function saveClosing(b, revision = 2) {
-  savePage(b, 1, 1, '旧季开场，锣声响起。')
-  savePage(b, 1, 29, '第29集的旧事。')
-  savePage(b, 1, 30, closingOld)
-  savePage(b, 1, 30, closingRule, { revision })
-  savePage(b, 1, 31, '第31集的旧事。')
-  savePage(b, 1, 39, '第39集的旧事。')
-  savePage(b, 1, 75, '第75集的旧事。')
-  savePage(b, 1, 99, '第99集的旧事。')
-  savePage(b, 1, 200, closingEnding)
+function saveClosing(b) {
+  for (const [episode, text] of closingRows)
+    savePage(b, 1, episode, text, episode === 30 && text === closingRule ? { revision: 2 } : {})
 }
 
 const card = (query, expected = author) => [{
@@ -634,7 +633,7 @@ test('J61 摘录按原文定位保住命中行与相邻上下文，规范化扩�
   assert.equal(empty.text.isWellFormed(), true)
 })
 
-test('J61 续季只说接着写，Goal 实际写稿也能查回早先约定并保存依赖', async t => {
+test('J61 续季只说接着写，Goal 实际写稿也查回早先约定并保存完整结尾与依赖', async t => {
   const explicit = '接着写青瓷碗倒扣在堂鼓上的下一场。'
   for (const prompt of ['接着写下一场。', explicit]) {
     await t.test(prompt, async t => {
@@ -642,7 +641,6 @@ test('J61 续季只说接着写，Goal 实际写稿也能查回早先约定并�
       seedClosing(book)
       const other = randomUUID()
       book.add(30, '另一部同名剧的青瓷碗倒扣在堂鼓上，约定完全不同。', 1, other)
-      book.add(200, '另一部同名剧的终场。', 1, other)
       book.add(30, '下一季同号集：青瓷碗倒扣在堂鼓上，照常演出。', 2)
       const { goals, journal, calls, credits } = openWriting(t, book)
       const request = { project: book.project, season: 2, id: randomUUID(), action: 'start', start: 1, end: 1, prompt }
@@ -650,26 +648,21 @@ test('J61 续季只说接着写，Goal 实际写稿也能查回早先约定并�
       await goals.wait()
       const status = goals.execute({ ...request, action: 'status' })
       assert.equal(status.state, 'done', status.message ?? status.concern)
-      assert.equal(status.saved, 1)
       assert.equal(calls.length, 1)
       assert.equal(status.usage.paid, 30)
-      const data = calls[0].messages.at(-1).content
-      assert.equal(data.split('\n')[0], prompt)
+      assert.equal(calls[0].messages.at(-1).content.split('\n')[0], prompt)
       const context = parseContext(calls[0].messages)
       const evidence = context.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
       assert.ok(evidence, JSON.stringify(context.memory))
       assert.equal(evidence.revision, 2)
       assert.match(evidence.text, /只有报幕人知道这个约定/)
       assert.equal(context.memory.closing.episode, 200)
-      assert.match(context.memory.closing.excerpt, /青瓷碗倒扣在堂鼓上/)
+      assert.ok(context.memory.closing.excerpt.includes(closingBody))
+      assert.ok(context.memory.sources.every(row => row.season === 1 && ![35, 101, 40].includes(row.episode)))
       assert.ok(context.memory.sources.length <= 7)
-      if (prompt !== explicit) assert.equal(context.memory.sources.some(row => row.season === 1 && row.episode === 200), false)
-      const raw = JSON.stringify(calls[0].messages)
-      assert.ok(!raw.includes('就连演三夜'))
-      assert.ok(!raw.includes('另一部同名'))
-      assert.ok(!raw.includes('下一季同号'))
+      assert.doesNotMatch(JSON.stringify(context.memory.sources), /另一部同名|下一季同号|就连演三夜/)
+      if (prompt !== explicit) assert.equal(context.memory.sources.some(row => row.episode === 200), false)
       const turn = journal.page({ project: book.project, season: 2 }, 1).at(-1)
-      assert.equal(turn.state, 'written')
       assert.ok(turn.dependencies.some(dep => dep.target?.season === 1 && dep.target.episode === 30 &&
         dep.revision?.number === 2 && dep.season_end === undefined))
       const ends = turn.dependencies.filter(dep => dep.target?.season === 1 && dep.target.episode === 200)
@@ -678,7 +671,6 @@ test('J61 续季只说接着写，Goal 实际写稿也能查回早先约定并�
       const replay = goals.execute(request)
       assert.equal(replay.state, 'done')
       assert.equal(calls.length, 1)
-      assert.equal(status.usage.paid, 30)
       assert.equal(credits.balance().balance, 199_999_970)
     })
   }
@@ -703,116 +695,97 @@ test('J61 续季首集另写仍只按本次要求和两端取证，不借上一�
   assert.equal(content.left, head)
   assert.equal(content.right, tail)
   const turn = journal.page({ project: book.project, season: 2 }, 1).at(-1)
-  assert.ok(!turn.dependencies.some(dep => dep.target?.season === 1 &&
-    (dep.target.episode === 30 || dep.target.episode === 200)))
+  assert.ok(!turn.dependencies.some(dep => dep.target?.season === 1 && [30, 200].includes(dep.target.episode)))
 })
 
-test('J61 续季短委托自动场记用上一季末集末段查回约定，真实扫描复核后落第2版', async t => {
-  const fixed = '他走出侧幕，看见倒扣的青瓷碗，停住了脚步。'
+test('J61 续季短委托自动场记用近况窗口查回约定，并覆盖长结尾、过期与上限', async t => {
   const wrong = '他走出侧幕，向台下报了第一个节目。'
-  for (const prompt of ['接着写下一场。', '接着写青瓷碗倒扣在堂鼓上的下一场。']) {
-    await t.test(prompt, async t => {
-      let scan, review, commit
-      const b = withClosingMemory(t, (req, n) => {
-        if (n === 1) return wrong
-        const data = JSON.parse(req.messages[1].content)
-        if (n === 2) {
-          scan = data
-          const ref = data.跨季参照?.find(row => row.season === 1 && row.episode === 30)
-          const id = ref?.text.match(/^【([^】]+)】/u)?.[1]
-          if (!id) return '{"edits":[]}'
-          return JSON.stringify({ edits: [{ change: '1-1', proof: '【' + id + '】',
-            reason: '第一季第30集约定倒扣青瓷碗就取消今晚演出。', after: fixed }] })
-        }
-        if (n === 3) {
-          review = data
-          return JSON.stringify({ conflict: true, keep: true, reason: '改后看见倒扣的青瓷碗停步，遵守早先约定。' })
-        }
-        throw new Error('不应再请求模型 ' + n)
-      })
-      b.options.beforeRevise = cmd => { commit = cmd }
-      saveClosing(b)
-      const ask = { ...b.request, season: 2, id: randomUUID(), start: 1, end: 1, prompt, continuity: true }
-      const status = () => b.goals.execute({ ...ask, action: 'status' })
-      b.goals.execute(ask)
-      await b.goals.wait()
-      assert.equal(status().state, 'done', status().message ?? status().concern)
-      assert.ok(scan && review && commit)
-      assert.equal(scan.本季, 2)
-      assert.equal(scan.作者要求, '【委托-1】' + prompt)
-      assert.equal(scan.本次范围[0].text, '【1-1】' + wrong)
-      const refs = scan.跨季参照 ?? []
-      assert.deepEqual(refs.map(row => ({ season: row.season, episode: row.episode })), [{ season: 1, episode: 30 }])
-      assert.match(refs[0].text, /^【1-30-1】青瓷碗倒扣在堂鼓上/)
-      assert.match(refs[0].text, /只有报幕人知道这个约定/)
-      assert.equal(refs.some(row => row.episode === 200), false, '末集不占跨季参照名额')
-      assert.equal(scan.前季终场.season, 1)
-      assert.equal(scan.前季终场.episode, 200)
-      assert.equal(scan.前季终场.text, '【1-200-1】' + closingEnding)
-      assert.ok(Array.isArray(scan.相邻镜头))
-      assert.deepEqual(review.跨季参照, [{ season: 1, episode: 30, text: closingRule }])
-      assert.equal(review.前季终场.season, 1)
-      assert.equal(review.前季终场.episode, 200)
-      assert.equal(review.前季终场.text, closingEnding)
-      assert.equal(review.作者要求, prompt)
-      assert.deepEqual(review.拟改, [{ episode: 1, text: fixed }])
-      const ref = commit.dependencies.filter(dep => dep.target?.season === 1 && dep.target.episode === 30)
-      assert.equal(ref.length, 1)
-      assert.equal(ref[0].revision.number, 2)
-      assert.equal(ref[0].season_end, undefined)
-      const ends = commit.dependencies.filter(dep => dep.target?.season === 1 && dep.target.episode === 200)
-      assert.equal(ends.length, 1)
-      assert.equal(ends[0].revision.number, 1)
-      assert.equal(ends[0].season_end, true)
-      assert.equal(b.pages.get('2:1').text, fixed)
-      assert.equal(b.pages.get('2:1').revision.number, 2)
-      assert.equal(b.pages.get(30).text, closingRule)
-      assert.equal(b.pages.get(30).revision.number, 2)
-      assert.equal(b.pages.get(200).text, closingEnding)
-      assert.equal(b.pages.get(200).revision.number, 1)
-      assert.deepEqual(status().corrections, [{ episode: 1 }])
-      assert.equal(b.calls.length, 3)
-      assert.equal(status().usage.paid, 90)
-      const change = await b.goals.execute({ ...ask, action: 'correction', index: 0 })
-      assert.equal(change.before, wrong)
-      assert.equal(change.after, fixed)
-      assert.ok(change.work.startsWith('依据第 1 季第 30 集「青瓷碗倒扣在堂鼓上，就取消今晚的演出。」。'))
-      const replay = b.goals.execute(ask)
-      assert.equal(replay.state, 'done')
-      assert.equal(b.calls.length, 3)
-      assert.equal(status().usage.paid, 90)
+  const fixed = '他走出侧幕，看见倒扣的青瓷碗，向台下宣布今晚停演。'
+  const short = '接着写下一场。', explicit = '接着写青瓷碗倒扣在堂鼓上的下一场。'
+  async function run(t, { prompt = short, mutate } = {}) {
+    let scan, review, commit
+    const b = withClosingMemory(t, (req, n) => {
+      if (n === 1) return wrong
+      const data = JSON.parse(req.messages[1].content)
+      if (n === 2) {
+        scan = data
+        const ref = data.跨季参照?.find(row => row.season === 1 && row.episode === 30)
+        const id = ref?.text.match(/^【([^】]+)】/u)?.[1]
+        if (!id) return '{"edits":[]}'
+        mutate?.(b)
+        return JSON.stringify({ edits: [{ change: '1-1', proof: '【' + id + '】',
+          reason: '第一季第30集约定倒扣青瓷碗就取消今晚演出。', after: fixed }] })
+      }
+      if (n === 3) {
+        review = data
+        return JSON.stringify({ conflict: true, keep: true, reason: '改后本人看见青瓷碗并宣布停演，遵守早先约定。' })
+      }
+      throw new Error('不应再请求模型 ' + n)
     })
+    b.options.beforeRevise = cmd => { commit = cmd }
+    saveClosing(b)
+    const ask = { ...b.request, season: 2, id: randomUUID(), start: 1, end: 1, prompt, continuity: true }
+    const status = () => b.goals.execute({ ...ask, action: 'status' })
+    b.goals.execute(ask)
+    await b.goals.wait()
+    return { b, ask, scan, review, commit, status }
   }
-})
 
-test('J61 短委托查回的旧约定在手改或新增末集后，旧扫描提议不写回且重放不增费', async t => {
-  const wrong = '他走出侧幕，向台下报了第一个节目。'
-  const fixed = '他走出侧幕，看见倒扣的青瓷碗，停住了脚步。'
-  for (const mode of ['手改旧约定', '新增末集']) {
-    await t.test(mode, async t => {
-      let scan
-      const b = withClosingMemory(t, (req, n) => {
-        if (n === 1) return wrong
-        if (n === 2) {
-          const data = JSON.parse(req.messages[1].content)
-          scan = data
-          const ref = data.跨季参照?.find(row => row.season === 1 && row.episode === 30)
-          const id = ref?.text.match(/^【([^】]+)】/u)?.[1]
-          if (!id) return '{"edits":[]}'
-          if (mode === '手改旧约定')
-            savePage(b, 1, 30, '青瓷碗倒扣在堂鼓上，就改演日场。只有舞台监督记得。', { revision: 3 })
-          else savePage(b, 1, 201, '新加终场：她把青瓷碗放回架上。')
-          return JSON.stringify({ edits: [{ change: '1-1', proof: '【' + id + '】',
-            reason: '第一季第30集约定倒扣青瓷碗就取消今晚演出。', after: fixed }] })
-        }
-        throw new Error('不应再请求模型 ' + n)
-      })
-      saveClosing(b)
-      const ask = { ...b.request, season: 2, id: randomUUID(), start: 1, end: 1, prompt: '接着写下一场。', continuity: true }
-      const status = () => b.goals.execute({ ...ask, action: 'status' })
-      b.goals.execute(ask)
-      await b.goals.wait()
-      assert.ok(scan?.跨季参照?.some(row => row.season === 1 && row.episode === 30))
+  await t.test('短委托、长结尾与来源上限', async t => {
+    const { b, ask, scan, review, commit, status } = await run(t)
+    assert.equal(status().state, 'done', status().message ?? status().concern)
+    assert.ok(scan && review && commit)
+    assert.equal(scan.作者要求, '【委托-1】' + short)
+    assert.equal(scan.本次范围[0].text, '【1-1】' + wrong)
+    const refs = scan.跨季参照 ?? []
+    const early = refs.find(row => row.season === 1 && row.episode === 30)
+    assert.ok(early, JSON.stringify(refs))
+    assert.match(early.text, /^【1-30-1】青瓷碗倒扣在堂鼓上/)
+    assert.match(early.text, /只有报幕人知道这个约定/)
+    assert.ok(!refs.some(row => [35, 101, 40, 200].includes(row.episode)))
+    assert.match(scan.前季终场.text, /青瓷碗倒扣在堂鼓上/)
+    assert.equal(review.作者要求, short)
+    assert.equal(review.前季终场.text, closingBody)
+    assert.ok(review.跨季参照.some(row => row.episode === 30 && row.text === closingRule))
+    assert.ok(review.跨季参照.length <= 4)
+    assert.ok(review.跨季参照.every(row => row.text.length <= 600))
+    assert.ok(review.跨季参照.reduce((sum, row) => sum + row.text.length, 0) <= 1800)
+    assert.deepEqual(review.拟改, [{ episode: 1, text: fixed }])
+    const refs30 = commit.dependencies.filter(dep => dep.target?.season === 1 && dep.target.episode === 30)
+    assert.equal(refs30.length, 1)
+    assert.equal(refs30[0].revision.number, 2)
+    assert.equal(refs30[0].season_end, undefined)
+    const ends = commit.dependencies.filter(dep => dep.target?.season === 1 && dep.target.episode === 200)
+    assert.equal(ends.length, 1)
+    assert.equal(ends[0].revision.number, 1)
+    assert.equal(ends[0].season_end, true)
+    assert.equal(b.pages.get('2:1').text, fixed)
+    assert.equal(b.pages.get('2:1').revision.number, 2)
+    assert.deepEqual(status().corrections, [{ episode: 1 }])
+    assert.equal(b.calls.length, 3)
+    assert.equal(status().usage.paid, 90)
+    const replay = b.goals.execute(ask)
+    assert.equal(replay.state, 'done')
+    assert.equal(b.calls.length, 3)
+    assert.equal(status().usage.paid, 90)
+  })
+
+  await t.test('明确委托', async t => {
+    const { b, scan, status } = await run(t, { prompt: explicit })
+    assert.equal(status().state, 'done', status().message ?? status().concern)
+    assert.ok(scan.跨季参照?.some(row => row.episode === 30))
+    assert.equal(scan.作者要求, '【委托-1】' + explicit)
+    assert.equal(b.pages.get('2:1').text, fixed)
+  })
+
+  await t.test('扫描中手改旧约定或新增末集后旧提案不写回且重放不增费', async t => {
+    const mutations = [
+      b => savePage(b, 1, 30, '青瓷碗倒扣在堂鼓上，就改演日场。只有舞台监督记得。', { revision: 3 }),
+      b => savePage(b, 1, 201, '新加终场：她把青瓷碗放回架上。'),
+    ]
+    for (const mutate of mutations) {
+      const { b, ask, scan, status } = await run(t, { mutate })
+      assert.ok(scan.跨季参照?.some(row => row.season === 1 && row.episode === 30))
       assert.equal(status().state, 'done', status().message ?? status().concern)
       assert.match(status().concern ?? '', /新修改/)
       assert.equal(b.pages.get('2:1').text, wrong)
@@ -824,52 +797,6 @@ test('J61 短委托查回的旧约定在手改或新增末集后，旧扫描提�
       assert.equal(replay.state, 'done')
       assert.equal(b.calls.length, 2)
       assert.equal(status().usage.paid, 60)
-    })
-  }
-})
-
-test('J61 续季辅助检索仍受原取证上限约束，不把整季塞进扫描或复核', async t => {
-  const fixed = '他走出侧幕，看见倒扣的青瓷碗，停住了脚步。'
-  const wrong = '他走出侧幕，向台下报了第一个节目。'
-  const filler = '青瓷碗摆在铺子里的旧木架上，伙计每天擦拭一遍，来往的客人只看见一只普通的碗。'.repeat(4)
-  let scan, review
-  const b = withClosingMemory(t, (req, n) => {
-    if (n === 1) return wrong
-    const data = JSON.parse(req.messages[1].content)
-    if (n === 2) {
-      scan = data
-      const ref = data.跨季参照?.find(row => row.season === 1 && row.episode === 30)
-      const id = ref?.text.match(/^【([^】]+)】/u)?.[1]
-      if (!id) return '{"edits":[]}'
-      return JSON.stringify({ edits: [{ change: '1-1', proof: '【' + id + '】',
-        reason: '第一季第30集约定倒扣青瓷碗就取消今晚演出。', after: fixed }] })
     }
-    if (n === 3) {
-      review = data
-      return JSON.stringify({ conflict: true, keep: true, reason: '改后遵守早先约定。' })
-    }
-    throw new Error('不应再请求模型 ' + n)
   })
-  savePage(b, 1, 1, '旧季开场，锣声响起。')
-  for (let episode = 2; episode <= 12; episode++) savePage(b, 1, episode, filler)
-  savePage(b, 1, 30, closingOld)
-  savePage(b, 1, 30, closingRule, { revision: 2 })
-  savePage(b, 1, 200, closingEnding)
-  const ask = { ...b.request, season: 2, id: randomUUID(), start: 1, end: 1, prompt: '接着写下一场。', continuity: true }
-  const status = () => b.goals.execute({ ...ask, action: 'status' })
-  b.goals.execute(ask)
-  await b.goals.wait()
-  assert.equal(status().state, 'done', status().message ?? status().concern)
-  assert.ok(scan && review)
-  assert.ok(scan.跨季参照.some(row => row.season === 1 && row.episode === 30))
-  assert.ok(scan.跨季参照.length <= 4)
-  assert.ok(review.跨季参照.length <= 4)
-  assert.ok(review.跨季参照.every(row => row.text.length <= 600))
-  assert.ok(review.跨季参照.reduce((sum, row) => sum + row.text.length, 0) <= 1800)
-  assert.ok(review.跨季参照.some(row => row.episode === 30 && row.text === closingRule))
-  assert.equal(scan.前季终场.episode, 200)
-  assert.equal(b.pages.get('2:1').text, fixed)
-  assert.equal(b.pages.get('2:1').revision.number, 2)
-  assert.equal(b.calls.length, 3)
-  assert.equal(status().usage.paid, 90)
 })

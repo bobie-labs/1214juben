@@ -41,6 +41,7 @@ async function frame({plan,read,memory}) {
     .sort((a,b)=>a.target.episode-b.target.episode)
   const owned=new Set(written)
   const fresh=new Set(written.slice(plan.checked ?? 0))
+  const writable=item=>owned.has(item.operation) && item.target.episode>=plan.start && item.target.episode<=plan.end
   const selected=new Set()
   const recent=[]
   for (const [index,page] of current.entries()) {
@@ -49,16 +50,28 @@ async function frame({plan,read,memory}) {
     recent.push(page.operation)
   }
   if (!recent.length) return
+  const ownsOpening=season>1 && current.some(item=>item.target.episode===1 && selected.has(item) && writable(item))
+  let handoff
+  if (ownsOpening) {
+    const previous=heads.filter(h=>h.target.season===season-1)
+      .sort((a,b)=>a.target.episode-b.target.episode).at(-1)
+    if (previous) {
+      const [source]=await read({action:'sources',project,operations:[previous.operation]})
+      const text=closingText(closingTail(source.text))
+      handoff={
+        closing:text ? {season:source.receipt.target.season,episode:source.receipt.target.episode,text} : undefined,
+        dependency:{target:source.receipt.target,revision:source.revision,season_end:true},
+      }
+    } else handoff={dependency:{target:{project,season:season-1,episode:1},
+      revision:{project,season:'s'+(season-1),entry:'ep1',number:0},season_end:true}}
+  }
   let olderHits=[],recalls
   if (memory && (current.length>selected.size || season>1)) {
     const pages=await read({action:'sources',project,operations:recent})
     const section=pages.map(p=>p.text).join('\n')
-    // This check owns the opening episode, so the previous ending can cue earlier originals.
-    const opens=season>1 && current.some(item=>item.target.episode===1 && selected.has(item) &&
-      owned.has(item.operation) && item.target.episode>=plan.start && item.target.episode<=plan.end)
     recalls=await memory.context({project,season,episode:plan.last+1,prompt:plan.prompt,
       current:section,recent:section,...(current.length>selected.size ? {} : {quotesOnly:true}),
-      ...(season>1 ? {olderChars:olderLimits.chars} : {}),...(opens ? {closingCue:true} : {})})
+      ...(season>1 ? {olderChars:olderLimits.chars} : {}),...(handoff?.closing ? {closing:handoff.closing} : {})})
     for (const hit of recalls?.memory?.sources ?? []) {
       if (hit.season!==season) continue
       const row=current.find(h=>h.target.episode===hit.episode)
@@ -71,30 +84,16 @@ async function frame({plan,read,memory}) {
   const group=[],nearby=[]
   for (const item of current) {
     if (!selected.has(item)) continue
-    const writable=owned.has(item.operation) && item.target.episode>=plan.start && item.target.episode<=plan.end
-    if (writable) group.push(item)
+    if (writable(item)) group.push(item)
     else nearby.push(item)
   }
   const settings=await basics(plan,read)
   const {inputs,material}=await readGroup(plan,read,settings,group,nearby)
   const dependencies=[...settings,...inputs]
   // Hand off from the previous season's official ending only when its episode 1 is editable.
-  let closing
-  if (season>1 && group.some(item=>item.target.episode===1)) {
-    const previous=heads.filter(h=>h.target.season===season-1)
-      .sort((a,b)=>a.target.episode-b.target.episode).at(-1)
-    if (previous) {
-      const [source]=await read({action:'sources',project,operations:[previous.operation]})
-      const text=closingText(closingTail(source.text))
-      if (text) {
-        closing={season:source.receipt.target.season,episode:source.receipt.target.episode,text}
-        material.前季终场=closing
-      }
-      dependencies.push({target:source.receipt.target,revision:source.revision,season_end:true})
-    } else {
-      dependencies.push({target:{project,season:season-1,episode:1},
-        revision:{project,season:'s'+(season-1),entry:'ep1',number:0},season_end:true})
-    }
+  if (handoff) {
+    if (handoff.closing) material.前季终场=handoff.closing
+    dependencies.push(handoff.dependency)
   }
   if (olderHits.length) {
     const refs=[],seen=new Set()
@@ -102,8 +101,9 @@ async function frame({plan,read,memory}) {
     for (const hit of olderHits) {
       const origin=hit.season+'-'+hit.episode
       if (seen.has(origin)) continue
-      const sameFinale=closing && origin===closing.season+'-'+closing.episode
-      const text=sameFinale ? uncoveredText(hit.text,closing.text) : hit.text
+      const sameFinale=handoff?.closing &&
+        origin===handoff.closing.season+'-'+handoff.closing.episode
+      const text=sameFinale ? uncoveredText(hit.text,handoff.closing.text) : hit.text
       if (!text || text.length>olderLimits.chars || text.length>budget) continue
       const binding=recalls?.dependencies?.find(dep=>dep.target?.project===project &&
         dep.target.season===hit.season && dep.target.episode===hit.episode &&

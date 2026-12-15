@@ -121,7 +121,7 @@ export function search(pages, query) {
   }))
 }
 
-export function recall(pages, { season, episode, prompt, recent, current = '', quotesOnly = false, olderChars = 0, closing = '' }) {
+export function recall(pages, { season, episode, prompt, recent, current = '', quotesOnly = false, olderChars = 0, closing }) {
   const older = pages.filter(p=>before(p,season,episode) && (p.season!==season || !episode || p.episode<episode-3))
   if (!older.length) return
   const used = new Map()
@@ -131,13 +131,14 @@ export function recall(pages, { season, episode, prompt, recent, current = '', q
   }
   const focus = rank(older,prompt).slice(0,current ? 2 : 4)
   if (current) focus.push(...rank(older,current).slice(0,2))
-  const implicit = quotesOnly ? [] : rank(older,recent.slice(-180)).slice(0,3)
-  const tail = typeof closing==='string' ? closing.trim() : ''
+  const cue = closing?.text ? closing.text.slice(-180).trim() : ''
+  const recentQuery = quotesOnly ? '' : recent.slice(-180)
+  const query = [recentQuery,cue].filter(Boolean).join('\n')
   // The finale is already supplied as memory.closing, so it cannot take an auxiliary evidence slot.
-  const previous = tail ? older.findLast(p=>p.season===season-1) : undefined
-  const closingHits = previous ? rank(older.filter(p=>p!==previous),tail).slice(0,3) : []
+  const pool = closing ? older.filter(p=>p.season!==closing.season || p.episode!==closing.episode) : older
+  const implicit = query ? rank(pool,query).slice(0,3) : []
   const sources = []
-  for (const {page,term,via} of [...focus,...implicit,...closingHits]) {
+  for (const {page,term,via} of [...focus,...implicit]) {
     if (sources.length>=7) break
     if (used.has(page.operation)) continue
     mark(page)

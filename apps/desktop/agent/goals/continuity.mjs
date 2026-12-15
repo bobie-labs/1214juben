@@ -2,10 +2,18 @@ import { createHash, randomUUID } from 'node:crypto'
 import { afterWriting } from './step.mjs'
 import { basics, doCall, readGroup, unableToCall } from './section.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
-import { inspect, evidence, adjudicate, sceneNotes } from './scene-check.mjs'
+import { inspect, evidence, adjudicate, sceneNotes, fromCommission } from './scene-check.mjs'
 
 export const checking=plan=>['scan','judge','repair'].includes(plan.phase)
 const changed='核对时有了新修改。这一段保留最新稿，续写按新稿走。'
+
+// The frozen commission still speaks for this plan only while every page the plan
+// adopted is its own current revision (including a repair already published for replay).
+function stillOwned(plan,heads,fixes=[]) {
+  const current=new Set(heads.filter(h=>h.target.season===plan.season).map(h=>h.operation))
+  const pending=new Map(fixes.map(f=>[f.original,f.edit.operation]))
+  return (plan.written ?? []).every(op=>current.has(op) || (pending.has(op) && current.has(pending.get(op))))
+}
 
 // Include the new scenes, their immediate predecessors and relevant older shots.
 // Only exact revisions still owned by this assignment are eligible for an edit.
@@ -46,7 +54,7 @@ async function frame({plan,read,memory}) {
   const {inputs,material}=await readGroup(plan,read,settings,group,nearby)
   const dependencies=[...settings,...inputs]
   const collect=memory?.remember ? group.filter(item=>fresh.has(item.operation)) : []
-  return {group,inputs,material,dependencies,collect}
+  return {group,inputs,material,dependencies,collect,prompt:stillOwned(plan,heads) ? plan.prompt : ''}
 }
 
 function submit(frame,edits) {
@@ -65,6 +73,9 @@ function submit(frame,edits) {
 async function saveChanges(env,record) {
   const {plan,read}=env
   const {dependencies,fixes}=record
+  const heads=await read({action:'episodes',project:plan.project})
+  if (!stillOwned(plan,heads,fixes) && fixes.some(f=>fromCommission(plan.prompt,f.source)))
+    throw new RangeError(changed)
   const edits=fixes.map(row=>row.edit)
   const result=await read({action:'revise',project:plan.project,edits,dependencies})
   if (result.length!==edits.length || result.some((r,n)=>r.operation!==edits[n].operation))
@@ -103,9 +114,10 @@ export async function correct(env) {
   const group=await frame(env)
   if (signal.aborted) return
   if (!group || record && JSON.stringify(record.dependencies)!==JSON.stringify(group.dependencies)) return note(changed)
-  const {material,dependencies,collect}=group
+  const {material,dependencies,collect,prompt}=group
   const scanning=plan.phase==='scan'
-  const messages=scanning ? inspect(plan,material,collect.map(h=>h.target.episode)) : adjudicate(plan,material,record.edits)
+  if (!scanning && !prompt && record?.edits?.some(e=>fromCommission(plan.prompt,e.source))) return note(changed)
+  const messages=scanning ? inspect(plan,material,collect.map(h=>h.target.episode),prompt) : adjudicate(plan,material,record.edits,prompt)
   if (scanning) {
     // A paid reply from an earlier build may refer to different sentence boundaries.
     const numbered=createHash('sha256').update(messages[1].content).digest('hex')
@@ -118,8 +130,8 @@ export async function correct(env) {
   let next
   try {
     if (scanning) {
-      const edits=evidence(reply,material,plan.prompt)
-      const notes=sceneNotes(reply,material,collect,plan.prompt)
+      const edits=evidence(reply,material,prompt)
+      const notes=sceneNotes(reply,material,collect,prompt)
       if (!edits.length) return complete(env,{},notes)
       next={dependencies,edits,notes}
     } else {

@@ -364,3 +364,233 @@ test('场记核对复用异步账本，等回余额与任务用量',async t=>{
   assert.equal(b.calls.length,2)
   assert.equal(b.pages.get(1).text,'她把伞带走了。')
 })
+
+const ticket='这趟车票号定为17号。'
+const ticket17='她把写着17号的车票递过去。'
+const ticket71='她把写着71号的车票递过去。'
+const check71='检票员看了一眼71号车票。'
+const check17='检票员看了一眼17号车票。'
+const ticketOk='{"conflict":true,"keep":true,"reason":"票号按作者要求写。"}'
+const handEdit=b=>{
+  const p=b.pages.get(1)
+  b.pages.set(1,{...p,text:ticket71,revision:{number:2},receipt:{...p.receipt,operation:randomUUID()}})
+}
+
+test('手改票号后旧委托不再作证，扫描不会把相邻集改回旧号',async t=>{
+  let scanned
+  const b=fixture(t,(req,n)=>{
+    if(n===1)return ticket17
+    if(n===2){handEdit(b);return check71}
+    if(n===3){
+      scanned=JSON.parse(req.messages[1].content)
+      return JSON.stringify(scanned).includes('车票号定为17号') ? proposed('2-1','委托-1',check17) : '{"edits":[]}'
+    }
+    return ticketOk
+  })
+  b.goals.execute({...b.request,prompt:ticket,end:2,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.pages.get(1).text,ticket71)
+  assert.equal(b.pages.get(2).text,check71)
+  assert.equal(b.status().corrections,undefined)
+  assert.ok(!JSON.stringify(scanned).includes('车票号定为17号'))
+  assert.equal(b.calls.length,3)
+  assert.equal(b.status().usage.paid,90)
+})
+
+test('旧委托失效后，扫描仍吐出的委托证据不能进入复核',async t=>{
+  const b=fixture(t,(req,n)=>{
+    if(n===1)return ticket17
+    if(n===2){handEdit(b);return check71}
+    if(n===3)return proposed('2-1','委托-1',check17)
+    return ticketOk
+  })
+  b.goals.execute({...b.request,prompt:ticket,end:2,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.pages.get(2).text,check71)
+  assert.match(b.status().concern,/保留原稿/)
+  assert.equal(b.status().corrections,undefined)
+  assert.equal(b.calls.length,3)
+})
+
+test('同文恢复也产生新操作号，旧委托不能独自作证，当前原稿仍可由原文作证',async t=>{
+  let scanned
+  const b=fixture(t,(req,n)=>{
+    if(n===1)return ticket17
+    if(n===2){
+      const p=b.pages.get(1)
+      b.pages.set(1,{...p,revision:{number:2},receipt:{...p.receipt,operation:randomUUID(),restored_from:1}})
+      return check71
+    }
+    if(n===3){
+      scanned=JSON.parse(req.messages[1].content)
+      return JSON.stringify(scanned).includes('车票号定为17号') ? proposed('2-1','委托-1',check17) : '{"edits":[]}'
+    }
+    return ticketOk
+  })
+  b.goals.execute({...b.request,prompt:ticket,end:2,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.pages.get(1).text,ticket17)
+  assert.equal(b.pages.get(2).text,check71)
+  assert.equal(b.status().corrections,undefined)
+  assert.ok(!JSON.stringify(scanned).includes('车票号定为17号'))
+  const material={设定:{},前后参照:[{episode:1,text:ticket17}],本次范围:[{episode:2,text:check71}]}
+  assert.equal(evidence(proposed('2-1','1-1',check17),material,'')[0].source,ticket17)
+  const newer={...material,前后参照:[{episode:1,text:ticket71}]}
+  assert.equal(evidence(proposed('2-1','1-1','检票员核对了71号车票。'),newer,'')[0].source,ticket71)
+})
+
+test('手改后委托失效，不挡当前原文独立作证的真实纠偏',async t=>{
+  const hand='门童把红伞放进柜子。'
+  const wrong='门童撑着红伞出门。'
+  const fixed='门童把红伞抱在胸口。'
+  let scanned, reviewed
+  const b=fixture(t,(req,n)=>{
+    if(n===1)return '雨声。'
+    if(n===2){
+      const p=b.pages.get(1)
+      b.pages.set(1,{...p,text:hand,revision:{number:2},receipt:{...p.receipt,operation:randomUUID()}})
+      return wrong
+    }
+    if(n===3){
+      scanned=JSON.parse(req.messages[1].content)
+      return proposed('2-1','1-1',fixed)
+    }
+    if(n===4){
+      reviewed=JSON.parse(req.messages[1].content)
+      return accepted
+    }
+    throw new Error('不应再请求模型 '+n)
+  })
+  b.goals.execute({...b.request,prompt:ticket,end:2,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.pages.get(1).text,hand)
+  assert.equal(b.pages.get(2).text,fixed)
+  assert.deepEqual(b.status().corrections,[{episode:2}])
+  assert.ok(!JSON.stringify(scanned).includes('车票号定为17号'))
+  assert.ok(JSON.stringify(scanned).includes(hand))
+  assert.equal(reviewed.作者要求,'')
+  assert.equal(reviewed.对照[0].原文证据,hand)
+  assert.equal(b.calls.length,4)
+  assert.equal(b.status().usage.paid,120)
+})
+
+test('跨批后手改旧集，第二批仍不让旧委托改回新号',async t=>{
+  const ep2='检票员看了一眼17号车票。'
+  const ep3='她把17号车票收好。'
+  const ep4='她又举起71号车票。'
+  let second
+  const b=fixture(t,(req,n)=>{
+    if(n===1)return ticket17
+    if(n===2)return ep2
+    if(n===3)return ep3
+    if(n===4){
+      assert.ok(JSON.stringify(JSON.parse(req.messages[1].content)).includes('车票号定为17号'))
+      return '{"edits":[]}'
+    }
+    if(n===5){handEdit(b);return ep4}
+    if(n===6){
+      second=JSON.parse(req.messages[1].content)
+      return JSON.stringify(second).includes('车票号定为17号') ? proposed('4-1','委托-1','她又举起17号车票。') : '{"edits":[]}'
+    }
+    return ticketOk
+  })
+  b.goals.execute({...b.request,prompt:ticket,end:4,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.pages.get(1).text,ticket71)
+  assert.equal(b.pages.get(4).text,ep4)
+  assert.equal(b.status().corrections,undefined)
+  assert.ok(!JSON.stringify(second).includes('车票号定为17号'))
+  assert.equal(b.calls.length,6)
+  assert.equal(b.status().usage.paid,180)
+})
+
+test('复核后写入前作者手改，依据旧委托的改法不再保存',async t=>{
+  const b=fixture(t,(req,n)=>{
+    if(n===1)return '雨点敲着车窗。'
+    if(n===2)return check71
+    if(n===3)return '她把车票收进口袋。'
+    if(n===4){
+      assert.ok(JSON.stringify(JSON.parse(req.messages[1].content)).includes('车票号定为17号'))
+      return proposed('2-1','委托-1',check17)
+    }
+    if(n===5){
+      const p=b.pages.get(1)
+      b.pages.set(1,{...p,text:'她亮出71号车票。',revision:{number:2},receipt:{...p.receipt,operation:randomUUID()}})
+      return ticketOk
+    }
+    throw new Error('不应再请求模型 '+n)
+  })
+  b.goals.execute({...b.request,prompt:ticket,end:3,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.pages.get(1).text,'她亮出71号车票。')
+  assert.equal(b.pages.get(2).text,check71)
+  assert.match(b.status().concern,/新修改/)
+  assert.equal(b.status().corrections,undefined)
+  assert.equal(b.calls.length,5)
+  assert.equal(b.status().usage.paid,150)
+})
+
+test('依据委托的合法改法写入后响应丢失，按操作号重放仍能收尾且不重复扣费',async t=>{
+  const prompt='她拿的是蓝伞。'
+  const first='她带着红伞走了。'
+  const after='她带着蓝伞走了。'
+  const accepted='{"conflict":true,"keep":true,"reason":"作者指定蓝伞。"}'
+  const b=fixture(t,(_req,n)=>[first,proposed('1-1','委托-1',after),accepted][n-1])
+  b.options.lost=true
+  b.goals.execute({...b.request,prompt,end:1,continuity:true})
+  await b.goals.wait()
+  assert.equal(b.status().state,'paused')
+  assert.equal(b.status().phase,'repair')
+  assert.equal(b.pages.get(1).text,after)
+  assert.equal(b.calls.length,3)
+  b.goals.execute({...b.status(),action:'resume'})
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.pages.get(1).text,after)
+  assert.equal(b.pages.get(1).revision.number,2)
+  assert.deepEqual(b.status().corrections,[{episode:1}])
+  assert.equal(b.calls.length,3)
+  assert.equal(b.status().usage.paid,90)
+  const diff=await b.goals.execute({...b.status(),action:'correction',index:0})
+  assert.equal(diff.before,first)
+  assert.equal(diff.after,after)
+  assert.ok(diff.work.includes('蓝伞'))
+})
+
+test('本计划合法纠正后新修订仍归本计划，未改变的委托可继续纠正后批',async t=>{
+  let second
+  const b=fixture(t,(req,n)=>{
+    if(n===1)return ticket17
+    if(n===2)return '检票员看了17号车票。'
+    if(n===3)return '她把71号车票放回口袋。'
+    if(n===4){
+      assert.ok(JSON.stringify(JSON.parse(req.messages[1].content)).includes('车票号定为17号'))
+      return proposed('3-1','委托-1','她把17号车票放回口袋。')
+    }
+    if(n===5)return ticketOk
+    if(n===6)return '她举起71号车票挥手。'
+    if(n===7){
+      second=JSON.parse(req.messages[1].content)
+      assert.ok(JSON.stringify(second).includes('车票号定为17号'))
+      assert.ok(JSON.stringify(second).includes('她把17号车票放回口袋。'))
+      return proposed('4-1','委托-1','她举起17号车票挥手。')
+    }
+    return ticketOk
+  })
+  b.request.prompt=ticket
+  b.request.end=4
+  launch(b)
+  await b.goals.wait()
+  assert.equal(b.status().state,'done')
+  assert.equal(b.pages.get(3).text,'她把17号车票放回口袋。')
+  assert.equal(b.pages.get(4).text,'她举起17号车票挥手。')
+  assert.deepEqual(b.status().corrections,[{episode:3},{episode:4}])
+  assert.equal(b.calls.length,8)
+  assert.equal(b.status().usage.paid,240)
+})

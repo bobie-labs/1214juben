@@ -7,8 +7,8 @@ use std::num::NonZeroU32;
 use uuid::Uuid;
 
 const MAX_EPISODES: usize = 1000;
-const MAX_EPISODE_BYTES: usize = 4 * 1024 * 1024;
-const MAX_TOTAL_BYTES: usize = 24 * 1024 * 1024;
+const MAX_EPISODE_UNITS: usize = 48_000;
+const MAX_TOTAL_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,18 +47,27 @@ impl Shelf {
             if !seen.insert(number) {
                 return Err(Error::new("drafts", format!("第 {number} 集重复出现")));
             }
+            if episode.text.contains('\0') {
+                return Err(Error::new(
+                    "drafts",
+                    format!("第 {number} 集包含 NUL 空字符，可能是 UTF-16 等非 UTF-8 文本，请另存为 UTF-8 后再导入"),
+                ));
+            }
             if episode.text.trim().is_empty() {
                 return Err(Error::new("drafts", format!("第 {number} 集正文为空")));
             }
-            let bytes = episode.text.len();
-            if bytes > MAX_EPISODE_BYTES {
-                return Err(Error::new("drafts", "单集正文超过 4 MiB 上限"));
+            if episode.text.encode_utf16().count() > MAX_EPISODE_UNITS {
+                return Err(Error::new(
+                    "drafts",
+                    format!("第 {number} 集正文超过单集 48,000 码元上限，不会自动截断"),
+                ));
             }
+            let bytes = episode.text.len();
             total = total
                 .checked_add(bytes)
-                .ok_or_else(|| Error::new("drafts", "散稿合计超过 24 MiB 上限"))?;
+                .ok_or_else(|| Error::new("drafts", "散稿正文合计超过 8 MiB 上限"))?;
             if total > MAX_TOTAL_BYTES {
-                return Err(Error::new("drafts", "散稿合计超过 24 MiB 上限"));
+                return Err(Error::new("drafts", "散稿正文合计超过 8 MiB 上限"));
             }
             sorted.push((number, episode.text));
         }

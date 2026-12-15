@@ -222,18 +222,26 @@ impl Shelf {
             .zip(texts)
             .map(|(change, text)| (change.operation, text.as_bytes()));
         disk::initialize(&self.root, id, &serde_json::to_vec(&manifest)?, bodies)?;
-        let actual = self.manifest(id)?;
-        if actual.history.records() != manifest.history.records()
-            || actual.history.records().len() != texts.len()
-        {
-            return Err(Error::new("verify", "建立作品后目录有变更，请回首页核对。"));
-        }
-        for (change, text) in actual.history.records().iter().zip(texts) {
-            if page(&self.dir(id), change)?.text != text.as_str() {
-                return Err(Error::new("verify", "建立作品后读回正文不一致，请回首页核对。"));
+        let checked = (|| -> Result<Manifest> {
+            let actual = self.manifest(id)?;
+            if actual.history.records() != manifest.history.records()
+                || actual.history.records().len() != texts.len()
+            {
+                return Err(Error::new("verify", "建立作品后目录有变更，请回首页核对。"));
             }
-        }
-        Ok(actual.history.project)
+            for (change, text) in actual.history.records().iter().zip(texts) {
+                if page(&self.dir(id), change)?.text != text.as_str() {
+                    return Err(Error::new("verify", "建立作品后读回正文不一致，请回首页核对。"));
+                }
+            }
+            Ok(actual)
+        })();
+        checked.map(|actual| actual.history.project).map_err(|_| {
+            Error::new(
+                "verify",
+                "新作品可能已创建，尚不能确认。请先回首页核对是否已出现，不要重复提交。",
+            )
+        })
     }
 
     fn dir(&self, id: Uuid) -> PathBuf {

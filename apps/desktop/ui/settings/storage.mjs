@@ -42,8 +42,8 @@ export async function storage(reload) {
     </div>
     <div class="store-import">
       <h3>导入第一季散稿</h3>
-      <p>其他软件写好的第一季，每集存成一个 UTF-8 文本文件（.txt 或 .md，可带 BOM）。文件名开头写明确集号，例如 <code>1.txt</code>、<code>010.md</code>、<code>第2集 风起.txt</code>；不猜年份、季号或长文里的内部章节。</p>
-      <small>一次最多 ${DRAFT_LIMITS.files} 份，单份不超过 ${mb(DRAFT_LIMITS.file)} MiB，合计不超过 ${mb(DRAFT_LIMITS.total)} MiB。确认后才新建一部独立作品并归入第 1 季，每集从第 1 版保存。</small>
+      <p>其他软件写好的第一季，每集存成一个 UTF-8 文本文件（.txt 或 .md，可带 BOM）。文件名开头写明确集号，例如 <code>1.txt</code>、<code>010.md</code>、<code>第2集 风起.txt</code>；不猜年份、季号或长文里的内部章节。含 NUL 空字符的文本会拒绝，请另存为 UTF-8。</p>
+      <small>一次最多 ${DRAFT_LIMITS.files} 份，每集正文不超过 ${DRAFT_LIMITS.units.toLocaleString('zh-CN')} 码元（与工坊写稿、改稿上限一致），整批正文按 UTF-8 编码合计不超过 ${mb(DRAFT_LIMITS.total)} MiB，超限不会截断。确认后只新建一部独立作品并归入第 1 季，每集从第 1 版保存，不能接着导入同一部。</small>
       <input type="file" accept=".txt,.md,text/plain,text/markdown" multiple hidden>
       <button class="load-drafts">选择散稿文件 ${icon('arrow')}</button>
       <div class="draft-preview"></div>
@@ -90,20 +90,28 @@ export async function storage(reload) {
     problem.replaceChildren(list)
   }
   function showDraftPreview(result) {
-    draftsPreview.replaceChildren()
-    const form=document.createElement('form')
-    const summary=document.createElement('p')
-    summary.className='draft-summary'
-    summary.textContent='将新建独立作品，归入第 1 季，共 '+result.episodes.length+' 集：第 '+formatNumbers(result.episodes.map(row=>row.episode))+' 集。'
-    form.append(summary)
-    if (result.missing.length) {
-      const gaps=document.createElement('p')
-      gaps.className='draft-gaps'
-      gaps.textContent='缺号：'+formatGaps(result.missing)+'。可以只导入部分集，之后仍可继续补写。'
-      form.append(gaps)
-    }
-    const list=document.createElement('ol')
-    list.className='draft-list'
+    draftsPreview.innerHTML=`<form>
+      <p class="draft-summary"></p>
+      ${result.missing.length?'<p class="draft-gaps"></p>':''}
+      <ol class="draft-list"></ol>
+      <label>作品名称<input name="title" required autocomplete="off" placeholder="给这部作品起个名字"></label>
+      <fieldset><legend>想写给哪里的观众？</legend>
+        <div class="choice">
+          <label><input type="radio" name="market" value="CN" required>中国</label>
+          <label><input type="radio" name="market" value="NA">北美</label>
+        </div>
+      </fieldset>
+      <p class="muted">确认后才新建作品，把所选 ${result.episodes.length} 集同时写入第 1 季第 1 版；不会改动已有作品或备份。</p>
+      <div class="draft-actions">
+        <button type="button" class="draft-cancel">取消</button>
+        <button class="button">导入为第一季作品</button>
+      </div>
+    </form>`
+    const form=draftsPreview.querySelector('form')
+    form.querySelector('.draft-summary').textContent='将新建独立作品，归入第 1 季，共 '+result.episodes.length+' 集：第 '+formatNumbers(result.episodes.map(row=>row.episode))+' 集。'
+    if (result.missing.length)
+      form.querySelector('.draft-gaps').textContent='缺号：'+formatGaps(result.missing)+'。可以只导入部分集，之后仍可继续补写。'
+    const list=form.querySelector('.draft-list')
     for (const row of result.episodes) {
       const item=document.createElement('li')
       const number=document.createElement('b')
@@ -117,50 +125,7 @@ export async function storage(reload) {
       item.append(number,file,snippet)
       list.append(item)
     }
-    form.append(list)
-    const titleLabel=document.createElement('label')
-    titleLabel.textContent='作品名称'
-    const title=document.createElement('input')
-    title.name='title'
-    title.required=true
-    title.autocomplete='off'
-    title.placeholder='给这部作品起个名字'
-    titleLabel.append(title)
-    form.append(titleLabel)
-    const fieldset=document.createElement('fieldset')
-    const legend=document.createElement('legend')
-    legend.textContent='想写给哪里的观众？'
-    fieldset.append(legend)
-    const choice=document.createElement('div')
-    choice.className='choice'
-    for (const [value,label] of [['CN','中国'],['NA','北美']]) {
-      const item=document.createElement('label')
-      const radio=document.createElement('input')
-      radio.type='radio'
-      radio.name='market'
-      radio.value=value
-      radio.required=true
-      item.append(radio,document.createTextNode(label))
-      choice.append(item)
-    }
-    fieldset.append(choice)
-    form.append(fieldset)
-    const note=document.createElement('p')
-    note.className='muted'
-    note.textContent='确认后才新建作品，把所选 '+result.episodes.length+' 集同时写入第 1 季第 1 版；不会改动已有作品或备份。'
-    form.append(note)
-    const actions=document.createElement('div')
-    actions.className='draft-actions'
-    const cancel=document.createElement('button')
-    cancel.type='button'
-    cancel.className='draft-cancel'
-    cancel.textContent='取消'
-    const submit=document.createElement('button')
-    submit.className='button'
-    submit.textContent='导入为第一季作品'
-    actions.append(cancel,submit)
-    form.append(actions)
-    cancel.onclick=()=>{
+    form.querySelector('.draft-cancel').onclick=()=>{
       if (root.inert) return
       draftInput.value=''
       draftsPreview.replaceChildren()
@@ -170,6 +135,7 @@ export async function storage(reload) {
     form.onsubmit=event=>{
       event.preventDefault()
       if (!active() || root.inert) return
+      const title=form.elements.title
       const titleText=title.value.trim()
       if (!titleText) return title.focus()
       const picked=form.querySelector('input[name=market]:checked')
@@ -182,7 +148,6 @@ export async function storage(reload) {
         notice('《'+titleText+'》已作为独立作品导入第 1 季，共 '+result.episodes.length+' 集。')
       },true,' 没有自动重试。如有中断，请先回首页核对作品是否已创建。')
     }
-    draftsPreview.append(form)
     form.scrollIntoView({block:'nearest'})
   }
 

@@ -326,21 +326,32 @@ fn bad_draft_batches_are_rejected_whole_without_creating_a_project() {
     let named = batch(json!([{"episode":1,"text":"正文","name":"1.txt"}]));
     assert_eq!(shelf.call(named, false)["code"], "format");
 
+    let nul = shelf.call(
+        batch(json!([
+            {"episode":1,"text":"正常正文"},
+            {"episode":2,"text":"S\u{0}o\u{0}u\u{0}t\u{0}h\u{0}"}
+        ])),
+        false,
+    );
+    assert_eq!(nul["code"], "drafts");
+    assert!(nul["message"].as_str().unwrap().contains("NUL"));
+    assert!(nul["message"].as_str().unwrap().contains("另存为 UTF-8"));
+
     let oversized = "a".repeat(4 * 1024 * 1024 + 1);
     let error = shelf.call(batch(json!([{"episode":1,"text":oversized}])), false);
     assert_eq!(error["code"], "drafts");
+    assert!(error["message"].as_str().unwrap().contains("48,000"));
     let too_many: Vec<Value> = (1..=1001u64)
         .map(|episode| json!({"episode":episode,"text":"x"}))
         .collect();
     assert_eq!(shelf.call(batch(json!(too_many)), false)["code"], "drafts");
-    let chunk = "b".repeat(3_600_000);
-    let too_heavy: Vec<Value> = (1..=7u64)
+    let chunk = "风".repeat(48_000);
+    let too_heavy: Vec<Value> = (1..=59u64)
         .map(|episode| json!({"episode":episode,"text":chunk.clone()}))
         .collect();
-    assert_eq!(
-        shelf.call(batch(json!(too_heavy)), false)["code"],
-        "drafts"
-    );
+    let heavy = shelf.call(batch(json!(too_heavy)), false);
+    assert_eq!(heavy["code"], "drafts");
+    assert!(heavy["message"].as_str().unwrap().contains("8 MiB"));
 
     assert_eq!(
         shelf.run(json!({"action":"catalog"}))
@@ -356,6 +367,35 @@ fn bad_draft_batches_are_rejected_whole_without_creating_a_project() {
     assert_eq!(
         folders,
         vec![existing["project"].as_str().unwrap().to_owned()]
+    );
+}
+
+#[test]
+fn draft_limit_boundary_keeps_one_episode_editable_and_rejects_overflow() {
+    let shelf = Shelf::new();
+    let exact = "😀".repeat(24_000);
+    let imported = shelf.run(json!({
+        "action":"import_drafts","title":"边界","market":"NA",
+        "episodes":[{"episode":1,"text":exact}]
+    }));
+    let id = imported["id"].clone();
+    let page = shelf.read(&json!({"project":id,"season":1,"episode":1}));
+    assert_eq!(page["text"], exact.as_str());
+    let over = shelf.call(
+        json!({
+            "action":"import_drafts","title":"过长","market":"NA",
+            "episodes":[{"episode":1,"text":"a".repeat(48_001)}]
+        }),
+        false,
+    );
+    assert_eq!(over["code"], "drafts");
+    assert!(over["message"].as_str().unwrap().contains("48,000"));
+    assert_eq!(
+        shelf.run(json!({"action":"catalog"}))
+            .as_array()
+            .unwrap()
+            .len(),
+        1
     );
 }
 

@@ -1,12 +1,14 @@
 // Turn the author's selected files into a read-only season preview before anything is written.
 export const DRAFT_LIMITS = Object.freeze({
   files: 1000,
-  file: 4 * 1024 ** 2,
-  total: 24 * 1024 ** 2,
+  units: 48_000,
+  total: 8 * 1024 ** 2,
 })
 
 const MIB = 1024 ** 2
+const encoder = new TextEncoder()
 const size = bytes => (bytes / MIB).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+const count = value => Number(value).toLocaleString('zh-CN')
 const suffix = name => /\.(?:txt|md)$/i.test(name) ? name.slice(name.lastIndexOf('.')) : ''
 
 export function episodeNumber(name) {
@@ -57,17 +59,6 @@ export async function inspectDrafts(files, limits = DRAFT_LIMITS) {
   if (selected.length > limits.files)
     return { ok: false, problems: ['一次最多导入 ' + limits.files + ' 份散稿，当前选了 ' + selected.length + ' 份。'] }
   const problems = []
-  let total = 0
-  for (const file of selected) {
-    const bytes = Number(file.size)
-    if (bytes > limits.file)
-      problems.push('《' + file.name + '》有 ' + size(bytes) + ' MiB，超过单份 ' + size(limits.file) + ' MiB 上限。')
-    total += bytes
-  }
-  if (total > limits.total)
-    problems.push('所选散稿合计 ' + size(total) + ' MiB，超过 ' + size(limits.total) + ' MiB 上限，请减少文件或分批导入。')
-  if (problems.length) return { ok: false, problems }
-
   const rows = []
   let actualBytes = 0
   for (const file of selected) {
@@ -91,11 +82,6 @@ export async function inspectDrafts(files, limits = DRAFT_LIMITS) {
       problems.push('《' + file.name + '》无法读取，请重新选择这份文件。')
       continue
     }
-    actualBytes += bytes.byteLength
-    if (bytes.byteLength > limits.file) {
-      problems.push('《' + file.name + '》超过单份 ' + size(limits.file) + ' MiB 上限。')
-      continue
-    }
     let text
     try {
       text = decodeText(bytes)
@@ -103,14 +89,25 @@ export async function inspectDrafts(files, limits = DRAFT_LIMITS) {
       problems.push('《' + file.name + '》不是有效的 UTF-8 文本，请先另存为 UTF-8 再选。')
       continue
     }
+    actualBytes += encoder.encode(text).byteLength
+    if (text.includes('\0')) {
+      problems.push('《' + file.name + '》包含 NUL 空字符，可能是 UTF-16 等非 UTF-8 文本，请先另存为 UTF-8 再选。')
+      continue
+    }
     if (!text.trim()) {
       problems.push('《' + file.name + '》没有正文，请补上内容或去掉这份文件。')
       continue
     }
+    if (text.length > limits.units) {
+      problems.push('《' + file.name + '》正文有 ' + count(text.length) + ' 码元，超过单集 ' +
+        count(limits.units) + ' 码元上限（与工坊写稿、改稿一致），不会自动截断。')
+      continue
+    }
     rows.push({ episode: parsed.episode, name: file.name, text })
   }
-  if (actualBytes > limits.total && !problems.length)
-    problems.push('所选散稿合计超过 ' + size(limits.total) + ' MiB 上限，请减少文件或分批导入。')
+  if (actualBytes > limits.total)
+    problems.push('所选散稿正文合计 ' + size(actualBytes) + ' MiB，超过整批 ' + size(limits.total) +
+      ' MiB 上限。每次导入会新建一部独立作品，请减少本次文件或删减正文。')
 
   const grouped = new Map()
   for (const row of rows) grouped.set(row.episode, [...(grouped.get(row.episode) ?? []), row])

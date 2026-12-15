@@ -45,7 +45,7 @@ test('S3 导入预览去掉 UTF-8 BOM，保留换行、空白、标点和表情'
   assert.equal(excerpt('😀'.repeat(5), 3), '😀😀😀…')
 })
 
-test('S3 重号、空白、非法号、无集号、非 UTF-8 与超限都说明问题且不给预览', async () => {
+test('S3 重号、空白、非法号、无集号、非 UTF-8、NUL 与超限都说明问题且不给预览', async () => {
   assert.equal((await inspectDrafts([])).ok, false)
   const duplicate = await inspectDrafts([file('1.txt', '甲'), file('第1集 旧稿.md', '乙')])
   assert.equal(duplicate.ok, false)
@@ -64,6 +64,13 @@ test('S3 重号、空白、非法号、无集号、非 UTF-8 与超限都说明�
   }])
   assert.equal(badUtf.ok, false)
   assert.match(badUtf.problems[0], /UTF-8/)
+  const utf16South = new Uint8Array([0x53, 0, 0x6f, 0, 0x75, 0, 0x74, 0, 0x68, 0])
+  const nul = await inspectDrafts([
+    file('1.txt', '正常正文'), { name: '5.txt', size: utf16South.byteLength, arrayBuffer: async () => utf16South },
+  ])
+  assert.equal(nul.ok, false)
+  assert.equal(nul.problems.length, 1)
+  assert.ok(nul.problems[0].includes('5.txt') && /NUL/.test(nul.problems[0]) && /另存为 UTF-8/.test(nul.problems[0]))
   const names = await inspectDrafts([
     file('第0集.txt', '甲'), file('2024年总结.txt', '乙'), file('第2季 风起.md', '丙'), file('故事.pdf', '丁'),
   ])
@@ -75,17 +82,47 @@ test('S3 重号、空白、非法号、无集号、非 UTF-8 与超限都说明�
   assert.ok(names.problems[3].includes('故事.pdf') && /PDF/.test(names.problems[3]))
   const limited = await inspectDrafts([
     file('1.txt', '甲'), file('2.txt', '乙'), file('3.txt', '丙'),
-  ], { files: 2, file: 8, total: 16 })
+  ], { files: 2, units: 100, total: 1000 })
   assert.equal(limited.ok, false)
   assert.match(limited.problems[0], /最多导入 2 份/)
-  const big = await inspectDrafts([file('1.txt', '甲'), file('2.txt', '乙')], { files: 9, file: 2, total: 100 })
+  const big = await inspectDrafts([file('1.txt', '甲乙'), file('2.txt', '乙')], { files: 9, units: 1, total: 1000 })
   assert.equal(big.ok, false)
-  assert.ok(big.problems.some(message => message.includes('1.txt') && message.includes('单份')))
+  assert.equal(big.problems.length, 1)
+  assert.ok(big.problems[0].includes('1.txt') && /单集 1 码元/.test(big.problems[0]) && /不会自动截断/.test(big.problems[0]))
   const total = await inspectDrafts([
     file('1.txt', '甲乙'), file('2.txt', '丙丁'), file('3.txt', '戊己'),
-  ], { files: 9, file: 20, total: 5 })
+  ], { files: 9, units: 100, total: 5 })
   assert.equal(total.ok, false)
-  assert.ok(total.problems.some(message => message.includes('合计')))
+  assert.ok(total.problems.some(message => /合计/.test(message) && /每次导入会新建一部独立作品/.test(message)))
+  assert.ok(total.problems.every(message => !message.includes('分批')))
+})
+
+test('S3 按实际 UTF-8 字节和 48,000 码元限制整批，保证单集可再编辑', async () => {
+  assert.deepEqual(DRAFT_LIMITS, { files: 1000, units: 48_000, total: 8 * 1024 ** 2 })
+  const bommed = new Uint8Array([0xef, 0xbb, 0xbf, ...encode('甲乙')])
+  const actual = await inspectDrafts([{
+    name: '1.txt', size: 99_999, arrayBuffer: async () => bommed,
+  }], { files: 9, units: 100, total: 6 })
+  assert.equal(actual.ok, true)
+  assert.equal(actual.totalBytes, 6)
+  assert.equal(actual.episodes[0].text, '甲乙')
+  const emojiExact = await inspectDrafts([file('1.txt', '😀'.repeat(24_000))])
+  assert.equal(emojiExact.ok, true)
+  assert.equal(emojiExact.episodes[0].text.length, 48_000)
+  const overUnits = await inspectDrafts([file('1.txt', 'a'.repeat(48_001))])
+  assert.equal(overUnits.ok, false)
+  assert.match(overUnits.problems[0], /48,001 码元.*单集 48,000 码元上限.*不会自动截断/)
+  assert.ok(!('episodes' in overUnits))
+  const extreme = await inspectDrafts([file('1.txt', 'a'.repeat(4 * 1024 * 1024))])
+  assert.equal(extreme.ok, false)
+  assert.match(extreme.problems[0], /超过单集 48,000 码元上限/)
+  const heavy = Array.from({ length: 59 }, (_, index) => file((index + 1) + '.md', '风'.repeat(48_000)))
+  const overTotal = await inspectDrafts(heavy)
+  assert.equal(overTotal.ok, false)
+  assert.equal(overTotal.problems.length, 1)
+  assert.match(overTotal.problems[0], /超过整批 8 MiB 上限/)
+  assert.ok(overTotal.problems[0].includes('每次导入会新建一部独立作品'))
+  assert.ok(!overTotal.problems[0].includes('分批'))
 })
 
 test('S3 允许只导入部分集，200 份匿名文件按数值排序并保留原号', async () => {
@@ -104,5 +141,4 @@ test('S3 允许只导入部分集，200 份匿名文件按数值排序并保留�
   assert.equal(many.episodes[0].name, '001.md')
   assert.equal(many.episodes[199].episode, 200)
   assert.deepEqual(many.missing, [])
-  assert.ok(DRAFT_LIMITS.files >= 200)
 })

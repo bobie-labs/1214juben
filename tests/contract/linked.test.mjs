@@ -39,10 +39,10 @@ function book(t,answer) {
     return {ok:true,value:q.edits}
   }
   const open=()=>linkDesk({shelf,journal,credits})
-  const addProject=(project=randomUUID())=>{
-    const text=['父亲留了17号票。','她乘17路车。','她把17号票带回家。']
+  const addProject=(project=randomUUID(),texts=['父亲留了17号票。','她乘17路车。','她把17号票带回家。'],targets)=>{
+    const text=texts
     const pages=text.map((text,i)=>({text,status:'saved',revision:{number:2},
-      receipt:{operation:randomUUID(),target:i?{project,season:i,episode:1}:{project,document:'characters'}}}))
+      receipt:{operation:randomUUID(),target:targets?.[i] ?? (i?{project,season:i,episode:1}:{project,document:'characters'})}}))
     projects.set(project,{text,pages})
     return {project,pages,request:{project,operation:randomUUID(),action:'propose',basis:pages.at(-1).receipt.operation,
       prompt:'票号从17改为71，车次不变。'}}
@@ -304,4 +304,203 @@ test('早停、余额异常、未激活和正常结束都释放项目占用',{ti
       assert.equal(journal.page({project:request.project,season:1},'linked').length,1)
     }
   }
+})
+
+test('选定的已保存原句作为每批共同依据，依据页只读且不改原文',async t=>{
+  const pid=randomUUID()
+  const sentence='姐姐留下的寄存票是 71 号。'
+  const {open,addProject,commits,calls}=book(t,payload=>{
+    assert.deepEqual(Object.keys(payload),['本次决定','作者选定的只读依据','稿件'])
+    assert.equal(payload.本次决定,'票号从17改为71，车次不变。')
+    assert.deepEqual(payload.作者选定的只读依据,{季:1,位置:'第1集',原文:sentence})
+    assert.deepEqual(payload.稿件.map(p=>[p.page,p.季,p.位置]),[[1,1,'第17集'],[2,1,'第2集']])
+    assert.equal(JSON.stringify(payload.稿件).includes('站台只剩一盏灯'),false)
+    assert.equal(JSON.stringify(payload.稿件).includes(sentence),false)
+    return {edits:[{page:2,before:'17 号寄存票',after:'71 号寄存票',reason:'同一张寄存票'}]}
+  })
+  const {pages,request}=addProject(pid,[
+    sentence+'站台只剩一盏灯。',
+    '17 路公交的第十七集预告。',
+    '妹妹坐上 17 路公交。她把姐姐留下的 17 号寄存票夹进书里。',
+  ],[
+    {project:pid,season:1,episode:1},
+    {project:pid,season:1,episode:17},
+    {project:pid,season:1,episode:2},
+  ])
+  const source={operation:pages[0].receipt.operation,start:0,end:sentence.length,原文:'伪造的依据',位置:'第9集',季:9}
+  const desk=open()
+  const scope=await desk({...request,action:'scope',source})
+  assert.deepEqual([scope.selected,scope.total,scope.requests,scope.citation,calls.length],[2,3,1,{季:1,位置:'第1集',原文:sentence},0])
+  const view=await desk({...request,source})
+  assert.equal(view.state,'proposed')
+  assert.deepEqual(view.changes.map(c=>c.target),[pages[2].receipt.target])
+  assert.deepEqual(view.scope.citation,{季:1,位置:'第1集',原文:sentence})
+  assert.equal(calls.length,1)
+  assert.equal(commits.length,0)
+  assert.equal(pages[0].text,sentence+'站台只剩一盏灯。')
+  const replayed=await open()({...request,source})
+  assert.equal(replayed.state,'proposed')
+  assert.equal(calls.length,1)
+  await assert.rejects(desk({...request,source:{...source,start:1}}))
+  assert.equal(calls.length,1)
+  assert.equal((await desk({...request,source,action:'apply'})).state,'applied')
+  assert.deepEqual(pages.map(p=>p.text),[
+    sentence+'站台只剩一盏灯。',
+    '17 路公交的第十七集预告。',
+    '妹妹坐上 17 路公交。她把姐姐留下的 71 号寄存票夹进书里。',
+  ])
+  assert.equal((await open()({...request,source,action:'undo'})).state,'restored')
+  assert.deepEqual(pages.map(p=>p.text),[
+    sentence+'站台只剩一盏灯。',
+    '17 路公交的第十七集预告。',
+    '妹妹坐上 17 路公交。她把姐姐留下的 17 号寄存票夹进书里。',
+  ])
+  assert.equal(calls.length,1)
+})
+
+test('带依据的整书提案每批都收到同一原句，依据页不占可改名单，停止不写不加调用',async t=>{
+  const sentence='姐姐留下的寄存票是 72 号。'
+  for (const stop of [false,true]) {
+    const abort=new AbortController()
+    const pid=randomUUID()
+    const texts=[sentence+'别带这段。',...Array.from({length:25},(_,i)=>`第${i+1}页仍写 17 号寄存票。`)]
+    const targets=texts.map((_,i)=>i===0?{project:pid,season:1,episode:1}:{project:pid,season:1,episode:i+1})
+    const seen=[]
+    const {open,addProject,pages,calls,commits}=book(t,(payload,n)=>{
+      seen.push(structuredClone(payload))
+      assert.deepEqual(Object.keys(payload),['本次决定','作者选定的只读依据','稿件'])
+      assert.deepEqual(payload.作者选定的只读依据,{季:1,位置:'第1集',原文:sentence})
+      assert.ok(payload.稿件.every(p=>p.位置!=='第1集'))
+      if (stop&&n===1) abort.abort()
+      return {edits:[]}
+    })
+    const {pages:current,request}=addProject(pid,texts,targets)
+    const source={operation:current[0].receipt.operation,start:0,end:sentence.length}
+    const desk=open()
+    const scope=await desk({...request,action:'scope',query:'寄存票',source})
+    assert.deepEqual([scope.selected,scope.total,scope.requests,scope.citation.原文,calls.length],[25,26,2,sentence,0])
+    const view=await desk({...request,query:'寄存票',source},abort.signal)
+    assert.equal(view.state,stop?'failed':'unchanged')
+    assert.equal(calls.length,stop?1:2)
+    assert.equal(commits.length,0)
+    assert.deepEqual(seen.map(p=>p.稿件.length),stop?[24]:[24,1])
+    assert.equal(JSON.stringify(seen).includes('别带这段'),false)
+    assert.equal(JSON.stringify(seen).split(sentence).length-1,stop?1:2)
+    assert.deepEqual(current.map(p=>p.text),texts)
+  }
+})
+
+test('依据只认本作品当前保存的那一版，手改、同文恢复、串作品与越界位置不能沿用',async t=>{
+  const {open,addProject,calls,commits}=book(t,()=>({edits:[]}))
+  const desk=open()
+  const sentence='姐姐留下的寄存票是 71 号。'
+  for (const mode of ['edit','restore']) {
+    const pid=randomUUID()
+    const {pages,request}=addProject(pid,[sentence+'站台只剩一盏灯。','妹妹坐上 17 路公交。','她把 17 号寄存票夹进书里。'],[
+      {project:pid,season:1,episode:1},{project:pid,season:1,episode:2},{project:pid,season:1,episode:3},
+    ])
+    const source={operation:pages[0].receipt.operation,start:0,end:sentence.length}
+    if (mode==='edit') pages[0].text='姐姐亲手把寄存票改成了 71 号。'
+    pages[0].receipt.operation=randomUUID()
+    pages[0].revision.number++
+    await assert.rejects(desk({...request,action:'scope',source}),/依据|重新/)
+    await assert.rejects(desk({...request,source}),/依据|重新/)
+  }
+  const own=addProject()
+  const other=addProject()
+  await assert.rejects(desk({...own.request,source:{operation:other.pages[0].receipt.operation,start:0,end:2}}),/依据|重新/)
+  await assert.rejects(desk({...own.request,source:{operation:other.pages[2].receipt.operation,start:0,end:2}}),/依据|重新/)
+  const operation=own.pages[0].receipt.operation
+  for (const range of [{start:-1,end:2},{start:0,end:999},{start:2,end:2},{start:3,end:2},{start:1.5,end:3}]) {
+    await assert.rejects(desk({...own.request,source:{operation,...range}}))
+    await assert.rejects(desk({...own.request,action:'scope',source:{operation,...range}}))
+  }
+  for (const bad of [{},'x',{operation:'not-an-id',start:0,end:1}]) {
+    await assert.rejects(desk({...own.request,source:bad}))
+  }
+  assert.equal(calls.length,0)
+  assert.equal(commits.length,0)
+})
+
+test('已有提议之后手改依据页，旧提议失效且整组不落稿，同操作重放不增调用',async t=>{
+  const pid=randomUUID()
+  const sentence='姐姐留下的寄存票是 71 号。'
+  let received=0
+  const {open,addProject,calls,commits}=book(t,payload=>{
+    received++
+    assert.deepEqual(Object.keys(payload),['本次决定','作者选定的只读依据','稿件'])
+    assert.deepEqual(payload.作者选定的只读依据,{季:1,位置:'第1集',原文:sentence})
+    assert.deepEqual(payload.稿件.map(p=>p.位置),['第2集','第3集'])
+    return {edits:[{page:1,before:'17号票',after:'71号票',reason:'按依据改票号'}]}
+  })
+  const {pages:current,request}=addProject(pid,['她把17号票带回家。','父亲留了17号票。',sentence],[
+    {project:pid,season:1,episode:2},{project:pid,season:1,episode:3},{project:pid,season:1,episode:1},
+  ])
+  const desk=open()
+  const source={operation:current[2].receipt.operation,start:0,end:sentence.length}
+  const view=await desk({...request,source})
+  assert.equal(view.state,'proposed')
+  assert.deepEqual(view.changes.map(c=>c.target),[current[0].receipt.target])
+  assert.deepEqual(view.scope.citation,{季:1,位置:'第1集',原文:sentence})
+  assert.equal(calls.length,1)
+  const replay=await open()({...request,source})
+  assert.equal(replay.state,'proposed')
+  assert.equal(replay.scope.citation.原文,sentence)
+  assert.equal(calls.length,1)
+  current[2].text='姐姐把寄存票改成了 71 号。'
+  current[2].receipt.operation=randomUUID()
+  current[2].revision.number++
+  assert.equal((await desk({...request,action:'status'})).state,'stale')
+  await assert.rejects(desk({...request,source,action:'apply'}),/已有更新|未覆盖/)
+  assert.deepEqual(current.map(p=>p.text),['她把17号票带回家。','父亲留了17号票。','姐姐把寄存票改成了 71 号。'])
+  assert.equal(commits.length,0)
+  assert.equal(calls.length,1)
+  assert.equal(received,1)
+})
+
+test('未选原句时请求保持原来的决定和稿件，不带只读依据',async t=>{
+  const payloads=[]
+  const {open,request,journal,calls,commits}=book(t,payload=>{payloads.push(payload);return {edits:[]}})
+  const desk=open()
+  assert.equal((await desk(request)).state,'unchanged')
+  const secondOp=randomUUID()
+  assert.equal((await desk({...request,operation:secondOp,source:null})).state,'unchanged')
+  assert.equal(payloads.length,2)
+  for (const payload of payloads) {
+    assert.deepEqual(Object.keys(payload),['本次决定','稿件'])
+    assert.equal('作者选定的只读依据' in payload,false)
+  }
+  assert.equal(journal.find(request.operation).input,JSON.stringify([request.basis,request.prompt,'']))
+  assert.equal(journal.find(secondOp).input,JSON.stringify([request.basis,request.prompt,'']))
+  assert.equal(calls.length,2)
+  assert.equal(commits.length,0)
+})
+
+test('同名另一部只用自己的当前依据，选中的跨行原文按原稿位置逐字取出',async t=>{
+  const line1='第一行。\r\n'
+  const sentence='姐姐留下的寄存票是 71 号。'
+  const text=line1+sentence+'\r\n第三行。'
+  const seen=[]
+  const {open,addProject,calls}=book(t,payload=>{seen.push(payload);return {edits:[]}})
+  const firstId=randomUUID(),secondId=randomUUID()
+  const first=addProject(firstId,[text,'妹妹坐上 17 路公交。她把 17 号寄存票夹进书里。'],[
+    {project:firstId,season:1,episode:1},{project:firstId,season:1,episode:2},
+  ])
+  const second=addProject(secondId,[text.replace('71','38'),'妹妹坐上 17 路公交。她把 17 号寄存票夹进书里。'],[
+    {project:secondId,season:1,episode:1},{project:secondId,season:1,episode:2},
+  ])
+  const source={operation:first.pages[0].receipt.operation,start:line1.length,end:line1.length+sentence.length}
+  const desk=open()
+  await desk({...first.request,query:'寄存票',source})
+  assert.equal(seen.length,1)
+  assert.deepEqual(seen[0].作者选定的只读依据,{季:1,位置:'第1集',原文:sentence})
+  assert.equal(seen[0].稿件.length,1)
+  assert.equal(seen[0].稿件[0].位置,'第2集')
+  await assert.rejects(desk({...first.request,project:secondId,source}))
+  const secondRequest={...first.request,project:secondId,operation:randomUUID(),basis:second.pages[1].receipt.operation}
+  await desk({...secondRequest,query:'寄存票',source:{operation:second.pages[0].receipt.operation,start:line1.length,end:line1.length+sentence.length}})
+  assert.equal(seen.length,2)
+  assert.deepEqual(seen[1].作者选定的只读依据,{季:1,位置:'第1集',原文:'姐姐留下的寄存票是 38 号。'})
+  assert.deepEqual([first.pages[0].text,second.pages[0].text],[text,text.replace('71','38')])
+  assert.equal(calls.length,2)
 })

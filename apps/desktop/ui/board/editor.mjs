@@ -1,7 +1,7 @@
-import { app, dialog, events, modal, notice } from '../shell/common.mjs'
+import { app, dialog, events, modal, notice, targetLabel } from '../shell/common.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { paper } from './paper.mjs'
-import { paperText } from './selection.mjs'
+import { paperText, paperRange } from './selection.mjs'
 import { pointer } from '../shell/catalog.mjs'
 import { compare, versions } from './versions.mjs'
 import { inspiration } from '../conversation/inspiration.mjs'
@@ -268,11 +268,16 @@ export async function edit(book, start, home, resumeGoal = false) {
       if (action === 'linked') {
         const input = $('.writer form textarea')
         if (pending || dirty() || input?.readOnly) return notice('请先保存手里的修改，等这次写作结束。')
+        const range = page.status === 'saved' && page.receipt?.operation ? paperRange(field,page.text) : null
+        const selection = range && range.end > range.start ? {
+          operation: page.receipt.operation, start: range.start, end: range.end,
+          quote: page.text.slice(range.start,range.end), where: targetLabel(target),
+        } : null
         linkedEdit(id,input?.value ?? '',()=>{
           if (!room.isConnected) return
           if (dirty() || busy || pending || input?.readOnly) return notice('联动操作已结束，请保留手里的文字，重开核对。')
           openPage(target,true,input?.value)
-        })
+        },selection)
       }
       if (action === 'deliver') {
         if (pending || dirty()) return notice('请先保存手里的修改，再导出正式稿。')

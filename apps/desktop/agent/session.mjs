@@ -166,6 +166,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       let stored = 0
       const began = Date.now()
       let result
+      let resolved
       try {
         signal?.throwIfAborted()
         // A paused Goal discards late text but drains this one billed request for its receipt.
@@ -183,16 +184,35 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         }
         result = kind==='review' ? await inspectScene(write,{...settings,slot:request.reviewRoute},context,request.prompt,deliver) :
           await write(settings,deliver)
+        if (!signal?.aborted && result.status === 'proposed' && kind === 'talk' && episodeDraft === true &&
+            result.proposal?.episode === 'next' && Object.keys(result.proposal).length === 2 &&
+            (result.proposal.destination === 'sample' || result.proposal.destination === 'paper')) {
+          const heads = await read({ action:'episodes', project:key.project })
+          let last = 0
+          for (const head of heads) {
+            const target = head?.target
+            if (!target || target.project !== key.project || target.season !== key.season ||
+                target.document !== undefined || !Number.isInteger(target.episode) ||
+                target.episode < 1 || target.episode > 4294967295) continue
+            last = Math.max(last, target.episode)
+          }
+          if (last < 4294967295) resolved = { episode:last + 1, destination:result.proposal.destination }
+        }
       } catch (error) {
-        journal.record(request.operation,signal?.aborted ? 'stopped' : 'interrupted',body,{ boards, references })
+        journal.record(request.operation,signal?.aborted ? 'stopped' : 'interrupted',body,{
+          boards, references,
+          ...(result ? { usage:result.usage, route:result.slot, requested:result.requested,
+            model:result.reported, elapsed:Date.now()-began } : {}),
+        })
         throw error
       }
       let state = signal?.aborted ? 'stopped' : result.status
       let proposal, draftOperation
       if (state === 'proposed') {
         if (kind === 'talk' && episodeDraft === true && result.proposal && !signal?.aborted) {
-          proposal = result.proposal
-          draftOperation = randomUUID()
+          proposal = result.proposal.episode === 'next' ? resolved : result.proposal
+          if (proposal) draftOperation = randomUUID()
+          else state = 'incomplete'
         } else state = 'incomplete'
       }
       let fragment

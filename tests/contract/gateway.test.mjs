@@ -629,6 +629,8 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
   const proposedReceipt = { status: 'proposed', slot: 'primary', requested: 'writer', reported: 'writer-v2',
     usage: { input: 5, output: 2 }, proposal: { episode: 1, destination: 'sample' } }
   const scripts = new Map([
+    ['proposed-next', receipt({ ...proposedReceipt, proposal: { episode: 'next', destination: 'paper' } })],
+    ['proposed-next-lookalike', receipt({ ...proposedReceipt, proposal: { episode: 'Next', destination: 'paper' } })],
     ['only-status', receipt({ status: 'written' })],
     ['written-without-text', receipt(validReceipt)],
     ['missing-usage', delta('字') + receipt({ status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2' })],
@@ -666,6 +668,8 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
       ['valid', 'written'],
       ['proposed-valid', 'proposed', true],
       ['proposed-with-text', 'proposed', true],
+      ['proposed-next', 'proposed', true],
+      ['proposed-next-lookalike', 'interrupted', true],
       ['proposed-unrequested', 'interrupted'],
       ['proposed-disabled', 'interrupted', false],
       ['proposed-no-proposal', 'interrupted', true],
@@ -691,6 +695,10 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
         assert.equal(text, '聊')
         assert.deepEqual(result, proposedReceipt)
       }
+      if (operation === 'proposed-next') {
+        assert.equal(text, '')
+        assert.deepEqual(result.proposal, { episode: 'next', destination: 'paper' })
+      }
       if (operation === 'proposed-unrequested' || operation === 'proposed-disabled') {
         assert.equal(text, '')
         assert.equal(Object.hasOwn(result, 'proposal'), false)
@@ -700,7 +708,8 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
   assert.deepEqual(writeHits, [
     'only-status', 'written-without-text', 'missing-usage', 'bad-usage',
     'whitespace-text', 'extra-field', 'valid',
-    'proposed-valid', 'proposed-with-text', 'proposed-unrequested', 'proposed-disabled',
+    'proposed-valid', 'proposed-with-text', 'proposed-next', 'proposed-next-lookalike',
+    'proposed-unrequested', 'proposed-disabled',
     'proposed-no-proposal', 'proposed-no-usage', 'proposed-extra-property', 'proposed-extra-field',
     'written-with-proposal', 'incomplete-with-proposal',
   ])
@@ -720,6 +729,12 @@ test('J127 单集工具提议经回环 HTTP 与客户端交回独立状态和一
     assert.equal(tool.function.name, 'draft_episode')
     assert.equal(tool.function.parameters.additionalProperties, false)
     assert.deepEqual(tool.function.parameters.required, ['episode', 'destination'])
+    assert.deepEqual(tool.function.parameters.properties.episode.anyOf, [
+      { type: 'integer' },
+      { type: 'string', enum: ['next'] },
+    ])
+    assert.equal(tool.function.parameters.properties.episode.description,
+      '作者指定第几集就填本季集号。明确要写下一集就填 next，由稿纸确定集号。')
     assert.deepEqual(tool.function.parameters.properties.destination.enum, ['sample', 'paper'])
     assert.equal(Object.hasOwn(call.body, 'tool_choice'), false)
     pushToolCall(call, [args.slice(0, 10), args.slice(10)])
@@ -745,6 +760,30 @@ test('J127 单集工具提议经回环 HTTP 与客户端交回独立状态和一
       { status: 'locked', notSent: true })
     assert.equal(control.calls.length, 1)
     assert.equal((await clientA.balance()).balance, 200_000_000 - 524)
+  })
+})
+
+test('J133 下一集提议经回环网关与调用端原样交回并只结算一次真实用量', async () => {
+  await withGateway(async ({ ledger, control, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    const args = JSON.stringify({ episode: 'next', destination: 'sample' })
+    const request = { ...task, operation: 'proposal-next-1', task: 'task-next', episodeDraft: true }
+    const writing = clientA.write(request, () => assert.fail('工具参数不得成为正文'))
+    const call = await control.waitCall(0)
+    pushToolCall(call, args)
+    const usage = { prompt_tokens: 110, completion_tokens: 25, total_tokens: 135 }
+    call.usage(usage)
+    call.stop('tool_calls')
+    const result = await writing
+    assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: 'writer',
+      reported: 'writer-v2', usage: { input: 110, output: 25 },
+      proposal: { episode: 'next', destination: 'sample' } })
+    const after = await clientA.balance()
+    assert.equal(after.balance, 200_000_000 - 135)
+    assert.equal(after.pending, undefined)
+    assert.equal(after.last[0].state, 'settled')
+    assert.deepEqual({ ...await clientA.taskUsage('task-next') }, { tokens: 135, paid: 135, pending: 0 })
+    assert.equal(control.calls.length, 1)
   })
 })
 

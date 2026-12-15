@@ -8,8 +8,8 @@ export const EPISODE_DRAFT_TOOL = {
       type: 'object',
       properties: {
         episode: {
-          type: 'integer',
-          description: '本季集号',
+          anyOf: [{ type: 'integer' }, { type: 'string', enum: ['next'] }],
+          description: '作者指定第几集就填本季集号。明确要写下一集就填 next，由稿纸确定集号。',
         },
         destination: {
           type: 'string',
@@ -31,7 +31,7 @@ export function readEpisodeProposal(value) {
   const keys = Object.keys(value)
   if (keys.length !== 2 || !Object.hasOwn(value, 'episode') || !Object.hasOwn(value, 'destination')) return null
   const { episode, destination } = value
-  if (!Number.isInteger(episode) || episode < 1 || episode > episodeMax) return null
+  if (episode !== 'next' && (!Number.isInteger(episode) || episode < 1 || episode > episodeMax)) return null
   if (destination !== 'sample' && destination !== 'paper') return null
   return { episode, destination }
 }

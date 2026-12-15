@@ -19,6 +19,7 @@ function setup(t) {
   const books = [{ id:project, title:'末班车', market:'CN' }]
   const hooks = {}
   const sent = []
+  const actions = []
   const keyOf = target => target.project===project && (target.season??1)===1 && target.episode===undefined
     ? target.document : JSON.stringify([target.project,target.season??null,target.episode??null,target.document??null])
   const blank = target => ({
@@ -32,10 +33,19 @@ function setup(t) {
     pages.set(keyOf(target), record)
     return record
   }
-  async function shelf({ action, target, operation, base, text, dependencies = [] }) {
+  async function shelf({ action, target, operation, base, text, project:projectId, dependencies = [] }) {
+    actions.push(action)
     const ok = value => ({ ok:true, value })
     if (action === 'list') return ok(books)
     if (action === 'read') return ok(pageOf(target))
+    if (action === 'episodes') {
+      if (hooks.episodes) return await hooks.episodes(projectId)
+      return ok([...pages.values()].flatMap(page => {
+        const one = page.receipt?.target
+        return one?.project === projectId && one.document === undefined && Number.isInteger(one.episode)
+          ? [page.receipt] : []
+      }))
+    }
     hooks.beforeSave?.(target)
     const current = pageOf(target)
     if (base.number !== current.revision.number) return { ok:false,value:{code:'edited'} }
@@ -56,7 +66,7 @@ function setup(t) {
     boards:[{ id:'hot', status:'current', name:market, day:'2026-12-14', scope:'只热度' }],
     works:[{ title:'样本', tags:['奇幻'], ranks:[{board:'hot',rank:1}] }],
   }) })
-  return { agent:make(), make, sent, pages, journal, books, hooks, put, pageOf }
+  return { agent:make(), make, sent, actions, pages, journal, books, hooks, put, pageOf }
 }
 
 function scripted(t) {
@@ -1103,4 +1113,189 @@ test('J125-C16 无正式总结的旧或伪造提议不能启动写稿', async t 
   await assert.rejects(agent.run({ ...context, part:1, operation:draft, kind:'compose', revision:0,
     after:null, prompt }, () => {}))
   assert.equal(calls.length, 0)
+})
+
+test('J133 下一集按本作品本季已存最大集号加一，明确数字不读也不重算', async t => {
+  const { make, journal, put, actions, books } = setup(t)
+  put(doc('summary'), '本季约定：妹妹知道票号 71。')
+  const other = randomUUID()
+  books.push({ id: other, title: '末班车', market: 'CN' })
+  put(doc('summary', 1, other), '另一部同名作品。')
+  const ep = (episode, season = 1, projectId = project) => ({ project: projectId, season, episode })
+  const otherContext = { project: other, season: 1 }
+  put(ep(1), '甲第一集。')
+  put(ep(4), '甲第四集。')
+  put(ep(9, 2), '甲第二季第九集。')
+  put(ep(1, 1, other), '乙第一集。')
+  put(ep(4, 1, other), '乙第四集。')
+  const calls = []
+  let reply
+  const agent = make(async (input, output) => {
+    calls.push(input)
+    return reply(input, output)
+  })
+  const sendTalk = async (key, prompt, handler) => {
+    reply = async (input, output) => {
+      assert.equal(input.episodeDraft, true)
+      return handler(input, output)
+    }
+    const req = { ...key, operation: randomUUID(), kind: 'talk', prompt,
+      after: journal.page(key, null).at(-1)?.operation ?? null }
+    const frames = []
+    await agent.run(req, (event, id) => frames.push({ id, event }))
+    return { req, frames, turn: journal.page(key, null).at(-1) }
+  }
+
+  const numeric = await sendTalk(context, '明确写第 3 集。', async (_, output) => {
+    output('交给稿纸。')
+    return { status: 'proposed', proposal: { episode: 3, destination: 'paper' }, usage: { input: 9, output: 2 }, reported: 'fixture' }
+  })
+  assert.equal(actions.filter(action => action === 'episodes').length, 0)
+  assert.equal(numeric.turn.state, 'proposed')
+  assert.deepEqual(numeric.turn.meta.proposal, { episode: 3, destination: 'paper' })
+  assert.deepEqual(numeric.frames.at(-1).event.result.proposal, { episode: 3, destination: 'paper' })
+
+  const nextA = await sendTalk(context, '现在接着写下一集。', async (_, output) => {
+    output('交给稿纸。')
+    return { status: 'proposed', proposal: { episode: 'next', destination: 'paper' }, usage: { input: 11, output: 3 }, reported: 'fixture' }
+  })
+  assert.equal(actions.filter(action => action === 'episodes').length, 1)
+  assert.equal(nextA.turn.state, 'proposed')
+  assert.deepEqual(nextA.turn.meta.proposal, { episode: 5, destination: 'paper' })
+  assert.deepEqual(nextA.turn.meta.usage, { input: 11, output: 3 })
+  const nextAOperation = nextA.turn.meta.draftOperation
+  assert.deepEqual(nextA.frames.at(-1).event.result,
+    { proposal: { episode: 5, destination: 'paper' }, draftOperation: nextAOperation })
+
+  put(ep(10), '甲第十集。')
+  const replayFrames = []
+  const beforeReplay = calls.length
+  await agent.run(nextA.req, (event, id) => replayFrames.push({ id, event }))
+  assert.equal(calls.length, beforeReplay)
+  assert.equal(actions.filter(action => action === 'episodes').length, 1)
+  assert.equal(replayFrames.at(-1).event.result.replay, true)
+  assert.equal(Object.hasOwn(replayFrames.at(-1).event.result, 'draftOperation'), false)
+  assert.deepEqual(journal.page(context, null).at(-1).meta.proposal, { episode: 5, destination: 'paper' })
+
+  let draftInput
+  reply = async (input, output) => {
+    draftInput = input
+    assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+    output('第五集正文。')
+    return { status: 'written', usage: { input: 20, output: 6 }, reported: 'fixture' }
+  }
+  const draftRequest = { ...context, part: 5, operation: nextAOperation, kind: 'compose', revision: 0,
+    after: null, prompt: nextA.req.prompt, proposal: nextA.req.operation }
+  await agent.run(draftRequest, () => {})
+  assert.ok(JSON.stringify(draftInput.messages).includes('甲第四集。'))
+  assert.equal(journal.page(context, 5).at(-1).state, 'written')
+  assert.equal((await agent.accept({ ...context, part: 5, operation: nextAOperation, text: '第五集正文。' })).ok, true)
+
+  const nextB = await sendTalk(otherContext, '下一集先起一稿给我看看。', async () => ({
+    status: 'proposed', proposal: { episode: 'next', destination: 'sample' }, usage: { input: 7, output: 2 }, reported: 'fixture',
+  }))
+  assert.equal(nextB.turn.state, 'proposed')
+  assert.deepEqual(nextB.turn.meta.proposal, { episode: 5, destination: 'sample' })
+
+  put(doc('summary', 2), '甲第二季约定。')
+  const nextSeason = await sendTalk({ ...context, season: 2 }, '接着写下一集。', async () => ({
+    status: 'proposed', proposal: { episode: 'next', destination: 'paper' }, usage: { input: 8, output: 2 }, reported: 'fixture',
+  }))
+  assert.deepEqual(nextSeason.turn.meta.proposal, { episode: 10, destination: 'paper' })
+
+  put(doc('summary', 2, other), '乙第二季约定。')
+  const emptySeason = await sendTalk({ ...otherContext, season: 2 }, '下一集。', async () => ({
+    status: 'proposed', proposal: { episode: 'next', destination: 'paper' }, usage: { input: 8, output: 2 }, reported: 'fixture',
+  }))
+  assert.deepEqual(emptySeason.turn.meta.proposal, { episode: 1, destination: 'paper' })
+})
+
+test('J133 下一集折算读取失败与达到集号上限保留用量且不打开稿纸', async t => {
+  const { make, journal, put, actions, hooks } = setup(t)
+  put(doc('summary'), '本季约定：妹妹知道票号 71。')
+  const calls = []
+  let reply = async () => ({
+    status: 'proposed', proposal: { episode: 'next', destination: 'paper' }, usage: { input: 13, output: 4 }, reported: 'fixture',
+  })
+  const agent = make(async (input, output) => {
+    calls.push(input)
+    return reply(input, output)
+  })
+  const talk = async (prompt, frames = []) => {
+    const req = { ...context, operation: randomUUID(), kind: 'talk', prompt,
+      after: journal.page(context, null).at(-1)?.operation ?? null }
+    await agent.run(req, (event, id) => frames.push({ id, event }))
+    return req
+  }
+
+  hooks.episodes = async () => ({ ok: false, value: { code: 'format' } })
+  const failedRequest = { ...context, operation: randomUUID(), kind: 'talk', prompt: '接着写下一集。', after: null }
+  await assert.rejects(agent.run(failedRequest, () => {}), /作品库读取失败/)
+  assert.equal(calls.length, 1)
+  const failed = journal.page(context, null).at(-1)
+  assert.equal(failed.operation, failedRequest.operation)
+  assert.equal(failed.state, 'interrupted')
+  assert.deepEqual(failed.meta.usage, { input: 13, output: 4 })
+  assert.equal(Object.hasOwn(failed.meta, 'proposal'), false)
+  assert.equal(Object.hasOwn(failed.meta, 'draftOperation'), false)
+  assert.equal(agent.room(context).turns.at(-1).state, 'interrupted')
+  const replay = []
+  await agent.run(failedRequest, event => replay.push(event))
+  assert.equal(calls.length, 1)
+  assert.equal(replay.at(-1).type, 'RUN_ERROR')
+  assert.equal(replay.at(-1).code, 'interrupted')
+
+  hooks.episodes = undefined
+  put({ project, season: 1, episode: 4294967295 }, '最大集。')
+  const cappedFrames = []
+  await talk('接着写下一集。', cappedFrames)
+  const capped = journal.page(context, null).at(-1)
+  assert.equal(capped.state, 'incomplete')
+  assert.deepEqual(capped.meta.usage, { input: 13, output: 4 })
+  assert.equal(Object.hasOwn(capped.meta, 'proposal'), false)
+  assert.equal(Object.hasOwn(capped.meta, 'draftOperation'), false)
+  assert.equal(cappedFrames.at(-1).event.type, 'RUN_ERROR')
+  assert.equal(cappedFrames.at(-1).event.code, 'incomplete')
+  assert.equal(agent.room(context).turns.at(-1).state, 'incomplete')
+  assert.equal(calls.length, 2)
+})
+
+test('J133 下一集折算等待时停写保留用量，迟到回包不生成提议', async t => {
+  const { make, journal, put, hooks, actions } = setup(t)
+  put(doc('summary'), '本季约定：妹妹知道票号 71。')
+  const started = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  hooks.episodes = async projectId => {
+    assert.equal(projectId, project)
+    started.resolve()
+    await finish.promise
+    return { ok: true, value: [] }
+  }
+  const calls = []
+  const agent = make(async (input, output) => {
+    calls.push(input)
+    output('交给稿纸。')
+    return { status: 'proposed', proposal: { episode: 'next', destination: 'paper' },
+      usage: { input: 15, output: 4 }, reported: 'fixture' }
+  })
+  const stop = new AbortController()
+  const request = { ...context, operation: randomUUID(), kind: 'talk', prompt: '接着写下一集。', after: null }
+  const frames = []
+  const running = agent.run(request, (event, id) => frames.push({ id, event }), stop.signal)
+  await started.promise
+  stop.abort()
+  finish.resolve()
+  await running
+  const stopped = journal.page(context, null).at(-1)
+  assert.equal(calls.length, 1)
+  assert.equal(stopped.operation, request.operation)
+  assert.equal(stopped.state, 'stopped')
+  assert.equal(stopped.body, '交给稿纸。')
+  assert.deepEqual(stopped.meta.usage, { input: 15, output: 4 })
+  assert.equal(Object.hasOwn(stopped.meta, 'proposal'), false)
+  assert.equal(Object.hasOwn(stopped.meta, 'draftOperation'), false)
+  assert.equal(frames.at(-1).event.type, 'RUN_ERROR')
+  assert.equal(frames.at(-1).event.code, 'stopped')
+  assert.equal(agent.room(context).turns.at(-1).state, 'stopped')
+  assert.equal(actions.filter(action => action === 'episodes').length, 1)
 })

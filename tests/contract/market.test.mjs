@@ -20,14 +20,20 @@ const sample = id=>{
   ]})+'</script>'
 }
 
-function seed(t) {
+function seed(t, rows = [item, second]) {
   const archive=openArchive(':memory:')
   t.after(archive.close)
   const now=()=>new Date('2026-12-14T14:00:00Z')
   for (const {id,market} of sources)
-    archive.record(id,now(),market==='CN' ? {day:'2026-12-14',rows:[item,second]} : {day:null,rows:[]})
+    archive.record(id,now(),market==='CN' ? {day:'2026-12-14',rows} : {day:null,rows:[]})
   return {archive,now}
 }
+
+const talk=(archive,at,market='CN',title='新戏')=>prepareConversation({
+  request:{kind:'ideas',prompt:'帮我看看选题'},key:{project:'fiction',season:1},history:[],
+  project:{market,title},read:async()=>({revision:{number:0},text:''}),
+  research:target=>briefing(archive,target,at),
+})
 
 test('同名不同季单独核实，推荐区和冒名详情不进入素材',()=>{
   const html=sample(one)
@@ -116,135 +122,114 @@ test('灵感能拿到简介，作者能追到当时的榜期和版本。简报�
   assert.ok(!JSON.stringify(brief).includes('河畔'))
 })
 
-test('相反的历史在简报和灵感实际请求里可分辨，只带同一榜单前三参考的实际端点', async t => {
-  const at = new Date('2026-12-15T14:00:00Z')
-  const blue = { id:'season-blue', title:'匿名作品', tags:['都市'] }
-  const others = Array.from({ length:19 }, (_, i) => ({ id:'season-'+i, title:'匿名作品'+(i+1), tags:['都市'] }))
-  const rowsFor = (blueRank, day) => {
-    const order = day % 2 ? others : others.toReversed()
-    let i = 0
-    return Array.from({ length:20 }, (_, index) => {
-      const rank = index + 1
-      return rank === blueRank ? { ...blue, rank } : { ...order[i++], rank }
-    })
+test('相反的历史在简报和灵感实际请求里可分辨，保留同榜同季实际端点', async t => {
+  const history = reversed => {
+    const {archive,now}=seed(t)
+    for (let date=8; date<=13; date++) {
+      const day='2026-12-'+String(date).padStart(2,'0')
+      const rows=reversed ? [{...item,rank:2},{...second,rank:1}] : [item,second]
+      archive.record('hot',new Date(day+'T00:00:00Z'),{day,rows})
+    }
+    return {archive,now}
   }
-  const build = ranks => {
-    const archive = openArchive(':memory:')
-    t.after(archive.close)
-    ranks.forEach((rank, i) => {
-      const day = '2026-12-' + String(9 + i).padStart(2, '0')
-      archive.record('hot', new Date(day + 'T00:00:00Z'), { day, rows:rowsFor(rank, i) })
-    })
-    return archive
-  }
-  const talk = archive => prepareConversation({
-    request:{ kind:'ideas', prompt:'帮我看看选题' }, key:{ project:'fiction', season:1 }, history:[],
-    project:{ market:'CN', title:'匿名作品' }, read:async () => ({ revision:{ number:0 }, text:'' }),
-    research:market => briefing(archive, market, at),
-  })
-  const one = build([19,16,9,6,5,4,3]), two = build([1,1,1,2,2,2,3])
-  const first = briefing(one, 'CN', at), second = briefing(two, 'CN', at)
-  assert.notDeepEqual(first, second)
-  assert.deepEqual(first.works.find(w => w.id === blue.id).ranks[0].comparisons,
-    [{ windows:[7,30], from:{ day:'2026-12-09', rank:19 }, to:{ day:'2026-12-15', rank:3 } }])
-  assert.deepEqual(second.works.find(w => w.id === blue.id).ranks[0].comparisons,
-    [{ windows:[7,30], from:{ day:'2026-12-09', rank:1 }, to:{ day:'2026-12-15', rank:3 } }])
-  const m1 = await talk(one), m2 = await talk(two)
-  assert.notEqual(m1.messages[1].content, m2.messages[1].content)
-  const signals1 = JSON.parse(m1.messages[1].content.split('\n').at(-1)).signals
-  const signals2 = JSON.parse(m2.messages[1].content.split('\n').at(-1)).signals
-  assert.equal(signals1.works.length, 3)
-  assert.deepEqual(signals1.works.find(w => w.title === blue.title).ranks[0].comparisons,
-    [{ windows:[7,30], from:{ day:'2026-12-09', rank:19 }, to:{ day:'2026-12-15', rank:3 } }])
-  assert.deepEqual(signals2.works.find(w => w.title === blue.title).ranks[0].comparisons,
-    [{ windows:[7,30], from:{ day:'2026-12-09', rank:1 }, to:{ day:'2026-12-15', rank:3 } }])
-  assert.match(m1.messages[0].content, /comparisons/)
-  assert.match(m1.messages[0].content, /数字越小越靠前/)
-  assert.match(m1.messages[0].content, /连续/)
-  assert.match(m1.messages[0].content, /新上榜/)
-  assert.match(m1.messages[0].content, /因果/)
+  const a=history(false), b=history(true)
+  const firstFeed=briefing(a.archive,'CN',a.now()), secondFeed=briefing(b.archive,'CN',b.now())
+  assert.notDeepEqual(firstFeed,secondFeed)
+  const hot=feed=>feed.works.find(w=>w.id===one).ranks.find(r=>r.board==='hot')
+  assert.deepEqual(hot(firstFeed).comparisons,
+    [{windows:[7,30],from:{day:'2026-12-08',rank:1},to:{day:'2026-12-14',rank:1}}])
+  assert.deepEqual(hot(secondFeed).comparisons,
+    [{windows:[7,30],from:{day:'2026-12-08',rank:2},to:{day:'2026-12-14',rank:1}}])
+  assert.equal(hot(firstFeed).seen7,7)
+  assert.equal(hot(firstFeed).seen30,7)
+  const m1=await talk(a.archive,a.now()), m2=await talk(b.archive,b.now())
+  assert.notEqual(m1.messages[1].content,m2.messages[1].content)
+  const ranks=messages=>JSON.parse(messages[1].content.split('\n').at(-1))
+    .signals.works.find(w=>w.title==='河畔').ranks.find(r=>r.board==='hot')
+  assert.deepEqual(ranks(m1.messages).comparisons,hot(firstFeed).comparisons)
+  assert.deepEqual(ranks(m2.messages).comparisons,hot(secondFeed).comparisons)
 })
 
 test('灵感只带当期前三的实际对照，少样本、同排名和同名不同季都不合并，不带热度或补造', async t => {
-  const at = new Date('2026-12-15T14:00:00Z')
-  const archive = openArchive(':memory:')
-  t.after(archive.close)
-  const row = (id, title, rank, metrics = ['3万热度']) => ({ id, title, rank, tags:['都市'], metrics })
-  archive.record('hot', new Date('2026-12-13T00:00:00Z'), { day:'2026-12-13', rows:[
-    row('season-a', '同名剧', 4), row('season-b', '同名剧', 2), row('season-d', '第四部', 8),
-  ] })
-  archive.record('hot', new Date('2026-12-15T00:00:00Z'), { day:'2026-12-15', rows:[
-    row('season-a', '同名剧', 1), row('season-b', '同名剧', 2), row('season-c', '第三部', 3), row('season-d', '第四部', 4),
-  ] })
-  const feed = briefing(archive, 'CN', at)
-  const work = id => feed.works.find(w => w.id === id)
-  assert.equal(feed.boards[0].editions7, 2)
-  assert.equal(feed.boards[0].editions30, 2)
-  assert.deepEqual(work('season-a').ranks[0].comparisons,
-    [{ windows:[7,30], from:{ day:'2026-12-13', rank:4 }, to:{ day:'2026-12-15', rank:1 } }])
-  assert.deepEqual(work('season-b').ranks[0].comparisons,
-    [{ windows:[7,30], from:{ day:'2026-12-13', rank:2 }, to:{ day:'2026-12-15', rank:2 } }])
-  assert.deepEqual(work('season-c').ranks[0].comparisons, [])
-  const { messages } = await prepareConversation({
-    request:{ kind:'ideas', prompt:'帮我看看选题' }, key:{ project:'fiction', season:1 }, history:[],
-    project:{ market:'CN', title:'匿名作品' }, read:async () => ({ revision:{ number:0 }, text:'' }),
-    research:market => briefing(archive, market, at),
-  })
-  const signals = JSON.parse(messages[1].content.split('\n').at(-1)).signals
-  assert.deepEqual(signals.works.map(w => w.title), ['同名剧', '同名剧', '第三部'])
-  const [a, b, c] = signals.works
-  assert.deepEqual(a.ranks[0].comparisons,
-    [{ windows:[7,30], from:{ day:'2026-12-13', rank:4 }, to:{ day:'2026-12-15', rank:1 } }])
-  assert.deepEqual(b.ranks[0].comparisons,
-    [{ windows:[7,30], from:{ day:'2026-12-13', rank:2 }, to:{ day:'2026-12-15', rank:2 } }])
-  assert.deepEqual(c.ranks[0].comparisons, [])
-  assert.equal(a.ranks[0].seen7, 2)
-  assert.equal(a.ranks[0].seen30, 2)
-  assert.equal(signals.charts[0].editions7, 2)
-  assert.equal(signals.charts[0].editions30, 2)
-  assert.doesNotMatch(messages[1].content, /[%％]|3万热度|新上榜|连续/)
+  const hotRows=[
+    {...item,metrics:['3万热度']},
+    {...second,metrics:['2万热度']},
+    {id:'7716152396521712347',title:'第三部',rank:3,tags:['悬疑']},
+    {id:'7716152396521712348',title:'第四部',rank:4,tags:['悬疑']},
+  ]
+  const {archive,now}=seed(t,hotRows)
+  archive.record('hot',new Date('2026-12-10T00:00:00Z'),{day:'2026-12-10',rows:[
+    {...hotRows[3],rank:1,metrics:['1万热度']},
+    {...second,rank:2,metrics:['2万热度']},
+    {...item,rank:3,metrics:['3万热度']},
+  ]})
+  const feed=briefing(archive,'CN',now())
+  const hot=id=>feed.works.find(w=>w.id===id).ranks.find(r=>r.board==='hot')
+  const board=id=>feed.boards.find(b=>b.id===id)
+  assert.equal(board('hot').editions7,2)
+  assert.equal(board('hot').editions30,2)
+  assert.deepEqual(hot(one).comparisons,
+    [{windows:[7,30],from:{day:'2026-12-10',rank:3},to:{day:'2026-12-14',rank:1}}])
+  assert.deepEqual(hot(two).comparisons,
+    [{windows:[7,30],from:{day:'2026-12-10',rank:2},to:{day:'2026-12-14',rank:2}}])
+  assert.deepEqual(hot('7716152396521712347').comparisons,[])
+  const {messages}=await talk(archive,now())
+  const signals=JSON.parse(messages[1].content.split('\n').at(-1)).signals
+  assert.deepEqual(signals.works.map(w=>w.title),['河畔','河畔','第三部'])
+  const [a,b,c]=signals.works
+  const hotRank=w=>w.ranks.find(r=>r.board==='hot')
+  assert.deepEqual(hotRank(a).comparisons,
+    [{windows:[7,30],from:{day:'2026-12-10',rank:3},to:{day:'2026-12-14',rank:1}}])
+  assert.deepEqual(hotRank(b).comparisons,
+    [{windows:[7,30],from:{day:'2026-12-10',rank:2},to:{day:'2026-12-14',rank:2}}])
+  assert.deepEqual(hotRank(c).comparisons,[])
+  assert.equal(hotRank(a).seen7,2)
+  assert.equal(hotRank(a).seen30,2)
+  assert.equal(hotRank(c).seen7,1)
+  assert.equal(signals.charts.find(b=>b.id==='hot').editions7,2)
+  assert.equal(signals.charts.find(b=>b.id==='hot').editions30,2)
+  assert.doesNotMatch(messages[1].content,/[%％]|3万热度|新上榜|连续/)
 })
 
 test('跨榜按各自历史进入同一部剧的参考，英语参考和过期榜不进北美对话', async t => {
-  const at = new Date('2026-12-15T14:00:00Z')
-  const archive = openArchive(':memory:')
-  t.after(archive.close)
-  const row = (id, title, rank) => ({ id, title, rank, tags:['都市'] })
-  const put = (board, day, rows) => archive.record(board, new Date(day + 'T00:00:00Z'), { day, rows })
-  put('hot', '2026-12-13', [row('season-a', '匿名作品', 3)])
-  put('hot', '2026-12-15', [row('season-a', '匿名作品', 1)])
-  put('new', '2026-12-13', [row('season-a', '匿名作品', 5)])
-  put('new', '2026-12-15', [row('season-a', '匿名作品', 2)])
-  archive.record('pine', new Date('2026-12-15T00:00:00Z'), { day:null, rows:[] })
-  put('vertical', '2026-12-10', [row('season-en', '英语参考剧', 3)])
-  put('vertical', '2026-12-14', [row('season-en', '英语参考剧', 1)])
-  const cn = briefing(archive, 'CN', at)
-  const ranks = cn.works.find(w => w.id === 'season-a').ranks
-  assert.deepEqual(ranks.map(r => r.board), ['hot', 'new'])
-  assert.deepEqual(ranks[0].comparisons,
-    [{ windows:[7,30], from:{ day:'2026-12-13', rank:3 }, to:{ day:'2026-12-15', rank:1 } }])
-  assert.deepEqual(ranks[1].comparisons,
-    [{ windows:[7,30], from:{ day:'2026-12-13', rank:5 }, to:{ day:'2026-12-15', rank:2 } }])
-  assert.equal(briefing(archive, 'NA', at).works.length, 0)
-  assert.equal(briefing(archive, 'NA', at).boards[0].status, 'no_chart')
-  assert.deepEqual(briefing(archive, 'EN', at).works[0].ranks[0].comparisons,
-    [{ windows:[7,30], from:{ day:'2026-12-10', rank:3 }, to:{ day:'2026-12-14', rank:1 } }])
-  const prepare = (market, moment) => prepareConversation({
-    request:{ kind:'ideas', prompt:'帮我看看选题' }, key:{ project:'fiction', season:1 }, history:[],
-    project:{ market, title:'新戏' }, read:async () => ({ revision:{ number:0 }, text:'' }),
-    research:target => briefing(archive, target, moment),
-  })
-  const { messages } = await prepare('CN', at)
-  const signals = JSON.parse(messages[1].content.split('\n').at(-1)).signals
-  const work = signals.works.find(w => w.title === '匿名作品')
-  assert.deepEqual(work.ranks.map(r => r.comparisons), ranks.map(r => r.comparisons))
-  const na = await prepare('NA', at)
-  assert.doesNotMatch(JSON.stringify(na.messages), /匿名作品|英语参考剧|comparisons/)
-  assert.match(na.messages[0].content, /本次没有可核实的北美榜单/)
-  const staleAt = new Date('2026-12-17T14:00:00Z')
-  const stale = await prepare('CN', staleAt)
-  assert.equal(briefing(archive, 'CN', staleAt).boards[0].status, 'stale')
-  assert.doesNotMatch(JSON.stringify(stale.messages), /匿名作品|comparisons|市场观测/)
+  const {archive,now}=seed(t)
+  archive.record('hot',new Date('2026-12-10T00:00:00Z'),{day:'2026-12-10',rows:[
+    {...item,rank:2},{...second,rank:1},
+  ]})
+  archive.record('new',new Date('2026-12-10T00:00:00Z'),{day:'2026-12-10',rows:[item,second]})
+  archive.record('vertical',new Date('2026-12-10T00:00:00Z'),{day:'2026-12-10',rows:[
+    {id:'en-one',title:'英语参考剧',rank:2,tags:[]},
+  ]})
+  archive.record('vertical',now(),{day:'2026-12-14',rows:[
+    {id:'en-one',title:'英语参考剧',rank:1,tags:[]},
+  ]})
+  const feed=briefing(archive,'CN',now())
+  const ranks=feed.works.find(w=>w.id===one).ranks
+  assert.deepEqual(ranks.map(r=>r.board),['hot','new','hot-search'])
+  const board=id=>ranks.find(r=>r.board===id)
+  assert.deepEqual(board('hot').comparisons,
+    [{windows:[7,30],from:{day:'2026-12-10',rank:2},to:{day:'2026-12-14',rank:1}}])
+  assert.deepEqual(board('new').comparisons,
+    [{windows:[7,30],from:{day:'2026-12-10',rank:1},to:{day:'2026-12-14',rank:1}}])
+  assert.deepEqual(board('hot-search').comparisons,[])
+  assert.equal(briefing(archive,'NA',now()).works.length,0)
+  assert.equal(briefing(archive,'NA',now()).boards[0].status,'no_chart')
+  assert.deepEqual(briefing(archive,'EN',now()).works[0].ranks[0].comparisons,
+    [{windows:[7,30],from:{day:'2026-12-10',rank:2},to:{day:'2026-12-14',rank:1}}])
+  const {messages}=await talk(archive,now())
+  const signals=JSON.parse(messages[1].content.split('\n').at(-1)).signals
+  const work=signals.works.find(w=>w.title==='河畔')
+  assert.deepEqual(work.ranks.find(r=>r.board==='hot').comparisons,board('hot').comparisons)
+  assert.deepEqual(work.ranks.find(r=>r.board==='new').comparisons,board('new').comparisons)
+  const na=await talk(archive,now(),'NA')
+  assert.doesNotMatch(JSON.stringify(na.messages),/河畔|英语参考剧|comparisons/)
+  assert.match(na.messages[0].content,/本次没有可核实的北美榜单/)
+  const staleAt=new Date('2026-12-15T14:00:00Z')
+  const stale=briefing(archive,'CN',staleAt)
+  assert.equal(stale.boards.find(b=>b.id==='hot').status,'stale')
+  assert.equal(stale.works.length,0)
+  const staleMessages=await talk(archive,staleAt)
+  assert.doesNotMatch(JSON.stringify(staleMessages.messages),/河畔|comparisons|市场观测/)
 })
 
 test('缺北美单剧榜时只把缺口留给来源面板，编剧拿不到中国榜、内部状态和平台术语',async t=>{

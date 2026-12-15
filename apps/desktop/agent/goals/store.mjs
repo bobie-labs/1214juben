@@ -1,6 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 
+export const identifier = s => typeof s==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(s)
+export const number = n => Number.isSafeInteger(n) && n>0 && n<=4294967295
+
 export function requirePlan(valid, message) {
   if (!valid) throw new RangeError(message)
 }
@@ -30,30 +33,43 @@ export function planStore(file) {
   const latestPlans=db.prepare(`SELECT body FROM plans WHERE rowid IN (
     SELECT MAX(rowid) FROM plans GROUP BY project, season)`)
   const states=new Set(['running','stopping','paused','done','ended'])
+  const count=n=>Number.isSafeInteger(n)&&n>=0
+  const time=n=>Number.isSafeInteger(n)&&n>0
+  function summary(row) {
+    let plan
+    try { plan=JSON.parse(row.body) } catch { return }
+    if (!plan || typeof plan!=='object') return
+    if (!identifier(plan.id) || !identifier(plan.project) || !number(plan.season) ||
+        !number(plan.start) || !number(plan.end) || plan.start>plan.end ||
+        !number(plan.cursor) || !count(plan.saved) || !count(plan.skipped) ||
+        !states.has(plan.state) || !number(plan.pid) || !time(plan.began)) return
+    if (plan.phase!==undefined && typeof plan.phase!=='string') return
+    if (plan.onlyPolish!==undefined && typeof plan.onlyPolish!=='boolean') return
+    if (plan.level!=null && typeof plan.level!=='string') return
+    if (plan.total!=null && !count(plan.total)) return
+    if (plan.finishedItems!=null && !count(plan.finishedItems)) return
+    if (plan.finished!=null && !time(plan.finished)) return
+    if (plan.state==='done' && plan.finished==null) return
+    // id and pid stay internal for live-state checks; the engine strips them from the homepage summary.
+    return {
+      id:plan.id, pid:plan.pid,
+      project:plan.project, season:plan.season, state:plan.state,
+      phase:plan.phase ?? 'write',
+      cursor:plan.cursor, start:plan.start, end:plan.end,
+      saved:plan.saved, skipped:plan.skipped,
+      onlyPolish:plan.onlyPolish===true,
+      level:plan.level ?? null,
+      total:plan.total ?? null,
+      finishedItems:plan.finishedItems ?? null,
+      finished:plan.finished ?? null,
+      began:plan.began,
+    }
+  }
   function summaries() {
     const list=[]
     for (const row of latestPlans.all()) {
-      try {
-        const plan=JSON.parse(row.body)
-        if (!plan || typeof plan.id!=='string' || typeof plan.project!=='string' ||
-            !Number.isSafeInteger(plan.season) || !states.has(plan.state)) continue
-        const start=Number.isSafeInteger(plan.start) ? plan.start : 1
-        const end=Number.isSafeInteger(plan.end) ? plan.end : start
-        list.push({
-          id:plan.id, project:plan.project, season:plan.season, state:plan.state,
-          phase:typeof plan.phase==='string' ? plan.phase : 'write',
-          cursor:Number.isSafeInteger(plan.cursor) ? plan.cursor : start, start, end,
-          saved:Number.isSafeInteger(plan.saved) ? plan.saved : 0,
-          skipped:Number.isSafeInteger(plan.skipped) ? plan.skipped : 0,
-          onlyPolish:plan.onlyPolish===true,
-          level:typeof plan.level==='string' ? plan.level : null,
-          total:Number.isSafeInteger(plan.total) ? plan.total : null,
-          finishedItems:Number.isSafeInteger(plan.finishedItems) ? plan.finishedItems : 0,
-          finished:Number.isSafeInteger(plan.finished) ? plan.finished : null,
-          began:Number.isSafeInteger(plan.began) ? plan.began : 0,
-          pid:Number.isSafeInteger(plan.pid) ? plan.pid : null,
-        })
-      } catch { /* Old or damaged rows must not hide other progress. */ }
+      const plan=summary(row)
+      if (plan) list.push(plan)
     }
     return list
   }

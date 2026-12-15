@@ -46,36 +46,41 @@ export function progressTitle(plan) {
 }
 
 // Ended plans fall back to the last saved page instead of pretending to run.
-function resumeRank(plan) {
+function activeRank(plan) {
   if (plan.state==='running'||plan.state==='stopping') return 0
   if (plan.state==='paused'||plan.state==='interrupted') return 1
-  if (plan.state==='done') return 2
   return -1
 }
-const resumeTime = plan => plan.state==='done'
-  ? (plan.finished ?? plan.began ?? 0)
-  : (plan.began ?? 0)
+const activeTime = plan => plan.began ?? 0
+const doneTime = plan => plan.finished ?? 0
 
 export function resumeCards(books, plans = []) {
-  const byProject = new Map()
-  for (const plan of plans) {
-    if (!plan) continue
-    const rank = resumeRank(plan)
-    if (rank < 0) continue
-    const list = byProject.get(plan.project)
-    if (list) list.push(plan)
-    else byProject.set(plan.project, [plan])
-  }
+  const targets = new Map(books.map((book,index)=>[book.project.id,{book,index}]))
+  const active = new Set()
+  const done = new Map()
   const cards = []
-  books.forEach((book, index) => {
-    const candidates = byProject.get(book.project.id)
-    if (candidates) {
-      const plan = [...candidates].sort((a,b) =>
-        resumeRank(a)-resumeRank(b) || resumeTime(b)-resumeTime(a) || a.season-b.season)[0]
-      cards.push({ book, plan, rank: resumeRank(plan), time: resumeTime(plan), index })
-    } else if (book.entries.length) {
-      cards.push({ book, entry: book.entries[0], rank: 3, time: 0, index })
+  for (const plan of plans) {
+    if (!plan || !targets.has(plan.project)) continue
+    const rank = activeRank(plan)
+    if (rank >= 0) {
+      active.add(plan.project)
+      const {book,index} = targets.get(plan.project)
+      cards.push({book, plan, rank, time: activeTime(plan), index})
+    } else if (plan.state==='done') {
+      const current = done.get(plan.project)
+      if (!current || doneTime(plan) > doneTime(current)) done.set(plan.project, plan)
     }
-  })
-  return cards.sort((a,b) => a.rank-b.rank || b.time-a.time || a.index-b.index)
+  }
+  for (const [id, {book,index}] of targets) {
+    if (active.has(id)) continue
+    const entry = book.entries?.[0]
+    const saved = entry ? {book, entry, rank: 2, time: book.updated_ms ?? 0, index} : null
+    const finished = done.get(id)
+    const completed = finished ? {book, plan: finished, rank: 2, time: doneTime(finished), index} : null
+    if (saved && completed) cards.push(completed.time >= saved.time ? completed : saved)
+    else if (saved) cards.push(saved)
+    else if (completed) cards.push(completed)
+  }
+  return cards.sort((a,b) => a.rank-b.rank || b.time-a.time || a.index-b.index ||
+    (a.plan?.season ?? 0)-(b.plan?.season ?? 0))
 }

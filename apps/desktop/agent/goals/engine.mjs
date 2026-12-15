@@ -1,4 +1,4 @@
-import { planStore, requirePlan } from './store.mjs'
+import { planStore, requirePlan, identifier, number } from './store.mjs'
 import { finishStep } from './polish.mjs'
 import { compareVersion } from './sets.mjs'
 import { requireLevel } from './editing.mjs'
@@ -12,8 +12,6 @@ function alive(pid) {
   catch (e) { return e.code!=='ESRCH' }
 }
 
-const identifier = s => typeof s==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(s)
-const number = n => Number.isSafeInteger(n) && n>0 && n<=4294967295
 export function openGoals({file,journal,agent,shelf,credits,memory}) {
   const store = planStore(file)
   let live
@@ -54,9 +52,9 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
     })()
   }
   function progress() {
-    return store.summaries().map(({ pid, ...plan }) => ({
+    return store.summaries().map(({ id, pid, ...plan }) => ({
       ...plan,
-      state: ['running','stopping'].includes(plan.state) && live?.plan.id!==plan.id && !alive(pid)
+      state: ['running','stopping'].includes(plan.state) && live?.plan.id!==id && !alive(pid)
         ? 'interrupted' : plan.state,
     }))
   }

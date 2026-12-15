@@ -297,18 +297,18 @@ test('首页进度摘要只读且最小，不查用量，不重发，正在写�
     assert.ok(Array.isArray(plan))
     assert.equal(plan.length,1)
     assert.deepEqual(Object.keys(plan[0]).sort(),[
-      'began','cursor','end','finished','finishedItems','id','level','onlyPolish','phase',
+      'began','cursor','end','finished','finishedItems','level','onlyPolish','phase',
       'project','saved','season','skipped','start','state','total',
     ])
     assert.equal(plan[0].state,'running')
     assert.equal(plan[0].project,request.project)
     assert.equal(plan[0].season,1)
-    assert.equal(plan[0].id,run.id)
+    assert.equal('id' in plan[0],false)
     assert.equal(plan[0].cursor,1)
     assert.equal(plan[0].saved,0)
     assert.equal(plan[0].phase,'write')
     assert.match(JSON.stringify(plan),/"state":"running"/)
-    assert.doesNotMatch(JSON.stringify(plan),/从第一集写到第三集|正文|"pid"|"usage"|"prompt"|"text"|"pending"/)
+    assert.doesNotMatch(JSON.stringify(plan),/从第一集写到第三集|正文|"id":|"pid"|"usage"|"prompt"|"text"|"pending"/)
     assert.equal(usage,spentUsage)
     assert.equal(reads,spent)
     assert.equal(calls.length,1)
@@ -329,18 +329,19 @@ test('首页进度摘要只读且最小，不查用量，不重发，正在写�
   }
 })
 
-test('老库和失效进程仍可读：旧计划进度不冒充运行，摘要不改库不碰作品库',async t=>{
+test('老库、损坏条目和失效进程仍可读：旧计划进度不冒充运行，摘要不改库不碰作品库',async t=>{
   const dir = createTempDirectory(root,'home-goal-')
   const file = join(dir,'writing-plans.sqlite')
   const gone = spawnSync(process.execPath,['-e',''],{windowsHide:true})
   const deadPid = gone.pid
   assert.ok(Number.isSafeInteger(deadPid) && deadPid>0)
   const first = randomUUID(), second = randomUUID()
+  const brokenProject = randomUUID(), damagedProject = randomUUID()
   const rows = [
-    {id:randomUUID(),project:first,season:1,state:'running',cursor:2,start:1,end:4,saved:1,skipped:0,pid:deadPid,active:1,prompt:'旧运行秘密'},
-    {id:randomUUID(),project:second,season:1,state:'paused',cursor:3,start:1,end:4,saved:2,skipped:0,pid:deadPid,active:1,prompt:'旧暂停秘密'},
-    {id:randomUUID(),project:first,season:2,state:'done',cursor:3,start:1,end:2,saved:2,skipped:0,pid:deadPid,active:0,prompt:'旧交卷秘密'},
-    {id:randomUUID(),project:second,season:2,state:'ended',cursor:2,start:1,end:2,saved:1,skipped:0,pid:deadPid,active:0,prompt:'旧结束秘密'},
+    {id:randomUUID(),project:first,season:1,state:'running',cursor:2,start:1,end:4,saved:1,skipped:0,pid:deadPid,active:1,began:11,prompt:'旧运行秘密'},
+    {id:randomUUID(),project:second,season:1,state:'paused',cursor:3,start:1,end:4,saved:2,skipped:0,pid:deadPid,active:1,began:12,prompt:'旧暂停秘密'},
+    {id:randomUUID(),project:first,season:2,state:'done',cursor:3,start:1,end:2,saved:2,skipped:0,pid:deadPid,active:0,began:13,finished:63,prompt:'旧交卷秘密'},
+    {id:randomUUID(),project:second,season:2,state:'ended',cursor:2,start:1,end:2,saved:1,skipped:0,pid:deadPid,active:0,began:14,finished:64,prompt:'旧结束秘密'},
   ]
   const db = new DatabaseSync(file)
   try {
@@ -352,6 +353,13 @@ test('老库和失效进程仍可读：旧计划进度不冒充运行，摘要�
       const {active,...plan} = row
       insert.run(plan.id,plan.project,plan.season,0,JSON.stringify(plan),active)
     }
+    const brokenId = randomUUID()
+    insert.run(brokenId,brokenProject,1,0,'{',1)
+    const damagedId = randomUUID()
+    insert.run(damagedId,damagedProject,1,0,JSON.stringify({
+      id:damagedId, project:damagedProject, season:1, start:1, end:2, cursor:3,
+      state:'running', pid:deadPid, saved:'bad', skipped:0, began:20, prompt:'损坏秘密',
+    }),1)
   } finally { db.close() }
   let usage = 0, shelf = 0
   const goals = openGoals({file,journal:{},agent:null,
@@ -360,18 +368,21 @@ test('老库和失效进程仍可读：旧计划进度不冒充运行，摘要�
   try {
     const summary = goals.execute({action:'progress'})
     assert.equal(summary.length,4)
+    assert.equal(summary.some(plan=>plan.project===brokenProject||plan.project===damagedProject),false)
     const at = (project,season)=>summary.find(p=>p.project===project&&p.season===season)
     assert.equal(at(first,1).state,'interrupted')
     assert.equal(at(first,1).phase,'write')
     assert.equal(at(first,1).level,null)
     assert.equal(at(first,1).onlyPolish,false)
     assert.equal(at(first,1).cursor,2)
+    assert.equal(at(first,1).finishedItems,null)
     assert.equal(at(second,1).state,'paused')
     assert.equal(at(first,2).state,'done')
+    assert.equal(at(first,2).finished,63)
     assert.equal(at(second,2).state,'ended')
     assert.equal(usage,0)
     assert.equal(shelf,0)
-    assert.doesNotMatch(JSON.stringify(summary),/旧运行秘密|旧暂停秘密|旧交卷秘密|旧结束秘密|"pid"/)
+    assert.doesNotMatch(JSON.stringify(summary),/旧运行秘密|旧暂停秘密|旧交卷秘密|旧结束秘密|损坏秘密|"id":|"pid"/)
     assert.equal(goals.execute({action:'progress'}).find(p=>p.project===first&&p.season===1).state,'interrupted')
     assert.equal(usage,0)
     assert.equal(shelf,0)

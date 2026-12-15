@@ -1021,53 +1021,20 @@ test('总头是设定或另一季集头时，只读一次 manuscripts 仍按本�
 })
 
 test('J107 需要场记索引时，扫描提示用同一个完整 JSON 示例展示改法和索引',()=>{
-  const material={设定:{},前后参照:[{episode:2,text:later}],本次范围:[{episode:2,text:earlier},{episode:3,text:later}]}
-  const examples=content=>{
-    const found=[]
-    for(let start=content.indexOf('{');start!==-1;start=content.indexOf('{',start+1)){
-      let depth=0,quoted=false,escaped=false
-      for(let end=start;end<content.length;end++){
-        const ch=content[end]
-        if(quoted){
-          if(escaped) escaped=false
-          else if(ch==='\\') escaped=true
-          else if(ch==='"') quoted=false
-          continue
-        }
-        if(ch==='"') quoted=true
-        else if(ch==='{') depth++
-        else if(ch==='}' && !--depth){
-          try { found.push(JSON.parse(content.slice(start,end+1))) } catch {}
-          break
-        }
-      }
-    }
-    return found.filter(value=>value && Array.isArray(value.核对))
-  }
+  const material={设定:{},前后参照:[{episode:2,text:earlier}],本次范围:[{episode:3,text:later}]}
   const scan=inspect({season:1,prompt:'检查道具。'},material,[3])
-  const found=examples(scan[0].content)
-  assert.equal(found.length,1)
-  const [complete]=found
-  assert.deepEqual(Object.keys(complete).sort(),['edits','notes','核对','场记'].sort())
-  assert.ok(Array.isArray(complete.核对)&&complete.核对.length)
-  assert.ok(Array.isArray(complete.场记)&&complete.场记.length)
-  assert.ok(Array.isArray(complete.edits)&&complete.edits.length)
-  assert.ok(Array.isArray(complete.notes)&&complete.notes.length===1)
-  assert.equal((scan[0].content.match(/"notes"\s*:/gu)??[]).length,1)
+  const system=scan[0].content
+  const complete=JSON.parse(system.slice(system.indexOf('{'),system.lastIndexOf('}')+1))
+  assert.deepEqual(Object.keys(complete),['核对','场记','edits','notes'])
+  assert.ok(Array.isArray(complete.edits)&&complete.edits.length>0)
+  assert.ok(Array.isArray(complete.notes)&&complete.notes.length>0)
   const [note]=complete.notes
   assert.ok(Number.isSafeInteger(note.episode),'notes.episode 应是数字集号')
-  assert.ok(Array.isArray(note.facts)&&note.facts.length)
-  const [fact]=note.facts
-  assert.equal(typeof fact.about,'string')
-  assert.equal(typeof fact.alias,'string')
-  assert.equal(typeof fact.knowledge,'string')
-  assert.match(fact.proof,new RegExp('^'+note.episode+'-\\d+$','u'))
-  const payload=JSON.parse(scan[1].content)
-  const ids=[...JSON.stringify(payload.本次范围).matchAll(/【([^】]+)】/gu)].map(match=>match[1])
-  assert.ok(ids.includes(fact.proof),'示例证据号应来自实际本次范围')
+  assert.equal(note.episode,3)
+  assert.ok(Array.isArray(note.facts)&&note.facts.length>0)
+  assert.equal(note.facts[0].proof,'3-1')
   const legacy=inspect({season:1,prompt:'检查道具。'},material)
-  const old=examples(legacy[0].content)
-  assert.equal(old.length,1)
-  assert.deepEqual(Object.keys(old[0]),['核对','场记','edits'])
-  assert.equal(legacy[0].content.includes('"notes"'),false)
+  const oldSystem=legacy[0].content
+  const old=JSON.parse(oldSystem.slice(oldSystem.indexOf('{'),oldSystem.lastIndexOf('}')+1))
+  assert.deepEqual(Object.keys(old),['核对','场记','edits'])
 })

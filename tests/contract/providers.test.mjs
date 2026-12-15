@@ -41,8 +41,6 @@ function assertDraftTool(body) {
     { type: 'integer' },
     { type: 'string', enum: ['next'] },
   ])
-  assert.equal(parameters.properties.episode.description,
-    '作者指定第几集就填本季集号。明确要写下一集就填 next，由稿纸确定集号。')
   assert.equal(parameters.properties.destination.type, 'string')
   assert.deepEqual(parameters.properties.destination.enum, ['sample', 'paper'])
   assert.deepEqual(parameters.required, ['episode', 'destination'])

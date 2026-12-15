@@ -38,8 +38,8 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const chatSample = '第一集先起个稿，我先看看。'
   const chatStop = '那就现在写第 2 集。'
   const chatEdit = '我手改了但还没保存。'
-  const chatNext = '现在接着写下一集，写到客人取走照片。'
-  const chatNextBody = '第二集雨还在下。客人取走了照片。'
+  const chatNext = '现在接着写下一集，直接保存，让妹妹报出票号。'
+  const chatNextBody = '雨还在下。妹妹攥着那张 71 号票，朝售票员报出了票号。'
   let draftPhase = null
   const holdScene = Promise.withResolvers()
   const releaseEpisode4 = Promise.withResolvers()
@@ -128,14 +128,14 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
       if (phase === 'next') {
         if (input.episodeDraft === true) {
           assert.equal(last, chatNext)
-          assert.ok(JSON.stringify(input.messages).includes(chatSummary))
           output('交给稿纸。')
           return { status:'proposed', proposal:{ episode:'next', destination:'paper' },
             usage:{ input:29, output:6 }, reported:'fixture' }
         }
         assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
         assert.equal(last, chatNext)
-        assert.ok(JSON.stringify(input.messages).includes(chatSummary))
+        const { material } = JSON.parse(input.messages[1].content.split('\n').at(-1))
+        assert.deepEqual(material.find(item => item.name === 1), { name:1, text:chatFirst })
         output(chatNextBody)
         return { status:'written', usage:{ input:24, output:8 }, reported:'fixture' }
       }

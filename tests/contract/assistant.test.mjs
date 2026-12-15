@@ -1201,32 +1201,24 @@ test('J133 下一集按本作品本季已存最大集号加一，明确数字不
   assert.deepEqual(emptySeason.turn.meta.proposal, { episode: 1, destination: 'paper' })
 })
 
-test('J133 下一集折算读取失败与达到集号上限保留用量且不打开稿纸', async t => {
-  const { make, journal, put, actions, hooks } = setup(t)
+test('J133 下一集读取失败与达到集号上限保留用量且不打开稿纸', async t => {
+  const { make, journal, put, hooks } = setup(t)
   put(doc('summary'), '本季约定：妹妹知道票号 71。')
   const calls = []
-  let reply = async () => ({
-    status: 'proposed', proposal: { episode: 'next', destination: 'paper' }, usage: { input: 13, output: 4 }, reported: 'fixture',
-  })
-  const agent = make(async (input, output) => {
+  const usage = { input: 13, output: 4 }
+  const agent = make(async input => {
     calls.push(input)
-    return reply(input, output)
+    return { status: 'proposed', proposal: { episode: 'next', destination: 'paper' }, usage, reported: 'fixture' }
   })
-  const talk = async (prompt, frames = []) => {
-    const req = { ...context, operation: randomUUID(), kind: 'talk', prompt,
-      after: journal.page(context, null).at(-1)?.operation ?? null }
-    await agent.run(req, (event, id) => frames.push({ id, event }))
-    return req
-  }
 
   hooks.episodes = async () => ({ ok: false, value: { code: 'format' } })
-  const failedRequest = { ...context, operation: randomUUID(), kind: 'talk', prompt: '接着写下一集。', after: null }
+  const failedRequest = { ...request('talk', null), prompt: '接着写下一集。' }
   await assert.rejects(agent.run(failedRequest, () => {}), /作品库读取失败/)
   assert.equal(calls.length, 1)
   const failed = journal.page(context, null).at(-1)
   assert.equal(failed.operation, failedRequest.operation)
   assert.equal(failed.state, 'interrupted')
-  assert.deepEqual(failed.meta.usage, { input: 13, output: 4 })
+  assert.deepEqual(failed.meta.usage, usage)
   assert.equal(Object.hasOwn(failed.meta, 'proposal'), false)
   assert.equal(Object.hasOwn(failed.meta, 'draftOperation'), false)
   assert.equal(agent.room(context).turns.at(-1).state, 'interrupted')
@@ -1239,10 +1231,11 @@ test('J133 下一集折算读取失败与达到集号上限保留用量且不打
   hooks.episodes = undefined
   put({ project, season: 1, episode: 4294967295 }, '最大集。')
   const cappedFrames = []
-  await talk('接着写下一集。', cappedFrames)
+  const cappedRequest = { ...request('talk', failedRequest.operation), prompt: '接着写下一集。' }
+  await agent.run(cappedRequest, (event, id) => cappedFrames.push({ id, event }))
   const capped = journal.page(context, null).at(-1)
   assert.equal(capped.state, 'incomplete')
-  assert.deepEqual(capped.meta.usage, { input: 13, output: 4 })
+  assert.deepEqual(capped.meta.usage, usage)
   assert.equal(Object.hasOwn(capped.meta, 'proposal'), false)
   assert.equal(Object.hasOwn(capped.meta, 'draftOperation'), false)
   assert.equal(cappedFrames.at(-1).event.type, 'RUN_ERROR')
@@ -1251,7 +1244,7 @@ test('J133 下一集折算读取失败与达到集号上限保留用量且不打
   assert.equal(calls.length, 2)
 })
 
-test('J133 下一集折算等待时停写保留用量，迟到回包不生成提议', async t => {
+test('J133 下一集读取等待时停写保留用量，迟到回包不生成提议', async t => {
   const { make, journal, put, hooks, actions } = setup(t)
   put(doc('summary'), '本季约定：妹妹知道票号 71。')
   const stop = new AbortController()
@@ -1261,21 +1254,21 @@ test('J133 下一集折算等待时停写保留用量，迟到回包不生成提
     return { ok: true, value: [] }
   }
   const calls = []
+  const usage = { input: 15, output: 4 }
   const agent = make(async (input, output) => {
     calls.push(input)
     output('交给稿纸。')
-    return { status: 'proposed', proposal: { episode: 'next', destination: 'paper' },
-      usage: { input: 15, output: 4 }, reported: 'fixture' }
+    return { status: 'proposed', proposal: { episode: 'next', destination: 'paper' }, usage, reported: 'fixture' }
   })
-  const request = { ...context, operation: randomUUID(), kind: 'talk', prompt: '接着写下一集。', after: null }
+  const stoppedRequest = { ...request('talk', null), prompt: '接着写下一集。' }
   const frames = []
-  await agent.run(request, (event, id) => frames.push({ id, event }), stop.signal)
+  await agent.run(stoppedRequest, (event, id) => frames.push({ id, event }), stop.signal)
   const stopped = journal.page(context, null).at(-1)
   assert.equal(calls.length, 1)
-  assert.equal(stopped.operation, request.operation)
+  assert.equal(stopped.operation, stoppedRequest.operation)
   assert.equal(stopped.state, 'stopped')
   assert.equal(stopped.body, '交给稿纸。')
-  assert.deepEqual(stopped.meta.usage, { input: 15, output: 4 })
+  assert.deepEqual(stopped.meta.usage, usage)
   assert.equal(Object.hasOwn(stopped.meta, 'proposal'), false)
   assert.equal(Object.hasOwn(stopped.meta, 'draftOperation'), false)
   assert.equal(frames.at(-1).event.type, 'RUN_ERROR')

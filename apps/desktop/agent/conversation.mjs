@@ -1,3 +1,5 @@
+import { currentSources, currentBasis, recordedDependencies, citesSource } from './writing.mjs'
+
 const jobs = {
   talk: '和作者聊故事。先接住刚说的具体细节，给一个可想象的动作。只追问当下最有启发的一件事。作者问你问题就先回答，别发调查表。没想法时给两三种真正不同的走向供选，也可以都不选。',
   ideas:'你在帮助一个第一次写剧的人选题。用你自己的话聊，整段几百字就好。别向作者复述研究规矩。给三个气质不同的原创开场，一个兑现熟悉的爽感，一个满足容易被忽略的期待，一个让两种八竿子打不着的生活相遇。每个像当面讲一小段戏，第一眼看到的动作要能拍、讲得通，人物有不得不做的理由，让人想追下一集。点出最值得避开的一处俗套。不要重复指令里的分类和解释，直接让作者看见三场戏，别把提纲当小标题，别照搬素材的名字、关系、桥段或台词。最后问一个好选的具体问题。',
@@ -14,11 +16,12 @@ function marketGuide(kind,market,signals) {
   ].join('\n')
 }
 
-export function conversation({ project, season, kind, prompt, note, brief, edits, prior, signals, continuation }) {
+export function conversation({ project, season, kind, prompt, note, summary, brief, edits, prior, signals, continuation }) {
   const edited = kind === 'summary' && edits?.length
   const market = project.market === 'CN' ? '中国' : '北美'
-  // The author may have deliberately left early notebook ideas out of the approved brief.
-  const context = { title:project.title, note:kind === 'summary' ? undefined : note, brief, signals, continuation }
+  // The summary turn expands only the confirmed brief. Other turns read the season's current source.
+  const context = { title:project.title, note:kind === 'summary' ? undefined : note,
+    summary:kind === 'summary' ? undefined : summary, brief, signals, continuation }
   const guide = [
     '你是一个有好奇心的 AI 漫剧编剧，陪第一次写剧的人把想法聊清楚。用自然中文，句子要有画面，不卖课，不冒充看过某部剧。',
     '作者最新明确更正优先。假设、试探、助手提议和市场都不能变成作者的决定。作者暂时没想好就一起想，不能给空白套固定段落。',
@@ -97,33 +100,49 @@ export async function prepareConversation({ request, key, history, project, read
   const last = history.at(-1)
   const entry = document => ({ ...key, document })
   const page = document => read({ action:'read', target:entry(document) })
-  const note = await page('inspiration')
-  const dependencies = [{target:entry('inspiration'),revision:note.revision}]
+  const sources = await currentSources(key, read)
+  const source = sources.at(-1)
+  const dependencies = sources.map(({ target,revision }) => ({ target,revision }))
   const target = entry(kind === 'summary' || kind === 'brief' ? kind : 'inspiration')
-  const base = kind === 'talk' || kind === 'ideas' ? note.revision : (await page(kind)).revision
+  const base = kind === 'talk' || kind === 'ideas' ? source.revision : (await page(kind)).revision
   // A reply can become a brief only on the author's explicit confirmation.
   const briefBase = kind === 'talk' ? (await page('brief')).revision : undefined
-  let approvedText
+  const cache = { pages:new Map(), ends:null }
+  async function currentTurn(turn) {
+    const basis = recordedDependencies(key, turn?.dependencies)
+    if (!basis || !citesSource(basis, source)) return false
+    return currentBasis(basis, dependencies, read, cache, key.project)
+  }
+  let approved, approvedText
   if (kind === 'summary') {
-    const approved = await page('brief')
+    approved = await page('brief')
     const proposed = last?.kind === 'brief' || (last?.kind === 'talk' && last.meta?.briefBase)
-    if (!(approved.status === 'saved' && approved.receipt.operation === request.after &&
-      proposed && (last.dependencies[0].revision ?? last.dependencies[0]).number === note.revision.number))
+    if (!(approved.status === 'saved' && approved.receipt.operation === request.after && proposed))
       throw new RangeError('请先核对这版简报')
+  }
+  const carry=await continuation(key,read,memory,request.prompt,dependencies)
+  if (kind === 'summary') {
+    if (!await currentTurn(last)) throw new RangeError('请先核对这版简报')
     approvedText = approvedBrief(approved.text,last.body)
     dependencies.push({target:entry('brief'),revision:approved.revision})
   }
   // A reply that the author never reacted to cannot be an agreement.
-  // Summaries start from the approved brief, never from discarded suggestions.
-  const discussion = history.filter(t => ['talk','ideas'].includes(t.kind) || t.responded)
-  const prior = kind === 'summary' ? [] : discussion.flatMap((t, i) => [
+  // Summaries start from the approved brief, never from discarded suggestions or an older source revision.
+  const discussion = []
+  if (kind !== 'summary') {
+    for (const turn of history.filter(t => ['talk','ideas'].includes(t.kind) || t.responded)) {
+      if (await currentTurn(turn)) discussion.push(turn)
+    }
+  }
+  const prior = discussion.flatMap((t, i) => [
     { role:'user', content:t.prompt },
     ...(t.kind !== 'brief' && t.state === 'written' && (kind !== 'brief' || request.responded || i < discussion.length - 1)
       ? [{ role:'assistant', content:t.body }] : []),
   ])
   const market = ['talk','ideas'].includes(kind) ? references(research?.(project.market)) : null
-  const carry=await continuation(key,read,memory,request.prompt,dependencies)
-  const messages = conversation({ ...request, project, season:key.season, note:note.text, prior, ...approvedText,
+  const material = source.target.document === 'summary' ? { summary:source.text } : { note:source.text }
+  const messages = conversation({ ...request, project, season:key.season,
+    ...(kind === 'summary' ? {} : material), prior, ...approvedText,
     signals:market?.signals, continuation:carry })
   return { messages, target, base, briefBase, dependencies, boards:market?.boards ?? [] }
 }

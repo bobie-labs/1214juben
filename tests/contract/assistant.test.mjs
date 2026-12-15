@@ -14,17 +14,40 @@ function setup(t) {
   const journal = openJournal(':memory:')
   t.after(journal.close)
   const pages = new Map()
+  const books = [{ id:project, title:'末班车', market:'CN' }]
+  const saved = new Map()
   const sent = []
-  async function shelf({ action, target, operation, base, text }) {
+  const keyOf = target => target.project===project && (target.season??1)===1 && target.episode===undefined
+    ? target.document : JSON.stringify([target.project,target.season??null,target.episode??null,target.document??null])
+  const blank = target => ({
+    revision:{ entry:target.document ?? 'ep'+(target.episode ?? ''),number:0 }, status:'empty', text:'',
+  })
+  const pageOf = target => pages.get(keyOf(target)) ?? blank(target)
+  function put(target, text, { restored_from } = {}) {
+    const current = pageOf(target)
+    const record = { revision:{ ...current.revision, number:(current.revision?.number ?? 0)+1 }, status:'saved', text,
+      receipt:{ operation:randomUUID(), target, ...(restored_from ? { restored_from } : {}) } }
+    pages.set(keyOf(target), record)
+    return record
+  }
+  async function shelf({ action, target, operation, base, text, dependencies = [] }) {
     const ok = value => ({ ok:true, value })
-    if (action === 'list') return ok([{ id:project, title:'末班车', market:'CN' }])
-    const current = pages.get(target.document) ?? {
-      revision:{ entry:target.document,number:0 }, status:'empty', text:'',
+    if (action === 'list') return ok(books)
+    if (action === 'read') return ok(pageOf(target))
+    const prior = saved.get(operation)
+    if (prior) {
+      if (prior.key === keyOf(target) && prior.text === text && prior.base === base?.number) return ok(prior.page)
+      return { ok:false, value:{ code:'operation_conflict' } }
     }
-    if (action === 'read') return ok(current)
+    const current = pageOf(target)
     if (base.number !== current.revision.number) return { ok:false,value:{code:'edited'} }
-    pages.set(target.document,{ revision:{ ...base,number:base.number+1 },status:'saved', text, receipt:{operation} })
-    return ok(pages.get(target.document))
+    const stale = dependencies.some(dep => !dep?.target || dep.target.project !== target.project ||
+      (pageOf(dep.target).revision?.number ?? 0) !== dep.revision?.number)
+    if (stale) return { ok:false,value:{code:'stale_inputs'} }
+    const page = { revision:{ ...base,number:base.number+1 },status:'saved', text, receipt:{operation, target} }
+    pages.set(keyOf(target), page)
+    saved.set(operation,{ key:keyOf(target), text, base:base.number, page })
+    return ok(page)
   }
   const write = async ({messages}, output) => {
     sent.push(messages)
@@ -36,7 +59,7 @@ function setup(t) {
     boards:[{ id:'hot', status:'current', name:market, day:'2026-12-14', scope:'只热度' }],
     works:[{ title:'样本', tags:['奇幻'], ranks:[{board:'hot',rank:1}] }],
   }) })
-  return { agent:make(), make, sent, pages }
+  return { agent:make(), make, sent, pages, journal, books, put, pageOf }
 }
 
 test('作者先说一句，提案不当事实，重送和重开不再调用，另一季不串', async t => {
@@ -240,6 +263,274 @@ test('中途停止仍能取到作者输入和流过的字，但不能当成完�
   assert.equal(turn.body,'前半句')
   await assert.rejects(agent.accept({...brief,text:turn.body}))
   assert.equal(pages.size,0)
+})
+
+test('采用并手改总结后对话与选题按当版资料，旧讨论不复活；同版承接、同字恢复退出且旧历史仍可读可重放', async t => {
+  const { make, put, pages } = setup(t)
+  const note = { ...context, document:'inspiration' }
+  const summary = { ...context, document:'summary' }
+  put(note, '手记旧说：姐姐知道号码。')
+  const calls = []
+  let reply = ''
+  const agent = make(async ({messages}, emit) => {
+    calls.push(messages)
+    emit(reply)
+    return { status:'written' }
+  })
+  const run = req => agent.run(req, ()=>{})
+
+  const oldTalk = { ...request('talk'), prompt:'旧问题：姐姐知道号码吗？' }
+  reply = '旧答复：姐姐知道号码。'
+  await run(oldTalk)
+  const oldBrief = { ...request('brief', oldTalk.operation), prompt:'聊完了，先给我一份简报核对。' }
+  reply = '旧提案：姐姐知道号码。\n可以这样补：雨夜。'
+  await run(oldBrief)
+  assert.equal((await agent.accept({ ...oldBrief, text:'旧版简报：姐姐知道号码。' })).ok, true)
+  const oldSummary = { ...request('summary', oldBrief.operation), prompt:'照刚才确认的简报写灵感总结。' }
+  reply = '总结一：姐姐知道号码。'
+  await run(oldSummary)
+  assert.equal((await agent.accept({ ...oldSummary, text:'总结一：姐姐知道号码。' })).ok, true)
+  assert.equal(pages.get('summary').text, '总结一：姐姐知道号码。')
+
+  put(summary, '总结二：姐姐始终不知道号码。')
+  assert.equal(pages.get('summary').revision.number, 2)
+  const talk = { ...request('talk', oldSummary.operation), prompt:'按现在的设定，姐姐到底知不知道号码？' }
+  reply = '新答复：姐姐始终不知道号码。'
+  await run(talk)
+  let sent = JSON.stringify(calls.at(-1))
+  assert.ok(sent.includes('总结二：姐姐始终不知道号码。'))
+  for (const old of ['手记旧说', '总结一：姐姐知道号码', '旧问题', '旧答复', '旧提案', '旧版简报'])
+    assert.equal(sent.includes(old), false, old)
+
+  const ideas = { ...request('ideas', talk.operation), prompt:'按现在的设定帮我推荐方向。' }
+  reply = '新选题答复：第一场在雨夜码头。'
+  await run(ideas)
+  sent = JSON.stringify(calls.at(-1))
+  assert.ok(sent.includes('总结二：姐姐始终不知道号码。'))
+  assert.ok(sent.includes(talk.prompt) && sent.includes('新答复：姐姐始终不知道号码。'))
+  assert.equal(sent.includes('旧答复') || sent.includes('旧问题'), false)
+
+  const pick = { ...request('talk', ideas.operation), prompt:'照第二项，改成妹妹始终不知道。' }
+  reply = '改口答复：妹妹始终不知道。'
+  await run(pick)
+  sent = JSON.stringify(calls.at(-1))
+  assert.ok(sent.includes(talk.prompt) && sent.includes('新答复：姐姐始终不知道号码。'))
+  assert.ok(sent.includes(ideas.prompt) && sent.includes('新选题答复：第一场在雨夜码头。'))
+  assert.equal(sent.includes('旧答复') || sent.includes('旧问题'), false)
+
+  put(summary, '总结二：姐姐始终不知道号码。', { restored_from:2 })
+  assert.equal(pages.get('summary').revision.number, 3)
+  const restored = { ...request('talk', pick.operation), prompt:'恢复后继续聊。' }
+  reply = '恢复后答复：妹妹始终不知道。'
+  await run(restored)
+  sent = JSON.stringify(calls.at(-1))
+  assert.ok(sent.includes('总结二：姐姐始终不知道号码。'))
+  for (const old of ['旧答复', '新答复', '新选题答复', '改口答复', '旧问题', '旧提案'])
+    assert.equal(sent.includes(old), false, old)
+
+  const history = agent.room(context).turns
+  for (const body of ['旧答复：姐姐知道号码。', '旧提案：姐姐知道号码。\n可以这样补：雨夜。',
+    '总结一：姐姐知道号码。', '新答复：姐姐始终不知道号码。', '恢复后答复：妹妹始终不知道。'])
+    assert.ok(history.some(turn => turn.body === body), body)
+
+  const writes = calls.length
+  const frames = []
+  await make(async () => { throw new Error('重放不应再调用模型') }).run(restored, event => frames.push(event.type))
+  assert.equal(calls.length, writes)
+  assert.equal(frames[0], 'RUN_STARTED')
+  assert.equal(frames.at(-1), 'RUN_FINISHED')
+  assert.equal(frames.includes('RUN_ERROR'), false)
+})
+
+test('无总结时手记与原讨论保留，未采纳总结不生效；正式总结出现后旧讨论与候选退出', async t => {
+  const { make, journal, put } = setup(t)
+  const note = { ...context, document:'inspiration' }
+  put(note, '手记：妹妹怕黑。')
+  const calls = []
+  const agent = make(async ({messages}, emit) => {
+    calls.push(messages)
+    emit('新聊答复')
+    return { status:'written' }
+  })
+  const legacyOp = randomUUID()
+  const legacy = { ...context, operation:legacyOp, kind:'talk', prompt:'旧式讨论：她怕黑吗？', after:null,
+    target:note, base:{ entry:'inspiration', number:1 },
+    dependencies:[{ target:note, revision:{ entry:'inspiration', number:1 } }] }
+  assert.equal(journal.begin({ ...legacy, input:JSON.stringify(legacy) }), null)
+  journal.record(legacyOp, 'written', '旧式答复：她怕黑。', {})
+  const rejectedOp = randomUUID()
+  const rejected = { ...context, operation:rejectedOp, kind:'summary', prompt:'写总结', after:legacyOp,
+    target:{ ...context, document:'summary' }, base:{ entry:'summary', number:0 }, dependencies:[] }
+  journal.begin({ ...rejected, input:JSON.stringify(rejected) })
+  journal.record(rejectedOp, 'written', '未采纳总结：妹妹不怕黑。', {})
+
+  const talk = { ...request('talk', rejectedOp), prompt:'再聊聊她怕什么。' }
+  await agent.run(talk, ()=>{})
+  let sent = JSON.stringify(calls.at(-1))
+  assert.ok(sent.includes('手记：妹妹怕黑。'))
+  assert.ok(sent.includes('旧式讨论：她怕黑吗？') && sent.includes('旧式答复：她怕黑。'))
+  assert.equal(sent.includes('未采纳总结：妹妹不怕黑。'), false)
+  assert.ok(agent.room(context).turns.some(turn => turn.body === '未采纳总结：妹妹不怕黑。'))
+
+  put({ ...context, document:'summary' }, '正式总结：妹妹从未怕黑。')
+  const ideas = { ...request('ideas', talk.operation), prompt:'现在帮我找方向。' }
+  await agent.run(ideas, ()=>{})
+  sent = JSON.stringify(calls.at(-1))
+  assert.ok(sent.includes('正式总结：妹妹从未怕黑。'))
+  for (const old of ['手记：妹妹怕黑。', '旧式讨论', '旧式答复', '新聊答复', '未采纳总结', '再聊聊她怕什么'])
+    assert.equal(sent.includes(old), false, old)
+  assert.ok(agent.room(context).turns.some(turn => turn.body === '旧式答复：她怕黑。'))
+})
+
+test('旧式答复在总结出现后不能转存为简报，当版提案仍可转简报并展开为总结', async t => {
+  const { make, journal, put, pageOf } = setup(t)
+  const note = { ...context, document:'inspiration' }
+  put(note, '手记：妹妹怕黑。')
+  let reply = '新答复：妹妹从未怕黑。'
+  const calls = []
+  const agent = make(async ({messages}, emit) => {
+    calls.push(messages)
+    emit(reply)
+    return { status:'written' }
+  })
+  const legacyOp = randomUUID()
+  const legacy = { ...context, operation:legacyOp, kind:'talk', prompt:'旧式讨论：她怕黑吗？', after:null,
+    target:note, base:{ entry:'inspiration', number:1 },
+    dependencies:[{ target:note, revision:{ entry:'inspiration', number:1 } }] }
+  journal.begin({ ...legacy, input:JSON.stringify(legacy) })
+  journal.record(legacyOp, 'written', '旧式答复：她怕黑。', { briefBase:{ entry:'brief', number:0 }, offer:true })
+  put({ ...context, document:'summary' }, '正式总结：妹妹从未怕黑。')
+  const rejected = await agent.accept({ ...legacy, asBrief:true, text:'旧式答复：她怕黑。' })
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.value.code, 'stale_inputs')
+  assert.equal(pageOf({ ...context, document:'brief' }).status, 'empty')
+
+  const facts = { ...request('talk', legacyOp), prompt:'按正式总结再聊一句。' }
+  await agent.run(facts, ()=>{})
+  let sent = JSON.stringify(calls.at(-1))
+  assert.ok(sent.includes('正式总结：妹妹从未怕黑。'))
+  assert.equal(sent.includes('旧式答复'), false)
+  const accepted = await agent.accept({ ...facts, asBrief:true, text:'新简报：妹妹从未怕黑。' })
+  assert.equal(accepted.ok, true)
+  assert.equal(pageOf({ ...context, document:'brief' }).text, '新简报：妹妹从未怕黑。')
+
+  reply = '新总结：妹妹从未怕黑。'
+  const summary = { ...request('summary', facts.operation), prompt:'照刚才确认的简报写灵感总结。' }
+  await agent.run(summary, ()=>{})
+  sent = JSON.stringify(calls.at(-1))
+  assert.ok(sent.includes('新简报：妹妹从未怕黑。'))
+  for (const old of ['手记：妹妹怕黑。', '旧式答复', '正式总结：妹妹从未怕黑。'])
+    assert.equal(sent.includes(old), false, old)
+  assert.equal((await agent.accept({ ...summary, text:reply })).ok, true)
+  assert.equal(pageOf({ ...context, document:'summary' }).text, '新总结：妹妹从未怕黑。')
+})
+
+test('手改或同字恢复总结后旧答复与旧简报都不能存为新简报', async t => {
+  for (const [kind, text, label] of [['talk', '答复：姐姐知道号码。', '旧答复'], ['brief', '提案：姐姐知道号码。', '旧简报']])
+    for (const change of ['手改', '同字恢复']) await t.test(label + change, async t => {
+      const { make, put, pageOf } = setup(t)
+      const summary = { ...context, document:'summary' }
+      put(summary, '总结一：姐姐知道号码。')
+      const calls = []
+      const agent = make(async ({messages}, emit) => {
+        calls.push(messages)
+        emit(text)
+        return { status:'written' }
+      })
+      const draft = { ...request(kind), prompt:kind === 'brief' ? '整理简报。' : '按总结聊一句。' }
+      await agent.run(draft, ()=>{})
+      assert.ok(JSON.stringify(calls.at(-1)).includes('总结一：姐姐知道号码。'))
+      if (change === '手改') put(summary, '总结二：姐姐始终不知道号码。')
+      else put(summary, '总结一：姐姐知道号码。', { restored_from:1 })
+      assert.equal(pageOf(summary).revision.number, 2)
+      const rejected = await agent.accept({ ...draft, ...(kind === 'talk' ? { asBrief:true } : {}), text })
+      assert.equal(rejected.ok, false)
+      assert.equal(rejected.value.code, 'stale_inputs')
+      assert.equal(pageOf({ ...context, document:'brief' }).status, 'empty')
+      assert.equal(pageOf(summary).text, change === '手改' ? '总结二：姐姐始终不知道号码。' : '总结一：姐姐知道号码。')
+    })
+})
+
+test('整理简报写总结只展开当次确认的简报，不重发旧总结或旧讨论；受理后改总结不能沿用旧提案', async t => {
+  await t.test('当次确认展开', async t => {
+    const { make, put, pageOf } = setup(t)
+    const summary = { ...context, document:'summary' }
+    put({ ...context, document:'inspiration' }, '手记旧设定：姐姐知道号码。')
+    put(summary, '早期总结原文：姐姐知道号码。')
+    let reply = '提案第一行：姐姐始终不知道号码。\n可以这样补：码头旧建议。\n还没聊到：结局留白。'
+    const calls = []
+    const agent = make(async ({messages}, emit) => {
+      calls.push(messages)
+      emit(reply)
+      return { status:'written' }
+    })
+    const brief = { ...request('brief'), prompt:'聊完了，先给我一份简报核对。' }
+    await agent.run(brief, ()=>{})
+    const approved = await agent.accept({ ...brief, text:'提案第一行：姐姐始终不知道号码。\n可以这样补：改在雨夜。' })
+    assert.equal(approved.ok, true)
+    reply = '新总结正文：姐姐始终不知道号码。'
+    const summaryTurn = { ...request('summary', brief.operation), prompt:'照刚才确认的简报写灵感总结。' }
+    await agent.run(summaryTurn, ()=>{})
+    const sent = JSON.stringify(calls.at(-1))
+    assert.ok(sent.includes('提案第一行：姐姐始终不知道号码。'))
+    assert.ok(sent.includes('改在雨夜。'))
+    for (const old of ['早期总结原文', '手记旧设定', '码头旧建议', '结局留白'])
+      assert.equal(sent.includes(old), false, old)
+    assert.ok(calls.at(-1).every(m => m.role !== 'assistant'))
+    assert.equal((await agent.accept({ ...summaryTurn, text:reply })).ok, true)
+    assert.equal(pageOf(summary).text, '新总结正文：姐姐始终不知道号码。')
+    assert.equal(pageOf(summary).revision.number, 2)
+  })
+  await t.test('简报受理后改总结', async t => {
+    const { make, put, pageOf } = setup(t)
+    const summary = { ...context, document:'summary' }
+    put(summary, '当时总结：姐姐知道号码。')
+    const calls = []
+    const agent = make(async ({messages}, emit) => {
+      calls.push(messages)
+      emit('提案：姐姐始终不知道号码。')
+      return { status:'written' }
+    })
+    const brief = { ...request('brief'), prompt:'整理简报。' }
+    await agent.run(brief, ()=>{})
+    assert.equal((await agent.accept({ ...brief, text:'提案：姐姐始终不知道号码。' })).ok, true)
+    put(summary, '改后总结：姐姐始终不知道号码。')
+    const summaryTurn = { ...request('summary', brief.operation), prompt:'照刚才确认的简报写灵感总结。' }
+    await assert.rejects(agent.run(summaryTurn, ()=>{}), /请先核对这版简报/)
+    assert.equal(calls.length, 1)
+    assert.equal(pageOf(summary).text, '改后总结：姐姐始终不知道号码。')
+  })
+})
+
+test('同作品按季取用当版资料，前季总结只随延续带入，别的同名作品不串', async t => {
+  const { make, put, books } = setup(t)
+  const season1 = { ...context, season:1 }
+  const season2 = { ...context, season:2 }
+  put({ ...season1, document:'summary' }, '第一季约定：姐姐知道号码。')
+  put({ ...season2, document:'inspiration' }, '第二季手记：妹妹回来找票。')
+  const other = randomUUID()
+  books.push({ id:other, title:'末班车', market:'CN' })
+  put({ project:other, season:1, document:'summary' }, '同名另一部：父亲是医生。')
+  const calls = []
+  const agent = make(async ({messages}, emit) => {
+    calls.push(messages)
+    emit('第二季答复')
+    return { status:'written' }
+  })
+  const talk = { ...season2, operation:randomUUID(), kind:'talk', prompt:'这一季怎么开场？', after:null }
+  await agent.run(talk, ()=>{})
+  let sent = JSON.stringify(calls.at(-1))
+  assert.ok(sent.includes('第二季手记：妹妹回来找票。'))
+  assert.ok(sent.includes('第一季约定：姐姐知道号码。'))
+  assert.equal(sent.includes('同名另一部'), false)
+
+  put({ ...season1, document:'summary' }, '第一季改后：姐姐始终不知道号码。')
+  const next = { ...season2, operation:randomUUID(), kind:'ideas', prompt:'再给个方向。', after:talk.operation }
+  await agent.run(next, ()=>{})
+  sent = JSON.stringify(calls.at(-1))
+  assert.ok(sent.includes('第一季改后：姐姐始终不知道号码。'))
+  assert.equal(sent.includes('第一季约定：姐姐知道号码。'), false)
+  assert.equal(sent.includes(talk.prompt) || sent.includes('第二季答复'), false)
 })
 
 test('AG-UI 审稿明确没有改动时可正常结束。空正文、缺结果和跨项目仍报错',async()=>{

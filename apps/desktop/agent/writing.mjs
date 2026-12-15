@@ -39,8 +39,21 @@ export const sameTarget = (a,b) => Boolean(a && b) && a.project===b.project && a
   a.episode===b.episode && a.document===b.document
 const sourceKey = target => [target.project,target.season,target.episode ?? '',target.document ?? ''].join('\n')
 
+export function recordedDependencies(key, dependencies) {
+  if (!Array.isArray(dependencies)) return null
+  return dependencies.map(dep => dep?.target ? dep : {
+    target:{ ...key, document:dep?.entry }, revision:dep,
+  })
+}
+
+// A turn belongs to the source revision it actually cited, not merely to unchanged notes.
+export function citesSource(dependencies, source) {
+  return Array.isArray(dependencies) && dependencies.some(dep => dep?.target && sameTarget(dep.target, source.target) &&
+    Number.isSafeInteger(dep.revision?.number) && dep.revision.number === source.revision?.number)
+}
+
 // The same source revisions must still be current both at drafting and at save.
-async function currentBasis(basis,dependencies,read,cache,project) {
+export async function currentBasis(basis,dependencies,read,cache,project) {
   if (!Array.isArray(basis)) return false
   const added=[], upgrades=new Set()
   for (const dep of basis) {

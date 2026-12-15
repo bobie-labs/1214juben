@@ -1,6 +1,6 @@
 import { prepareConversation } from './conversation.mjs'
 import { inspectScene } from './review.mjs'
-import { prepareWriting } from './writing.mjs'
+import { prepareWriting, currentSources, recordedDependencies, citesSource } from './writing.mjs'
 import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
 
@@ -176,9 +176,16 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     const text = authorText(input.text)
     if (turn.kind==='review') requireThat(!!turn.meta?.edits?.length && text===turn.body)
     if (turn.kind==='retake') requireThat(text===turn.body)
-    const dependencies = turn.dependencies.map(dep=>dep.target ? dep : {
-      target:{ ...key,document:dep.entry }, revision:dep,
-    })
+    const dependencies = recordedDependencies(key, turn.dependencies)
+    if (asBrief || turn.kind === 'brief' || turn.kind === 'summary') {
+      const saved = await read({ action:'read', target })
+      const replay = saved.status === 'saved' && saved.receipt?.operation === id && saved.text === text
+      if (!replay && saved.revision?.number === base?.number) {
+        const source = (await currentSources(key, read)).at(-1)
+        if (!dependencies || !citesSource(dependencies, source))
+          return { ok:false, value:{ code:'stale_inputs', message:'创作依据已有更新，保留候选。' } }
+      }
+    }
     const result = await shelf({ action:'save', target, operation:id, base, text, dependencies })
     if (!result.ok) return result
     const saved = await read({ action:'read', target })

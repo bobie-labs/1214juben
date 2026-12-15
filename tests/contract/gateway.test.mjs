@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
@@ -11,6 +11,7 @@ import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
 import { startGateway } from '../../apps/gateway/src/http/server.mjs'
 import { newDeviceCredential, openGatewayClient } from '../../ops/preview/gateway-client.mjs'
+import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const models = new URL('./model-slots.fixture', import.meta.url)
@@ -91,8 +92,7 @@ async function until(check, timeout = 2500) {
 }
 
 async function withGateway(run, control = supplier(), options = {}) {
-  mkdirSync(join(root, 'tmp'), { recursive: true })
-  const directory = mkdtempSync(join(root, 'tmp', 'gateway-'))
+  const directory = createTempDirectory(root, 'gateway-')
   const file = join(directory, 'gateway.sqlite')
   const ledger = openLedger(file)
   let gateway
@@ -101,7 +101,7 @@ async function withGateway(run, control = supplier(), options = {}) {
     return closing ??= (async () => {
       try { await gateway?.close() } finally {
         ledger.close()
-        rmSync(directory, { recursive: true, force: true })
+        removeTempDirectory(root, directory)
       }
     })()
   }

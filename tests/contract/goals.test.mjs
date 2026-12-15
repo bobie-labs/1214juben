@@ -1,10 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, unlinkSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.mjs'
 import { fixture } from './goal-book.mjs'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
 
 const pause = () => new Promise(resolve => setTimeout(resolve, 5))
 function asyncLedger(credits) {
@@ -93,10 +96,10 @@ test('P10 第二集途中停止，晚到结果不落正文，续做不覆盖第�
 })
 
 for (const planAhead of [false,true]) test('P10 重开从磁盘恢复已付费的草稿，跨项目看不到，重复继续不多发 · '+(planAhead?'含构思':'直接写'),async t=>{
-  const dir = mkdtempSync(join(import.meta.dirname,'plan-'))
+  const dir = createTempDirectory(root, 'plan-')
   const file = join(dir,'trial.sqlite')
   const {goals,request,calls,status,create} = fixture(t,null,true,file)
-  t.after(()=>{unlinkSync(file);rmdirSync(dir)})
+  t.after(()=>removeTempDirectory(root, dir))
   goals.execute({...request,planAhead})
   await goals.wait()
   const interrupted = status()

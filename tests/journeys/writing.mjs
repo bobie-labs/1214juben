@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { openShelf } from '../../ops/preview/shelf.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
+import { controlledPreviewDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 import { inspirationJourney } from './inspiration.mjs'
 import { gatewayJourney } from './gateway.mjs'
 import { openJourney } from './window.mjs'
@@ -11,7 +12,13 @@ import { exportJourney } from './export.mjs'
 import { backupJourney } from './backup.mjs'
 import { longStoryJourney } from './long-story.mjs'
 
-const dir = resolve(process.argv[2])
+// Reject other directories and linked parents before loading this run's dependency or writing.
+const dir = controlledPreviewDirectory(
+  workspaceRoot,
+  process.argv[2],
+  process.env.GITHUB_RUN_ID,
+  process.env.GITHUB_RUN_ATTEMPT,
+)
 const { chromium } = createRequire(join(dir,'package.json'))('playwright-core')
 const images = join(dir,'screens')
 await mkdir(images)
@@ -170,7 +177,7 @@ try {
   await inspirationJourney(page,shelf,shot,dir)
   await gatewayJourney(page,dir)
   await openJourney(page,dir)
-  await longStoryJourney(join(dir,'studio-local.exe'),dir)
+  await longStoryJourney(join(dir,'studio-local.exe'))
   assert.deepEqual(errors,[])
 } catch (e) {
   if (page && !page.isClosed()) {

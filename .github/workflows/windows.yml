@@ -10,7 +10,7 @@ on:
       season200:
         type: boolean
         default: false
-        description: 显式勾选才在同一产物上加跑从空库连续写到第 200 集的长篇复验
+        description: 显式勾选才在同一产物上加跑从空库连续写到第 200 集与已有 1,000 集散稿续季的长篇复验
 permissions:
   contents: read
 jobs:

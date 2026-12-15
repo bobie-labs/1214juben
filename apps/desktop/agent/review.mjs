@@ -6,13 +6,43 @@ function checked(ok) {
 
 const requirementSource = '写这版时的作者要求'
 
+// Recall adds one boundary ellipsis; leave original pairs such as "……" untouched.
+function withoutCut(text) {
+  const trim = (s, tail) => {
+    const run = s.match(tail ? /…+$/u : /^…+/u)?.[0].length ?? 0
+    if (!run || run % 2 === 0) return s
+    return tail ? s.slice(0, -1) : s.slice(1)
+  }
+  return trim(trim(text, false), true)
+}
+
+// The closing tail keeps original punctuation. A partial head may start mid-sentence,
+// so index only the complete shots after that uncitable fragment.
+function closingText(closing) {
+  const text = closing?.excerpt
+  if (!text) return ''
+  if (!closing.partial) return text
+  const {shots,label}=indexShots()
+  label(text,'closing',false)
+  const first=shots.get('closing-1')
+  return first ? text.slice(first.at+first.quote.length).trimStart() : ''
+}
+
 function sourcesOf({current,material,memory,season,part,requirement}) {
   const items = [{season,part,text:current},...material.map(m=>({
     part:m.name, season:m.name==='前季灵感总结'?season-1:season, text:m.text,
   }))]
+  const closingTail=memory?.closing
+  const closing=closingText(closingTail)
+  if (closing) items.push({season:closingTail.season,part:closingTail.episode,text:closing})
+  const closingRaw=closingTail?.excerpt ?? ''
   for (const s of memory?.sources ?? []) {
-    for (const text of [s.text,...(s.facts ?? []).map(f=>f.quote)])
-      if (text) items.push({season:s.season,part:s.episode,text:text.replace(/^…|…$/g,'')})
+    const same=closingRaw && s.season===closingTail.season && s.episode===closingTail.episode
+    for (const raw of [s.text,...(s.facts ?? []).map(f=>f.quote)]) {
+      const text=raw ? withoutCut(raw) : ''
+      if (!text || (same && closingRaw.includes(text))) continue
+      items.push({season:s.season,part:s.episode,text})
+    }
   }
   if (requirement) items.push({season,part:requirementSource,text:requirement})
   return items
@@ -88,7 +118,7 @@ export function pairsFor(current, previous) {
 export const perspective = '先按原稿和设定还原现场。哪些信息只有观众知道？按人物的位置、感官和沟通方式，检查每句反应所需的线索是否真的能传到他那里。线索支持猜测就保留，能解释得通就别改，更不必替已有设定补说明。无途径却准确描述细节才算穿帮。改时先舍掉对方根本无从获悉的信息，不许换种感官继续猜中。沿用原场已有动作或让他主动说出自己的意愿。不能虚构新的声音、气味、动作、能力或前史替他找证据。'
 
 function prompts(context,prompt) {
-  const previous = context.material.find(m=>m.name===context.part-1)?.text
+  const previous = context.material.find(m=>m.name===context.part-1)?.text ?? closingText(context.memory?.closing)
   const pairs = pairsFor(context.current,previous)
   const review = '逐对查道具交接，也查本集人物的感知。照设定验证每个受限人物的反应，能证实的冲突才给改法。按约定仅返回 JSON。'
   const requirementReview = context.requirement

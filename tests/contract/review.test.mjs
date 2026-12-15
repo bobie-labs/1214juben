@@ -134,7 +134,7 @@ test('S4 独立请求看当前稿和出处，不把讨论当证据，不自动�
   assert.equal(saves[0].base.number,1)
 })
 
-function manualStudio(t, write) {
+function manualStudio(t, write, memory, season=1) {
   const project=randomUUID()
   const journal=openJournal(':memory:')
   t.after(journal.close)
@@ -159,12 +159,12 @@ function manualStudio(t, write) {
     }
     throw new Error('unexpected shelf action '+action)
   }
-  const agent=studioAgent({journal,shelf,write:async (settings,send)=>{
+  const agent=studioAgent({journal,shelf,memory,write:async (settings,send)=>{
     calls.push(settings)
     send(await write(settings))
     return {status:'written',usage:{input:9,output:8}}
   }})
-  const key={project,season:1}
+  const key={project,season}
   return {project,key,journal,pages,calls,saves,agent,
     setPage(episode,text,receipt,revision,restored_from=null) {
       const record={status:'saved',revision:{number:revision},text,
@@ -340,4 +340,99 @@ test('J45 新改口采用后取代旧要求，未采用候选不按聊天顺序�
     const sent=JSON.stringify(book.calls.at(-1).messages)
     assert.ok(sent.includes(P1) && !sent.includes(P2))
   }
+})
+
+test('J101 手动审第二季首集带上上季正式结尾，同片段不重复，仍须作者采用',async t=>{
+  const finale='周荷从柜边重新拿起蓝色折叠伞。男孩抬头看着她。弟弟把右掌贴上玻璃。周荷握紧蓝色折叠伞，没有松手。'
+  const current='周荷从柜边重新拿起蓝色折叠伞。弟弟并没动。'
+  const queries=[]
+  const memory={async context(query){
+    queries.push(query)
+    return {dependencies:[],memory:{
+      closing:{season:1,episode:200,revision:{number:1},excerpt:finale,partial:false},
+      sources:[
+        {season:1,episode:200,text:'…周荷从柜边重新拿起蓝色折叠伞。男孩抬头看着她。…'},
+        {season:1,episode:40,text:'上季中段她曾把伞留在柜台。'},
+      ],
+    }}
+  }}
+  const book=manualStudio(t,async r=>{
+    const request=JSON.parse(r.messages[1].content)
+    const refs=request.本集及参考原文
+    const finals=refs.filter(p=>p.season===1&&p.part===200)
+    assert.equal(finals.length,1)
+    const ref=finals[0]
+    assert.equal((ref.text.match(/周荷从柜边重新拿起蓝色折叠伞。/gu)??[]).length,1)
+    assert.match(ref.text,/【[^】]+】周荷握紧蓝色折叠伞，没有松手。/u)
+    assert.ok(request.相邻镜头参考.some(p=>p.上次==='周荷握紧蓝色折叠伞，没有松手。'))
+    const proof=ref.text.match(/【([^】]+)】周荷握紧蓝色折叠伞，没有松手。/u)[1]
+    return JSON.stringify([{change:'0-1',proof:'【'+proof+'】',reason:'上季终场她没有松手。',after:'周荷站在原地，没有松手。'}])
+  },memory,2)
+  book.setPage(1,current,randomUUID(),1)
+  const review={...book.key,part:1,revision:1,kind:'review',operation:randomUUID(),prompt:'查本集穿帮',after:null}
+  await book.agent.run(review,()=>{})
+  assert.equal(queries.length,1)
+  assert.equal(queries[0].season,2)
+  assert.equal(queries[0].episode,1)
+  const turn=book.agent.room({...book.key,part:1}).turns.at(-1)
+  assert.equal(turn.state,'written')
+  assert.equal(turn.meta.edits[0].season,1)
+  assert.equal(turn.meta.edits[0].part,200)
+  assert.equal(turn.meta.edits[0].source,'周荷握紧蓝色折叠伞，没有松手。')
+  assert.equal(turn.meta.edits[0].before,'周荷从柜边重新拿起蓝色折叠伞。')
+  assert.equal(turn.body,'周荷站在原地，没有松手。弟弟并没动。')
+  assert.equal(book.saves.length,0)
+  const accepted=await book.agent.accept({...review,text:turn.body})
+  assert.equal(accepted.ok,true)
+  assert.equal(book.saves.at(-1).text,turn.body)
+  assert.equal(book.saves.at(-1).base.number,1)
+})
+
+test('J101 截断的前季结尾不让半句作证，同集另一片段仍保留，原文省略号照留',async()=>{
+  const half='色的折叠伞，周荷没有松手。'
+  const finals='弟弟把右掌贴上玻璃。周荷握紧蓝色折叠伞，没有松手……'
+  const tail=half+finals
+  const other='前季开头男孩从车上拿下蓝色折叠伞。'
+  const oldEllipsis='……她当时把伞放在柜台……'
+  const requirement='必须在本集拿回伞。'
+  const scene={
+    current:'周荷从柜边重新拿起蓝色折叠伞。弟弟并没动。',
+    season:2,part:1,material:[{name:'前季灵感总结',text:'上一季的设想。'}],requirement,
+    memory:{
+      closing:{season:1,episode:200,revision:{number:2},excerpt:tail,partial:true},
+      sources:[
+        {season:1,episode:200,text:'…'+half+'弟弟把右掌贴上玻璃。…'},
+        {season:1,episode:200,text:other},
+        {season:1,episode:30,text:oldEllipsis},
+        {season:1,episode:31,text:'…他把门锁上。…'},
+      ],
+    },
+  }
+  let sent
+  const result=await inspectScene(async(input,out)=>{
+    sent=JSON.parse(input.messages[1].content)
+    out(JSON.stringify([{change:'0-1',proof:'2-2',reason:'上季终场她没有松手。',after:'周荷站在原地，没有松手。'}]))
+    return {status:'written'}
+  },{},scene,'查本集穿帮',()=>{})
+  const refs=sent.本集及参考原文
+  const sameEpisode=refs.filter(p=>p.season===1&&p.part===200)
+  assert.equal(sameEpisode.length,2)
+  assert.equal(sameEpisode[0].text,'【2-1】弟弟把右掌贴上玻璃。【2-2】周荷握紧蓝色折叠伞，没有松手……')
+  assert.doesNotMatch(sameEpisode[0].text,/色的折叠伞/u)
+  assert.equal(sameEpisode[1].text,'【3-1】'+other)
+  assert.equal(refs.find(p=>p.season===1&&p.part===30).text,'【4-1】'+oldEllipsis)
+  assert.equal(refs.find(p=>p.season===1&&p.part===31).text,'【5-1】他把门锁上。')
+  assert.equal(refs.find(p=>p.part==='写这版时的作者要求').text,'【6-1】'+requirement)
+  assert.equal(result.edits[0].season,1)
+  assert.equal(result.edits[0].part,200)
+  assert.equal(result.edits[0].source,'周荷握紧蓝色折叠伞，没有松手……')
+  const apply=(proof,change='0-1')=>compareReview(JSON.stringify([{change,proof,reason:'核对。',after:'周荷站在原地。'}]),scene)
+  assert.equal(apply('2-1').edits[0].source,'弟弟把右掌贴上玻璃。')
+  assert.equal(apply('4-1').edits[0].source,oldEllipsis)
+  assert.equal(apply('5-1').edits[0].source,'他把门锁上。')
+  const asked=apply('6-1')
+  assert.equal(asked.edits[0].source,requirement)
+  assert.equal(asked.edits[0].part,'写这版时的作者要求')
+  assert.equal(asked.edits[0].season,2)
+  assert.throws(()=>apply('2-1','2-1'))
 })

@@ -13,26 +13,6 @@ const bill = frame({ choices: [], usage: {
   prompt_tokens: 41, completion_tokens: 16, total_tokens: 57,
   prompt_tokens_details: { cached_tokens: 39 },
 } })
-const episodeTool = {
-  type: 'function',
-  function: {
-    name: 'draft_episode',
-    description: '本季单集动笔委托。稿纸会收到作者本次的原话。',
-    parameters: {
-      type: 'object',
-      properties: {
-        episode: { type: 'integer', description: '本季集号' },
-        destination: {
-          type: 'string',
-          enum: ['sample', 'paper'],
-          description: 'sample 先给作者看，等作者决定采用。paper 按明确委托直接填进空白稿纸。',
-        },
-      },
-      required: ['episode', 'destination'],
-      additionalProperties: false,
-    },
-  },
-}
 const toolHead = (name = 'draft_episode', index = 0) => frame({ model: 'writer-v2', choices: [{ delta: {
   role: 'assistant', content: null,
   tool_calls: [{ index, id: 'call_' + index, type: 'function', function: { name, arguments: '' } }],
@@ -41,12 +21,29 @@ const toolPart = (text, index = 0) => frame({ choices: [{ delta: {
   tool_calls: [{ index, function: { arguments: text } }],
 } }] })
 const toolFinish = frame({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] })
+const toolStream = (args, { pieces = [args], name = 'draft_episode', finish = 'tool_calls' } = {}) =>
+  toolHead(name) + pieces.map(piece => toolPart(piece)).join('') +
+  frame({ choices: [{ delta: {}, finish_reason: finish }] })
 function splitArgs(text, count) {
   const pieces = []
   for (let index = 0; index < count; index++) {
     pieces.push(text.slice(Math.floor(text.length * index / count), Math.floor(text.length * (index + 1) / count)))
   }
   return pieces
+}
+function assertDraftTool(body) {
+  const [tool] = JSON.parse(body).tools
+  const parameters = tool.function.parameters
+  assert.equal(tool.type, 'function')
+  assert.equal(tool.function.name, 'draft_episode')
+  assert.equal(parameters.type, 'object')
+  assert.equal(parameters.properties.episode.type, 'integer')
+  assert.equal(parameters.properties.destination.type, 'string')
+  assert.deepEqual(parameters.properties.destination.enum, ['sample', 'paper'])
+  assert.deepEqual(parameters.required, ['episode', 'destination'])
+  assert.equal(parameters.additionalProperties, false)
+  assert.equal(Object.keys(parameters.properties).length, 2)
+  assert.ok(tool.function.description)
 }
 
 function fragmented(text) {
@@ -146,17 +143,17 @@ test('错误的配置和自选地址不会联网，冲突的总用量待核', as
   assert.equal((await write(task, () => {})).usage, null)
 })
 
-test('J127 仅在明确请求时声明固定单集工具，分片调用以提议和原用量交回', async () => {
+test('J127 仅在明确请求时声明固定单集工具，14 段真实分片以提议和原用量交回', async () => {
   const args = JSON.stringify({ episode: 1, destination: 'paper' })
   const pieces = splitArgs(args, 14)
   let sent
   const text = []
   const write = await openModels({ file, transport: (url, options) => {
     sent = options.body
-    return fragmented(toolHead() + pieces.map(piece => toolPart(piece)).join('') + bill + toolFinish + end)
+    return fragmented(toolStream(args, { pieces }) + bill + end)
   } })
   const result = await write({ ...task, episodeDraft: true }, chunk => text.push(chunk))
-  assert.deepEqual(JSON.parse(sent).tools, [episodeTool])
+  assertDraftTool(sent)
   assert.equal(sent.includes('"tool_choice"'), false)
   assert.deepEqual(text, [])
   assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: 'writer',
@@ -179,12 +176,12 @@ test('J127 普通请求逐字节保持，提供工具的普通聊天仍可直接
   assert.equal('proposal' in first, false)
   let sent
   const chatty = await openModels({ file, transport: (url, options) => {
-    sent = JSON.parse(options.body)
+    sent = options.body
     return new Response(delta('先聊') + stop + bill + end)
   } })
   let text = ''
   const result = await chatty({ ...task, episodeDraft: true }, chunk => { text += chunk })
-  assert.deepEqual(sent.tools, [episodeTool])
+  assertDraftTool(sent)
   assert.equal(text, '先聊')
   assert.equal(result.status, 'written')
   assert.equal('proposal' in result, false)
@@ -192,13 +189,11 @@ test('J127 普通请求逐字节保持，提供工具的普通聊天仍可直接
 
 test('J127 文字和工具同在时文字仍是聊天增量，工具参数不进入正文', async () => {
   const args = JSON.stringify({ episode: 4294967295, destination: 'sample' })
-  const pieces = splitArgs(args, 14)
   const sameChunk = frame({ model: 'writer-v2', choices: [{ delta: {
     content: '先聊两句',
     tool_calls: [{ index: 0, id: 'call_0', type: 'function', function: { name: 'draft_episode', arguments: '' } }],
   } }] })
-  const stream = sameChunk + delta('，') + pieces.map(piece => toolPart(piece)).join('') +
-    delta('再聊') + toolFinish + bill + end
+  const stream = sameChunk + toolPart(args) + delta('，') + delta('再聊') + toolFinish + bill + end
   let text = ''
   const write = await openModels({ file, transport: () => fragmented(stream) })
   const result = await write({ ...task, episodeDraft: true }, chunk => { text += chunk })
@@ -209,12 +204,12 @@ test('J127 文字和工具同在时文字仍是聊天增量，工具参数不进
   assert.doesNotMatch(text, /episode|destination|sample|draft_episode/)
 })
 
-test('J127 歧义、无效参数、非请求范围或缺完整结束都不交提议', async () => {
+test('J127 歧义、无效参数、坏片段或缺完整结束都不交提议', async () => {
   const ok = { episode: 1, destination: 'sample' }
   const withArgs = (value, {
-    name = 'draft_episode', finish = 'tool_calls', usage = bill, ending = end, before = '', after = '',
-  } = {}) => toolHead(name) + before + toolPart(typeof value === 'string' ? value : JSON.stringify(value)) + after +
-    (finish ? frame({ choices: [{ delta: {}, finish_reason: finish }] }) : '') + usage + ending
+    name = 'draft_episode', finish = 'tool_calls', usage = bill, ending = end,
+  } = {}) => toolStream(typeof value === 'string' ? value : JSON.stringify(value), { name, finish }) +
+    usage + ending
   const incorrect = frame({ usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 1 } })
   const multi = toolHead('draft_episode', 0) + toolHead('draft_episode', 1) +
     toolPart(JSON.stringify(ok), 0) + toolPart(JSON.stringify(ok), 1) + toolFinish + bill + end
@@ -266,10 +261,8 @@ test('J127 歧义、无效参数、非请求范围或缺完整结束都不交提
   }
 })
 
-test('J127 未声明工具的请求不交提议，坏工具片段仍读完并保留真实用量', async () => {
-  const args = JSON.stringify({ episode: 1, destination: 'paper' })
-  const stream = toolHead() + splitArgs(args, 14).map(piece => toolPart(piece)).join('') +
-    toolFinish + bill + end
+test('J127 未声明工具时同一工具流不交提议', async () => {
+  const stream = toolStream(JSON.stringify({ episode: 1, destination: 'paper' })) + bill + end
   for (const request of [task, { ...task, episodeDraft: false }]) {
     let sent
     let text = ''

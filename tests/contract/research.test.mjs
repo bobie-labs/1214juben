@@ -181,5 +181,5 @@ test('试验资料有反例与可查版本，检索正文；撤回、跨区和�
   assert.ok(methods.every(m => m.source && m.avoid && m.check && m.version))
   assert.deepEqual(notices('NA','2026-12-14'),[])
   assert.deepEqual(notices('CN','2026-11-30'),[])
-  assert.equal(notices('CN','2026-12-15').length,3)
+  assert.equal(notices('CN','2026-12-15').length,4)
 })

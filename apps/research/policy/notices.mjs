@@ -11,6 +11,15 @@ const catalog=[
     version:'9dc5946023e3ed1438f7e5b1da3790538919e77cc6b81b7278d5f33f8ca4e0d1',
   },
   {
+    id:'CN-20261128', market:'CN', issuer:agency, scope:'红果作品与机构处置', published:'2026-11-28',
+    title:'网络视听节目不良传播行为治理典型案例',
+    subject:'红果的通报里，哪些事能查实',
+    text:'红果因不良价值观导向拦截和处置《1**机》等作品。通报没说哪场戏有问题，也没说这部剧是否下架。另有机构因制作上传严重违背家庭伦理道德的内容被要求限期整改，期间审核从严。通报未将两件事关联，也没有禁止某一题材。',
+    action:'试写一场家人对质的戏。姐姐把能证明自己清白的收据递到父亲面前，瞥见上面妹妹的签名，又把纸折回掌心，让观众看见她放弃当场辩白的代价。',
+    url:'https://www.nrta.gov.cn/col/col114/art/2026/art_ffde1ff68d7d48038fd4838b3b7baba5.html',
+    version:'fba9497c6388bc752ae0b6ff4b3b01f6c519d24c5f48de48dc17d274ece03176',
+  },
+  {
     id:'CN-20261106', market:'CN', issuer:agency, scope:'片名和宣推', published:'2026-11-06',
     from:'2026-11-01', until:'2026-12-31',
     title:'国家广播电视总局部署开展新一轮微短剧专项治理工作', subject:'片名能让人想看，也要对得上戏',

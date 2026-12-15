@@ -11,6 +11,8 @@ const day='2026-12-15'
 const path='/art/2026/12/7/art_114_75649.html'
 const title='微短剧管理通知'
 const url=new URL(path,homepage).href
+const caseURL='https://www.nrta.gov.cn/col/col114/art/2026/art_ffde1ff68d7d48038fd4838b3b7baba5.html'
+const caseTitle='网络视听节目不良传播行为治理典型案例'
 const link=`<a href="${path}" title="微短剧\n管理通知">阅读</a>`
 const home=link+link+link.replace(path,'//invalid.example/other')+link.replace('.html','.html?go=ignored')
 const body=(headline,rawPath,date)=>`<meta name="Url" content="${rawPath}">
@@ -104,4 +106,85 @@ test('同链接换标题，解读停用。首页新发现仍在待核处',async 
   assert.match(guide.cards[0].warning,/未对上/)
   assert.equal(guide.cards[0].action,undefined)
   assert.equal(guide.watch.pending[0].title,title)
+})
+
+test('红果处置案例按已核原文入中国提醒，只给匹配市场且不注入简报',t=>{
+  const {archive,known}=sample(t)
+  const item=known.find(n=>n.url===caseURL)
+  assert.ok(item)
+  assert.equal(known.length,4)
+  assert.equal(item.id,'CN-20261128')
+  assert.equal(item.title,caseTitle)
+  assert.equal(item.published,'2026-11-28')
+  assert.equal(item.checked,day)
+  assert.equal(item.version,'fba9497c6388bc752ae0b6ff4b3b01f6c519d24c5f48de48dc17d274ece03176')
+  assert.match(item.scope,/红果/)
+  assert.match(item.text,/《1\*\*机》/)
+  assert.doesNotMatch(item.action,/1\*\*机/)
+  assert.ok(item.text && item.action)
+  archive.record('policy/nrta',now(),{day,rows:known.map(({url,published,version})=>({url,published,version}))})
+  const guide=submission(archive,'CN',now())
+  const card=guide.cards.find(c=>c.url===caseURL)
+  assert.equal(card.matched,true)
+  assert.equal(card.warning,undefined)
+  assert.equal(card.text,item.text)
+  assert.equal(card.action,item.action)
+  assert.equal(card.published,'2026-11-28')
+  assert.equal(card.checked,day)
+  const na=submission(archive,'NA',now())
+  assert.ok(!na.cards.some(c=>c.url===caseURL))
+  assert.equal(submission(archive,'EN',now()),undefined)
+  assert.doesNotMatch(JSON.stringify(briefing(archive,'CN',now())),
+    /1\*\*机|不良价值观导向|网络视听节目不良传播行为治理典型案例/)
+})
+
+test('题名不含微短剧的处置原文也直接复核；更新、错页和断网都撤下旧解读',async t=>{
+  const bare=`<a href="${new URL(caseURL).pathname}" title="${caseTitle}">阅读</a>`
+  assert.deepEqual(headlines(bare),[])
+  const seeded=()=>{
+    const {archive,known}=sample(t)
+    archive.record('policy/nrta',now(),{day,rows:known.map(({url,published,version})=>({url,published,version}))})
+    return {archive,known}
+  }
+  const loader=(known,{mutate}={})=>async source=>{
+    if (source===homepage) return home
+    const found=known.find(n=>n.url===source)
+    if (!found) return body(title,path,'2026-12-07')
+    const html=body(found.title,new URL(found.url).pathname,found.published)
+    return mutate?.(found,html) ?? html
+  }
+  {
+    const {archive,known}=seeded()
+    const requests=[]
+    const load=loader(known)
+    const later=()=>new Date('2026-12-16T10:14:00Z')
+    await updateNotices(archive,{load:async source=>{requests.push(source);return load(source)},now:later})
+    assert.ok(requests.includes(caseURL))
+    const changed=submission(archive,'CN',later()).cards.find(c=>c.url===caseURL)
+    assert.match(changed.warning,/原文已变/)
+    assert.equal(changed.text,undefined)
+    assert.equal(changed.action,undefined)
+    const offlineAt=new Date('2026-12-17T10:14:00Z')
+    await updateNotices(archive,{load:async()=>{throw new Error('offline')},now:()=>offlineAt})
+    const offline=submission(archive,'CN',offlineAt).cards.find(c=>c.url===caseURL)
+    assert.match(offline.warning,/原文已变/)
+    assert.equal(offline.text,undefined)
+    assert.equal(offline.action,undefined)
+  }
+  {
+    const {archive,known}=seeded()
+    const later=()=>new Date('2026-12-16T10:14:00Z')
+    await updateNotices(archive,{load:loader(known,{mutate:(found,html)=>
+      found.url===caseURL ? html.replace(caseTitle,'异文标题') : html}),now:later})
+    const mismatch=submission(archive,'CN',later()).cards.find(c=>c.url===caseURL)
+    assert.match(mismatch.warning,/原文未对上/)
+    assert.equal(mismatch.text,undefined)
+    assert.equal(mismatch.action,undefined)
+    const offlineAt=new Date('2026-12-17T10:14:00Z')
+    await updateNotices(archive,{load:async()=>{throw new Error('offline')},now:()=>offlineAt})
+    const offline=submission(archive,'CN',offlineAt).cards.find(c=>c.url===caseURL)
+    assert.match(offline.warning,/原文未对上/)
+    assert.equal(offline.text,undefined)
+    assert.equal(offline.action,undefined)
+  }
 })

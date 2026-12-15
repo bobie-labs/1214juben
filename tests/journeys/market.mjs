@@ -109,6 +109,12 @@ export async function exploreMarket(page,shot,click) {
   await desk.getByText(/不能推断全国禁止/).waitFor()
   assert.equal(await desk.getByRole('link',{name:'打开原文'}).getAttribute('href'),china.guidance.cards[0].url)
   await shot(page,'submission')
+  await desk.getByRole('button',{name:/红果作品与机构处置/}).click()
+  await desk.getByText(/《1\*\*机》/).waitFor()
+  assert.match(await desk.locator('.submission .feature-story').innerText(),/《1\*\*机》/)
+  assert.equal(await desk.getByRole('link',{name:'打开原文'}).getAttribute('href'),
+    china.guidance.cards.find(c=>c.id==='CN-20261128').url)
+  await shot(page,'submission-case')
   await desk.getByRole('button',{name:/片名和宣推/}).click()
   await desk.getByText(/专项时段/).waitFor()
   await desk.getByRole('button',{name:'北美',exact:true}).click()

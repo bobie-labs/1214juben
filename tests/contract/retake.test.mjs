@@ -24,18 +24,18 @@ test('审稿定位和选段另写往返保留同句位置、表情与不同换�
   for(const at of [null,-1,1.5,undefined,source.length]) assert.equal(markedRange(source,{...mark,at}),null)
 })
 
-function desk(t,text=page,replacement='她还在等。',status='written') {
+function desk(t,text=page,replacement='她还在等。',status='written',memory) {
   const journal=openJournal(':memory:')
   t.after(journal.close)
   const request={project:randomUUID(),season:1,part:3,kind:'retake',operation:randomUUID(),prompt,revision:4,cut}
-  const calls=[],saves=[]
+  const calls=[],saves=[],recalled=[]
   const agent=studioAgent({journal,
     async write(settings,emit) {
       calls.push(settings.messages)
       emit(replacement)
       return {status,usage:{input:13,output:15}}
     },
-    memory:{context(){throw Error('不要从索引带回旧句')}},
+    memory:memory ?? {context(input){recalled.push(input)}},
     async shelf(cmd) {
       if (cmd.action==='list') return {ok:true,value:[{id:request.project,title:'风铃',market:'CN'}]}
       if (cmd.action==='save') {saves.push(cmd);return {ok:false,value:{code:'stale_inputs'}}}
@@ -43,17 +43,22 @@ function desk(t,text=page,replacement='她还在等。',status='written') {
       return {ok:true,value:{revision:{number:body?4:0},text:body}}
     },
   })
-  return {agent,request,calls,saves,last:()=>agent.room(request).turns.at(-1)}
+  return {agent,request,calls,saves,recalled,last:()=>agent.room(request).turns.at(-1)}
 }
 
 test('选段另写只发缺口两端、已定素材和要求，重放不再调用，采用时保护整份原稿',async t=>{
-  const {agent,request,calls,saves,last}=desk(t)
+  const {agent,request,calls,saves,last,recalled}=desk(t)
   for (let i=0;i<2;i++) {
     let live=''
     await agent.run(request,e=>{if(e.delta)live+=e.delta})
     assert.equal(live,'她还在等。')
   }
   assert.equal(calls.length,1)
+  assert.equal(recalled.length,1)
+  assert.equal(recalled[0].prompt,prompt)
+  assert.equal(recalled[0].recent,'')
+  assert.ok(recalled[0].current.includes('拍了拍窗'))
+  assert.ok(!JSON.stringify(recalled).includes('唇语'))
   const sent=JSON.stringify(calls)
   assert.doesNotMatch(sent,/唇语/)
   for (const s of ['小妹背对窗。','🍃',prompt]) assert.ok(sent.includes(s))
@@ -94,4 +99,24 @@ test('空回复、超限和截断只留片段，不能采用',async t=>{
     await assert.rejects(agent.accept({...request,text:last().body}))
     assert.equal(saves.length,0)
   }
+})
+
+test('J61 前文索引校验失败时选段另写报错，不吞错也不调用模型',async t=>{
+  const journal=openJournal(':memory:')
+  t.after(journal.close)
+  const request={project:randomUUID(),season:1,part:3,kind:'retake',operation:randomUUID(),prompt,revision:4,cut}
+  let called=0,written=0
+  const agent=studioAgent({journal,
+    write:async()=>{called++;return {status:'written',usage:{input:1,output:1}}},
+    memory:{async context(){written++;throw new Error('前文与版本不符，不能作为创作依据')}},
+    async shelf(cmd) {
+      if (cmd.action==='list') return {ok:true,value:[{id:request.project,title:'风铃',market:'CN'}]}
+      const body=cmd.target.episode===3?page:''
+      return {ok:true,value:{revision:{number:body?4:0},text:body}}
+    },
+  })
+  await assert.rejects(agent.run(request,()=>{}),/前文与版本不符/)
+  assert.equal(written,1)
+  assert.equal(called,0)
+  assert.deepEqual(journal.page({project:request.project,season:1},3),[])
 })

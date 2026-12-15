@@ -41,10 +41,16 @@ function openBook(t) {
       }) }
     }
     if (request.action === 'save') {
-      const { target, operation, base, text } = request
+      const { target, operation, base, text, dependencies = [] } = request
       const name = JSON.stringify(target)
       const current = pages.get(name)
       assert.equal(current?.revision.number ?? 0, base.number)
+      for (const dep of dependencies) {
+        if (dep.target.episode === undefined) continue
+        const page = pages.get(JSON.stringify(dep.target))
+        if ((page?.revision.number ?? 0) !== dep.revision.number)
+          return { ok: false, value: { code: 'stale_inputs' } }
+      }
       const number = base.number + 1
       const receipt = { operation, target, sha256: digest(text) }
       const revision = { project: target.project, season: 's' + target.season, entry: 'ep' + target.episode, number }
@@ -291,4 +297,192 @@ test('P05 旧事实手改后新原文进入依赖，跨季与另一作品不混�
   assert.ok(fresh.dependencies.some(dep => dep.target?.season === 1 && dep.target.episode === 30 &&
     dep.revision?.season === 's1' && dep.revision?.entry === 'ep30' && dep.revision.number === 2))
   assert.ok(fresh.dependencies.every(dep => dep.target.project === book.project && dep.target.season === 1))
+})
+
+test('J61 选段另写从明确要求和选区两端取证，弃句独有关键词不能召回，改稿后取新版', async t => {
+  const book = openBook(t)
+  seed(book)
+  book.add(40, '地下室的玻璃柜里摆着一条蓝鲨标本。')
+  book.add(151, '未来的一集也提到铜铃和蓝鲨。')
+  const head = '铜铃还挂在门边。'
+  const cutText = '她想起蓝鲨标本就发抖。'
+  const tail = '风从门缝吹进来。'
+  book.add(150, head + cutText + tail)
+  const { agent, journal, calls } = openWriting(t, book)
+  const request = { project: book.project, season: 1, operation: randomUUID(), kind: 'retake',
+    part: 150, revision: 1, prompt: '请核对铜铃上的字，让她摸一下铃身。', after: null,
+    cut: { start: head.length, end: head.length + cutText.length } }
+  await agent.run(request, () => {})
+  assert.equal(calls.length, 1)
+  const content = JSON.parse(calls[0].messages[1].content)
+  const evidence = content.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+  assert.ok(evidence, 'retake request must carry S1E30: ' + JSON.stringify(content.memory))
+  assert.equal(evidence.season, 1)
+  assert.equal(evidence.revision, 1)
+  assert.equal(evidence.line, 1)
+  assert.match(evidence.text, /听潮/)
+  assert.ok(content.memory.sources.length <= 4)
+  assert.equal(content.memory.overview, undefined)
+  assert.equal(content.memory.sources.some(row => row.episode === 40), false)
+  assert.equal(content.memory.sources.some(row => row.episode >= 147), false)
+  const raw = JSON.stringify(calls[0].messages)
+  assert.ok(!raw.includes('蓝鲨'))
+  assert.ok(!raw.includes('未来的一集'))
+  assert.ok(!raw.includes(cutText))
+  assert.equal(content.left, head)
+  assert.equal(content.right, tail)
+  assert.ok(content.material.some(row => row.name === 149))
+  const turn = journal.page({ project: book.project, season: 1 }, 150).at(-1)
+  assert.equal(turn.state, 'written')
+  assert.equal(turn.body, head + '第150集，她念出那两个字。' + tail)
+  assert.ok(turn.dependencies.some(dep => dep.target?.project === book.project &&
+    dep.target.season === 1 && dep.target.episode === 30 && dep.target.document === undefined &&
+    dep.revision?.number === 1))
+  assert.equal((await book.shelf({ action: 'read', target: { project: book.project, season: 1, episode: 150 } })).value.text,
+    head + cutText + tail)
+  await agent.run(request, () => {})
+  assert.equal(calls.length, 1)
+
+  book.add(30, '铜铃上刻的两个字变成了「观澜」。')
+  const stale = await agent.accept({ ...request, text: turn.body })
+  assert.equal(stale.ok, false)
+  assert.equal(stale.value.code, 'stale_inputs')
+  assert.equal((await book.shelf({ action: 'read', target: { project: book.project, season: 1, episode: 150 } })).value.text,
+    head + cutText + tail)
+  assert.equal(journal.page({ project: book.project, season: 1 }, 150).at(-1).body, turn.body)
+  const freshRequest = { ...request, operation: randomUUID(), after: turn.operation }
+  await agent.run(freshRequest, () => {})
+  assert.equal(calls.length, 2)
+  const fresh = JSON.parse(calls[1].messages[1].content)
+  const next = fresh.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+  assert.ok(next)
+  assert.equal(next.revision, 2)
+  assert.match(next.text, /观澜/)
+  assert.doesNotMatch(JSON.stringify(fresh.memory), /听潮/)
+  const freshTurn = journal.page({ project: book.project, season: 1 }, 150).at(-1)
+  assert.equal(journal.page({ project: book.project, season: 1 }, 150).length, 2)
+  const accepted = await agent.accept({ ...freshRequest, text: freshTurn.body })
+  assert.equal(accepted.ok, true)
+  assert.equal(accepted.value.text, head + '第150集，她念出那两个字。' + tail)
+})
+
+test('J61 审稿实际请求带回命中行相邻的失聪事实，并能引用相邻行作证', async t => {
+  const book = openBook(t)
+  const line1 = '林川在小楼门口看着他们。'
+  const line2 = '他从出生就双耳失聪，只能看见门上的警示灯。'
+  seed(book, line1 + '\n' + line2)
+  const current = '林川看见警示灯亮起，立刻听见有人喊他并回头。'
+  book.add(150, current)
+  const { agent, journal, calls } = openWriting(t, book, { provider: async request => {
+    const pages = JSON.parse(request.messages[1].content).本集及参考原文
+    const ref = pages.find(p => p.season === 1 && p.part === 30)
+    assert.ok(ref, 'review request must carry S1E30')
+    assert.match(ref.text, /林川在小楼门口看着他们。/)
+    assert.match(ref.text, /他从出生就双耳失聪，只能看见门上的警示灯。/)
+    const change = pages[0].text.match(/^【([^】]+)】/)
+    const proof = ref.text.match(/【([^】]+)】他从出生就双耳失聪/)
+    return JSON.stringify([{ change: change[0], proof: '【' + proof[1] + '】', reason: '他双耳失聪，听不到喊声。',
+      after: '林川看见警示灯亮起，转头朝小楼门口走去。' }])
+  }})
+  const request = { project: book.project, season: 1, operation: randomUUID(), kind: 'review',
+    part: 150, revision: 1, prompt: '请核对林川对小楼门口的反应。', after: null, reviewRoute: 'primary' }
+  await agent.run(request, () => {})
+  assert.equal(calls.length, 1)
+  const turn = journal.page({ project: book.project, season: 1 }, 150).at(-1)
+  assert.equal(turn.state, 'written')
+  assert.equal(turn.meta.edits[0].season, 1)
+  assert.equal(turn.meta.edits[0].part, 30)
+  assert.equal(turn.meta.edits[0].source, line2)
+  assert.match(turn.body, /转头朝小楼门口走去/)
+})
+
+test('J61 选段另写实际请求带回命中处相邻事实，保留季集修订并隐藏弃句', async t => {
+  const book = openBook(t)
+  const line1 = '林川在小楼门口看着他们。'
+  const line2 = '他从出生就双耳失聪，只能看见门上的警示灯。'
+  seed(book, line1 + '\n' + line2)
+  const head = '林川走到小楼门口。'
+  const cutText = '他听见身后有人叫他，立刻回头。'
+  const tail = '警示灯一闪一闪。'
+  book.add(150, head + cutText + tail)
+  const { agent, journal, calls } = openWriting(t, book)
+  const request = { project: book.project, season: 1, operation: randomUUID(), kind: 'retake',
+    part: 150, revision: 1, prompt: '请核对林川对小楼门口的反应。', after: null,
+    cut: { start: head.length, end: head.length + cutText.length } }
+  await agent.run(request, () => {})
+  assert.equal(calls.length, 1)
+  const content = JSON.parse(calls[0].messages[1].content)
+  const evidence = content.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+  assert.ok(evidence)
+  assert.equal(evidence.line, 1)
+  assert.equal(evidence.revision, 1)
+  assert.match(evidence.text, /林川在小楼门口看着他们。/)
+  assert.match(evidence.text, /他从出生就双耳失聪/)
+  assert.ok(!JSON.stringify(calls[0].messages).includes(cutText))
+  const turn = journal.page({ project: book.project, season: 1 }, 150).at(-1)
+  assert.ok(turn.dependencies.some(dep => dep.target?.season === 1 && dep.target.episode === 30 &&
+    dep.revision?.entry === 'ep30' && dep.revision.number === 1))
+})
+
+test('J61 选段另写取同作品早先季原文，不串同名作品，未命中仍能另写', async t => {
+  const book = openBook(t)
+  seed(book)
+  const other = randomUUID()
+  book.add(30, '另一部同名作品的钟楼里藏着乌鸦。', 1, other)
+  book.add(5, '钟楼顶上停着一只青鸟。')
+  const earlierHead = '她站在钟楼下。'
+  const earlierCut = '她一眼认出飞过的青鸟。'
+  book.add(5, earlierHead + earlierCut, 2)
+  const { agent, calls, journal } = openWriting(t, book)
+  const earlier = { project: book.project, operation: randomUUID(), kind: 'retake',
+    season: 2, part: 5, revision: 1, prompt: '让她抬头望向钟楼。', after: null,
+    cut: { start: earlierHead.length, end: earlierHead.length + earlierCut.length } }
+  await agent.run(earlier, () => {})
+  assert.equal(calls.length, 1)
+  const carried = JSON.parse(calls[0].messages[1].content)
+  const evidence = carried.memory?.sources?.find(row => row.season === 1 && row.episode === 5)
+  assert.ok(evidence, JSON.stringify(carried.memory))
+  assert.equal(evidence.revision, 2)
+  assert.match(evidence.text, /青鸟/)
+  assert.doesNotMatch(JSON.stringify(calls[0].messages), /乌鸦/)
+  const turn = journal.page({ project: book.project, season: 2 }, 5).at(-1)
+  assert.ok(turn.dependencies.some(dep => dep.target?.project === book.project &&
+    dep.target.season === 1 && dep.target.episode === 5 && dep.revision?.number === 2))
+
+  const quietHead = '她坐在窗前看云。'
+  const quietCut = '她轻轻呼一口气。'
+  book.add(6, quietHead + quietCut, 2)
+  const quiet = { project: book.project, operation: randomUUID(), kind: 'retake',
+    season: 2, part: 6, revision: 1, prompt: '让她慢慢眨眼。', after: null,
+    cut: { start: quietHead.length, end: quietHead.length + quietCut.length } }
+  await agent.run(quiet, () => {})
+  assert.equal(calls.length, 2)
+  const empty = JSON.parse(calls[1].messages[1].content)
+  assert.equal(empty.memory?.sources?.length ?? 0, 0)
+  const quietTurn = journal.page({ project: book.project, season: 2 }, 6).at(-1)
+  assert.equal(quietTurn.state, 'written')
+  assert.equal((await agent.accept({ ...quiet, text: quietTurn.body })).ok, true)
+})
+
+test('J61 选段弃句的同文若在其他正式分集合法出现，仍随那一集取回', async t => {
+  const book = openBook(t)
+  seed(book)
+  const head = '铜铃还挂在门边。'
+  const cutText = '她想起蓝鲨标本就发抖。'
+  const tail = '雨声停了。'
+  book.add(40, `地下室里摆着铜铃，${cutText}旁边落满灰。`)
+  book.add(150, head + cutText + tail)
+  const { agent, calls } = openWriting(t, book)
+  const request = { project: book.project, operation: randomUUID(), kind: 'retake',
+    season: 1, part: 150, revision: 1, prompt: '请核对铜铃。', after: null,
+    cut: { start: head.length, end: head.length + cutText.length } }
+  await agent.run(request, () => {})
+  assert.equal(calls.length, 1)
+  const content = JSON.parse(calls[0].messages[1].content)
+  const earlier = content.memory?.sources?.find(row => row.season === 1 && row.episode === 40)
+  assert.ok(earlier, JSON.stringify(content.memory))
+  assert.match(earlier.text, /她想起蓝鲨标本就发抖。/)
+  assert.equal(content.memory.sources.some(row => row.episode === 150), false)
+  assert.equal(content.left, head)
+  assert.equal(content.right, tail)
 })

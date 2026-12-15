@@ -78,7 +78,7 @@ function cite(page,term,via) {
   if (via) return {...ref(page),line:via.fact.line,text:via.fact.quote,via:via.name}
   const all = lines(page.body)
   const match = all.find(l=>normalize(l.text).includes(term)) ?? all[0]
-  return { ...ref(page), line:match.line, text:excerpt(match.text,normalize(match.text).indexOf(term)) }
+  return { ...ref(page), line:match.line, text:excerpt(page.body,normalize(page.body).indexOf(term)) }
 }
 
 export function search(pages, query) {
@@ -89,7 +89,7 @@ export function search(pages, query) {
   }))
 }
 
-export function recall(pages, { season, episode, prompt, recent, current = '' }) {
+export function recall(pages, { season, episode, prompt, recent, current = '', quotesOnly = false }) {
   const older = pages.filter(p=>before(p,season,episode) && (p.season!==season || !episode || p.episode<episode-3))
   if (!older.length) return
   const used = new Map()
@@ -99,13 +99,14 @@ export function recall(pages, { season, episode, prompt, recent, current = '' })
   }
   const focus = rank(older,prompt).slice(0,current ? 2 : 4)
   if (current) focus.push(...rank(older,current).slice(0,2))
-  const implicit = rank(older,recent.slice(-180)).slice(0,3)
+  const implicit = quotesOnly ? [] : rank(older,recent.slice(-180)).slice(0,3)
   const sources = []
   for (const {page,term,via} of [...focus,...implicit]) {
     if (used.has(page.operation)) continue
     mark(page)
     sources.push({...cite(page,term,via), facts:page.note?.facts})
   }
+  if (quotesOnly) return { memory:{sources}, used:[...used.values()] }
   // Give the writer a coarse view of past seasons, then zoom into the latest chapters.
   const groups = new Map()
   const last = older.at(-1)

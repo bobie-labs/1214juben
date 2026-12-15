@@ -156,3 +156,115 @@ test('P05 第二季第一场同时读取上一季总结、远处线索与当前�
   assert.ok(result.dependencies.some(r=>r.target.episode===7 && r.target.season===1))
   for (const expected of ['前季已定','姐妹二人','蓝漆']) assert.ok(result.messages[1].content.includes(expected))
 })
+
+test('J61 短委托也从上一季末集末段查回早先约定，改稿取新版，另写与非开场不扩围', async t=>{
+  const {add,project,index} = book(t)
+  const old='青瓷碗倒扣在堂鼓上，就连演三夜。'
+  const rule='青瓷碗倒扣在堂鼓上，就取消今晚的演出。只有报幕人知道这个约定。'
+  const newer='青瓷碗倒扣在堂鼓上，就改演日场。只有舞台监督记得。'
+  const ending='她当众把青瓷碗倒扣在堂鼓上。'
+  add(1,'第一季开场，锣声响起。')
+  add(29,'第29集的旧事。')
+  add(30,old)
+  add(30,rule)
+  add(31,'第31集的旧事。')
+  add(39,'第39集的旧事。')
+  add(75,'第75集的旧事。')
+  add(99,'第99集的旧事。')
+  add(200,ending)
+  const other=randomUUID()
+  add(30,'另一部同名剧的青瓷碗倒扣在堂鼓上，约定完全不同。',1,other)
+  add(200,'另一部同名剧的终场。',1,other)
+  add(30,'下一季同号集：青瓷碗倒扣在堂鼓上，照常演出。',2)
+  const memory=storyMemory(index)
+  const short='接着写下一场。'
+  const explicit='接着写青瓷碗倒扣在堂鼓上的下一场。'
+  const found=await memory.context({project,season:2,episode:1,prompt:short,recent:''})
+  const first=found.memory.sources.find(row=>row.season===1&&row.episode===30)
+  assert.ok(first,'短委托应靠末段查回第30集')
+  assert.equal(first.revision,2)
+  assert.match(first.text,/只有报幕人知道这个约定/)
+  assert.doesNotMatch(JSON.stringify(found),/就连演三夜|另一部同名|下一季同号/)
+  assert.equal(found.memory.closing.episode,200)
+  assert.match(found.memory.closing.excerpt,/青瓷碗倒扣在堂鼓上/)
+  assert.equal(found.memory.sources.some(row=>row.season===1&&row.episode===200),false,'末集不能挤占辅助取证名额')
+  assert.ok(found.memory.sources.length<=7)
+  const dep30=found.dependencies.find(dep=>dep.target.season===1&&dep.target.episode===30)
+  assert.equal(dep30.revision.number,2)
+  assert.equal(dep30.season_end,undefined)
+  const ends=found.dependencies.filter(dep=>dep.target.season===1&&dep.target.episode===200)
+  assert.equal(ends.length,1)
+  assert.equal(ends[0].revision.number,1)
+  assert.equal(ends[0].season_end,true)
+  const lookup=await memory.lookup({project,query:short})
+  assert.equal(lookup.hits.some(row=>row.season===1&&row.episode===30),false,'手动搜索不扩大')
+
+  add(30,newer)
+  const fresh=await memory.context({project,season:2,episode:1,prompt:short,recent:''})
+  const next=fresh.memory.sources.find(row=>row.season===1&&row.episode===30)
+  assert.equal(next.revision,3)
+  assert.match(next.text,/只有舞台监督记得/)
+  assert.doesNotMatch(JSON.stringify(fresh),/只有报幕人知道这个约定|就连演三夜/)
+  assert.equal(fresh.dependencies.find(dep=>dep.target.season===1&&dep.target.episode===30).revision.number,3)
+
+  const docs={characters:'阿好是盲人。',world:'债契只认手印。',summary:'前季已定。'}
+  const read=async({target})=>{const text=target.season===1&&docs[target.document]||''
+    return {text,revision:{number:text?1:0}}}
+  for(const prompt of [short,explicit]){
+    for(const kind of ['talk','brief','ideas']){
+      const {messages,dependencies}=await prepareConversation({key:{project,season:2},memory,
+        project:{title:'末班车',market:'CN'},history:[],read,request:{kind,prompt}})
+      const carry=JSON.parse(messages[1].content.slice(messages[1].content.indexOf('\n')+1)).continuation
+      const row=carry.memory.sources.find(item=>item.season===1&&item.episode===30)
+      assert.ok(row,kind+' '+prompt)
+      assert.equal(row.revision,3)
+      assert.match(row.text,/只有舞台监督记得/)
+      assert.equal(carry.memory.closing.episode,200)
+      assert.equal(messages.at(-1).content,prompt)
+      assert.ok(!JSON.stringify(messages).includes('只有报幕人知道这个约定'))
+      assert.ok(!JSON.stringify(messages).includes('另一部同名'))
+      assert.ok(!JSON.stringify(messages).includes('下一季同号'))
+      assert.ok(carry.memory.sources.length<=7)
+      if(prompt===short) assert.equal(carry.memory.sources.some(item=>item.season===1&&item.episode===200),false)
+      assert.ok(dependencies.some(dep=>dep.target.season===1&&dep.target.episode===30&&dep.revision.number===3&&dep.season_end===undefined))
+      const closing=dependencies.filter(dep=>dep.target.season===1&&dep.target.episode===200)
+      assert.equal(closing.length,1)
+      assert.equal(closing[0].season_end,true)
+    }
+    const result=await prepareWriting({request:{part:1,prompt,revision:0,kind:'compose'},
+      key:{project,season:2},project:{title:'末班车',market:'CN'},read,history:[],memory})
+    const context=JSON.parse(result.messages[1].content.slice(result.messages[1].content.indexOf('\n')+1))
+    const row=context.memory.sources.find(item=>item.season===1&&item.episode===30)
+    assert.ok(row,prompt)
+    assert.equal(row.revision,3)
+    assert.match(row.text,/只有舞台监督记得/)
+    assert.equal(context.memory.closing.episode,200)
+    assert.equal(result.messages.at(-1).content,prompt)
+    assert.ok(!JSON.stringify(result.messages).includes('只有报幕人知道这个约定'))
+    if(prompt===short) assert.equal(context.memory.sources.some(item=>item.season===1&&item.episode===200),false)
+    assert.ok(context.memory.sources.length<=7)
+    assert.ok(result.dependencies.some(dep=>dep.target.season===1&&dep.target.episode===30&&dep.revision.number===3))
+    const closing=result.dependencies.filter(dep=>dep.target.season===1&&dep.target.episode===200)
+    assert.equal(closing.length,1)
+    assert.equal(closing[0].season_end,true)
+  }
+
+  const head='侧幕灯光亮了。',cut='他低头整理衣服。',tail='台下很安静。'
+  const draft=head+cut+tail
+  const retake=await prepareWriting({request:{part:1,prompt:short,revision:1,kind:'retake',
+    cut:{start:head.length,end:head.length+cut.length}},key:{project,season:2},
+    project:{title:'末班车',market:'CN'},read:async({target})=>target.season===2&&target.episode===1?
+      {text:draft,revision:{number:1}}:{text:'',revision:{number:0}},history:[],memory})
+  const kept=JSON.parse(retake.messages[1].content)
+  assert.equal(kept.memory?.sources?.some(row=>row.season===1&&row.episode===30)??false,false)
+  assert.equal(kept.memory?.sources?.some(row=>row.season===1&&row.episode===200)??false,false)
+  assert.equal(kept.memory?.closing,undefined)
+  assert.ok(!JSON.stringify(retake.messages).includes('青瓷碗倒扣在堂鼓上'))
+  assert.ok(!retake.dependencies.some(dep=>dep.target.season===1&&(dep.target.episode===30||dep.target.episode===200)))
+
+  for(const place of [{season:2,episode:30},{season:1,episode:150}]){
+    const outside=await memory.context({project,...place,prompt:short,recent:''})
+    assert.equal(outside?.memory?.sources?.length??0,0,JSON.stringify(place))
+    assert.equal(outside?.memory?.closing,undefined,JSON.stringify(place))
+  }
+})

@@ -53,9 +53,12 @@ async function frame({plan,read,memory}) {
   if (memory && (current.length>selected.size || season>1)) {
     const pages=await read({action:'sources',project,operations:recent})
     const section=pages.map(p=>p.text).join('\n')
+    // This check owns the opening episode, so the previous ending can cue earlier originals.
+    const opens=season>1 && current.some(item=>item.target.episode===1 && selected.has(item) &&
+      owned.has(item.operation) && item.target.episode>=plan.start && item.target.episode<=plan.end)
     recalls=await memory.context({project,season,episode:plan.last+1,prompt:plan.prompt,
       current:section,recent:section,...(current.length>selected.size ? {} : {quotesOnly:true}),
-      ...(season>1 ? {olderChars:olderLimits.chars} : {})})
+      ...(season>1 ? {olderChars:olderLimits.chars} : {}),...(opens ? {closingCue:true} : {})})
     for (const hit of recalls?.memory?.sources ?? []) {
       if (hit.season!==season) continue
       const row=current.find(h=>h.target.episode===hit.episode)

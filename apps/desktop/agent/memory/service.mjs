@@ -1,17 +1,20 @@
 import { recall, search } from './recall.mjs'
 import { checkedNote, organize } from './notes.mjs'
-import { closingTail } from '../shots.mjs'
+import { closingTail, closingText } from '../shots.mjs'
 
 const location = p => ({project:p.project,season:p.season,episode:p.episode})
 export function storyMemory(index, write) {
-  async function context({ project, season, episode, prompt, recent, current, quotesOnly = false, olderChars = 0 }) {
+  async function context({ project, season, episode, prompt, recent, current, quotesOnly = false, olderChars = 0, closingCue = false }) {
     const pages = await index.pages(project)
     const opening=season>1 && episode===1
-    const result = recall(pages,{season,episode,prompt,recent,current,quotesOnly,olderChars})
+    const previous=season>1 && ((opening && !quotesOnly) || closingCue) ? pages.findLast(p=>p.season===season-1) : undefined
+    const last=!quotesOnly && opening ? previous : undefined
+    const ending=previous ? closingText(closingTail(previous.body)) : ''
+    const result = recall(pages,{season,episode,prompt,recent,current,quotesOnly,olderChars,
+      ...(ending ? {closing:ending} : {})})
     if (!result && (quotesOnly || !opening)) return
     const used=result?.used ?? []
     const memory=result?.memory ?? {}
-    const last=!quotesOnly && opening && pages.findLast(p=>p.season===season-1)
     if (last) {
       if (!used.includes(last)) used.push(last)
       memory.closing={season:last.season,episode:last.episode,revision:last.revision,...closingTail(last.body)}

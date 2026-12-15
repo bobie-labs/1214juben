@@ -7,7 +7,7 @@ import { step } from './step.mjs'
 import { sketch } from './arc.mjs'
 
 function alive(pid) {
-  if (pid===process.pid) return false
+  if (!Number.isSafeInteger(pid) || pid<=0 || pid===process.pid) return false
   try { process.kill(pid,0); return true }
   catch (e) { return e.code!=='ESRCH' }
 }
@@ -53,8 +53,19 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
       }
     })()
   }
+  function progress() {
+    return store.summaries().map(({ pid, ...plan }) => ({
+      ...plan,
+      state: ['running','stopping'].includes(plan.state) && live?.plan.id!==plan.id && !alive(pid)
+        ? 'interrupted' : plan.state,
+    }))
+  }
   function execute(input) {
     const { project,season,start,end,prompt,id,action,level } = input ?? {}
+    if (action==='progress') {
+      requirePlan(!closed,'这次未连接连续写作。')
+      return progress()
+    }
     requirePlan(!closed && identifier(project) && number(season),'需要有效的作品和季。')
     let plan = store.current(input)
     const onlyPolish = input.onlyPolish===true

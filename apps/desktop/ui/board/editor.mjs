@@ -13,7 +13,7 @@ import { deliver } from './delivery.mjs'
 
 const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document
 
-export async function edit(book, start, home) {
+export async function edit(book, start, home, resumeGoal = false) {
   let target = start
   let page = await shelf('read', { target })
   let season = target.season ?? book.entries.find(t => t.season)?.season ?? 1
@@ -181,6 +181,20 @@ export async function edit(book, start, home) {
     }
   }
 
+  function openGoal() {
+    const last = book.entries.reduce((n,t)=>t.season===season ? Math.max(n,t.episode ?? 0) : n,0)
+    const next = target.episode && page.status!=='saved' ? target.episode : last+1
+    const input = $('.writer form textarea')
+    goalPanel({project:id,season},next,input?.value ?? '',{
+      blocked:()=>busy || dirty() || !!pending || input?.readOnly,
+      exportSeason:()=>deliver(book.project,season),
+      start(text) {
+        if (input && input.value===text) {input.value='';chatDraft=false}
+      },
+      open:n=>go(at(n),true),
+    })
+  }
+
   function render(keptInput = '') {
     chatDraft = !!keptInput
     document.title = book.project.title + ' · 漫剧工坊'
@@ -238,19 +252,7 @@ export async function edit(book, start, home) {
         if (pending || dirty()) return notice('请先保存手里的修改，再导出正式稿。')
         deliver(book.project,season,target.episode)
       }
-      if (action === 'goal') {
-        const last = book.entries.reduce((n,t)=>t.season===season ? Math.max(n,t.episode ?? 0) : n,0)
-        const next = target.episode && page.status!=='saved' ? target.episode : last+1
-        const input = $('.writer form textarea')
-        goalPanel({project:id,season},next,input?.value ?? '',{
-          blocked:()=>busy || dirty() || !!pending || input?.readOnly,
-          exportSeason:()=>deliver(book.project,season),
-          start(text) {
-            if (input && input.value===text) {input.value='';chatDraft=false}
-          },
-          open:n=>go(at(n),true),
-        })
-      }
+      if (action === 'goal') openGoal()
       if (action === 'menu') room.classList.toggle('expanded')
       if (action === 'next') {
         const last = book.entries.reduce((n,t)=>t.season === season ? Math.max(n,t.episode ?? 0) : n,0)
@@ -263,4 +265,5 @@ export async function edit(book, start, home) {
     window.scrollTo(0,0)
   }
   render()
+  if (resumeGoal) openGoal()
 }

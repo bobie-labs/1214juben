@@ -1,17 +1,13 @@
 import { modal, dialog, esc } from '../shell/common.mjs'
+import { progressTitle } from '../shell/catalog.mjs'
 import { goal } from '../bridge/assistant.mjs'
 import { options, stageView, aftercare, connectChanges } from './polish.mjs'
 import { amount } from '../settings/credits.mjs'
 
 const number = n=>n.toLocaleString('zh-CN')
 const progress = plan => {
-  const {state,cursor,start,end,saved,skipped,last,message,usage} = plan
-  const title = state==='done'?'已交稿':state==='ended'?'已结束':state==='paused'?'已暂停':
-    state==='stopping'?'正在停止…':
-    plan.phase==='sketch'?'正在构思铺垫和落点':
-    plan.phase==='scan'?'正在核对前文':plan.phase==='judge'?'正在复核改法':plan.phase==='repair'?'正在保存纠偏稿':
-    plan.phase==='restoring'?'正在恢复':
-    plan.level && plan.phase!=='write'?'正在打磨':'正在写第 '+cursor+' 集'
+  const {state,start,end,saved,skipped,last,message,usage} = plan
+  const title = progressTitle(plan)
   const count = plan.onlyPolish ? plan.finishedItems ?? 0 : saved+skipped
   return `<div class="goal-progress">
     <div><strong>${title}</strong><span>${number(count)} / ${number(plan.onlyPolish?plan.total ?? end-start+1:end-start+1)} 集</span></div>

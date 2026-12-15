@@ -27,6 +27,36 @@ export function planStore(file) {
   }
   const put=db.prepare('INSERT OR REPLACE INTO sections VALUES(?,?,?)')
   const part=db.prepare('SELECT body FROM sections WHERE plan=? AND name=?')
+  const latestPlans=db.prepare(`SELECT body FROM plans WHERE rowid IN (
+    SELECT MAX(rowid) FROM plans GROUP BY project, season)`)
+  const states=new Set(['running','stopping','paused','done','ended'])
+  function summaries() {
+    const list=[]
+    for (const row of latestPlans.all()) {
+      try {
+        const plan=JSON.parse(row.body)
+        if (!plan || typeof plan.id!=='string' || typeof plan.project!=='string' ||
+            !Number.isSafeInteger(plan.season) || !states.has(plan.state)) continue
+        const start=Number.isSafeInteger(plan.start) ? plan.start : 1
+        const end=Number.isSafeInteger(plan.end) ? plan.end : start
+        list.push({
+          id:plan.id, project:plan.project, season:plan.season, state:plan.state,
+          phase:typeof plan.phase==='string' ? plan.phase : 'write',
+          cursor:Number.isSafeInteger(plan.cursor) ? plan.cursor : start, start, end,
+          saved:Number.isSafeInteger(plan.saved) ? plan.saved : 0,
+          skipped:Number.isSafeInteger(plan.skipped) ? plan.skipped : 0,
+          onlyPolish:plan.onlyPolish===true,
+          level:typeof plan.level==='string' ? plan.level : null,
+          total:Number.isSafeInteger(plan.total) ? plan.total : null,
+          finishedItems:Number.isSafeInteger(plan.finishedItems) ? plan.finishedItems : 0,
+          finished:Number.isSafeInteger(plan.finished) ? plan.finished : null,
+          began:Number.isSafeInteger(plan.began) ? plan.began : 0,
+          pid:Number.isSafeInteger(plan.pid) ? plan.pid : null,
+        })
+      } catch { /* Old or damaged rows must not hide other progress. */ }
+    }
+    return list
+  }
   function get(id,name) {
     const row=part.get(id,name)
     return row && JSON.parse(row.body)
@@ -53,7 +83,7 @@ export function planStore(file) {
     }
     Object.assign(plan,next)
   }
-  return { current, create, save, get, close:()=>db.close() }
+  return { current, create, save, get, summaries, close:()=>db.close() }
 }
 
 export function attempt(plan, after) {

@@ -166,6 +166,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       let stored = 0
       const began = Date.now()
       let result
+      let proposal
       try {
         signal?.throwIfAborted()
         // A paused Goal discards late text but drains this one billed request for its receipt.
@@ -183,17 +184,31 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         }
         result = kind==='review' ? await inspectScene(write,{...settings,slot:request.reviewRoute},context,request.prompt,deliver) :
           await write(settings,deliver)
+        if (result.status === 'proposed' && kind === 'talk' && episodeDraft === true && result.proposal) {
+          proposal = result.proposal
+          if (proposal.episode === 'next' && !signal?.aborted) {
+            const heads = await read({ action:'episodes', project:key.project })
+            let last = 0
+            for (const { target } of heads) {
+              if (target.project === key.project && target.season === key.season)
+                last = Math.max(last, target.episode)
+            }
+            proposal = last < 4294967295 ? { ...proposal, episode:last + 1 } : null
+          }
+        }
       } catch (error) {
-        journal.record(request.operation,signal?.aborted ? 'stopped' : 'interrupted',body,{ boards, references })
+        journal.record(request.operation,signal?.aborted ? 'stopped' : 'interrupted',body,{
+          boards, references,
+          ...(result ? { usage:result.usage, route:result.slot, requested:result.requested,
+            model:result.reported, elapsed:Date.now()-began } : {}),
+        })
         throw error
       }
       let state = signal?.aborted ? 'stopped' : result.status
-      let proposal, draftOperation
+      let draftOperation
       if (state === 'proposed') {
-        if (kind === 'talk' && episodeDraft === true && result.proposal && !signal?.aborted) {
-          proposal = result.proposal
-          draftOperation = randomUUID()
-        } else state = 'incomplete'
+        if (proposal) draftOperation = randomUUID()
+        else state = 'incomplete'
       }
       let fragment
       if (assemble && state==='written') {

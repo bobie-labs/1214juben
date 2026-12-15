@@ -748,6 +748,30 @@ test('J127 单集工具提议经回环 HTTP 与客户端交回独立状态和一
   })
 })
 
+test('J133 下一集提议经回环网关与调用端原样交回并只结算一次真实用量', async () => {
+  await withGateway(async ({ ledger, control, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    const args = JSON.stringify({ episode: 'next', destination: 'sample' })
+    const request = { ...task, operation: 'proposal-next-1', task: 'task-next', episodeDraft: true }
+    const writing = clientA.write(request, () => assert.fail('工具参数不得成为正文'))
+    const call = await control.waitCall(0)
+    pushToolCall(call, args)
+    const usage = { prompt_tokens: 110, completion_tokens: 25, total_tokens: 135 }
+    call.usage(usage)
+    call.stop('tool_calls')
+    const result = await writing
+    assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: 'writer',
+      reported: 'writer-v2', usage: { input: 110, output: 25 },
+      proposal: { episode: 'next', destination: 'sample' } })
+    const after = await clientA.balance()
+    assert.equal(after.balance, 200_000_000 - 135)
+    assert.equal(after.pending, undefined)
+    assert.equal(after.last[0].state, 'settled')
+    assert.deepEqual({ ...await clientA.taskUsage('task-next') }, { tokens: 135, paid: 135, pending: 0 })
+    assert.equal(control.calls.length, 1)
+  })
+})
+
 test('J127 普通请求不声明工具，文字与工具同在时文字仍是聊天增量且不冒充成稿', async () => {
   await withGateway(async ({ ledger, control, clientA }) => {
     await clientA.redeem(ledger.issue())

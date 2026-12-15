@@ -37,7 +37,10 @@ function assertDraftTool(body) {
   assert.equal(tool.type, 'function')
   assert.equal(tool.function.name, 'draft_episode')
   assert.equal(parameters.type, 'object')
-  assert.equal(parameters.properties.episode.type, 'integer')
+  assert.deepEqual(parameters.properties.episode.anyOf, [
+    { type: 'integer' },
+    { type: 'string', enum: ['next'] },
+  ])
   assert.equal(parameters.properties.destination.type, 'string')
   assert.deepEqual(parameters.properties.destination.enum, ['sample', 'paper'])
   assert.deepEqual(parameters.required, ['episode', 'destination'])
@@ -160,6 +163,20 @@ test('J127 仅在明确请求时声明固定单集工具，14 片原件以提议
     reported: 'writer-v2', usage: { input: 41, output: 16 }, proposal: { episode: 1, destination: 'paper' } })
 })
 
+test('J133 工具声明支持字面 next，下一集提议连同原用量交回', async () => {
+  const args = JSON.stringify({ episode: 'next', destination: 'paper' })
+  const pieces = splitArgs(args, 13)
+  let sent
+  const write = await openModels({ file, transport: (url, options) => {
+    sent = options.body
+    return fragmented(toolStream(args, { pieces }) + bill + end)
+  } })
+  const result = await write({ ...task, episodeDraft: true }, () => assert.fail('工具参数不得成为正文'))
+  assertDraftTool(sent)
+  assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: 'writer',
+    reported: 'writer-v2', usage: { input: 41, output: 16 }, proposal: { episode: 'next', destination: 'paper' } })
+})
+
 test('J127 普通请求逐字节保持，提供工具的普通聊天仍可直接结束', async () => {
   const bodies = []
   const write = await openModels({ file, transport: (url, options) => {
@@ -222,6 +239,9 @@ test('J127 歧义、无效参数、坏片段或缺完整结束都不交提议', 
     ['集号超上限', withArgs({ episode: 4294967296, destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
     ['集号小数', withArgs({ episode: 1.5, destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
     ['集号字符串', withArgs({ episode: '1', destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
+    ['下一集大小写不同', withArgs({ episode: 'Next', destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
+    ['下一集带空白', withArgs({ episode: ' next', destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
+    ['下一集写成中文', withArgs({ episode: '下一集', destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
     ['缺去向', withArgs({ episode: 1 }), 'incomplete', { input: 41, output: 16 }],
     ['去向未知', withArgs({ episode: 1, destination: 'draft' }), 'incomplete', { input: 41, output: 16 }],
     ['多余参数', withArgs({ ...ok, season: 1 }), 'incomplete', { input: 41, output: 16 }],

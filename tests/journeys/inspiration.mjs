@@ -38,6 +38,8 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const chatSample = '第一集先起个稿，我先看看。'
   const chatStop = '那就现在写第 2 集。'
   const chatEdit = '我手改了但还没保存。'
+  const chatNext = '现在接着写下一集，直接保存，让妹妹报出票号。'
+  const chatNextBody = '雨还在下。妹妹攥着那张 71 号票，朝售票员报出了票号。'
   let draftPhase = null
   const holdScene = Promise.withResolvers()
   const releaseEpisode4 = Promise.withResolvers()
@@ -122,6 +124,20 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
           if (input.signal?.aborted) return finish()
           input.signal?.addEventListener('abort', finish, { once:true })
         })
+      }
+      if (phase === 'next') {
+        if (input.episodeDraft === true) {
+          assert.equal(last, chatNext)
+          output('交给稿纸。')
+          return { status:'proposed', proposal:{ episode:'next', destination:'paper' },
+            usage:{ input:29, output:6 }, reported:'fixture' }
+        }
+        assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+        assert.equal(last, chatNext)
+        const { material } = JSON.parse(input.messages[1].content.split('\n').at(-1))
+        assert.deepEqual(material.find(item => item.name === 1), { name:1, text:chatFirst })
+        output(chatNextBody)
+        return { status:'written', usage:{ input:24, output:8 }, reported:'fixture' }
       }
       if (phase === 'button') {
         assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
@@ -1406,6 +1422,30 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(credits.balance().balance, balanceBeforeButton - (20 + 6))
     assert.equal((await readShelf({ action:'catalog' })).filter(book => book.project.title === chatTitle).length, 2)
     console.log('Journey verified: same-name second work saves the same compose episode from the original button with separate usage')
+
+    await click('灵感')
+    await input.waitFor()
+    const beforeNext = calls.length
+    const balanceBeforeNext = credits.balance().balance
+    draftPhase = 'next'
+    await input.fill(chatNext)
+    await click('发送')
+    await page.getByRole('heading', { name:'第 1 季 · 第 2 集' }).waitFor()
+    await page.getByText('已保存 · 第 1 版', { exact:true }).waitFor()
+    assert.equal(await field.inputValue(), chatNextBody)
+    const epB2 = { project:workB, season:1, episode:2 }
+    const savedB2 = await readShelf({ action:'read', target:epB2 })
+    assert.equal(savedB2.text, chatNextBody)
+    assert.equal(savedB2.revision.number, 1)
+    const nextTurn = journal.page({ project:workB, season:1 }, null).at(-1)
+    assert.equal(savedB2.receipt.operation, nextTurn.meta.draftOperation)
+    const nextDraft = journal.find(nextTurn.meta.draftOperation)
+    assert.deepEqual(nextTurn.meta.usage, { input:29, output:6 })
+    assert.deepEqual(nextDraft.turn.meta.usage, { input:24, output:8 })
+    assert.equal(calls.length, beforeNext + 2)
+    assert.equal(credits.balance().balance, balanceBeforeNext - (29 + 6) - (24 + 8))
+    await shot(page, 'chat-next')
+    console.log('Journey verified: next episode resolves to episode 2 for the second same-name work and saves with numeric proposal operation and separate usage')
   } finally {
     resume()
     holdScene.resolve()

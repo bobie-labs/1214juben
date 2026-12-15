@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { stream } from '../../apps/desktop/ui/bridge/assistant.mjs'
+import { serveAssistant } from '../../ops/preview/assistant.mjs'
 import { eventsFor } from '../../apps/desktop/agent/events.mjs'
 
 const project = randomUUID()
@@ -875,6 +876,73 @@ test('J125-C16 改口后未启动旧委托不能再动笔，新委托停写保�
   assert.equal(replayFrames.at(-1).event.code, 'stopped')
   assert.equal(journal.page(context, 2).length, 1)
   assert.equal(pageOf(ep(2)).status, 'empty')
+})
+
+test('J125-F16 停写后的本笔读回等落定，普通和其他读不拦，迟到文字不存也不重发', async t => {
+  const { make, journal, pageOf } = setup(t)
+  const key = { project, season:1, part:2 }
+  const operation = randomUUID()
+  const partial = '第二集写到一半，'
+  const started = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  let writes = 0
+  let late
+  const agent = make(async (input, output) => {
+    writes++
+    assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+    late = output
+    output(partial)
+    started.resolve()
+    return await release.promise
+  })
+  const stop = new AbortController()
+  const draft = { ...key, part:2, operation, kind:'compose', revision:0, after:null, prompt:'那就现在写第 2 集。' }
+  const running = agent.run(draft, () => {}, stop.signal)
+  await started.promise
+  stop.abort()
+  late('取消后迟到的文字。')
+  assert.equal(typeof agent.room(key).then, 'undefined')
+  assert.equal(agent.room(key).turns.at(-1).state, 'running')
+  assert.equal(agent.room(key).turns.at(-1).body, '')
+  const otherSeason = agent.room({ ...key, season:2, operation })
+  assert.equal(typeof otherSeason.then, 'undefined')
+  assert.deepEqual(otherSeason.turns, [])
+  const otherOperation = agent.room({ ...key, operation:randomUUID() })
+  assert.equal(typeof otherOperation.then, 'undefined')
+  assert.equal(otherOperation.turns.at(-1).state, 'running')
+  assert.equal(typeof agent.room({ ...key, project:randomUUID(), operation }).then, 'undefined')
+
+  const replies = []
+  let early = false
+  const readback = serveAssistant('/api/room', { ...key, operation }, agent, {}, (res, status, data) => {
+    replies.push({ status, data })
+  }).then(() => { early = true })
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.equal(early, false)
+  assert.equal(replies.length, 0)
+
+  release.resolve({ status:'written', usage:{ input:9, output:3 }, reported:'fixture' })
+  await running
+  await readback
+  assert.equal(replies.length, 1)
+  assert.equal(replies[0].status, 200)
+  const stopped = replies[0].data.turns.at(-1)
+  assert.equal(stopped.operation, operation)
+  assert.equal(stopped.state, 'stopped')
+  assert.equal(stopped.body, partial)
+  assert.deepEqual(stopped.meta.usage, { input:9, output:3 })
+  assert.equal(journal.page(key, 2).length, 1)
+  assert.equal(pageOf({ project, season:1, episode:2 }).status, 'empty')
+  assert.equal(writes, 1)
+
+  const replay = []
+  await agent.run(draft, event => replay.push(event))
+  assert.equal(writes, 1)
+  assert.equal(replay.at(-1).type, 'RUN_ERROR')
+  assert.equal(replay.at(-1).code, 'stopped')
+  assert.equal(journal.page(key, 2).length, 1)
+  assert.equal(pageOf({ project, season:1, episode:2 }).status, 'empty')
 })
 
 test('J125-C16 单集委托不能改写目标、原话、去向或版本，已有稿只给候选并保护手改', async t => {

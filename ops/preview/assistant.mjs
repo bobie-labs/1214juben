@@ -71,8 +71,10 @@ export async function serveAssistant(path, request, agent, res, reply) {
       if (request?.refresh===true) agent.desk.update(true)
       return reply(res,200,agent.desk.view())
     }
-    if (path === '/api/room') return reply(res,200,agent ?
-      { ...agent.room(request), offline:agent.offline } : { enabled:false, turns:[] })
+    if (path === '/api/room') {
+      if (!agent) return reply(res,200,{ enabled:false, turns:[] })
+      return reply(res,200,{ ...(await agent.room(request)), offline:agent.offline })
+    }
     // Home progress is read-only; an offline preview has no plans and must not enable goal commands.
     if (path === '/api/goal' && request?.action === 'progress' && !agent?.goals) return reply(res,200,[])
     if (!agent) return reply(res,409,{ message:'当前可以手写，暂未连接编剧。' })

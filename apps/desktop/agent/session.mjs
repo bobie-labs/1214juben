@@ -28,8 +28,17 @@ function authorText(text) {
 const writing = ['compose','preview','discuss','review','retake']
 
 export function studioAgent({ shelf, journal, write, research, methods, memory, taskUsage }) {
-  const active = new Set()
+  const active = new Map()
   const running = session => session.project + '/' + session.season
+  function enter(channel, id) {
+    let settle
+    const finished = new Promise(resolve => { settle = resolve })
+    active.set(channel, { operation: id, finished })
+    return () => {
+      active.delete(channel)
+      settle()
+    }
+  }
 
   async function read(data) {
     const result = await shelf(data)
@@ -47,13 +56,21 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   function room(input) {
     const key = scope(input)
     requireThat(input.part==null || Number.isInteger(input.part) || ['world','characters','outline','summary','brief'].includes(input.part))
-    const turns = journal.page(key,input.part)
-    const techniques=Number.isInteger(input.part) && input.market && methods ?
-      methods({market:input.market,task:'episode',experiment:true})
-        .map(({id,version,title,technique,example,avoid,source})=>({id,version,title,technique,example,avoid,source})) : []
-    const archiveOnly=Number.isInteger(input.part) && (!write || !techniques.length) && trials.has(key,input.part)
-    return { enabled:Boolean(write), techniques, archiveOnly, turns:turns.map(t => t.state === 'running' && !active.has(running(key))
-      ? { ...t, state:'interrupted' } : t) }
+    const view = () => {
+      const turns = journal.page(key,input.part)
+      const techniques=Number.isInteger(input.part) && input.market && methods ?
+        methods({market:input.market,task:'episode',experiment:true})
+          .map(({id,version,title,technique,example,avoid,source})=>({id,version,title,technique,example,avoid,source})) : []
+      const archiveOnly=Number.isInteger(input.part) && (!write || !techniques.length) && trials.has(key,input.part)
+      return { enabled:Boolean(write), techniques, archiveOnly, turns:turns.map(t => t.state === 'running' && !active.has(running(key))
+        ? { ...t, state:'interrupted' } : t) }
+    }
+    if (input.operation != null) {
+      const id = operation(input.operation)
+      const current = active.get(running(key))
+      if (current?.operation === id) return current.finished.then(view)
+    }
+    return view()
   }
 
   function proposalTurn(request, key) {
@@ -79,11 +96,11 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     if (kind==='compare') {
       const channel=running(key)
       requireThat(input.part>0 && Number.isSafeInteger(input.revision) && !active.has(channel))
-      active.add(channel)
+      const leave=enter(channel,request.operation)
       try {
         const {part,revision,method}=input
         return await trials.draft(key,{...request,part,revision,method:{id:method?.id,version:method?.version}},send,signal)
-      } finally { active.delete(channel) }
+      } finally { leave() }
     }
     const isWriting = writing.includes(kind)
     if (kind === 'brief' && input.responded === true) request.responded = true
@@ -124,7 +141,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     }
     const channel = running(key)
     requireThat(write && !active.has(channel))
-    active.add(channel)
+    const leave = enter(channel, request.operation)
     try {
       const history = journal.page(key,request.part)
       const last = history.at(-1)
@@ -194,7 +211,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       })
       events.end(state, state === 'proposed' ? { proposal, draftOperation } : undefined)
     } finally {
-      active.delete(channel)
+      leave()
     }
   }
 

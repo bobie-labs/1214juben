@@ -213,7 +213,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       },running.signal) === 'written'
     } catch (e) { if (!running.signal.aborted) fail(e) }
     try {
-      const fresh = await room(key)
+      const fresh = await room(running.signal.aborted ? { ...key, operation } : key)
       if (!root.isConnected) return
       display(fresh.turns)
       if (last?.operation !== operation) return

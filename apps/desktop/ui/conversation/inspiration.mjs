@@ -262,7 +262,7 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
       if (isHere()) {
         let current
         try {
-          const session = await room(key)
+          const session = await room(signal.aborted ? { ...key, operation } : key)
           if (session.turns.some(t => t.operation === operation && !notSent(t)) && words) input.value = ''
           await show(session)
           current = session.turns.at(-1)

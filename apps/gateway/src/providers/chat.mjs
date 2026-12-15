@@ -1,7 +1,8 @@
 import { loadRoutes } from './routes.mjs'
 import { dataEvents, readUsage } from './events.mjs'
+import { EPISODE_DRAFT_TOOL, readEpisodeProposal } from './episode-draft.mjs'
 
-function requestBody(route, { messages, maxTokens, direct }) {
+function requestBody(route, { messages, maxTokens, direct, episodeDraft }) {
   if (!Array.isArray(messages) || !messages.length ||
       !Number.isSafeInteger(maxTokens) || maxTokens < 1) throw new TypeError('缺少对话或输出预算')
   const turns = messages.map(({ role, content }) => {
@@ -16,8 +17,29 @@ function requestBody(route, { messages, maxTokens, direct }) {
     max_tokens: maxTokens,
     stream: true,
     stream_options: { include_usage: true },
+    ...(episodeDraft === true ? { tools: [EPISODE_DRAFT_TOOL] } : {}),
     ...(direct ? { thinking: { type: 'disabled' } } : {}),
   })
+}
+
+function applyToolDelta(call, deltas, finished) {
+  if (finished || !Array.isArray(deltas) || deltas.length !== 1) return false
+  const [part] = deltas
+  if (!part || typeof part !== 'object' || Array.isArray(part)) return false
+  const { index, id, type, function: fn } = part
+  if (index !== 0) return false
+  if (type !== undefined && type !== 'function') return false
+  if (id !== undefined && (typeof id !== 'string' || !id)) return false
+  if (fn !== undefined && (!fn || typeof fn !== 'object' || Array.isArray(fn))) return false
+  if (fn?.name !== undefined && fn.name !== null && typeof fn.name !== 'string') return false
+  if (fn?.arguments !== undefined && typeof fn.arguments !== 'string') return false
+  if (id !== undefined) {
+    if (call.id !== undefined && call.id !== id) return false
+    call.id = id
+  }
+  if (typeof fn?.name === 'string') call.name += fn.name
+  if (fn?.arguments !== undefined) call.arguments += fn.arguments
+  return true
 }
 
 // This is a server-side adapter. The caller owns the request ID, quota and persistence.
@@ -46,12 +68,23 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
         return { ...result, status: 'rejected', http: response.status }
       }
       let usage
+      let tool
+      let toolBroken = false
+      let hasTool = false
       for await (const data of dataEvents(response.body)) {
         stop.throwIfAborted()
         if (data.trim() === '[DONE]') {
           result.usage = readUsage(usage)
           if (finish === 'length') return { ...result, status: 'truncated' }
-          if (finish !== 'stop') return { ...result, status: 'incomplete' }
+          if (finish === 'tool_calls') {
+            if (request.episodeDraft === true && result.usage && !toolBroken &&
+                tool?.name === 'draft_episode') {
+              const proposal = readEpisodeProposal(JSON.parse(tool.arguments))
+              if (proposal) return { ...result, status: 'proposed', proposal }
+            }
+            return { ...result, status: 'incomplete' }
+          }
+          if (finish !== 'stop' || hasTool) return { ...result, status: 'incomplete' }
           return { ...result, status: hasText ? 'written' : 'empty' }
         }
         const chunk = JSON.parse(data)
@@ -67,6 +100,14 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
           delivering = true
           await onText(text)
           delivering = false
+        }
+        if (choice.delta?.tool_calls != null) {
+          const deltas = choice.delta.tool_calls
+          if (!(Array.isArray(deltas) && deltas.length === 0)) {
+            hasTool = true
+            tool ??= { id: undefined, name: '', arguments: '' }
+            if (!toolBroken && !applyToolDelta(tool, deltas, finish)) toolBroken = true
+          }
         }
         if (choice.finish_reason) {
           if (finish && choice.finish_reason !== finish) return { ...result, status: 'incomplete' }

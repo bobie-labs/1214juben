@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { isPublicBusinessMessage } from '../../apps/gateway/src/http/protocol.mjs'
+import { readEpisodeProposal } from '../../apps/gateway/src/providers/episode-draft.mjs'
 
 const credentialPattern = /^[0-9a-f]{64}$/
 const jsonLimit = 1024 * 1024
@@ -8,9 +9,9 @@ const frameLimit = 4 * 1024 * 1024
 const defaultTimeouts = { request: 15_000, write: 200_000 }
 const accountKeys = new Set(['activated', 'balance', 'pending', 'last', 'added'])
 const rowKeys = new Set(['started', 'route', 'state', 'model', 'rate', 'input', 'output', 'paid'])
-const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'http'])
+const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'proposal', 'http'])
 const normalStatuses = new Set([
-  'written', 'stopped', 'truncated', 'incomplete', 'empty', 'rejected', 'provider_error', 'interrupted', 'timeout',
+  'written', 'proposed', 'stopped', 'truncated', 'incomplete', 'empty', 'rejected', 'provider_error', 'interrupted', 'timeout',
 ])
 const notSentStatuses = new Set(['inactive', 'exhausted', 'locked'])
 
@@ -83,7 +84,7 @@ function validUsage(value) {
   return object(value) && Object.keys(value).length === 2 && count(value.input) && count(value.output)
 }
 
-function validReceipt(value, hasText) {
+function validReceipt(value, hasText, allowProposal) {
   if (!object(value) || typeof value.status !== 'string') return false
   if (Object.hasOwn(value, 'notSent')) {
     return value.notSent === true && notSentStatuses.has(value.status) &&
@@ -98,6 +99,10 @@ function validReceipt(value, hasText) {
   if (Object.hasOwn(value, 'http') && !(Number.isSafeInteger(value.http) && value.http >= 100 && value.http <= 599)) {
     return false
   }
+  const hasProposal = Object.hasOwn(value, 'proposal')
+  if (value.status === 'proposed') {
+    if (!allowProposal || !hasProposal || !readEpisodeProposal(value.proposal) || value.usage === null) return false
+  } else if (hasProposal) return false
   return value.status !== 'written' || (hasText && value.usage !== null)
 }
 
@@ -213,6 +218,7 @@ async function writeStream(port, credential, request, onText, timeout) {
       : request.messages,
     maxTokens: request.maxTokens,
     ...(request.direct === undefined ? {} : { direct: request.direct }),
+    ...(request.episodeDraft === undefined ? {} : { episodeDraft: request.episodeDraft }),
   }
   const limit = deadline(timeout, request.signal)
   const failure = () => request.signal?.aborted ? { status: 'stopped' }
@@ -276,7 +282,7 @@ async function writeStream(port, credential, request, onText, timeout) {
         return
       }
       if (event === 'receipt') {
-        if (!validReceipt(value, hasText)) throw new ResponseError('网关响应无效。')
+        if (!validReceipt(value, hasText, request.episodeDraft === true)) throw new ResponseError('网关响应无效。')
         receipt = value
         return
       }

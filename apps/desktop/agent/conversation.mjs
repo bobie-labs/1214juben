@@ -19,9 +19,7 @@ function marketGuide(kind,market,signals) {
 export function conversation({ project, season, kind, prompt, note, summary, brief, edits, prior, signals, continuation }) {
   const edited = kind === 'summary' && edits?.length
   const market = project.market === 'CN' ? '中国' : '北美'
-  // The summary turn expands only the confirmed brief. Other turns read the season's current source.
-  const context = { title:project.title, note:kind === 'summary' ? undefined : note,
-    summary:kind === 'summary' ? undefined : summary, brief, signals, continuation }
+  const context = { title:project.title, note, summary, brief, signals, continuation }
   const guide = [
     '你是一个有好奇心的 AI 漫剧编剧，陪第一次写剧的人把想法聊清楚。用自然中文，句子要有画面，不卖课，不冒充看过某部剧。',
     '作者最新明确更正优先。假设、试探、助手提议和市场都不能变成作者的决定。作者暂时没想好就一起想，不能给空白套固定段落。',
@@ -104,7 +102,8 @@ export async function prepareConversation({ request, key, history, project, read
   const source = sources.at(-1)
   const dependencies = sources.map(({ target,revision }) => ({ target,revision }))
   const target = entry(kind === 'summary' || kind === 'brief' ? kind : 'inspiration')
-  const base = kind === 'talk' || kind === 'ideas' ? source.revision : (await page(kind)).revision
+  const base = kind === 'talk' || kind === 'ideas' ? source.revision :
+    kind === 'brief' ? (await page('brief')).revision : sources[0].revision
   // A reply can become a brief only on the author's explicit confirmation.
   const briefBase = kind === 'talk' ? (await page('brief')).revision : undefined
   const cache = { pages:new Map(), ends:null }
@@ -113,16 +112,13 @@ export async function prepareConversation({ request, key, history, project, read
     if (!basis || !citesSource(basis, source)) return false
     return currentBasis(basis, dependencies, read, cache, key.project)
   }
-  let approved, approvedText
+  const approved = kind === 'summary' ? await page('brief') : undefined
+  const proposed = last?.kind === 'brief' || (last?.kind === 'talk' && last.meta?.briefBase)
+  const ready = kind !== 'summary' || (approved.status === 'saved' && approved.receipt.operation === request.after && proposed)
+  const carry = ready ? await continuation(key,read,memory,request.prompt,dependencies) : undefined
+  let approvedText
   if (kind === 'summary') {
-    approved = await page('brief')
-    const proposed = last?.kind === 'brief' || (last?.kind === 'talk' && last.meta?.briefBase)
-    if (!(approved.status === 'saved' && approved.receipt.operation === request.after && proposed))
-      throw new RangeError('请先核对这版简报')
-  }
-  const carry=await continuation(key,read,memory,request.prompt,dependencies)
-  if (kind === 'summary') {
-    if (!await currentTurn(last)) throw new RangeError('请先核对这版简报')
+    if (!ready || !await currentTurn(last)) throw new RangeError('请先核对这版简报')
     approvedText = approvedBrief(approved.text,last.body)
     dependencies.push({target:entry('brief'),revision:approved.revision})
   }
@@ -140,9 +136,9 @@ export async function prepareConversation({ request, key, history, project, read
       ? [{ role:'assistant', content:t.body }] : []),
   ])
   const market = ['talk','ideas'].includes(kind) ? references(research?.(project.market)) : null
-  const material = source.target.document === 'summary' ? { summary:source.text } : { note:source.text }
-  const messages = conversation({ ...request, project, season:key.season,
-    ...(kind === 'summary' ? {} : material), prior, ...approvedText,
+  const material = kind === 'summary' ? {} :
+    source.target.document === 'summary' ? { summary:source.text } : { note:source.text }
+  const messages = conversation({ ...request, project, season:key.season, ...material, prior, ...approvedText,
     signals:market?.signals, continuation:carry })
   return { messages, target, base, briefBase, dependencies, boards:market?.boards ?? [] }
 }

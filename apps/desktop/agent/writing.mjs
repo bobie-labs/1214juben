@@ -83,7 +83,6 @@ export async function prepareWriting({ key, project, request, read, history, met
     return true
   }
   for (const {target:source,revision,text} of await currentSources(key,read)) {
-    if (source.document === part) continue
     dependencies.push({target:source,revision})
     if (text) material.push({name:source.document,text})
   }

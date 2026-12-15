@@ -1,5 +1,5 @@
 import { manuscript } from '../writing.mjs'
-import { mixedSources, operationSaved } from './section.mjs'
+import { requireReplay } from './section.mjs'
 
 const target=(plan,part)=>manuscript({project:plan.project,season:plan.season},part)
 function rows(plan,store) {
@@ -26,16 +26,6 @@ export async function publish(plan,store,read,signal) {
   const {pages,inputs,selected,retained}=rows(plan,store)
   const restoring=plan.phase==='restoring'
   if (selected.length) {
-    if (!restoring && mixedSources(plan,pages)) {
-      let written=true
-      for (const {proposal,old} of selected) {
-        if (!await operationSaved(read,target(plan,old.episode),proposal.operation)) {
-          written=false
-          break
-        }
-      }
-      if (!written) throw new RangeError('作者已有新修改，原计划不会覆盖。')
-    }
     const edits=selected.map(({proposal,old})=>{
       const {target,revision}=inputs.get(old.episode)
       const base=restoring ? {...revision,number:revision.number+1} : revision
@@ -44,6 +34,7 @@ export async function publish(plan,store,read,signal) {
     })
     const dependencies=restoring ? [] : [...pages,...inputs.values()]
     if (signal.aborted) return
+    await requireReplay(plan,read,dependencies,edits)
     const receipts=await read({action:'revise',project:plan.project,edits,dependencies})
     if (receipts.length!==edits.length || receipts.some((r,n)=>r.operation!==edits[n].operation))
       throw new Error('改稿保存结果待核实。')

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { manuscript, currentSources } from '../writing.mjs'
 
 const keyOf = plan=>({project:plan.project,season:plan.season})
-const sameTarget=(a,b)=>a?.project===b?.project && a?.season===b?.season &&
+export const sameTarget=(a,b)=>a?.project===b?.project && a?.season===b?.season &&
   a?.episode===b?.episode && a?.document===b?.document
 const absentNote = dep => dep?.target?.document==='inspiration' && dep.revision?.number===0
 
@@ -19,14 +19,23 @@ export function sameDependencies(recorded, current) {
   return compare(recorded)===compare(current)
 }
 
-export async function operationSaved(read, target, operation) {
-  try {
-    const page=await read({action:'lookup',target,operation})
-    return page?.receipt?.operation===operation && sameTarget(page.receipt.target,target) &&
-      page.revision?.number>0
-  } catch (error) {
-    if (error?.code==='unknown') return false
-    throw error
+// Rust detects replay from the first operation; check every legacy edit first so partial batches keep RangeError.
+export async function requireReplay(plan,read,dependencies,edits) {
+  const invalid=()=>new RangeError('作者已有新修改，原计划不会覆盖。')
+  const rows=Array.isArray(edits) ? edits : []
+  if (!rows.length || rows.some(edit=>!edit?.target || typeof edit.operation!=='string' ||
+      !edit.operation)) throw invalid()
+  if (!mixedSources(plan,dependencies)) return
+  for (const edit of rows) {
+    const {target,operation}=edit
+    let page
+    try { page=await read({action:'lookup',target,operation}) }
+    catch (error) {
+      if (error?.code==='unknown') throw invalid()
+      throw error
+    }
+    if (page?.receipt?.operation!==operation || !sameTarget(page.receipt.target,target) ||
+        !Number.isSafeInteger(page.revision?.number) || page.revision.number<=0) throw invalid()
   }
 }
 

@@ -24,17 +24,53 @@ function bySpeech(text,mark) {
 
 // Stable per request. Copying long Chinese quotes made the model confuse nearby actions.
 export function indexShots() {
-  const shots=new Map()
+  const shots=new Map(),counts=new Map()
   function label(text,origin,writable) {
-    let i=0
-    return bySpeech(text,(span,start)=>{
+    let i=counts.get(origin) ?? 0
+    const marked=bySpeech(text,(span,start)=>{
       const id=String(origin)+'-'+(++i)
       const quote=span.trim()
       shots.set(id,{origin,writable,quote,at:start+span.indexOf(quote)})
       return '【'+id+'】'+span
     })
+    counts.set(origin,i)
+    return marked
   }
   return {shots,label}
+}
+
+function sentencesOf(text) {
+  const rows=[]
+  if (typeof text!=='string' || !text) return rows
+  bySpeech(text,(span,start)=>{
+    const quote=span.trim()
+    if (quote) rows.push({at:start+span.indexOf(quote),quote})
+    return span
+  })
+  return rows
+}
+
+export function completeText(text,start,end,limit=Infinity,hit=start) {
+  let first,last,target
+  for (const row of sentencesOf(text)) {
+    const to=row.at+row.quote.length
+    if (row.at<=hit && hit<to) target=row
+    if (row.at<end && to>start) {
+      if (first===undefined) first=row.at
+      last=to
+    }
+  }
+  if (first===undefined) return ''
+  const span=text.slice(first,last)
+  if (span.length<=limit) return span
+  if (!target) return ''
+  const quote=text.slice(target.at,target.at+target.quote.length)
+  return quote.length<=limit ? quote : ''
+}
+
+export function uncoveredText(text,covered) {
+  const taken=new Set(sentencesOf(covered).map(row=>row.quote))
+  return sentencesOf(text).filter(row=>!taken.has(row.quote)).map(row=>row.quote).join('\n')
 }
 
 // Keep the closing tail at the same length for manual and continuous review.

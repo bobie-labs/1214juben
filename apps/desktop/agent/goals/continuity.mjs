@@ -3,11 +3,15 @@ import { afterWriting } from './step.mjs'
 import { basics, doCall, readGroup, unableToCall } from './section.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
 import { inspect, evidence, adjudicate, sceneNotes } from './scene-check.mjs'
-import { closingTail, closingText } from '../shots.mjs'
+import { closingTail, closingText, uncoveredText } from '../shots.mjs'
 
 export const checking=plan=>['scan','judge','repair'].includes(plan.phase)
 const changed='核对时有了新修改。这一段保留最新稿，续写按新稿走。'
 const unlocated='上次核对的版本已无法定位，保留原稿。'
+const olderLimits={pages:4,chars:600,budget:1800}
+
+const sameTarget=(a,b)=>a?.project===b?.project && a?.season===b?.season &&
+  a?.episode===b?.episode && a?.document===b?.document
 
 // The frozen commission stands only while every page the plan adopted is still its current revision.
 function stillOwned(plan,heads) {
@@ -35,16 +39,21 @@ async function frame({plan,read,memory}) {
     recent.push(page.operation)
   }
   if (!recent.length) return
-  if (memory && current.length>selected.size) {
+  let olderHits=[],recalls
+  if (memory && (current.length>selected.size || season>1)) {
     const pages=await read({action:'sources',project,operations:recent})
     const section=pages.map(p=>p.text).join('\n')
-    const recalls=await memory.context({project,season,episode:plan.last+1,prompt:plan.prompt,
-      current:section,recent:section})
+    recalls=await memory.context({project,season,episode:plan.last+1,prompt:plan.prompt,
+      current:section,recent:section,...(current.length>selected.size ? {} : {quotesOnly:true}),
+      ...(season>1 ? {olderChars:olderLimits.chars} : {})})
     for (const hit of recalls?.memory?.sources ?? []) {
       if (hit.season!==season) continue
       const row=current.find(h=>h.target.episode===hit.episode)
       if (row) selected.add(row)
     }
+    if (season>1) olderHits=(recalls?.memory?.sources ?? [])
+      .filter(hit=>Number.isSafeInteger(hit.season) && hit.season>0 && hit.season<season &&
+        Number.isSafeInteger(hit.episode) && hit.episode>0 && typeof hit.text==='string' && hit.text.trim())
   }
   const group=[],nearby=[]
   for (const item of current) {
@@ -57,18 +66,46 @@ async function frame({plan,read,memory}) {
   const {inputs,material}=await readGroup(plan,read,settings,group,nearby)
   const dependencies=[...settings,...inputs]
   // Hand off from the previous season's official ending only when its episode 1 is editable.
+  let closing
   if (season>1 && group.some(item=>item.target.episode===1)) {
     const previous=heads.filter(h=>h.target.season===season-1)
       .sort((a,b)=>a.target.episode-b.target.episode).at(-1)
     if (previous) {
       const [source]=await read({action:'sources',project,operations:[previous.operation]})
       const text=closingText(closingTail(source.text))
-      if (text) material.前季终场={season:source.receipt.target.season,
-        episode:source.receipt.target.episode,text}
+      if (text) {
+        closing={season:source.receipt.target.season,episode:source.receipt.target.episode,text}
+        material.前季终场=closing
+      }
       dependencies.push({target:source.receipt.target,revision:source.revision,season_end:true})
     } else {
       dependencies.push({target:{project,season:season-1,episode:1},
         revision:{project,season:'s'+(season-1),entry:'ep1',number:0},season_end:true})
+    }
+  }
+  if (olderHits.length) {
+    const refs=[],seen=new Set()
+    let budget=olderLimits.budget
+    for (const hit of olderHits) {
+      const origin=hit.season+'-'+hit.episode
+      if (seen.has(origin)) continue
+      const sameFinale=closing && origin===closing.season+'-'+closing.episode
+      const text=sameFinale ? uncoveredText(hit.text,closing.text) : hit.text
+      if (!text || text.length>olderLimits.chars || text.length>budget) continue
+      const binding=recalls?.dependencies?.find(dep=>dep.target?.project===project &&
+        dep.target.season===hit.season && dep.target.episode===hit.episode &&
+        dep.revision?.number===hit.revision)
+      if (!binding) continue
+      if (refs.length>=olderLimits.pages) break
+      seen.add(origin)
+      budget-=text.length
+      refs.push({season:hit.season,episode:hit.episode,text,
+        target:binding.target,revision:binding.revision})
+    }
+    if (refs.length) {
+      material.跨季参照=refs.map(({season,episode,text})=>({season,episode,text}))
+      for (const {target,revision} of refs)
+        if (!dependencies.some(dep=>sameTarget(dep.target,target))) dependencies.push({target,revision})
     }
   }
   const collect=memory?.remember ? group.filter(item=>fresh.has(item.operation)) : []

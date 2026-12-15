@@ -143,14 +143,20 @@ test('J107 场记回执把索引接在已闭合对象后时整包不写稿，重
   assert.equal((await b.status()).usage.paid,60)
 })
 
+const plaque={text:'门前铁牌刻着同仁里三个字。',recap:'门前铁牌刻着同仁里，别称听雨轩。',
+  knowledge:'门前铁牌实际刻着同仁里，听雨轩只是作者给的别称。'}
+const assertPlaque=hit=>{
+  assert.equal(hit.note.recap,plaque.recap)
+  assert.deepEqual(hit.note.facts.map(f=>[f.alias,f.quote,f.knowledge]),[['听雨轩',plaque.text,plaque.knowledge]])
+}
+
 test('J45-U15 复核否决、缺字段或坏回执只撤下拟改集的场记，保留原稿与无关集别称',async t=>{
   const prompt='门牌叫听雨轩。散场时蓝伞一直在她手里。'
   const original='散场后，她把蓝伞放在剧院门厅。'
-  const plate='门前铁牌刻着同仁里三个字。'
   const scan={edits:[{change:'1-1',proof:'委托-2',reason:'原句把伞留在门厅。',after:'散场后，她手里举着蓝伞。'}],
     notes:[
       {episode:1,recap:'她把蓝伞留在剧院门厅。',facts:[{about:'蓝伞',knowledge:'蓝伞留在剧院门厅，没有带走。',proof:'1-1'}]},
-      {episode:2,recap:'门牌写着听雨轩。',facts:[{about:'门牌',alias:'听雨轩',knowledge:'门牌刻着听雨轩。',proof:'2-1'}]},
+      {episode:2,recap:plaque.recap,facts:[{about:'门牌',alias:'听雨轩',knowledge:plaque.knowledge,proof:'2-1'}]},
     ]}
   const replies=[
     ['复核认为原稿成立','{"conflict":false,"keep":true,"reason":"原稿本来成立。"}'],
@@ -161,7 +167,7 @@ test('J45-U15 复核否决、缺字段或坏回执只撤下拟改集的场记，
   for (const [label,verdict] of replies) await t.test(label,async t=>{
     const b=withMemory(t,(req,n)=>{
       if(n===1)return original
-      if(n===2)return plate
+      if(n===2)return plaque.text
       if(n===3)return JSON.stringify(scan)
       if(n===4)return verdict
       throw new Error('不应再请求模型 '+n)
@@ -174,12 +180,12 @@ test('J45-U15 复核否决、缺字段或坏回执只撤下拟改集的场记，
     assert.ok(b.status().concern)
     assert.equal(b.pages.get(1).text,original)
     assert.equal(b.pages.get(1).revision.number,1)
-    assert.equal(b.pages.get(2).text,plate)
+    assert.equal(b.pages.get(2).text,plaque.text)
     const found=await b.memory.lookup({project:b.request.project})
     assert.equal(found.organized,1,label)
     assert.equal(found.hits.find(h=>h.episode===1).note,null,label)
     assert.equal(found.hits.find(h=>h.episode===1).text,original)
-    assert.equal(found.hits.find(h=>h.episode===2).note.facts[0].alias,'听雨轩')
+    assertPlaque(found.hits.find(h=>h.episode===2))
     assert.deepEqual(found.work.map(p=>p.episode),[1])
     const byAlias=await b.memory.lookup({project:b.request.project,query:'听雨轩'})
     assert.deepEqual(byAlias.hits.map(h=>[h.episode,h.via]),[[2,'听雨轩']])
@@ -198,16 +204,15 @@ test('J45-U15 复核通过后前季终场已改，过期提案不入账拟改集
   const prompt='续写两集，门牌别称是听雨轩。'
   const finale='剧场熄灯后，阿青把蓝伞留在门厅。第二天清晨，门房把灯熄灭。'
   const original='第二天开场前，阿青举着蓝伞走进剧院。'
-  const plate='门前铁牌刻着同仁里三个字。'
   const rewrite='剧场熄灯后，阿青把蓝伞带回了家。第二天清晨，门房把灯熄灭。'
   const scan={edits:[{change:'1-1',proof:'1-200-2',reason:'上一季终场蓝伞还在门厅。',after:'第二天开场前，阿青空着手走进剧院。'}],
     notes:[
       {episode:1,recap:'阿青把蓝伞带进剧院。',facts:[{about:'蓝伞',knowledge:'阿青把蓝伞带进剧院后台。',proof:'1-1'}]},
-      {episode:2,recap:'门牌写着听雨轩。',facts:[{about:'门牌',alias:'听雨轩',knowledge:'门牌刻着听雨轩。',proof:'2-1'}]},
+      {episode:2,recap:plaque.recap,facts:[{about:'门牌',alias:'听雨轩',knowledge:plaque.knowledge,proof:'2-1'}]},
     ]}
   const b=withMemory(t,(req,n)=>{
     if(n===1)return original
-    if(n===2)return plate
+    if(n===2)return plaque.text
     if(n===3)return JSON.stringify(scan)
     if(n===4)return '{"conflict":true,"keep":true,"reason":"上一季终场蓝伞还在门厅。"}'
     throw new Error('不应再请求模型 '+n)
@@ -229,12 +234,12 @@ test('J45-U15 复核通过后前季终场已改，过期提案不入账拟改集
   assert.equal(b.pages.get(200).text,rewrite)
   assert.equal(b.pages.get('2:1').text,original)
   assert.equal(b.pages.get('2:1').revision.number,1)
-  assert.equal(b.pages.get('2:2').text,plate)
+  assert.equal(b.pages.get('2:2').text,plaque.text)
   const found=await b.memory.lookup({project})
   assert.equal(found.organized,1)
   assert.equal(found.hits.find(h=>h.season===2&&h.episode===1).note,null)
   assert.equal(found.hits.find(h=>h.season===2&&h.episode===1).text,original)
-  assert.equal(found.hits.find(h=>h.season===2&&h.episode===2).note.facts[0].alias,'听雨轩')
+  assertPlaque(found.hits.find(h=>h.season===2&&h.episode===2))
   const byAlias=await b.memory.lookup({project,query:'听雨轩'})
   assert.deepEqual(byAlias.hits.map(h=>[h.season,h.episode,h.via]),[[2,2,'听雨轩']])
   const future=await b.memory.context({project,season:2,episode:5,prompt:'剧院',recent:''})
@@ -251,16 +256,15 @@ test('J45-U15 旧在途复核和修复记录都安全结束，只留无关集场
   for (const phase of ['judge','repair']) await t.test(phase,async t=>{
     const prompt='门牌叫听雨轩。'
     const original='散场后，她把蓝伞放在剧院门厅。'
-    const plate='门前铁牌刻着同仁里三个字。'
     const fixed='散场后，她空着手走出门厅。'
     const b=withMemory(t,()=>{throw new Error('不应请求模型')})
     const project=b.request.project
     const op1=randomUUID(),op2=randomUUID()
     b.pages.set(1,{text:original,status:'saved',revision:{number:1},receipt:{operation:op1,target:{project,season:1,episode:1}}})
-    b.pages.set(2,{text:plate,status:'saved',revision:{number:1},receipt:{operation:op2,target:{project,season:1,episode:2}}})
+    b.pages.set(2,{text:plaque.text,status:'saved',revision:{number:1},receipt:{operation:op2,target:{project,season:1,episode:2}}})
     const notes=[
       {operation:op1,recap:'阿青把蓝伞留在剧院门厅。',facts:[{about:'蓝伞',knowledge:'蓝伞留在剧院门厅。',quote:original}]},
-      {operation:op2,recap:'门牌写着听雨轩。',facts:[{about:'门牌',alias:'听雨轩',knowledge:'门牌刻着听雨轩。',quote:plate}]},
+      {operation:op2,recap:plaque.recap,facts:[{about:'门牌',alias:'听雨轩',knowledge:plaque.knowledge,quote:plaque.text}]},
     ]
     const fix={episode:1,original:op1,source:'作者要求。',reason:'不再举伞。',
       edit:{target:{project,season:1,episode:1},operation:randomUUID(),base:{number:1},replacement:{text:fixed}}}
@@ -286,7 +290,7 @@ test('J45-U15 旧在途复核和修复记录都安全结束，只留无关集场
     const found=await b.memory.lookup({project})
     assert.equal(found.organized,1)
     assert.equal(found.hits.find(h=>h.episode===1).note,null)
-    assert.equal(found.hits.find(h=>h.episode===2).note.facts[0].alias,'听雨轩')
+    assertPlaque(found.hits.find(h=>h.episode===2))
     assert.equal(b.calls.length,0)
   })
 })

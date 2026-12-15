@@ -34,7 +34,7 @@ node ops/verify/repository.mjs
 node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify/repository.test.mjs ops/verify/temp.test.mjs ops/verify/source.test.mjs "tests/contract/*.test.mjs"
 ```
 
-第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心。它在仓内 `tmp/check-*` 新建本次运行目录并把子进程的 `TEMP`、`TMP`、`TMPDIR` 指向那里，保留外部已设置的受控 `CARGO_TARGET_DIR`、`CARGO_HOME` 和工具链，结束或失败只回收本次目录。[Windows 工作任务](.github/workflows/windows.yml)通过 `ops/verify/windows.ps1` 使用独立工具链运行这套全检，再复验 Windows 文件、跨进程和窗口。托管 Ubuntu 任务先在同一检出核对提交与原票，运行 `node ops/verify/repository.mjs` 检查 G01/G02，再用 `git archive HEAD` 导出到仓内 `tmp` 的全新目录，在确认没有 `.git` 的导出目录运行 `node ops/verify/source.mjs`，由它完成合成测试、按锁测试/编译与空库核验，不在同一任务重复跑同一批编译测试。源码包验收不替代这些 Git 检查、托管 CI 或 Windows 独立验证。
+第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心。它在仓内 `tmp/check-*` 新建本次运行目录并把子进程的 `TEMP`、`TMP`、`TMPDIR` 指向那里；Cargo 的 `CARGO_TARGET_DIR`、`CARGO_BUILD_TARGET_DIR`、`CARGO_BUILD_BUILD_DIR` 统一指向其中的 `cargo-target` 并清除继承的外部改向与 `CARGO_BUILD_TARGET`，只沿用 Windows 入口已建好的 `tmp/ci-*/out` 受控交付目标，并保留 `CARGO_HOME`、工具链和其他环境；结束或失败只回收本次目录。[Windows 工作任务](.github/workflows/windows.yml)通过 `ops/verify/windows.ps1` 使用独立工具链运行这套全检，再复验 Windows 文件、跨进程和窗口。托管 Ubuntu 任务先在同一检出核对提交与原票，运行 `node ops/verify/repository.mjs` 检查 G01/G02，再用 `git archive HEAD` 导出到仓内 `tmp` 的全新目录，在确认没有 `.git` 的导出目录运行 `node ops/verify/source.mjs`，由它完成合成测试、按锁测试/编译与空库核验，不在同一任务重复跑同一批编译测试。源码包验收不替代这些 Git 检查、托管 CI 或 Windows 独立验证。
 
 ### GitHub 源码包换机验收
 
@@ -44,7 +44,7 @@ node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify
 node ops/verify/source.mjs
 ```
 
-这是**源码包验收**，不是 Git 检查：它不运行依赖 Git 索引的 G01/G02，也不读取 `private`、模型配置或已有作品。命令按顺序运行合成测试、`cargo fetch --locked`、`cargo test --offline --locked --jobs 1`，再按锁离线编译本平台 `studio-local`。本次运行目录是仓内 `tmp/source-*` 新建的隔离目录，不复用旧程序；合成测试、Cargo 和空库核验的子进程显式使用其中的 `temp` 作 `TEMP`、`TMP`、`TMPDIR`，Cargo 只使用其中的 `cargo-target`。产物 SHA256、`Cargo.lock` 摘要和工具版本会打印并写入该目录的 `provenance.json`。成功后回收 `cargo-target` 和 `temp`，保留程序、`provenance.json` 与 `workshop`；任一步失败立即停止并只回收本次目录，同处旧物保留。
+这是**源码包验收**，不是 Git 检查：它不运行依赖 Git 索引的 G01/G02，也不读取 `private`、模型配置或已有作品。命令按顺序运行合成测试、`cargo fetch --locked`、`cargo test --offline --locked --jobs 1`，再按锁离线编译本平台 `studio-local`。本次构建工作区是仓内 `tmp/source-build-*` 新建的隔离目录，不复用旧程序；合成测试、Cargo 和空库核验的子进程显式使用其中的 `temp` 作 `TEMP`、`TMP`、`TMPDIR`，Cargo 的 `CARGO_TARGET_DIR`、`CARGO_BUILD_TARGET_DIR`、`CARGO_BUILD_BUILD_DIR` 统一指向其中的 `cargo-target` 并清除继承的外部改向与 `CARGO_BUILD_TARGET`。产物 SHA256、`Cargo.lock` 摘要和工具版本会打印并写入 `provenance.json`。成功后把程序、`provenance.json` 与 `workshop` 移入新的 `tmp/source-*` 交付目录，整个构建工作区回收，交付目录移出清理登记、不再可清理；任一步失败立即停止并只回收本次构建或交付目录，同处旧物保留。
 
 通过后，它在仓内 `tmp/portable-*` 独立目录用现有 [portable.mjs](ops/verify/portable.mjs) 对刚编译的程序做空库核验，并创建一个全新的空作品目录 `tmp/source-*/workshop`，最后打印可直接运行的手写预览命令，形如（Windows 程序名带 `.exe`）：
 

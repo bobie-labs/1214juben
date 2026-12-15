@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { fetchCargo, manifest, root, run, runSynthetic, testCargo } from './check.mjs'
-import { createTempDirectory, removeTempChild, removeTempDirectory, tempEnvironment } from './temp.mjs'
+import { cargoEnvironment, fetchCargo, manifest, root, run, runSynthetic, testCargo } from './check.mjs'
+import { createTempDirectory, deliverTempDirectory, removeTempDirectory, tempEnvironment } from './temp.mjs'
 
 const lock = 'apps/desktop/src-tauri/Cargo.lock'
 const portable = 'ops/verify/portable.mjs'
@@ -58,17 +58,17 @@ export function verifySource({
   log('源码包验收（不运行 Git 索引 G01/G02）：依次运行合成测试、锁定 Rust 测试与编译、空库核验。')
   if (existsSync(join(cwd, '.git'))) log('检测到 .git：此命令仍只作源码包验收，不替代 node ops/verify/check.mjs 的 Git 与 CI 检查。')
 
-  let runDir
+  let workDir
+  let deliverDir
   let done = false
   try {
-    runDir = createTempDirectory(cwd, 'source-')
-    const temp = join(runDir, 'temp')
+    workDir = createTempDirectory(cwd, 'source-build-')
+    const temp = join(workDir, 'temp')
     mkdirSync(temp)
-    const target = join(runDir, 'cargo-target')
+    const target = join(workDir, 'cargo-target')
     if (existsSync(target)) throw new Error('临时编译目录已存在，停止以免复用旧产物。')
     const runEnv = tempEnvironment(temp)
-    const cargoEnv = { ...runEnv, CARGO_TARGET_DIR: target }
-    delete cargoEnv.CARGO_BUILD_TARGET
+    const cargoEnv = cargoEnvironment(temp, target)
     const cargoTomlSha256 = digest(join(cwd, manifest))
     const cargoLockSha256 = digest(join(cwd, lock))
 
@@ -88,13 +88,17 @@ export function verifySource({
     if (!existsSync(built) || !statSync(built).isFile()) {
       throw new Error(`编译后未找到本平台程序 ${display(cwd, built)}。请确认使用的是本机 Rust 工具链且未设置交叉编译目标。`)
     }
-    const binary = join(runDir, basename(built))
+    const binary = join(workDir, basename(built))
     renameSync(built, binary)
     const binarySha256 = digest(binary)
 
     log('空库核验：')
     runCommand(process.execPath, [portable, binary], { cwd, env: runEnv })
-    const workshop = join(runDir, 'workshop')
+
+    deliverDir = createTempDirectory(cwd, 'source-')
+    const delivered = join(deliverDir, basename(built))
+    renameSync(binary, delivered)
+    const workshop = join(deliverDir, 'workshop')
     mkdirSync(workshop)
     if (readdirSync(workshop).length) throw new Error('新建的预览目录不是空目录，已停止。')
 
@@ -106,15 +110,16 @@ export function verifySource({
       rustc: rustcVersion,
       cargoTomlSha256,
       cargoLockSha256,
-      binary: display(cwd, binary),
+      binary: display(cwd, delivered),
       sha256: binarySha256,
     }
-    writeFileSync(join(runDir, 'provenance.json'), JSON.stringify(provenance, null, 2) + '\n')
-    removeTempChild(runDir, 'cargo-target')
-    removeTempChild(runDir, 'temp')
+    writeFileSync(join(deliverDir, 'provenance.json'), JSON.stringify(provenance, null, 2) + '\n')
+    removeTempDirectory(cwd, workDir)
+    workDir = null
+    deliverTempDirectory(cwd, deliverDir)
     done = true
 
-    const command = ['node', preview, display(cwd, binary), display(cwd, workshop)].join(' ')
+    const command = ['node', preview, display(cwd, delivered), display(cwd, workshop)].join(' ')
     log('源码包验收通过（不含 Git G01/G02）。')
     log(`编译来源：${cwd}；本次全新构建目录与临时目录已清理，产物：${provenance.binary}`)
     log(`SHA256：${binarySha256}；Cargo.lock SHA256：${cargoLockSha256}`)
@@ -123,9 +128,10 @@ export function verifySource({
     log('手写预览（在解压目录根运行，打开它打印的 http://127.0.0.1:端口；Ctrl+C 结束）：')
     log(`  ${command}`)
     log('预览只使用这个新建空目录，清除模型与积分变量后调用现有预览服务，不读取已有作品或研究资料。')
-    return { binary, workshop, provenance, command }
+    return { binary: delivered, workshop, provenance, command }
   } finally {
-    if (runDir && !done) removeTempDirectory(cwd, runDir)
+    if (workDir) removeTempDirectory(cwd, workDir)
+    if (deliverDir && !done) removeTempDirectory(cwd, deliverDir)
   }
 }
 

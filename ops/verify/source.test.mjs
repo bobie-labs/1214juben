@@ -38,6 +38,10 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
       }
       if (command === 'cargo' && args[0] === '--version') return 'cargo 1.96.0'
       if (command === 'rustc' && args[0] === '--version') return 'rustc 1.96.0'
+      if (command === 'cargo' && options.env) {
+        assert.equal(options.env.CARGO_BUILD_TARGET_DIR, options.env.CARGO_TARGET_DIR)
+        assert.equal(options.env.CARGO_BUILD_BUILD_DIR, options.env.CARGO_TARGET_DIR)
+      }
       if (command === 'cargo' && args[0] === 'build') {
         target = options.env.CARGO_TARGET_DIR
         assert.equal(existsSync(target), false)
@@ -47,7 +51,18 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
         writeFileSync(file, bytes)
       }
     }
-    const result = verifySource({ cwd, platform, runCommand: fakeRun, log: line => lines.push(line) })
+    const keys = ['CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_BUILD_DIR', 'CARGO_BUILD_TARGET']
+    const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]))
+    let result
+    try {
+      for (const key of keys) process.env[key] = join(cwd, 'external-' + key.toLowerCase())
+      result = verifySource({ cwd, platform, runCommand: fakeRun, log: line => lines.push(line) })
+    } finally {
+      for (const key of keys) {
+        if (saved[key] === undefined) delete process.env[key]
+        else process.env[key] = saved[key]
+      }
+    }
 
     assert.equal(calls.some(call => call.command === 'git'), false)
     assert.equal(calls.some(call => call.args.includes('ops/verify/repository.mjs')), false)
@@ -57,22 +72,36 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
     assert.deepEqual(cargo[0].args, ['fetch', '--locked', '--manifest-path', manifest])
     assert.deepEqual(cargo[1].args, ['test', '--offline', '--locked', '--jobs', '1', '--manifest-path', manifest])
     assert.deepEqual(cargo[2].args, ['build', '--offline', '--locked', '--jobs', '1', '--manifest-path', manifest, '--bin', 'studio-local'])
-    assert.ok(cargo.every(call => call.options.env.CARGO_TARGET_DIR === target))
+    assert.ok(cargo.every(call => call.options.env.CARGO_TARGET_DIR === target &&
+      call.options.env.CARGO_BUILD_TARGET_DIR === target && call.options.env.CARGO_BUILD_BUILD_DIR === target &&
+      call.options.env.CARGO_BUILD_TARGET === undefined))
+    const workDir = dirname(target)
     const portable = calls.find(call => call.args[0] === 'ops/verify/portable.mjs')
     assert.equal(portable.command, process.execPath)
-    assert.deepEqual(portable.args, ['ops/verify/portable.mjs', result.binary])
-    const temp = join(dirname(result.binary), 'temp')
+    assert.deepEqual(portable.args, ['ops/verify/portable.mjs', join(workDir, basename(result.binary))])
+    const deliverDir = dirname(result.binary)
+    const temp = join(workDir, 'temp')
     const isolated = [synthetic, ...cargo, portable]
     assert.ok(isolated.every(call => call.options.env.TEMP === temp))
+    assert.ok([synthetic, portable].every(call => call.options.env.CARGO_TARGET_DIR === undefined &&
+      call.options.env.CARGO_BUILD_TARGET_DIR === undefined && call.options.env.CARGO_BUILD_BUILD_DIR === undefined &&
+      call.options.env.CARGO_BUILD_TARGET === undefined))
     assert.equal(existsSync(temp), false)
 
-    assert.equal(dirname(target), dirname(result.binary))
-    assert.equal(dirname(dirname(result.binary)), join(cwd, 'tmp'))
+    assert.notEqual(workDir, deliverDir)
+    assert.match(basename(workDir), /^source-build-/)
+    assert.match(basename(deliverDir), /^source-/)
+    assert.equal(dirname(workDir), join(cwd, 'tmp'))
+    assert.equal(dirname(deliverDir), join(cwd, 'tmp'))
+    assert.equal(existsSync(workDir), false)
     assert.equal(existsSync(target), false)
+    assert.deepEqual(readdirSync(join(cwd, 'tmp')), [basename(deliverDir)])
     assert.equal(readFileSync(result.binary, 'utf8'), bytes)
     assert.deepEqual(readdirSync(result.workshop), [])
-    assert.deepEqual(readdirSync(dirname(result.binary)).sort(), ['provenance.json', basename(result.binary), 'workshop'].sort())
-    const provenance = JSON.parse(readFileSync(join(dirname(result.binary), 'provenance.json'), 'utf8'))
+    assert.deepEqual(readdirSync(deliverDir).sort(), ['provenance.json', basename(result.binary), 'workshop'].sort())
+    assert.throws(() => removeTempDirectory(cwd, deliverDir), /拒绝清理/)
+    assert.equal(existsSync(result.binary), true)
+    const provenance = JSON.parse(readFileSync(join(deliverDir, 'provenance.json'), 'utf8'))
     assert.deepEqual(provenance, result.provenance)
     assert.equal(provenance.kind, 'source-package')
     assert.equal(provenance.sha256, createHash('sha256').update(bytes).digest('hex'))

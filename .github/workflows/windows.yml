@@ -67,15 +67,35 @@ jobs:
       - name: 清理本次预览副本
         if: always()
         run: |
-          if (Test-Path -LiteralPath $env:PREVIEW_DIR) {
-            $dir = (Resolve-Path -LiteralPath $env:PREVIEW_DIR).Path
-            $expected = Join-Path $env:GITHUB_WORKSPACE "target\preview-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $root = (Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path
+          $previewName = "preview-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $expected = Join-Path $root "target\$previewName"
+          $tmp = Join-Path $root 'tmp'
+          $marker = Join-Path $tmp "preview-created-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if (!(Test-Path -LiteralPath $marker -PathType Leaf)) {
+            Write-Output 'No preview workspace created by this run'
+            exit 0
+          }
+          foreach ($path in @($tmp, $marker)) {
+            $item = Get-Item -LiteralPath $path
+            if (($path -eq $tmp -and !$item.PSIsContainer) -or
+                ($path -eq $marker -and $item.PSIsContainer) -or
+                ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw 'Unexpected preview marker link'
+            }
+          }
+          $recorded = (Get-Content -LiteralPath $marker -Raw).Trim()
+          if ($recorded -cne "target\$previewName") { throw 'Unexpected preview marker' }
+          if (Test-Path -LiteralPath $expected) {
+            $dir = (Resolve-Path -LiteralPath $expected).Path
             if ($dir -ne $expected) { throw 'Unexpected preview path' }
             foreach ($path in @($dir, (Split-Path -Parent $dir))) {
-              if ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+              $item = Get-Item -LiteralPath $path
+              if (!($item.PSIsContainer) -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
                 throw 'Unexpected preview link'
               }
             }
             Remove-Item -LiteralPath $dir -Recurse -Force
             Write-Output 'Removed isolated preview workspace'
           }
+          Remove-Item -LiteralPath $marker -Force

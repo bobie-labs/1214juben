@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createTempDirectory, removeTempDirectory, tempEnvironment } from './temp.mjs'
+import { controlledCargoTarget, createTempDirectory, removeTempDirectory, tempEnvironment } from './temp.mjs'
 
 export const root = fileURLToPath(new URL('../../', import.meta.url))
 export const manifest = 'apps/desktop/src-tauri/Cargo.toml'
@@ -31,14 +31,25 @@ export function testCargo({ runCommand = run, ...options } = {}) {
   runCommand('cargo', ['test', '--offline', '--locked', '--jobs', '1', '--manifest-path', manifest], options)
 }
 
+export function cargoEnvironment(directory, target, environment = process.env) {
+  return {
+    ...tempEnvironment(directory, environment),
+    CARGO_TARGET_DIR: target,
+    CARGO_BUILD_TARGET_DIR: target,
+    CARGO_BUILD_BUILD_DIR: target,
+  }
+}
+
 export function runCheck({ cwd = root, runCommand = run, env = process.env } = {}) {
   const runDir = createTempDirectory(cwd, 'check-')
-  const childEnv = tempEnvironment(runDir, env)
+  const target = controlledCargoTarget(cwd, env.CARGO_TARGET_DIR) || join(runDir, 'cargo-target')
+  const nodeEnv = tempEnvironment(runDir, env)
+  const cargoEnv = cargoEnvironment(runDir, target, env)
   try {
-    runCommand(process.execPath, ['ops/verify/repository.mjs'], { cwd, env: childEnv })
-    runSynthetic({ cwd, runCommand, env: childEnv })
-    fetchCargo({ cwd, runCommand, env: childEnv })
-    testCargo({ cwd, runCommand, env: childEnv })
+    runCommand(process.execPath, ['ops/verify/repository.mjs'], { cwd, env: nodeEnv })
+    runSynthetic({ cwd, runCommand, env: nodeEnv })
+    fetchCargo({ cwd, env: cargoEnv, runCommand })
+    testCargo({ cwd, env: cargoEnv, runCommand })
   } finally {
     removeTempDirectory(cwd, runDir)
   }

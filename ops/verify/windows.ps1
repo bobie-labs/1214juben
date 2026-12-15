@@ -67,8 +67,12 @@ try {
     Copy-Item -LiteralPath "$tools\llvm-ar.exe" -Destination "$tools\llvm-dlltool.exe"
     $env:Path = "$work\bin;$tools;$env:Path"
     $env:RUSTFLAGS = '-C dlltool=llvm-dlltool.exe'
+    $out = Join-Path $work 'out'
     $env:CARGO_HOME = Join-Path $work 'cargo-home'
-    $env:CARGO_TARGET_DIR = Join-Path $work 'out'
+    $env:CARGO_TARGET_DIR = $out
+    $env:CARGO_BUILD_TARGET_DIR = $out
+    $env:CARGO_BUILD_BUILD_DIR = $out
+    Remove-Item Env:CARGO_BUILD_TARGET -ErrorAction SilentlyContinue
     & "$work\bin\rustc.exe" --version --verbose
     if ($LASTEXITCODE) { throw 'Compiler unavailable' }
     & "$work\bin\cargo.exe" --version
@@ -78,6 +82,8 @@ try {
     if ([string]::IsNullOrWhiteSpace($env:PREVIEW_DIR)) { throw 'Missing preview directory' }
     $previewName = "preview-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
     if ($env:PREVIEW_DIR -cnotin @("target/$previewName", "target\$previewName")) { throw 'Unexpected preview directory' }
+    $marker = Join-Path $tmp "preview-created-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+    if (Test-Path -LiteralPath $marker) { throw 'Preview marker already exists' }
     $target = [IO.Path]::GetFullPath((Join-Path $root 'target'))
     if (!(Test-Path -LiteralPath $target -PathType Container)) {
         [void][IO.Directory]::CreateDirectory($target)
@@ -88,6 +94,7 @@ try {
     [void][IO.Directory]::CreateDirectory($preview)
     $preview = Assert-PlainDirectory $preview 'preview workspace'
     if ((Split-Path -Parent $preview) -ne $target) { throw 'Unexpected preview workspace' }
+    [IO.File]::WriteAllText($marker, "target\$previewName")
     Copy-Item -LiteralPath "$work\out\debug\studio-local.exe" -Destination $preview
 } finally {
     if (Test-Path -LiteralPath $work) {

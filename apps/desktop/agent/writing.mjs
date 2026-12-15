@@ -1,4 +1,4 @@
-import { retake } from './retake.mjs'
+import { retained, retake } from './retake.mjs'
 
 const pages = {
   characters:'全剧人物。只写真正推动戏的人。各自想得到什么、特殊说话习惯、关键关系、知情边界、遇到两难会怎么做。别按集数凑人。',
@@ -81,9 +81,17 @@ export async function prepareWriting({ key, project, request, read, history, met
     dependencies.push({target:prior,revision:page.revision})
     if (page.text) material.push({name:'前季灵感总结',text:page.text})
   }
-  // A fresh take deliberately skips discussion, old fixes and summaries extracted from this scene.
-  if (kind==='retake') return {target,base:current.revision,dependencies,
-    ...retake(current.text,request.cut,material,project,target,prompt)}
+  // A fresh take skips discussion, old fixes and summaries extracted from this scene,
+  // but still draws on matched earlier originals from this request and the kept edges.
+  if (kind==='retake') {
+    const sides=retained(current.text,request.cut)
+    const kept=[sides.left,sides.right].join('\n').trim()
+    const distant=await memory?.context({ ...key, episode:target.episode, prompt:requestText,
+      recent:'', current:kept, quotesOnly:true })
+    if (distant) dependencies.push(...distant.dependencies)
+    return {target,base:current.revision,dependencies,
+      ...retake(sides,material,project,target,prompt,distant?.memory)}
+  }
   const distant = await memory?.context({ ...key, episode:target.episode, prompt:requestText,
     recent:material.filter(m=>Number.isInteger(m.name)).map(m=>m.text).join('\n'), current:current.text })
   if (distant) dependencies.push(...distant.dependencies)

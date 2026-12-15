@@ -1,5 +1,4 @@
 const normalize = text => text.normalize('NFKC').toLowerCase()
-const lines = text => text.split(/\r?\n/).map((v,i)=>({ text:v.trim(), line:i+1 })).filter(v=>v.text)
 const ref = p => ({ season:p.season, episode:p.episode, revision:p.revision })
 const before = (p, season, episode) => p.season<season || p.season===season && (!episode || p.episode<episode)
 
@@ -37,9 +36,30 @@ function scan(text, { pairs, singles, rest }, take) {
   for (const [i,key] of rest) if (text.includes(key)) take(i)
 }
 
+const high = ch => ch >= '\uD800' && ch <= '\uDBFF'
+const low = ch => ch >= '\uDC00' && ch <= '\uDFFF'
+
 function excerpt(text, start, length=160) {
-  const at = Math.max(0,start-40)
-  return (at ? '…':'')+text.slice(at,at+length)+(at+length<text.length?'…':'')
+  let at = Math.max(0,start-40)
+  if (at > 0 && low(text[at]) && high(text[at-1])) at--
+  let end = Math.min(text.length,at+length)
+  if (end < text.length && high(text[end-1]) && low(text[end])) end--
+  return (at ? '…':'')+text.slice(at,end)+(end<text.length?'…':'')
+}
+
+// Rank searches the whole normalized page; only widen to graphemes when that offset moved.
+let graphemes
+function rawOffset(raw, term, index) {
+  if (normalize(raw.slice(index, index+term.length)) === term) return index
+  graphemes ??= new Intl.Segmenter(undefined, { granularity:'grapheme' })
+  let seen = 0, offset = 0
+  for (const { segment } of graphemes.segment(raw)) {
+    const length = normalize(segment).length
+    if (seen + length > index) return offset
+    seen += length
+    offset += segment.length
+  }
+  return offset
 }
 
 // Rare pairs in a name or object carry more weight than words repeated in every episode.
@@ -76,9 +96,10 @@ function rank(pages, query) {
 
 function cite(page,term,via) {
   if (via) return {...ref(page),line:via.fact.line,text:via.fact.quote,via:via.name}
-  const all = lines(page.body)
-  const match = all.find(l=>normalize(l.text).includes(term)) ?? all[0]
-  return { ...ref(page), line:match.line, text:excerpt(match.text,normalize(match.text).indexOf(term)) }
+  const raw=page.body
+  const index=term ? normalize(raw).indexOf(term) : -1
+  const at=index < 0 ? Math.max(0,raw.search(/\S/)) : rawOffset(raw,term,index)
+  return { ...ref(page), line:raw.slice(0,at).split('\n').length, text:excerpt(raw,at) }
 }
 
 export function search(pages, query) {
@@ -89,7 +110,7 @@ export function search(pages, query) {
   }))
 }
 
-export function recall(pages, { season, episode, prompt, recent, current = '' }) {
+export function recall(pages, { season, episode, prompt, recent, current = '', quotesOnly = false }) {
   const older = pages.filter(p=>before(p,season,episode) && (p.season!==season || !episode || p.episode<episode-3))
   if (!older.length) return
   const used = new Map()
@@ -99,13 +120,15 @@ export function recall(pages, { season, episode, prompt, recent, current = '' })
   }
   const focus = rank(older,prompt).slice(0,current ? 2 : 4)
   if (current) focus.push(...rank(older,current).slice(0,2))
-  const implicit = rank(older,recent.slice(-180)).slice(0,3)
+  const implicit = quotesOnly ? [] : rank(older,recent.slice(-180)).slice(0,3)
   const sources = []
   for (const {page,term,via} of [...focus,...implicit]) {
     if (used.has(page.operation)) continue
     mark(page)
-    sources.push({...cite(page,term,via), facts:page.note?.facts})
+    const source=cite(page,term,via)
+    sources.push(quotesOnly ? source : {...source, facts:page.note?.facts})
   }
+  if (quotesOnly) return { memory:{sources}, used:[...used.values()] }
   // Give the writer a coarse view of past seasons, then zoom into the latest chapters.
   const groups = new Map()
   const last = older.at(-1)

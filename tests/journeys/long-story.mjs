@@ -264,8 +264,88 @@ async function runLongStory(bin, folder) {
     assert.deepEqual((await call({ action: 'episodes', project: main.id })).map(change => change.target.episode).sort((a, b) => a - b),
       [30, 147, 148, 149, 150])
     assert.deepEqual((await call({ action: 'episodes', project: other.id })).map(change => change.target.episode), [30])
+
+    await closeService(service2)
+    const ep152 = target(main.id, 1, 152)
+    const head152 = '阿澜站在米缸边。'
+    const cut152 = '她想起蓝鲨标本就发抖。'
+    const tail152 = '窗外的雨声停了。'
+    const original152 = head152 + cut152 + tail152
+    const saved152 = await save(ep152, original152)
+    assert.equal(saved152.revision.number, 1)
+    const retakeCalls = []
+    const service3 = await openService(async (input, emit) => {
+      const context = JSON.parse(input.messages[1].content)
+      const raw = JSON.stringify(input.messages)
+      const body = retakeCalls.length === 0 ? '她只是伸手碰了碰米缸沿。' : '她收回手，看了看米缸。'
+      retakeCalls.push({ context, raw, messages: input.messages, body })
+      emit(body)
+      return { status: 'written', usage: { input: 40, output: 20 }, reported: 'fixture' }
+    })
+    const retake1 = { project: main.id, season: 1, part: 152, revision: 1, kind: 'retake',
+      operation: randomUUID(), prompt: '请改写这一句，让她只看着米缸。', after: null,
+      cut: { start: head152.length, end: head152.length + cut152.length } }
+    await service3.agent.run(retake1, () => {})
+    assert.equal(retakeCalls.length, 1)
+    const firstRetake = retakeCalls[0]
+    assert.equal(firstRetake.context.season, 1)
+    assert.equal(firstRetake.context.episode, 152)
+    const firstEvidence = firstRetake.context.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+    assert.ok(firstEvidence, 'retake request must quote S1E30: ' + JSON.stringify(firstRetake.context.memory))
+    assert.equal(firstEvidence.revision, 3)
+    assert.match(firstEvidence.text, /阿澜把那只铜壳怀表塞进米缸/)
+    assert.match(firstEvidence.text, /表盖内侧刻着「观澜」/)
+    assert.equal(firstRetake.context.memory.overview, undefined)
+    assert.doesNotMatch(firstRetake.raw, /归雁|逆浪/)
+    assert.ok(!firstRetake.raw.includes(cut152))
+    assert.equal(firstRetake.context.material.filter(row => row.name === 149).length, 1)
+    const retakeTurn1 = service3.journal.page({ project: main.id, season: 1 }, 152).at(-1)
+    assert.equal(retakeTurn1.state, 'written')
+    assert.equal(retakeTurn1.body, head152 + firstRetake.body + tail152)
+    assert.ok(retakeTurn1.dependencies.some(dep => dep.target?.project === main.id &&
+      dep.target.season === 1 && dep.target.episode === 30 &&
+      dep.revision?.season === 's1' && dep.revision?.entry === 'ep30' && dep.revision.number === 3))
+    assert.equal((await call({ action: 'read', target: ep152 })).text, original152)
+    await service3.agent.run(retake1, () => {})
+    assert.equal(retakeCalls.length, 1)
+
+    const current30 = await call({ action: 'read', target: ep30 })
+    assert.equal(current30.revision.number, 3)
+    const changed30 = await save(ep30, '雨停以后，阿澜把那只铜壳怀表塞进米缸。\n表盖内侧刻着「回澜」。')
+    assert.equal(changed30.revision.number, 4)
+    const stale1 = await service3.agent.accept({ ...retake1, text: retakeTurn1.body })
+    assert.equal(stale1.ok, false)
+    assert.equal(stale1.value.code, 'stale_inputs')
+    assert.equal((await call({ action: 'read', target: ep152 })).text, original152)
+    assert.equal(service3.journal.page({ project: main.id, season: 1 }, 152).at(-1).state, 'written')
+    const restored30 = await save(ep30, handText)
+    assert.equal(restored30.revision.number, 5)
+    assert.equal(restored30.text, handText)
+    const stale2 = await service3.agent.accept({ ...retake1, text: retakeTurn1.body })
+    assert.equal(stale2.ok, false)
+    assert.equal(stale2.value.code, 'stale_inputs')
+    assert.equal((await call({ action: 'read', target: ep152 })).text, original152)
+
+    const retake2 = { ...retake1, operation: randomUUID(), after: retakeTurn1.operation }
+    await service3.agent.run(retake2, () => {})
+    assert.equal(retakeCalls.length, 2)
+    const secondContext = retakeCalls[1].context
+    const secondEvidence = secondContext.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+    assert.ok(secondEvidence, 'fresh retake after edit must quote S1E30: ' + JSON.stringify(secondContext.memory))
+    assert.equal(secondEvidence.revision, 5)
+    assert.match(secondEvidence.text, /表盖内侧刻着「观澜」/)
+    assert.doesNotMatch(JSON.stringify(secondContext.memory), /「回澜」/)
+    const retakeTurn2 = service3.journal.page({ project: main.id, season: 1 }, 152).at(-1)
+    const accepted2 = await service3.agent.accept({ ...retake2, text: retakeTurn2.body })
+    assert.equal(accepted2.ok, true)
+    assert.equal(accepted2.value.text, head152 + retakeCalls[1].body + tail152)
+    assert.equal((await call({ action: 'read', target: ep152 })).text, head152 + retakeCalls[1].body + tail152)
+    assert.equal(service3.journal.page({ project: main.id, season: 1 }, 152)[0].body, retakeTurn1.body)
+    assert.equal((await call({ action: 'read', target: ep30 })).text, handText)
+    assert.equal((await call({ action: 'read', target: target(other.id, 1, 30) })).text, otherText)
     console.log('Journey verified: stale index refreshes after the S1E30 edit, Goal 150 sees and saves the new evidence, and closing plus reopening keeps both revisions and episode 150')
     console.log('Journey verified: the same-title project and earlier three episodes stay out of the new evidence, and a hand edit during Goal 151 wins while its draft remains unsaved')
+    console.log('Journey verified: retake quotes S1E30 with adjacent lines, refreshes after the edit, rejects stale and same-text-restored candidates, and keeps the first comparison')
   } finally {
     for (const service of opened.splice(0).reverse()) await service.close()
   }

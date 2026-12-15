@@ -1,4 +1,5 @@
 import { retained, retake } from './retake.mjs'
+import { closingText } from './shots.mjs'
 
 const pages = {
   characters:'全剧人物。只写真正推动戏的人。各自想得到什么、特殊说话习惯、关键关系、知情边界、遇到两难会怎么做。别按集数凑人。',
@@ -155,15 +156,31 @@ export async function prepareWriting({ key, project, request, read, history, met
     const source = sources.at(-1)
     if (!source || source.target.document !== 'summary' || !source.text)
       throw new RangeError('请先确认本季总结。')
-    const basis = recordedDependencies(key, proposal.dependencies)
-    if (!Array.isArray(basis) || !citesSource(basis, source) ||
-        !await currentBasis(basis, dependencies, read, cache, key.project))
+    const approval = recordedDependencies(key, proposal.dependencies)
+    if (!Array.isArray(approval) || !citesSource(approval, source))
       throw new RangeError('这次对话的依据已有改动，请重新交代。')
     const chosen = new Set(Array.isArray(proposal.meta?.discussion) ? proposal.meta.discussion : [])
     for (const turn of conversation) {
-      if (chosen.has(turn.operation) && turn.state === 'written' && !turn.meta?.notSent &&
-          ['talk','ideas'].includes(turn.kind))
-        discussion.push(turn)
+      if (!chosen.has(turn.operation) || turn.state !== 'written' || turn.meta?.notSent ||
+          !['talk','ideas'].includes(turn.kind)) continue
+      const basis = recordedDependencies(key, turn.dependencies)
+      if (!Array.isArray(basis) || !citesSource(basis, source) ||
+          !await currentBasis(basis, dependencies, read, cache, key.project))
+        throw new RangeError('这次对话的依据已有改动，请重新交代。')
+      discussion.push(turn)
+      for (const dep of basis) {
+        const target = dep?.target
+        if (!dep?.season_end || target?.project !== key.project || target.season !== key.season ||
+            target.document !== undefined || !Number.isSafeInteger(target.episode)) continue
+        if (material.some(item => item.name === target.episode ||
+            (item.name === '本季末场' && item.season === target.season && item.episode === target.episode))) continue
+        const sourceTarget = manuscript(key, target.episode)
+        const page = cache.pages.get(sourceKey(sourceTarget)) ?? await read({ action:'read', target:sourceTarget })
+        const text = page ? closingText(page.text) : ''
+        if (!text) continue
+        material.push({ name:'本季末场', season:target.season, episode:target.episode,
+          revision:dep.revision.number, text })
+      }
     }
   }
   // A fresh take skips discussion, old fixes and summaries extracted from this scene,

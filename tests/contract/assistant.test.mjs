@@ -37,6 +37,10 @@ function setup(t) {
     actions.push(action)
     const ok = value => ({ ok:true, value })
     if (action === 'list') return ok(books)
+    if (action === 'catalog') return ok(books.map(book => ({
+      project:{ ...book }, updated_ms:0,
+      entries:[...pages.values()].flatMap(page => page.receipt?.target?.project === book.id ? [page.receipt.target] : []),
+    })))
     if (action === 'read') return ok(pageOf(target))
     if (action === 'episodes') {
       if (hooks.episodes) return await hooks.episodes(projectId)
@@ -48,8 +52,22 @@ function setup(t) {
     hooks.beforeSave?.(target)
     const current = pageOf(target)
     if (base.number !== current.revision.number) return { ok:false,value:{code:'edited'} }
-    const stale = dependencies.some(dep => !dep?.target || dep.target.project !== target.project ||
-      JSON.stringify(pageOf(dep.target).revision) !== JSON.stringify(dep.revision))
+    const ending = dep => {
+      const episodes = [...pages.values()].flatMap(page => {
+        const entry = page.receipt?.target
+        return entry?.project === dep.target.project && entry.season === dep.target.season &&
+          entry.episode !== undefined ? [entry.episode] : []
+      })
+      return episodes.length ? Math.max(...episodes) : null
+    }
+    const stale = dependencies.some(dep => {
+      if (!dep?.target || dep.target.project !== target.project) return true
+      if (dep.season_end) {
+        if (dep.target.document !== undefined || !Number.isSafeInteger(dep.target.episode) || dep.target.episode < 1) return true
+        if (ending(dep) !== (dep.revision?.number !== 0 ? dep.target.episode : null)) return true
+      }
+      return JSON.stringify(pageOf(dep.target).revision) !== JSON.stringify(dep.revision)
+    })
     if (stale) return { ok:false,value:{code:'stale_inputs'} }
     const page = { revision:{ ...base,number:base.number+1 },status:'saved', text, receipt:{operation, target} }
     pages.set(keyOf(target), page)
@@ -97,6 +115,27 @@ function oldRecord(journal, kind, body, { prompt = '旧记录', meta = {}, depen
   journal.begin({ ...record, input:JSON.stringify(record) })
   journal.record(operation, 'written', body, meta)
   return record
+}
+
+function dialogue(t) {
+  const store = setup(t)
+  const calls = []
+  let reply = async () => { throw new Error('缺少替身答复') }
+  const agent = store.make(async (input, output) => {
+    calls.push(input)
+    return reply(input, output)
+  })
+  const talk = async (prompt, handler) => {
+    reply = async (input, output) => {
+      assert.equal(input.episodeDraft, true)
+      return handler(input, output)
+    }
+    const req = { project, season:1, operation:randomUUID(), kind:'talk', prompt,
+      after:store.journal.page(context, null).at(-1)?.operation ?? null }
+    await agent.run(req, () => {})
+    return { req, turn:store.journal.page(context, null).at(-1) }
+  }
+  return { ...store, agent, calls, talk, reply: handler => { reply = handler } }
 }
 
 test('作者先说一句，提案不当事实，重送和重开不再调用，另一季不串', async t => {
@@ -1288,4 +1327,398 @@ test('J133 下一集读取等待时停写保留用量，迟到回包不生成提
   assert.equal(frames.at(-1).event.code, 'stopped')
   assert.equal(agent.room(context).turns.at(-1).state, 'stopped')
   assert.equal(actions.filter(action => action === 'episodes').length, 1)
+})
+
+test('J45-AM16 灵感对话带本季当前末场的完整末段和真实季集版，改稿、同文恢复或新增末集后旧答退出', async t => {
+  const { make, journal, put, pages, books, pageOf } = setup(t)
+  const other = randomUUID()
+  const a = project
+  books.push({ id: other, title: '末班车', market: 'CN' })
+  const summary = '同名作品相同总结：末场里谁读了相片，要照本季已存原稿。'
+  put(doc('summary'), summary)
+  put(doc('summary', 1, other), summary)
+  const longLead = '长'.repeat(3000) + '前一句也完整。'
+  const aText = longLead + '弟弟翻过 71 号相片，读完背后的字。姐姐隔着落地的卷帘门等他。'
+  put({ project: a, season: 1, episode: 1 }, '甲旧稿一。')
+  put({ project: a, season: 1, episode: 1 }, '甲旧稿二。')
+  put({ project: a, season: 1, episode: 1 }, aText)
+  put({ project: a, season: 2, episode: 91 }, '另季第九十一集：妹妹在月台。')
+  const bText = longLead + '姐姐翻过 17 号相片，读完背后的字。弟弟隔着落地的卷帘门等她。'
+  put({ project: other, season: 1, episode: 4 }, '乙旧第四集。')
+  put({ project: other, season: 1, episode: 4 }, bText)
+  put({ project: other, season: 1, episode: 2 }, '最近才改的较小集：弟弟在厨房。')
+  put({ project: other, season: 2, episode: 4 }, '另季同号：妹妹在雪地。')
+  put({ project: other, season: 2, episode: 9 }, '另季更大的第九集：妹妹在码头。')
+  const operations = [...pages.values()].flatMap(page => page.receipt?.operation ? [page.receipt.operation] : [])
+  const asked = '先别写。翻看本季末集的最后一场。只说谁亲眼读过相片背后的字、相片几号。'
+  const replies = []
+  let spoken = ''
+  let current
+  const model = async (input, output) => {
+    replies.push(input)
+    output(spoken)
+    return { status: 'written', usage: { input: 1, output: 1 }, reported: 'fixture' }
+  }
+  current = make((input, output) => model(input, output))
+  const send = async (key, prompt, body) => {
+    spoken = body
+    const req = { ...key, operation: randomUUID(), kind: 'talk', prompt,
+      after: journal.page(key, null).at(-1)?.operation ?? null }
+    await current.run(req, () => {})
+    const input = replies.at(-1)
+    const payload = JSON.stringify(input.messages)
+    const context = JSON.parse(input.messages[1].content.slice(input.messages[1].content.indexOf('\n') + 1))
+    return { req, input, payload, context, turn: journal.page(key, null).at(-1) }
+  }
+  const aTurn = await send({ project: a, season: 1 }, asked, '只有弟弟读过，是 71 号。')
+  assert.deepEqual(aTurn.context.本季末场, { season: 1, episode: 1, revision: 3,
+    text: '弟弟翻过 71 号相片，读完背后的字。姐姐隔着落地的卷帘门等他。' })
+  const aEnd = aTurn.turn.dependencies.find(dep => dep.season_end)
+  assert.deepEqual(aEnd.target, { project: a, season: 1, episode: 1 })
+  assert.equal(aEnd.revision.number, 3)
+  for (const absent of ['长'.repeat(8), '前一句也完整', '姐姐翻过 17 号相片', '另季第九十一集', '最近才改的较小集', other])
+    assert.equal(aTurn.payload.includes(absent), false, absent)
+  assert.equal(aTurn.payload.includes(a), false)
+  for (const op of operations) assert.equal(aTurn.payload.includes(op), false, op)
+
+  const bTurn = await send({ project: other, season: 1 }, asked, '只有姐姐读过，是 17 号。')
+  assert.deepEqual(bTurn.context.本季末场, { season: 1, episode: 4, revision: 2,
+    text: '姐姐翻过 17 号相片，读完背后的字。弟弟隔着落地的卷帘门等她。' })
+  const bEnd = bTurn.turn.dependencies.find(dep => dep.season_end)
+  assert.deepEqual(bEnd.target, { project: other, season: 1, episode: 4 })
+  assert.equal(bEnd.revision.number, 2)
+  for (const absent of ['弟弟翻过 71 号相片', '另季第', '最近才改的较小集', '另季同号', '另季更大的第九集', a])
+    assert.equal(bTurn.payload.includes(absent), false, absent)
+  assert.equal(aTurn.input.messages[0].content, bTurn.input.messages[0].content)
+  assert.notEqual(aTurn.payload, bTurn.payload)
+
+  put({ project: a, season: 1, episode: 1 }, longLead + '姐姐翻过 72 号相片，读完背后的字。弟弟隔着落地的卷帘门等她。')
+  current = make((input, output) => model(input, output))
+  const edited = await send({ project: a, season: 1 }, asked, '手改后只有姐姐读过，是 72 号。')
+  assert.equal(edited.context.本季末场.revision, 4)
+  assert.equal(edited.context.本季末场.text, '姐姐翻过 72 号相片，读完背后的字。弟弟隔着落地的卷帘门等她。')
+  assert.equal(edited.turn.dependencies.find(dep => dep.season_end).revision.number, 4)
+  assert.equal(edited.payload.includes('只有弟弟读过，是 71 号。'), false)
+  assert.equal(edited.payload.includes('弟弟翻过 71 号相片'), false)
+  assert.ok(journal.page({ project: a, season: 1 }, null).some(turn => turn.body === '只有弟弟读过，是 71 号。'))
+
+  const editedPage = pageOf({ project: a, season: 1, episode: 1 })
+  put({ project: a, season: 1, episode: 1 }, editedPage.text, { restored_from: 4 })
+  const restored = await send({ project: a, season: 1 }, asked, '同文恢复后姐姐读过，是 72 号。')
+  assert.equal(restored.context.本季末场.revision, 5)
+  assert.equal(restored.turn.dependencies.find(dep => dep.season_end).revision.number, 5)
+  assert.equal(restored.payload.includes('手改后只有姐姐读过，是 72 号。'), false)
+  assert.equal(restored.payload.includes('只有弟弟读过，是 71 号。'), false)
+
+  put({ project: a, season: 1, episode: 2 }, '新末场：妹妹翻过 88 号相片，读完背后的字。')
+  put({ project: a, season: 1, episode: 1 }, '又改的较小集：弟弟在门口。')
+  const added = await send({ project: a, season: 1 }, asked, '新增末集后妹妹读过，是 88 号。')
+  assert.deepEqual(added.context.本季末场, { season: 1, episode: 2, revision: 1,
+    text: '新末场：妹妹翻过 88 号相片，读完背后的字。' })
+  const addedEnds = added.turn.dependencies.filter(dep => dep.season_end)
+  assert.deepEqual(addedEnds.map(dep => dep.target), [{ project: a, season: 1, episode: 2 }])
+  assert.equal(addedEnds[0].revision.number, 1)
+  for (const old of ['同文恢复后姐姐读过，是 72 号。', '手改后只有姐姐读过，是 72 号。', '只有弟弟读过，是 71 号。', '又改的较小集'])
+    assert.equal(added.payload.includes(old), false, old)
+  assert.ok(journal.page({ project: a, season: 1 }, null).some(turn => turn.body === '同文恢复后姐姐读过，是 72 号。'))
+
+  put(doc('summary', 2), '第二季约定：照当前末场接。')
+  put({ project: a, season: 2, episode: 91 }, '第二季末场：第九十一集，姐姐在车站。')
+  const nextSeason = await send({ project: a, season: 2 }, '这一季接着怎么聊？', '第二季答复。')
+  assert.deepEqual(nextSeason.context.本季末场, { season: 2, episode: 91, revision: 2,
+    text: '第二季末场：第九十一集，姐姐在车站。' })
+  assert.equal(nextSeason.context.continuation.summary, summary)
+  assert.equal(nextSeason.payload.includes('新末场：妹妹翻过 88 号相片'), false)
+  const nextEnds = nextSeason.turn.dependencies.filter(dep => dep.season_end)
+  assert.deepEqual(nextEnds.map(dep => dep.target), [{ project: a, season: 2, episode: 91 }])
+
+  put(doc('summary', 3), '第三季约定：还没有稿。')
+  const emptySeason = await send({ project: a, season: 3 }, '第三季怎么开场？', '第三季答复。')
+  assert.equal(Object.hasOwn(emptySeason.context, '本季末场'), false)
+  assert.equal(emptySeason.turn.dependencies.some(dep => dep.season_end), false)
+  assert.equal(emptySeason.context.continuation.summary, '第二季约定：照当前末场接。')
+})
+
+test('J45-AM16 无总结、选题、直接简报和总结不自动扩大原文范围', async t => {
+  const { put, agent, journal, calls, reply: answerWith } = dialogue(t)
+  put(doc('inspiration'), '手记：姐姐知道号码。')
+  put({ project, season: 1, episode: 1 }, '末场：弟弟读了 71 号相片。')
+  const send = async (kind, prompt, after = null) => {
+    await agent.run({ project, season: 1, operation: randomUUID(), kind, prompt, after }, () => {})
+    const input = calls.at(-1)
+    const payload = JSON.stringify(input.messages)
+    const data = JSON.parse(input.messages[1].content.slice(input.messages[1].content.indexOf('\n') + 1))
+    return { req: journal.page(context, null).at(-1), input, payload, data }
+  }
+  answerWith(async (_, output) => {
+    output('无总结时只按手记答复。')
+    return { status: 'written', usage: { input: 1, output: 1 }, reported: 'fixture' }
+  })
+  const noSummary = await send('talk', '没有总结时先聊末场。')
+  assert.equal(Object.hasOwn(noSummary.data, '本季末场'), false)
+  assert.ok(noSummary.payload.includes('手记：姐姐知道号码。'))
+  assert.equal(noSummary.payload.includes('末场：弟弟读了 71 号相片。'), false)
+  assert.equal(noSummary.req.dependencies.some(dep => dep.target.episode !== undefined), false)
+
+  put(doc('summary'), '正式总结：姐姐知道号码。')
+  answerWith(async (_, output) => {
+    output('选题答复：雨夜码头。')
+    return { status: 'written', usage: { input: 1, output: 1 }, reported: 'fixture' }
+  })
+  const ideas = await send('ideas', '给几个方向。', noSummary.req.operation)
+  assert.equal(Object.hasOwn(ideas.data, '本季末场'), false)
+  assert.ok(ideas.payload.includes('正式总结：姐姐知道号码。'))
+  assert.equal(ideas.payload.includes('末场：弟弟读了 71 号相片。'), false)
+  assert.equal(ideas.req.dependencies.some(dep => dep.target.episode !== undefined), false)
+
+  answerWith(async (_, output) => {
+    output('提案：姐姐知道号码。')
+    return { status: 'written', usage: { input: 1, output: 1 }, reported: 'fixture' }
+  })
+  const brief = await send('brief', '聊完了，先给我一份简报核对。', ideas.req.operation)
+  assert.equal(Object.hasOwn(brief.data, '本季末场'), false)
+  assert.equal(brief.req.dependencies.some(dep => dep.target.episode !== undefined), false)
+  const accepted = await agent.accept({ project, season: 1, operation: brief.req.operation, text: '提案：姐姐知道号码。' })
+  assert.equal(accepted.ok, true)
+
+  answerWith(async (_, output) => {
+    output('总结答复：姐姐知道号码。')
+    return { status: 'written', usage: { input: 1, output: 1 }, reported: 'fixture' }
+  })
+  const summary = await send('summary', '照刚才确认的简报写灵感总结。', brief.req.operation)
+  assert.equal(Object.hasOwn(summary.data, '本季末场'), false)
+  assert.ok(summary.payload.includes('提案：姐姐知道号码。'))
+  assert.equal(summary.payload.includes('末场：弟弟读了 71 号相片。'), false)
+  assert.equal(summary.req.dependencies.some(dep => dep.target.episode !== undefined), false)
+})
+
+test('J45-AM16 只提出动笔时稿纸不带聊天末场，未选问答与较小集号不挡直接补集', async t => {
+  const ep = episode => ({ project, season: 1, episode })
+  const directWords = '现在直接补写第 2 集，弟弟先开口问客人姓名，交给稿纸。'
+  await t.test('直接提议补第 2 集', async t => {
+    const { make, journal, put, pageOf } = setup(t)
+    put(doc('summary'), '本季约定：姐弟在照相馆等人。')
+    put(doc('inspiration'), '手记旧说：不随本票带入。')
+    put(ep(1), '第一集正文：弟弟在门口等。')
+    put(ep(4), '末场：姐姐翻过 17 号相片，读完背后的字。')
+    put(ep(4), '末场当前：姐姐翻过 18 号相片，读完背后的字。')
+    const calls = []
+    let reply = async () => { throw new Error('缺少替身答复') }
+    const agent = make(async (input, output) => { calls.push(input); return reply(input, output) })
+    const sendTalk = async (prompt, handler) => {
+      reply = async (input, output) => {
+        assert.equal(input.episodeDraft, true)
+        return handler(input, output)
+      }
+      const req = { project, season: 1, operation: randomUUID(), kind: 'talk', prompt,
+        after: journal.page(context, null).at(-1)?.operation ?? null }
+      await agent.run(req, () => {})
+      return { req, turn: journal.page(context, null).at(-1) }
+    }
+    const proposalReply = '好，我交给稿纸。'
+    const proposal = await sendTalk(directWords, async (input, output) => {
+      assert.ok(JSON.stringify(input.messages).includes('末场当前：姐姐翻过 18 号相片'))
+      output(proposalReply)
+      return { status: 'proposed', proposal: { episode: 2, destination: 'paper' },
+        usage: { input: 30, output: 5 }, reported: 'fixture' }
+    })
+    assert.equal(proposal.turn.state, 'proposed')
+    assert.deepEqual(proposal.turn.meta.discussion, [])
+    assert.deepEqual(proposal.turn.meta.proposal, { episode: 2, destination: 'paper' })
+    let draftInput
+    reply = async (input, output) => {
+      draftInput = input
+      assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+      output('第二集正文：弟弟问：“您贵姓？”')
+      return { status: 'written', usage: { input: 20, output: 6 }, reported: 'fixture' }
+    }
+    const operation = proposal.turn.meta.draftOperation
+    const intent = { project, season: 1, part: 2, operation, kind: 'compose', revision: 0,
+      after: null, prompt: directWords, proposal: proposal.req.operation }
+    await agent.run(intent, () => {})
+    const payload = JSON.stringify(draftInput.messages)
+    assert.ok(payload.includes('本季约定：姐弟在照相馆等人。'))
+    assert.ok(payload.includes('第一集正文：弟弟在门口等。'))
+    assert.ok(payload.includes(directWords))
+    for (const absent of ['末场当前：姐姐翻过 18 号相片', '末场：姐姐翻过 17 号相片', '手记旧说', proposalReply])
+      assert.equal(payload.includes(absent), false, absent)
+    const draftTurn = journal.page({ project, season: 1 }, 2).at(-1)
+    assert.equal(draftTurn.state, 'written')
+    assert.equal(draftTurn.dependencies.some(dep => dep.target?.episode === 4), false)
+    assert.equal(draftTurn.dependencies.some(dep => dep.season_end), false)
+    put(ep(4), '末场又改：妹妹翻过 88 号相片。')
+    const saved = await agent.accept({ project, season: 1, part: 2, operation, text: draftTurn.body })
+    assert.equal(saved.ok, true)
+    assert.equal(pageOf(ep(2)).text, draftTurn.body)
+  })
+  await t.test('交过稿的旧讨论不随新提议进稿纸', async t => {
+    const { make, journal, put, pageOf } = setup(t)
+    put(doc('summary'), '本季约定：姐弟在照相馆等人。')
+    put(ep(4), '末场：姐姐翻过 17 号相片，读完背后的字。')
+    const calls = []
+    let reply = async () => { throw new Error('缺少替身答复') }
+    const agent = make(async (input, output) => { calls.push(input); return reply(input, output) })
+    const sendTalk = async (prompt, handler) => {
+      reply = async (input, output) => {
+        assert.equal(input.episodeDraft, true)
+        return handler(input, output)
+      }
+      const req = { project, season: 1, operation: randomUUID(), kind: 'talk', prompt,
+        after: journal.page(context, null).at(-1)?.operation ?? null }
+      await agent.run(req, () => {})
+      return { req, turn: journal.page(context, null).at(-1) }
+    }
+    const oldQuestion = '先别写。翻看本季末集的最后一场。谁读过相片？'
+    const oldAsk = await sendTalk(oldQuestion, async (_, output) => {
+      output('旧答：只有姐姐读过 17 号。')
+      return { status: 'written', usage: { input: 8, output: 4 }, reported: 'fixture' }
+    })
+    assert.ok(oldAsk.turn.dependencies.some(dep => dep.season_end && dep.target?.episode === 4))
+    const oldWords = '照刚才说的先写第 1 集。'
+    const oldProposal = await sendTalk(oldWords, async (input, output) => {
+      assert.ok(JSON.stringify(input.messages).includes('旧答：只有姐姐读过 17 号。'))
+      output('旧提议回复：好，交给稿纸。')
+      return { status: 'proposed', proposal: { episode: 1, destination: 'sample' },
+        usage: { input: 12, output: 4 }, reported: 'fixture' }
+    })
+    assert.equal(oldProposal.turn.state, 'proposed')
+    const newWords = '现在改补第 2 集，弟弟先开口问客人姓名，交给稿纸。'
+    const newProposal = await sendTalk(newWords, async (input, output) => {
+      assert.ok(JSON.stringify(input.messages).includes('末场：姐姐翻过 17 号相片'))
+      output('新提议回复：照办。')
+      return { status: 'proposed', proposal: { episode: 2, destination: 'paper' },
+        usage: { input: 15, output: 5 }, reported: 'fixture' }
+    })
+    assert.deepEqual(newProposal.turn.meta.discussion, [])
+    let draftInput
+    reply = async (input, output) => {
+      draftInput = input
+      assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+      output('第二集正文：弟弟先问姓氏。')
+      return { status: 'written', usage: { input: 20, output: 6 }, reported: 'fixture' }
+    }
+    const operation = newProposal.turn.meta.draftOperation
+    const intent = { project, season: 1, part: 2, operation, kind: 'compose', revision: 0,
+      after: null, prompt: newWords, proposal: newProposal.req.operation }
+    await agent.run(intent, () => {})
+    const payload = JSON.stringify(draftInput.messages)
+    for (const absent of ['旧答：只有姐姐读过 17 号。', oldQuestion, oldWords, '旧提议回复', '新提议回复', '末场：姐姐翻过 17 号相片'])
+      assert.equal(payload.includes(absent), false, absent)
+    const draftTurn = journal.page({ project, season: 1 }, 2).at(-1)
+    assert.equal(draftTurn.dependencies.some(dep => dep.target?.episode === 4), false)
+    assert.equal(draftTurn.dependencies.some(dep => dep.season_end), false)
+    put(ep(4), '末场改版：妹妹翻过 88 号相片。')
+    const saved = await agent.accept({ project, season: 1, part: 2, operation, text: draftTurn.body })
+    assert.equal(saved.ok, true)
+    assert.equal(pageOf(ep(2)).text, '第二集正文：弟弟先问姓氏。')
+  })
+})
+
+test('J45-AM16 确实选了依据末场的问答时，改稿、同文恢复或新增末集使旧候选失效', async t => {
+  const ep = episode => ({ project, season: 1, episode })
+  const question = '先别写。翻看本季末集的最后一场。只说谁亲眼读过相片背后的字、相片几号。'
+  const words = '照刚才说的写第 2 集，先看一版。'
+  const answer = '只有姐姐读过，是 17 号。'
+  for (const change of ['手改末场', '同文恢复', '新增末集']) await t.test(change, async t => {
+    const { make, journal, put, pageOf } = setup(t)
+    put(doc('summary'), '本季约定：姐弟在照相馆等人。')
+    put(ep(4), '末场：姐姐翻过 17 号相片，读完背后的字。')
+    const calls = []
+    let reply = async () => { throw new Error('缺少替身答复') }
+    const agent = make(async (input, output) => { calls.push(input); return reply(input, output) })
+    const sendTalk = async (prompt, handler) => {
+      reply = async (input, output) => {
+        assert.equal(input.episodeDraft, true)
+        return handler(input, output)
+      }
+      const req = { project, season: 1, operation: randomUUID(), kind: 'talk', prompt,
+        after: journal.page(context, null).at(-1)?.operation ?? null }
+      await agent.run(req, () => {})
+      return { req, turn: journal.page(context, null).at(-1) }
+    }
+    const asked = await sendTalk(question, async (input, output) => {
+      assert.ok(JSON.stringify(input.messages).includes('末场：姐姐翻过 17 号相片'))
+      output(answer)
+      return { status: 'written', usage: { input: 10, output: 4 }, reported: 'fixture' }
+    })
+    assert.ok(asked.turn.dependencies.some(dep => dep.season_end && dep.target?.episode === 4 &&
+      dep.revision?.number === 1))
+    const proposalReply = '好，我交给稿纸。'
+    const proposal = await sendTalk(words, async (input, output) => {
+      assert.ok(JSON.stringify(input.messages).includes(answer))
+      output(proposalReply)
+      return { status: 'proposed', proposal: { episode: 2, destination: 'sample' },
+        usage: { input: 30, output: 5 }, reported: 'fixture' }
+    })
+    assert.equal(proposal.turn.state, 'proposed')
+    assert.deepEqual(proposal.turn.meta.discussion, [asked.turn.operation])
+    let draftInput
+    reply = async (input, output) => {
+      draftInput = input
+      assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+      output('第二集候选：弟弟问起相片。')
+      return { status: 'written', usage: { input: 20, output: 6 }, reported: 'fixture' }
+    }
+    const operation = proposal.turn.meta.draftOperation
+    const intent = { project, season: 1, part: 2, operation, kind: 'preview', revision: 0,
+      after: null, prompt: words, proposal: proposal.req.operation }
+    await agent.run(intent, () => {})
+    const payload = JSON.stringify(draftInput.messages)
+    assert.ok(payload.includes('本季约定：姐弟在照相馆等人。'))
+    assert.ok(payload.includes(answer))
+    assert.ok(payload.includes(words))
+    assert.ok(payload.includes('姐姐翻过 17 号相片'))
+    assert.equal(payload.includes(proposalReply), false)
+    const draftContext = JSON.parse(draftInput.messages[1].content.slice(draftInput.messages[1].content.indexOf('\n') + 1))
+    assert.ok(draftContext.material.some(item => item.episode === 4 && item.text.includes('姐姐翻过 17 号相片')))
+    const draftTurn = journal.page({ project, season: 1 }, 2).at(-1)
+    const edge = draftTurn.dependencies.find(dep => dep.target?.episode === 4)
+    assert.ok(edge)
+    assert.equal(edge.revision.number, 1)
+    assert.equal(edge.season_end, true)
+    if (change === '手改末场') put(ep(4), '末场改版：弟弟翻过 71 号相片，读完背后的字。')
+    else if (change === '同文恢复') put(ep(4), pageOf(ep(4)).text, { restored_from: 1 })
+    else put(ep(5), '新末集：妹妹翻过 99 号相片，读完背后的字。')
+    const saved = await agent.accept({ project, season: 1, part: 2, operation, text: draftTurn.body })
+    assert.equal(saved.ok, false)
+    assert.equal(saved.value.code, 'stale_inputs')
+    assert.equal(pageOf(ep(2)).status, 'empty')
+  })
+  await t.test('草稿开始前依据已改也拒绝', async t => {
+    const { make, journal, put, pageOf } = setup(t)
+    put(doc('summary'), '本季约定：姐弟在照相馆等人。')
+    put(ep(4), '末场：姐姐翻过 17 号相片，读完背后的字。')
+    const calls = []
+    let reply = async () => { throw new Error('缺少替身答复') }
+    const agent = make(async (input, output) => { calls.push(input); return reply(input, output) })
+    const sendTalk = async (prompt, handler) => {
+      reply = async (input, output) => {
+        assert.equal(input.episodeDraft, true)
+        return handler(input, output)
+      }
+      const req = { project, season: 1, operation: randomUUID(), kind: 'talk', prompt,
+        after: journal.page(context, null).at(-1)?.operation ?? null }
+      await agent.run(req, () => {})
+      return { req, turn: journal.page(context, null).at(-1) }
+    }
+    const asked = await sendTalk(question, async (_, output) => {
+      output(answer)
+      return { status: 'written', usage: { input: 10, output: 4 }, reported: 'fixture' }
+    })
+    const proposal = await sendTalk(words, async (_, output) => {
+      output('好，交给稿纸。')
+      return { status: 'proposed', proposal: { episode: 2, destination: 'sample' },
+        usage: { input: 30, output: 5 }, reported: 'fixture' }
+    })
+    assert.deepEqual(proposal.turn.meta.discussion, [asked.turn.operation])
+    put(ep(4), '末场改版：弟弟翻过 71 号相片，读完背后的字。')
+    reply = async () => { throw new Error('依据已改不应调用模型') }
+    const before = calls.length
+    const operation = proposal.turn.meta.draftOperation
+    await assert.rejects(agent.run({ project, season: 1, part: 2, operation, kind: 'preview', revision: 0,
+      after: null, prompt: words, proposal: proposal.req.operation }, () => {}), /这次对话的依据已有改动/)
+    assert.equal(calls.length, before)
+    assert.equal(journal.page({ project, season: 1 }, 2).length, 0)
+    assert.equal(pageOf(ep(2)).status, 'empty')
+  })
 })

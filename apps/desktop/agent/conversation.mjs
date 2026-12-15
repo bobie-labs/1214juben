@@ -1,3 +1,4 @@
+import { closingText } from './shots.mjs'
 import { currentSources, currentBasis, recordedDependencies, citesSource } from './writing.mjs'
 
 const jobs = {
@@ -16,10 +17,10 @@ function marketGuide(kind,market,signals) {
   ].join('\n')
 }
 
-export function conversation({ project, season, kind, prompt, note, summary, brief, edits, prior, signals, continuation }) {
+export function conversation({ project, season, kind, prompt, note, summary, brief, edits, prior, signals, continuation, closing }) {
   const edited = kind === 'summary' && edits?.length
   const market = project.market === 'CN' ? '中国' : '北美'
-  const context = { title:project.title, note, summary, brief, signals, continuation }
+  const context = { title:project.title, note, summary, brief, signals, continuation, 本季末场:closing }
   const drafting = kind === 'talk' && typeof summary === 'string' && summary.length > 0
   const guide = [
     ...drafting ? [
@@ -97,7 +98,19 @@ async function continuation(key,read,memory,prompt,dependencies) {
   return {season,summary,original,characters,world,memory:distant?.memory}
 }
 
-export async function prepareConversation({ request, key, history, project, read, research, memory }) {
+async function currentClosing(key, entries, read, dependencies) {
+  const episode = entries.reduce((last, target) => target?.project === key.project && target.season === key.season &&
+    Number.isSafeInteger(target.episode) && target.episode > last ? target.episode : last, 0)
+  if (!episode) return
+  const target = { project:key.project, season:key.season, episode }
+  const page = await read({ action:'read', target })
+  const text = closingText(page.text)
+  if (!text) return
+  dependencies.push({ target, revision:page.revision, season_end:true })
+  return { season:key.season, episode, revision:page.revision.number, text }
+}
+
+export async function prepareConversation({ request, key, history, project, read, research, memory, entries }) {
   const { kind } = request
   const last = history.at(-1)
   const entry = document => ({ ...key, document })
@@ -119,6 +132,8 @@ export async function prepareConversation({ request, key, history, project, read
   const approved = kind === 'summary' ? await page('brief') : undefined
   const proposed = last?.kind === 'brief' || (last?.kind === 'talk' && last.meta?.briefBase)
   const ready = kind !== 'summary' || (approved.status === 'saved' && approved.receipt.operation === request.after && proposed)
+  const closing = kind === 'talk' && source.target.document === 'summary' ?
+    await currentClosing(key, entries, read, dependencies) : undefined
   const carry = ready ? await continuation(key,read,memory,request.prompt,dependencies) : undefined
   let approvedText
   if (kind === 'summary') {
@@ -154,7 +169,7 @@ export async function prepareConversation({ request, key, history, project, read
   const material = kind === 'summary' ? {} :
     source.target.document === 'summary' ? { summary:source.text } : { note:source.text }
   const messages = conversation({ ...request, project, season:key.season, ...material, prior, ...approvedText,
-    signals:market?.signals, continuation:carry })
+    signals:market?.signals, continuation:carry, closing })
   const episodeDraft = kind === 'talk' && source.target.document === 'summary' && source.text.length > 0
   return { messages, target, base, briefBase, dependencies, boards:market?.boards ?? [], episodeDraft,
     discussion:selected.map(t => t.operation) }

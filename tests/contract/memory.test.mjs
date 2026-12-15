@@ -30,7 +30,9 @@ function book(t) {
   }
   const index = openIndex(':memory:',shelf)
   t.after(index.close)
-  return {add, project, index, seen}
+  const entries = () => [...pages.values()].map(page => page.receipt.target)
+  const findPage = target => pages.get(JSON.stringify({ project:target.project, season:target.season, episode:target.episode }))
+  return {add, project, index, seen, entries, findPage}
 }
 
 test('P05 千集跨季按原文回查，改一集只补一集，写第 150 集不偷看未发生的事', async t=>{
@@ -234,5 +236,54 @@ test('J61 短委托续季开场用末集近况查回约定，改稿取新版，�
     const outside=await memory.context({project,...place,prompt:short,recent:''})
     assert.equal(outside?.memory?.sources?.length??0,0,JSON.stringify(place))
     assert.equal(outside?.memory?.closing,undefined,JSON.stringify(place))
+  }
+})
+
+test('J45-AM16 续季灵感对话同时保留前季线索并取本季当前末场，其他入口不扩围', async t => {
+  const {add,project,index,entries,findPage}=book(t)
+  add(200,'前季末场：姐姐把票交还阿公。')
+  add(99,'前季较早的一集。')
+  add(1,'本季第一稿。',2)
+  add(2,'本季第二集旧稿。',2)
+  add(2,'本季第二集改稿：妹妹翻过 17 号相片。',2)
+  add(99,'另一部同名作品的末场。',2,randomUUID())
+  const memory=storyMemory(index)
+  const read=async({action,target})=>{
+    if(action==='read' && target.episode!==undefined){
+      const page=findPage(target)
+      return page ? {status:page.status,text:page.text,revision:page.revision} :
+        {status:'empty',text:'',revision:{number:0}}
+    }
+    if(target.document==='summary' && target.season===2)
+      return {status:'saved',text:'第二季约定：只看当前末场。',revision:{number:1}}
+    if(target.season===1){
+      const text=target.document==='summary'?'第一季总结：姐姐把票交还阿公。':
+        target.document==='characters'?'阿好是盲人。':target.document==='world'?'债契只认手印。':''
+      return {status:text?'saved':'empty',text,revision:{number:text?1:0}}
+    }
+    return {status:'empty',text:'',revision:{number:0}}
+  }
+  const key={project,season:2}
+  const prepare=kind=>prepareConversation({key,memory,project:{title:'戏班',market:'CN'},history:[],
+    read,entries:entries(),request:{kind,prompt:'先聊聊。'}})
+  const talk=await prepare('talk')
+  const data=JSON.parse(talk.messages[1].content.slice(talk.messages[1].content.indexOf('\n')+1))
+  assert.deepEqual(data.本季末场,{season:2,episode:2,revision:2,text:'本季第二集改稿：妹妹翻过 17 号相片。'})
+  assert.equal(data.continuation.memory.closing.episode,200)
+  assert.ok(JSON.stringify(data).includes('前季末场'))
+  assert.ok(data.continuation.summary.includes('第一季总结'))
+  const payload=JSON.stringify(talk.messages)
+  assert.equal(payload.includes('另一部同名'),false)
+  assert.equal(payload.includes('本季第二集旧稿'),false)
+  const ends=talk.dependencies.filter(dep=>dep.season_end)
+  assert.deepEqual(ends.map(dep=>dep.target),[ {project,season:2,episode:2},{project,season:1,episode:200} ])
+  assert.equal(ends[0].revision.number,2)
+  assert.equal(ends[0].revision.season,'s2')
+  for(const kind of ['brief','ideas']){
+    const other=await prepare(kind)
+    const context=JSON.parse(other.messages[1].content.slice(other.messages[1].content.indexOf('\n')+1))
+    assert.equal(Object.hasOwn(context,'本季末场'),false)
+    assert.equal(other.dependencies.some(dep=>dep.season_end && dep.target?.season===2),false)
+    assert.equal(context.continuation.memory.closing.episode,200)
   }
 })

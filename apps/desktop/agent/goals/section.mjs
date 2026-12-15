@@ -1,11 +1,48 @@
 import { randomUUID } from 'node:crypto'
-import { manuscript } from '../writing.mjs'
+import { manuscript, currentSources } from '../writing.mjs'
 
 const keyOf = plan=>({project:plan.project,season:plan.season})
+export const sameTarget=(a,b)=>a?.project===b?.project && a?.season===b?.season &&
+  a?.episode===b?.episode && a?.document===b?.document
+const absentNote = dep => dep?.target?.document==='inspiration' && dep.revision?.number===0
+
+// Old records also listed an absent note as revision 0; that is not a second source.
+export function mixedSources(plan, rows) {
+  const own = (rows ?? []).filter(dep=>dep?.target?.project===plan.project &&
+    dep.target.season===plan.season && dep.revision?.number>0)
+  return own.some(dep=>dep.target.document==='inspiration') &&
+    own.some(dep=>dep.target.document==='summary')
+}
+
+export function sameDependencies(recorded, current) {
+  const compare = rows => JSON.stringify((rows ?? []).filter(dep=>!absentNote(dep)))
+  return compare(recorded)===compare(current)
+}
+
+// Rust detects replay from the first operation; check every legacy edit first so partial batches keep RangeError.
+export async function requireReplay(plan,read,dependencies,edits) {
+  const invalid=()=>new RangeError('作者已有新修改，原计划不会覆盖。')
+  const rows=Array.isArray(edits) ? edits : []
+  if (!rows.length || rows.some(edit=>!edit?.target || typeof edit.operation!=='string' ||
+      !edit.operation)) throw invalid()
+  if (!mixedSources(plan,dependencies)) return
+  for (const edit of rows) {
+    const {target,operation}=edit
+    let page
+    try { page=await read({action:'lookup',target,operation}) }
+    catch (error) {
+      if (error?.code==='unknown') throw invalid()
+      throw error
+    }
+    if (page?.receipt?.operation!==operation || !sameTarget(page.receipt.target,target) ||
+        !Number.isSafeInteger(page.revision?.number) || page.revision.number<=0) throw invalid()
+  }
+}
 
 export async function basics(plan,read) {
   const pages=[]
-  for (const part of ['summary','inspiration','characters','world','outline']) {
+  for (const {target,revision} of await currentSources(keyOf(plan),read)) pages.push({target,revision})
+  for (const part of ['characters','world','outline']) {
     const target=manuscript(keyOf(plan),part)
     const page=await read({action:'read',target})
     pages.push({target,revision:page.revision})
@@ -14,6 +51,7 @@ export async function basics(plan,read) {
 }
 
 export async function readGroup(plan,read,baselines,group,nearby) {
+  if (mixedSources(plan,baselines)) throw new RangeError('作者已有新修改，原计划不会覆盖。')
   const pages=await read({action:'sources',project:plan.project,operations:[...group,...nearby].map(p=>p.operation)})
   const inputs=pages.map(p=>({target:p.receipt.target,revision:p.revision}))
   const material={}

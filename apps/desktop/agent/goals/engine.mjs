@@ -20,7 +20,11 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
     const r = await shelf(request)
     if (!r.ok && r.value?.code==='stale_inputs')
       throw new RangeError('创作依据已有修改。已暂停，保留原稿。')
-    if (!r.ok) throw new Error('作品无法读回')
+    if (!r.ok) {
+      const error = new Error('作品无法读回')
+      error.code = r.value?.code
+      throw error
+    }
     return r.value
   }
 

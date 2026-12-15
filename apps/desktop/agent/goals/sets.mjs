@@ -1,4 +1,5 @@
 import { manuscript } from '../writing.mjs'
+import { requireReplay } from './section.mjs'
 
 const target=(plan,part)=>manuscript({project:plan.project,season:plan.season},part)
 function rows(plan,store) {
@@ -33,6 +34,7 @@ export async function publish(plan,store,read,signal) {
     })
     const dependencies=restoring ? [] : [...pages,...inputs.values()]
     if (signal.aborted) return
+    await requireReplay(plan,read,dependencies,edits)
     const receipts=await read({action:'revise',project:plan.project,edits,dependencies})
     if (receipts.length!==edits.length || receipts.some((r,n)=>r.operation!==edits[n].operation))
       throw new Error('改稿保存结果待核实。')

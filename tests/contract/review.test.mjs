@@ -238,7 +238,7 @@ test('J45 采用前改字、手改、同文恢复、Goal 排程、预览、选�
       op=randomUUID()
       await book.agent.run({...book.key,part:1,revision:0,kind:'compose',operation:op,
         prompt:'这是内部排程，不是手动写作。'+P1,after:null},()=>{},undefined,
-        {id:randomUUID(),title:'连续写作 · 第 1 集\n'+P1,intent:P1})
+        {id:randomUUID(),title:'连续写作 · 第 1 集\n'+P1})
       assert.equal((await book.agent.accept({...book.key,part:1,operation:op,text:body})).ok,true)
       const meta=book.journal.find(op).turn.meta
       assert.ok(!Object.hasOwn(meta,'typed') && !Object.hasOwn(meta,'origin'))

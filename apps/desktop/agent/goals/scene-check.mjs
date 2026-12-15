@@ -1,20 +1,22 @@
 import { parseReply, applyExcerpts } from './editing.mjs'
 import { pairsFor, perspective } from '../review.mjs'
-import { indexShots, independentShots, proofsUnchanged, shotId } from '../shots.mjs'
+import { indexShots, independentShots, proofsUnchanged, shotId, uncoveredText } from '../shots.mjs'
 
 const validRef=ref=>ref && Number.isSafeInteger(ref.season) && ref.season>0 &&
   Number.isSafeInteger(ref.episode) && ref.episode>0 && typeof ref.text==='string' && ref.text.trim()
 
 function crossRefs(material) {
   const closing=material.前季终场
-  const seen=new Set(closing ? [closing.season+'-'+closing.episode] : [])
-  const rows=[]
+  const seen=new Set(),rows=[]
   for (const ref of Array.isArray(material.跨季参照) ? material.跨季参照 : []) {
     if (!validRef(ref)) continue
-    const origin=ref.season+'-'+ref.episode
-    if (seen.has(origin)) continue
-    seen.add(origin)
-    rows.push(ref)
+    const sameFinale=closing && ref.season===closing.season && ref.episode===closing.episode
+    const text=sameFinale ? uncoveredText(ref.text,closing.text) : ref.text
+    if (!text.trim()) continue
+    const key=ref.season+'-'+ref.episode+'\n'+text
+    if (seen.has(key)) continue
+    seen.add(key)
+    rows.push(text===ref.text ? ref : {...ref,text})
   }
   return rows
 }

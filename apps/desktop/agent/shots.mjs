@@ -74,20 +74,29 @@ export function uncoveredText(text,covered) {
 }
 
 // Keep the closing tail at the same length for manual and continuous review.
-// A partial head may start mid-sentence, so only complete shots after it are citable.
+// Split the full manuscript first, then skip the shot that crosses the tail cut.
 export function closingTail(text='') {
   const excerpt=Array.from(text).slice(-1800).join('')
-  return {excerpt,partial:excerpt.length<text.length}
+  const partial=excerpt.length<text.length
+  if (!partial) return {excerpt,partial}
+  const cut=text.length-excerpt.length
+  let skip=0
+  bySpeech(text,(span,start)=>{
+    const quote=span.trim()
+    if (!quote) return span
+    const at=start+span.indexOf(quote), end=at+quote.length
+    if (at<cut && cut<end) skip=end-cut
+    return span
+  })
+  return {excerpt,partial,skip}
 }
 
 export function closingText(closing) {
   const text=closing?.excerpt
   if (!text) return ''
   if (!closing.partial) return text
-  const {shots,label}=indexShots()
-  label(text,'closing',false)
-  const first=shots.get('closing-1')
-  return first ? text.slice(first.at+first.quote.length).trimStart() : ''
+  if (!Number.isSafeInteger(closing.skip) || closing.skip<0 || closing.skip>text.length) return ''
+  return text.slice(closing.skip).trimStart()
 }
 
 export const shotId=s=>typeof s==='string' ? (s.match(/^【([^【】]+)】$/u)?.[1] ?? s) : undefined

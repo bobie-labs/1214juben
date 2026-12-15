@@ -609,3 +609,74 @@ test('J61-N15 手动审稿保住截尾完整句、丢掉过长整句，并分开
     {change:'0-1',proof,reason:'相邻完整句作证。',after:'弟弟把车票夹回旧书。'}]),adjContext)
   assert.equal(apply(second.id).edits[0].source,'弟弟把车票夹回旧书。')
 })
+
+test('J61-N15 前季终场截在引语中间不拆出独立残句，完整广播和后续独立对白仍保留',async()=>{
+  const project='p'
+  const close='车站广播辟谣：“以下说法全部不实。姐姐拿走车票。母亲套走存款。”'
+  const ending=close+'\n'+'风。'.repeat(Math.floor((1800-close.length+8)/2))
+  const current='姐姐没有拿走车票。'
+  const context=await reviewContext([
+    {project,season:1,episode:200,operation:'ep-200',revision:1,body:ending},
+    {project,season:2,episode:1,operation:'ep-2-1',revision:1,body:current},
+  ],2,1,'查本集穿帮')
+  assert.equal(context.memory.closing.partial,true)
+  assert.equal(context.memory.closing.excerpt.startsWith('下说法全部不实。'),true)
+  const {sent,result,delivered}=await inspectReview(context,'查本集穿帮',sent=>{
+    const shots=markedShots(sent.本集及参考原文)
+    const fragment=shots.find(shot=>shot.quote==='姐姐拿走车票。')
+    const proof=fragment?.id ?? `${sent.本集及参考原文.length}-1`
+    return JSON.stringify([{change:'0-1',proof,reason:'旧集广播提到姐姐拿走车票。',after:'姐姐确实拿走车票。'}])
+  })
+  const refs=sent.本集及参考原文
+  const shots=markedShots(refs)
+  const broadcast=shots.find(shot=>shot.quote===close)
+  assert.ok(broadcast,'完整广播应保留为一个完整引语')
+  assert.equal(broadcast.page.season,1)
+  assert.equal(broadcast.page.part,200)
+  assert.ok(!shots.some(shot=>shot.quote==='姐姐拿走车票。'))
+  assert.ok(!shots.some(shot=>['母亲套走存款。','母亲套走存款。”','”'].includes(shot.quote)))
+  const endingPage=refs.find(page=>page.season===1&&page.part===200&&page.text.includes('风。'))
+  assert.ok(endingPage)
+  assert.match(endingPage.text,/^【[^】]+】风。/u)
+  assert.ok(!endingPage.text.includes('姐姐拿走车票'))
+  assert.ok(!endingPage.text.includes('母亲套走存款'))
+  assert.ok(!endingPage.text.includes('”'))
+  assert.ok(!sent.相邻镜头参考.some(pair=>JSON.stringify(pair).includes('姐姐拿走车票')))
+  assert.equal(result.status,'unverified')
+  assert.equal(delivered,undefined)
+  const accepted=compareReview(JSON.stringify([
+    {change:'0-1',proof:broadcast.id,reason:'广播辟谣说明这些说法不实。',after:'姐姐没拿走车票，广播已经辟谣。'}]),context)
+  assert.equal(accepted.edits[0].source,close)
+  assert.equal(accepted.edits[0].season,1)
+  assert.equal(accepted.edits[0].part,200)
+
+  const kept='男孩问：“你听见了吗？”'
+  const nextAction='她关上门。'
+  const base=close+'\n'+kept+nextAction+'\n'
+  const continuation=base+'风。'.repeat(Math.ceil((1809-base.length)/2))
+  const keptContext=await reviewContext([
+    {project,season:1,episode:200,operation:'ep-200-kept',revision:1,body:continuation},
+    {project,season:2,episode:1,operation:'ep-2-1-kept',revision:1,body:current},
+  ],2,1,'查本集穿帮')
+  const {sent:keptSent}=await inspectReview(keptContext,'查本集穿帮','[]')
+  const keptShots=markedShots(keptSent.本集及参考原文)
+  assert.ok(keptShots.some(shot=>shot.quote===kept))
+  assert.ok(keptShots.some(shot=>shot.quote===nextAction))
+  assert.ok(!keptShots.some(shot=>shot.quote==='姐姐拿走车票。'))
+  const keptEnding=keptSent.本集及参考原文.find(page=>page.season===1&&page.part===200&&page.text.includes(kept))
+  assert.ok(keptEnding)
+  assert.match(keptEnding.text,/^【[^】]+】男孩问：“你听见了吗？”【[^】]+】她关上门。/u)
+  assert.match(keptEnding.text,/【[^】]+】风。/u)
+
+  const spaced='　　'+kept
+  const spacedBody=close+'\n'+spaced+'\n'+'风。'.repeat((1800-spaced.length)/2)
+  const spacedContext=await reviewContext([
+    {project,season:1,episode:200,operation:'ep-200-spaced',revision:1,body:spacedBody},
+    {project,season:2,episode:1,operation:'ep-2-1-spaced',revision:1,body:current},
+  ],2,1,'查本集穿帮')
+  assert.equal(spacedContext.memory.closing.excerpt.startsWith('　'+kept),true)
+  const {sent:spacedSent}=await inspectReview(spacedContext,'查本集穿帮','[]')
+  const spacedShots=markedShots(spacedSent.本集及参考原文)
+  assert.ok(spacedShots.some(shot=>shot.quote===kept))
+  assert.ok(!spacedShots.some(shot=>shot.quote==='姐姐拿走车票。'))
+})

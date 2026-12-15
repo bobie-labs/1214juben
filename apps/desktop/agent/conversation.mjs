@@ -129,9 +129,18 @@ export async function prepareConversation({ request, key, history, project, read
   // A reply that the author never reacted to cannot be an agreement.
   // Summaries start from the approved brief, never from discarded suggestions or an older source revision.
   const discussion = []
+  const selected = []
   if (kind !== 'summary') {
-    for (const turn of history.filter(t => ['talk','ideas'].includes(t.kind) || t.responded)) {
-      if (await currentTurn(turn)) discussion.push(turn)
+    let boundary = -1
+    for (let index = history.length - 1; index >= 0; index--) {
+      if (history[index].meta?.draftOperation) { boundary = index; break }
+    }
+    for (const [index, turn] of history.entries()) {
+      if (!['talk','ideas'].includes(turn.kind) && !turn.responded) continue
+      if (!await currentTurn(turn)) continue
+      discussion.push(turn)
+      if (index > boundary && turn.state === 'written' && ['talk','ideas'].includes(turn.kind))
+        selected.push(turn)
     }
   }
   const prior = discussion.flatMap((t, i) => [
@@ -146,5 +155,6 @@ export async function prepareConversation({ request, key, history, project, read
   const messages = conversation({ ...request, project, season:key.season, ...material, prior, ...approvedText,
     signals:market?.signals, continuation:carry })
   const episodeDraft = kind === 'talk' && source.target.document === 'summary' && source.text.length > 0
-  return { messages, target, base, briefBase, dependencies, boards:market?.boards ?? [], episodeDraft }
+  return { messages, target, base, briefBase, dependencies, boards:market?.boards ?? [], episodeDraft,
+    discussion:selected.map(t => t.operation) }
 }

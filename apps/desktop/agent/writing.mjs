@@ -158,13 +158,11 @@ export async function prepareWriting({ key, project, request, read, history, met
     if (!Array.isArray(basis) || !citesSource(basis, source) ||
         !await currentBasis(basis, dependencies, read, cache, key.project))
       throw new RangeError('这次对话的依据已有改动，请重新交代。')
+    const chosen = new Set(Array.isArray(proposal.meta?.discussion) ? proposal.meta.discussion : [])
     for (const turn of conversation) {
-      if (turn.operation === proposal.operation || turn.state !== 'written' || turn.meta?.notSent) continue
-      if (!['talk','ideas'].includes(turn.kind)) continue
-      const turnBasis = recordedDependencies(key, turn.dependencies)
-      if (!turnBasis || !citesSource(turnBasis, source)) continue
-      if (!await currentBasis(turnBasis, dependencies, read, cache, key.project)) continue
-      carried.push(turn)
+      if (chosen.has(turn.operation) && turn.state === 'written' && !turn.meta?.notSent &&
+          ['talk','ideas'].includes(turn.kind))
+        carried.push(turn)
     }
   }
   // A fresh take skips discussion, old fixes and summaries extracted from this scene,

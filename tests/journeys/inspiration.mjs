@@ -1112,7 +1112,6 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('作品首页')
     await page.getByLabel('搜索作品').fill('')
     await resumePanel.locator('.resume-pager').waitFor()
-    await page.goto(host.origin)
     const sameNameBooks = []
     for (let i = 0; i < 2; i++) sameNameBooks.push(await readShelf({ action:'create', title:chatTitle, market:'CN' }))
     for (const book of sameNameBooks) {
@@ -1122,6 +1121,13 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     }
     const workA = sameNameBooks[0].id
     const workB = sameNameBooks[1].id
+    await page.goto(host.origin)
+    const persisted = (await readShelf({ action:'catalog' }))
+      .filter(book => book.project.title === chatTitle).map(book => book.project.id)
+    const listed = await page.locator('.list .row[data-project]').evaluateAll((rows, ids) =>
+      rows.map(row => row.dataset.project).filter(id => ids.includes(id)), [workA, workB])
+    assert.equal(persisted.length, 2)
+    assert.deepEqual(listed, persisted)
     const epA1 = { project:workA, season:1, episode:1 }
     await page.locator(`.row[data-project="${workA}"]`).click()
     await page.getByRole('heading', { name:'第 1 季 · 灵感总结' }).waitFor()
@@ -1214,6 +1220,10 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     const balanceBeforeReopen = credits.balance().balance
     await page.reload()
     await page.locator(`.row[data-project="${workA}"]`).click()
+    await page.getByRole('heading', { name:'第 1 季 · 第 3 集' }).waitFor()
+    await page.getByText('已保存 · 第 1 版', { exact:true }).waitFor()
+    assert.equal(await field.inputValue(), chatChoice)
+    await page.locator('#directory [data-ep="1"]').click()
     await page.getByRole('heading', { name:'第 1 季 · 第 1 集' }).waitFor()
     await page.getByText('已保存 · 第 1 版', { exact:true }).waitFor()
     assert.equal(await field.inputValue(), chatFirst)

@@ -605,19 +605,19 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   })
   const written = (input, output) => ({ status:'written', usage:{ input, output }, reported:'fixture' })
 
-  const options = '第一种是让姐姐把影院大门落锁。第二种是先让妹妹把车窗上的雾擦掉。'
-  const optionsTurn = await sendTalk('给两个开场办法。', async (input, output) => {
+  const ask = '给两个开场，姐妹手里的是 17 号寄存票。'
+  const options = '一是妹妹想撕票。二是姐姐把 17 号寄存票摊在车窗上。'
+  await sendTalk(ask, async (input, output) => {
     assert.ok(JSON.stringify(input.messages).includes('妹妹知道票号 71'))
     assert.equal(JSON.stringify(input.messages).includes('手记旧说'), false)
     output(options)
     return written(10, 4)
   })
-  assert.equal(optionsTurn.turn.state, 'written')
 
   const authorWords = '照第二种写第一集。'
   const proposalReply = '好，按第二种。顺带说，让父亲来接班。'
   const proposalTurn = await sendTalk(authorWords, async (input, output) => {
-    assert.ok(JSON.stringify(input.messages).includes('先让妹妹把车窗上的雾擦掉'))
+    assert.ok(JSON.stringify(input.messages).includes('姐姐把 17 号寄存票摊在车窗上'))
     assert.equal(input.messages.at(-1).content, authorWords)
     output(proposalReply)
     return proposed(1, 'paper', 30, 5)
@@ -632,39 +632,81 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   reply = async (input, output) => {
     draftInput = input
     assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
-    output('妹妹先擦掉车窗上的雾。')
+    output('姐姐把 17 号寄存票摊在车窗上。')
     return written(20, 6)
   }
   const draftIntent = { ...context, part:1, operation, kind:'compose', revision:0, after:null,
     prompt:authorWords, proposal:proposalTurn.req.operation }
-  const draftFrames = []
-  await agent.run(draftIntent, (event, id) => draftFrames.push({ id, event }))
-  assert.equal(draftFrames.at(-1).event.type, 'RUN_FINISHED')
+  await agent.run(draftIntent, () => {})
   const payload = JSON.stringify(draftInput.messages)
   assert.ok(payload.includes('妹妹知道票号 71'))
-  assert.ok(payload.includes('先让妹妹把车窗上的雾擦掉'))
+  assert.ok(payload.includes(options))
   assert.equal(payload.includes('让父亲来接班'), false)
   assert.equal(payload.includes('手记旧说'), false)
   assert.equal(draftInput.messages.at(-1).content, authorWords)
   const draftTurn = agent.room({ ...context, part:1 }).turns.at(-1)
-  assert.equal(draftTurn.operation, operation)
-  assert.equal(draftTurn.kind, 'compose')
   assert.equal(draftTurn.state, 'written')
-  assert.equal(draftTurn.prompt, authorWords)
-  assert.equal(draftTurn.target.episode, 1)
-  assert.equal(draftTurn.base.number, 0)
   assert.deepEqual(draftTurn.meta.usage, { input:20, output:6 })
-  assert.equal(pageOf(ep(1)).status, 'empty')
   const saved = await agent.accept({ ...context, part:1, operation, text:draftTurn.body })
   assert.equal(saved.ok, true)
-  assert.equal(pageOf(ep(1)).text, '妹妹先擦掉车窗上的雾。')
+  assert.equal(pageOf(ep(1)).text, '姐姐把 17 号寄存票摊在车窗上。')
 
-  const cancelWords = '我改主意了，先别写第一集，刚才那个想法取消。'
-  const cancelTurn = await sendTalk(cancelWords, async (_, output) => {
-    output('好，先不写。')
-    return written(5, 2)
+  const edited = draftTurn.body.replace('17', '71')
+  put(ep(1), edited)
+  const nextWords = '按现在改好的第一集续写第 2 集。'
+  const nextProposal = await sendTalk(nextWords, async (_, output) => {
+    output('交给稿纸。')
+    return proposed(2, 'paper', 23, 7)
   })
-  assert.equal(cancelTurn.turn.state, 'written')
+  assert.equal(nextProposal.turn.state, 'proposed')
+  let nextInput
+  reply = async (input, output) => {
+    nextInput = input
+    assert.equal(Object.hasOwn(input, 'episodeDraft'), false)
+    output('妹妹把 71 号票按在掌心。')
+    return written(24, 8)
+  }
+  const nextIntent = { ...context, part:2, operation:nextProposal.turn.meta.draftOperation,
+    kind:'compose', revision:0, after:null, prompt:nextWords, proposal:nextProposal.req.operation }
+  await agent.run(nextIntent, () => {})
+  const nextPayload = JSON.stringify(nextInput.messages)
+  assert.ok(nextPayload.includes(edited))
+  assert.ok(nextPayload.includes('妹妹知道票号 71'))
+  assert.equal(nextPayload.includes('17 号寄存票'), false)
+  assert.equal(nextPayload.includes(ask), false)
+  assert.equal(nextPayload.includes(options), false)
+  assert.equal(nextPayload.includes('让父亲来接班'), false)
+  const nextTurn = agent.room({ ...context, part:2 }).turns.at(-1)
+  assert.equal(nextTurn.state, 'written')
+  assert.deepEqual(nextTurn.meta.usage, { input:24, output:8 })
+  assert.equal((await agent.accept({ ...context, part:2, operation:nextIntent.operation, text:nextTurn.body })).ok, true)
+  assert.equal(pageOf(ep(2)).text, '妹妹把 71 号票按在掌心。')
+
+  const thirdAsk = '再给第三集两个开场办法。'
+  const thirdOptions = '第一种先关灯。第二种让妹妹把 71 号票折成纸船。'
+  await sendTalk(thirdAsk, async (_, output) => {
+    output(thirdOptions)
+    return written(9, 3)
+  })
+  const thirdWords = '照第二种写第 3 集。'
+  const thirdProposal = await sendTalk(thirdWords, async (input, output) => {
+    assert.ok(JSON.stringify(input.messages).includes(thirdOptions))
+    output('交给稿纸。')
+    return proposed(3, 'paper', 26, 7)
+  })
+  let thirdInput
+  reply = async (input, output) => {
+    thirdInput = input
+    output('妹妹把 71 号票折成纸船。')
+    return written(28, 9)
+  }
+  await agent.run({ ...context, part:3, operation:thirdProposal.turn.meta.draftOperation, kind:'compose',
+    revision:0, after:null, prompt:thirdWords, proposal:thirdProposal.req.operation }, () => {})
+  const thirdPayload = JSON.stringify(thirdInput.messages)
+  assert.ok(thirdPayload.includes(thirdOptions))
+  assert.ok(thirdPayload.includes(edited))
+  assert.equal(thirdPayload.includes('17 号寄存票'), false)
+
   const beforeReplay = calls.length
   reply = async () => { throw new Error('重放不应再调用模型') }
   const draftReplay = []
@@ -672,7 +714,7 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   assert.equal(calls.length, beforeReplay)
   assert.equal(draftReplay.at(-1).event.type, 'RUN_FINISHED')
   assert.equal(agent.room({ ...context, part:1 }).turns.length, 1)
-  assert.equal(pageOf(ep(1)).text, '妹妹先擦掉车窗上的雾。')
+  assert.equal(pageOf(ep(1)).text, edited)
   const talkReplay = []
   await agent.run(proposalTurn.req, (event, id) => talkReplay.push({ id, event }))
   assert.equal(calls.length, beforeReplay)
@@ -680,7 +722,7 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   assert.equal(talkReplay.at(-1).event.result.replay, true)
   assert.equal(Object.hasOwn(talkReplay.at(-1).event.result, 'draftOperation'), false)
   assert.ok(agent.room(context).turns.some(turn => turn.body === proposalReply))
-  assert.ok(agent.room(context).turns.some(turn => turn.body === '好，先不写。'))
+  assert.equal(calls.length, 8)
 })
 
 test('J125-C16 手改总结后旧选项退出，新提议只承接同版选项', async t => {

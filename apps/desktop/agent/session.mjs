@@ -185,7 +185,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         else state='unverified'
       }
       journal.record(request.operation,state,body,{
-        ...(state === 'proposed' ? { proposal, draftOperation } : {}),
+        ...(state === 'proposed' ? { proposal, draftOperation, discussion } : {}),
         ...(state === 'written' && briefBase ? { briefBase, offer:/^\s*创作简报[ \t]*\r?\n\s*\S/u.test(body) } : {}),
         ...(state === 'written' && kind === 'compose' && target.episode !== undefined && !task && input.typed === true ? { typed: true } : {}),
         ...(state === 'written' && kind === 'discuss' ? { discussion } : {}),

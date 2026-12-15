@@ -81,7 +81,8 @@ test('同日订正只算一期，7/30 天按实际观察报告，后续错误不
   const b = observe(db,'CN',now())[0]
   assert.equal(b.editions30,4)
   assert.equal(b.editions7,2)
-  assert.deepEqual(b.rows[0], { id:ids[1],rank:1,seen7:1,seen30:3 })
+  assert.deepEqual(b.rows[0], { id:ids[1],rank:1,seen7:1,seen30:3,
+    comparisons:[{ windows:[30], from:{ day:'2026-12-01', rank:2 }, to:{ day:'2026-12-14', rank:1 } }] })
   db.record('hot', now(), null, '网页改变')
   assert.equal(observe(db,'CN',now())[0].status,'failed')
   assert.equal(evidence(db,'CN',now()).works.length,0)

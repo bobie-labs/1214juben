@@ -15,6 +15,11 @@ const source=(url,label)=>/^https:\/\//.test(url) ?
   `<a href="${esc(url)}" target="_blank" rel="noreferrer noopener">${esc(label)} ${icon('arrow')}</a>` : ''
 const date=instant=>new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
   .format(new Date(instant))
+const windowLabel=windows=>`近 ${windows.join(' / ')} 天`
+const rankChange=(from,to)=>{
+  const shift=from-to
+  return shift>0?`较最早一期靠前 ${shift} 位`:shift<0?`较最早一期靠后 ${-shift} 位`:'两期名次相同'
+}
 
 function list(sample,board,chosen) {
   const rows=sample.works.flatMap(work=>work.ranks.filter(r=>r.board===board.id)
@@ -34,6 +39,7 @@ function describe(sample,board,active,canDiscuss) {
     const label=sample.boards.find(b=>b.id===r.board)?.name
     return esc(label)+' 第 '+r.rank+' 名'
   })
+  const history=(rank.comparisons ?? []).map(({windows,from,to})=>`<p><span>${esc(windowLabel(windows))}</span><strong>${esc(from.day)} 第 ${from.rank} 名 → ${esc(to.day)} 第 ${to.rank} 名</strong><em>${rankChange(from.rank,to.rank)}</em></p>`).join('')
   return `<div class="feature-story">
     <div class="story-heading"><div class="story-label">${esc(board.day)}　/　${esc(board.name)}　·　第 ${rank.rank} 名</div>
       <h3>${esc(work.title)}</h3><div>${esc(work.tags?.join(' · ') || '')}${detail?'　'+detail.episodes+' 集':''}</div></div>
@@ -44,7 +50,8 @@ function describe(sample,board,active,canDiscuss) {
         <div>近 7 天<strong>${rank.seen7} / ${board.editions7} 期</strong></div>
         <div>近 30 天<strong>${rank.seen30} / ${board.editions30} 期</strong></div>
       </div>
-      <p class="meaning">上榜期数 / 实际收录期数。${board.editions7<7?'样本还少，暂不判断走势。':''}</p>
+      ${history?`<div class="rank-history">${history}</div>`:''}
+      <p class="meaning">上榜期数 / 实际收录期数。${board.editions7<7?'样本还少，只核对实际两期。':''}</p>
       ${others.length?`<p class="meaning">同时上榜　${others.join(' · ')}</p>`:''}
       ${canDiscuss && rank.rank<=3?`<button class="button" data-topic>从这个方向聊 ${icon('arrow')}</button>`:''}
     </div></div>`

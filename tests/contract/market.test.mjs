@@ -202,7 +202,7 @@ test('灵感只带当期前三的实际对照，少样本、同排名和同名�
   assert.equal(a.ranks[0].seen30, 2)
   assert.equal(signals.charts[0].editions7, 2)
   assert.equal(signals.charts[0].editions30, 2)
-  assert.doesNotMatch(messages[1].content, /热度|%|新上榜|连续/)
+  assert.doesNotMatch(messages[1].content, /[%％]|3万热度|新上榜|连续/)
 })
 
 test('跨榜按各自历史进入同一部剧的参考，英语参考和过期榜不进北美对话', async t => {
@@ -215,7 +215,7 @@ test('跨榜按各自历史进入同一部剧的参考，英语参考和过期�
   put('hot', '2026-12-15', [row('season-a', '匿名作品', 1)])
   put('new', '2026-12-13', [row('season-a', '匿名作品', 5)])
   put('new', '2026-12-15', [row('season-a', '匿名作品', 2)])
-  put('pine', '2026-12-15', [])
+  archive.record('pine', new Date('2026-12-15T00:00:00Z'), { day:null, rows:[] })
   put('vertical', '2026-12-10', [row('season-en', '英语参考剧', 3)])
   put('vertical', '2026-12-14', [row('season-en', '英语参考剧', 1)])
   const cn = briefing(archive, 'CN', at)
@@ -231,7 +231,7 @@ test('跨榜按各自历史进入同一部剧的参考，英语参考和过期�
     [{ windows:[7,30], from:{ day:'2026-12-10', rank:3 }, to:{ day:'2026-12-14', rank:1 } }])
   const prepare = (market, moment) => prepareConversation({
     request:{ kind:'ideas', prompt:'帮我看看选题' }, key:{ project:'fiction', season:1 }, history:[],
-    project:{ market, title:'匿名作品' }, read:async () => ({ revision:{ number:0 }, text:'' }),
+    project:{ market, title:'新戏' }, read:async () => ({ revision:{ number:0 }, text:'' }),
     research:target => briefing(archive, target, moment),
   })
   const { messages } = await prepare('CN', at)

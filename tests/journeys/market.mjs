@@ -12,7 +12,9 @@ const archive={
 const china={boards:[{id:'hot',day:'2026-12-14',status:'current',name:'漫剧热播榜',scope:'依据观看与互动排序',
   checked:'2026-12-14T05:00:00Z',url:'https://hongguoduanju.com/rank/hot-comic-drama',editions7:2,editions30:3}],
   works:['巷口小卖部','归来的渡船','雨季不开门','陨石落在梨园里','调解员的第七封信','出城以前','故乡的云','院墙上的脚印'].map((title,i)=>({
-    id:String(i),title,tags:['都市','奇幻'],ranks:[{board:'hot',rank:i+1,seen7:1,seen30:2}],
+    id:String(i),title,tags:['都市','奇幻'],
+    ranks:[{board:'hot',rank:i+1,seen7:1,seen30:2,
+      comparisons:i===0?[{windows:[7,30],from:{day:'2026-12-09',rank:4},to:{day:'2026-12-14',rank:1}}]:[]}],
     detail:i<3 ? {url:'https://hongguoduanju.com/',intro:'小卖部只开到雨停。每当店主接过一张旧钞票，街上就多一位早该离开这座城的人。今晚门外站着的，是年轻时的她自己。',episodes:120} : null,
   }))}
 china.guidance=submission(archive,'CN',at)
@@ -30,6 +32,9 @@ export async function exploreMarket(page,shot,click) {
   const desk=page.locator('.market-view')
   await desk.getByText('巷口小卖部',{exact:true}).first().waitFor()
   assert.equal(await desk.getByRole('link',{name:'看原榜'}).getAttribute('href'),china.boards[0].url)
+  const history=desk.locator('.rank-history')
+  assert.match(await history.textContent(),/近 7 \/ 30 天.*2026-12-09 第 4 名 → 2026-12-14 第 1 名.*较最早一期靠前 3 位/)
+  assert.match(await desk.locator('.meaning').first().textContent(),/样本还少/)
   await shot(page,'market')
   await click('投稿提醒')
   await desk.getByText(/不能推断全国禁止/).waitFor()

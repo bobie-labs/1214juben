@@ -31,13 +31,13 @@ function applyToolDelta(call, deltas, finished) {
   if (type !== undefined && type !== 'function') return false
   if (id !== undefined && (typeof id !== 'string' || !id)) return false
   if (fn !== undefined && (!fn || typeof fn !== 'object' || Array.isArray(fn))) return false
-  if (fn?.name !== undefined && typeof fn.name !== 'string') return false
+  if (fn?.name !== undefined && fn.name !== null && typeof fn.name !== 'string') return false
   if (fn?.arguments !== undefined && typeof fn.arguments !== 'string') return false
   if (id !== undefined) {
     if (call.id !== undefined && call.id !== id) return false
     call.id = id
   }
-  if (fn?.name !== undefined) call.name += fn.name
+  if (typeof fn?.name === 'string') call.name += fn.name
   if (fn?.arguments !== undefined) call.arguments += fn.arguments
   return true
 }

@@ -17,8 +17,8 @@ const toolHead = (name = 'draft_episode', index = 0) => frame({ model: 'writer-v
   role: 'assistant', content: null,
   tool_calls: [{ index, id: 'call_' + index, type: 'function', function: { name, arguments: '' } }],
 } }] })
-const toolPart = (text, index = 0) => frame({ choices: [{ delta: {
-  tool_calls: [{ index, function: { arguments: text } }],
+const toolPart = (text, index = 0, name = null) => frame({ choices: [{ delta: {
+  tool_calls: [{ index, function: { name, arguments: text } }],
 } }] })
 const toolFinish = frame({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] })
 const toolStream = (args, { pieces = [args], name = 'draft_episode', finish = 'tool_calls' } = {}) =>
@@ -143,9 +143,9 @@ test('错误的配置和自选地址不会联网，冲突的总用量待核', as
   assert.equal((await write(task, () => {})).usage, null)
 })
 
-test('J127 仅在明确请求时声明固定单集工具，14 段真实分片以提议和原用量交回', async () => {
+test('J127 仅在明确请求时声明固定单集工具，14 片原件以提议和原用量交回', async () => {
   const args = JSON.stringify({ episode: 1, destination: 'paper' })
-  const pieces = splitArgs(args, 14)
+  const pieces = splitArgs(args, 13)
   let sent
   const text = []
   const write = await openModels({ file, transport: (url, options) => {
@@ -193,7 +193,10 @@ test('J127 文字和工具同在时文字仍是聊天增量，工具参数不进
     content: '先聊两句',
     tool_calls: [{ index: 0, id: 'call_0', type: 'function', function: { name: 'draft_episode', arguments: '' } }],
   } }] })
-  const stream = sameChunk + toolPart(args) + delta('，') + delta('再聊') + toolFinish + bill + end
+  const missingName = frame({ choices: [{ delta: {
+    tool_calls: [{ index: 0, function: { arguments: args } }],
+  } }] })
+  const stream = sameChunk + missingName + delta('，') + delta('再聊') + toolFinish + bill + end
   let text = ''
   const write = await openModels({ file, transport: () => fragmented(stream) })
   const result = await write({ ...task, episodeDraft: true }, chunk => { text += chunk })
@@ -230,6 +233,10 @@ test('J127 歧义、无效参数、坏片段或缺完整结束都不交提议', 
       tool_calls: [{ index: 0, function: { arguments: 12 } }],
     } }] }) + toolPart(JSON.stringify(ok)) + toolFinish + bill + end, 'incomplete', { input: 41, output: 16 }],
     ['非固定工具', withArgs(ok, { name: 'write_episode' }), 'incomplete', { input: 41, output: 16 }],
+    ['工具始终无名', toolHead(null) + toolPart(JSON.stringify(ok)) + toolFinish + bill + end,
+      'incomplete', { input: 41, output: 16 }],
+    ['工具名称非文本', toolHead(12) + toolPart(JSON.stringify(ok)) + toolFinish + bill + end,
+      'incomplete', { input: 41, output: 16 }],
     ['工具结束无调用', toolFinish + bill + end, 'incomplete', { input: 41, output: 16 }],
     ['缺结束标记', withArgs(ok, { ending: '' }), 'incomplete', null],
     ['缺真实用量', withArgs(ok, { usage: '' }), 'incomplete', null],

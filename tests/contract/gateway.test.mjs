@@ -25,7 +25,7 @@ function pushToolCall(call, fragments, { index = 0, name = 'draft_episode' } = {
   } }] }))
   for (const piece of Array.isArray(fragments) ? fragments : [fragments]) {
     call.raw(frame({ choices: [{ delta: {
-      tool_calls: [{ index, function: { arguments: piece } }],
+      tool_calls: [{ index, function: { name: null, arguments: piece } }],
     } }] }))
   }
 }

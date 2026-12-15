@@ -1,7 +1,8 @@
 import { loadRoutes } from './routes.mjs'
 import { dataEvents, readUsage } from './events.mjs'
+import { EPISODE_DRAFT_TOOL, readEpisodeProposal } from './episode-draft.mjs'
 
-function requestBody(route, { messages, maxTokens, direct }) {
+function requestBody(route, { messages, maxTokens, direct, episodeDraft }) {
   if (!Array.isArray(messages) || !messages.length ||
       !Number.isSafeInteger(maxTokens) || maxTokens < 1) throw new TypeError('缺少对话或输出预算')
   const turns = messages.map(({ role, content }) => {
@@ -16,8 +17,39 @@ function requestBody(route, { messages, maxTokens, direct }) {
     max_tokens: maxTokens,
     stream: true,
     stream_options: { include_usage: true },
+    ...(episodeDraft === true ? { tools: [EPISODE_DRAFT_TOOL] } : {}),
     ...(direct ? { thinking: { type: 'disabled' } } : {}),
   })
+}
+
+function accumulateToolCalls(calls, deltas, finished) {
+  if (finished || !Array.isArray(deltas)) return false
+  for (const part of deltas) {
+    if (!part || typeof part !== 'object' || Array.isArray(part)) return false
+    const { index, id, type, function: fn } = part
+    if (!Number.isSafeInteger(index) || index < 0) return false
+    if (type !== undefined && type !== 'function') return false
+    if (id !== undefined && (typeof id !== 'string' || !id)) return false
+    if (fn !== undefined && (!fn || typeof fn !== 'object' || Array.isArray(fn))) return false
+    let call = calls.get(index)
+    if (!call) {
+      call = { id: undefined, name: '', arguments: '' }
+      calls.set(index, call)
+    }
+    if (id !== undefined) {
+      if (call.id !== undefined && call.id !== id) return false
+      call.id = id
+    }
+    if (fn?.name !== undefined) {
+      if (typeof fn.name !== 'string') return false
+      call.name += fn.name
+    }
+    if (fn?.arguments !== undefined) {
+      if (typeof fn.arguments !== 'string') return false
+      call.arguments += fn.arguments
+    }
+  }
+  return true
 }
 
 // This is a server-side adapter. The caller owns the request ID, quota and persistence.
@@ -46,12 +78,25 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
         return { ...result, status: 'rejected', http: response.status }
       }
       let usage
+      const calls = new Map()
       for await (const data of dataEvents(response.body)) {
         stop.throwIfAborted()
         if (data.trim() === '[DONE]') {
           result.usage = readUsage(usage)
           if (finish === 'length') return { ...result, status: 'truncated' }
-          if (finish !== 'stop') return { ...result, status: 'incomplete' }
+          if (finish === 'tool_calls') {
+            if (result.usage && calls.size === 1) {
+              const [call] = calls.values()
+              if (call.name === 'draft_episode') {
+                let args
+                try { args = JSON.parse(call.arguments) } catch {}
+                const proposal = readEpisodeProposal(args)
+                if (proposal) return { ...result, status: 'proposed', proposal }
+              }
+            }
+            return { ...result, status: 'incomplete' }
+          }
+          if (finish !== 'stop' || calls.size) return { ...result, status: 'incomplete' }
           return { ...result, status: hasText ? 'written' : 'empty' }
         }
         const chunk = JSON.parse(data)
@@ -67,6 +112,9 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
           delivering = true
           await onText(text)
           delivering = false
+        }
+        if (choice.delta?.tool_calls != null && !accumulateToolCalls(calls, choice.delta.tool_calls, finish)) {
+          return { ...result, status: 'incomplete' }
         }
         if (choice.finish_reason) {
           if (finish && choice.finish_reason !== finish) return { ...result, status: 'incomplete' }

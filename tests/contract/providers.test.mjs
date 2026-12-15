@@ -13,6 +13,41 @@ const bill = frame({ choices: [], usage: {
   prompt_tokens: 41, completion_tokens: 16, total_tokens: 57,
   prompt_tokens_details: { cached_tokens: 39 },
 } })
+const episodeTool = {
+  type: 'function',
+  function: {
+    name: 'draft_episode',
+    description: '本季单集动笔委托。稿纸会收到作者本次的原话。',
+    parameters: {
+      type: 'object',
+      properties: {
+        episode: { type: 'integer', description: '本季集号' },
+        destination: {
+          type: 'string',
+          enum: ['sample', 'paper'],
+          description: 'sample 先给作者看，等作者决定采用。paper 按明确委托直接填进空白稿纸。',
+        },
+      },
+      required: ['episode', 'destination'],
+      additionalProperties: false,
+    },
+  },
+}
+const toolHead = (name = 'draft_episode', index = 0) => frame({ model: 'writer-v2', choices: [{ delta: {
+  role: 'assistant', content: null,
+  tool_calls: [{ index, id: 'call_' + index, type: 'function', function: { name, arguments: '' } }],
+} }] })
+const toolPart = (text, index = 0) => frame({ choices: [{ delta: {
+  tool_calls: [{ index, function: { arguments: text } }],
+} }] })
+const toolFinish = frame({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] })
+function splitArgs(text, count) {
+  const pieces = []
+  for (let index = 0; index < count; index++) {
+    pieces.push(text.slice(Math.floor(text.length * index / count), Math.floor(text.length * (index + 1) / count)))
+  }
+  return pieces
+}
 
 function fragmented(text) {
   const bytes = new TextEncoder().encode(text)
@@ -109,4 +144,156 @@ test('错误的配置和自选地址不会联网，冲突的总用量待核', as
   await assert.rejects(write({ ...task, slot: 'https://bad.invalid' }, () => {}), /无效/)
   assert.equal(calls, 0)
   assert.equal((await write(task, () => {})).usage, null)
+})
+
+test('J127 仅在明确请求时声明固定单集工具，分片调用以提议和原用量交回', async () => {
+  const args = JSON.stringify({ episode: 1, destination: 'paper' })
+  const pieces = splitArgs(args, 14)
+  let sent
+  const text = []
+  const write = await openModels({ file, transport: (url, options) => {
+    sent = options.body
+    return fragmented(toolHead() + pieces.map(piece => toolPart(piece)).join('') + bill + toolFinish + end)
+  } })
+  const result = await write({ ...task, episodeDraft: true }, chunk => text.push(chunk))
+  assert.deepEqual(JSON.parse(sent).tools, [episodeTool])
+  assert.equal(sent.includes('"tool_choice"'), false)
+  assert.deepEqual(text, [])
+  assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: 'writer',
+    reported: 'writer-v2', usage: { input: 41, output: 16 }, proposal: { episode: 1, destination: 'paper' } })
+})
+
+test('J127 普通请求逐字节保持，提供工具的普通聊天仍可直接结束', async () => {
+  const bodies = []
+  const write = await openModels({ file, transport: (url, options) => {
+    bodies.push(options.body)
+    return new Response(delta('聊天') + stop + bill + end)
+  } })
+  const first = await write(task, () => {})
+  const second = await write({ ...task, episodeDraft: false }, () => {})
+  assert.equal(bodies[0], JSON.stringify({ model: 'writer', messages: task.messages, max_tokens: 512,
+    stream: true, stream_options: { include_usage: true } }))
+  assert.equal(bodies[1], bodies[0])
+  assert.equal(first.status, 'written')
+  assert.equal(second.status, 'written')
+  assert.equal('proposal' in first, false)
+  let sent
+  const chatty = await openModels({ file, transport: (url, options) => {
+    sent = JSON.parse(options.body)
+    return new Response(delta('先聊') + stop + bill + end)
+  } })
+  let text = ''
+  const result = await chatty({ ...task, episodeDraft: true }, chunk => { text += chunk })
+  assert.deepEqual(sent.tools, [episodeTool])
+  assert.equal(text, '先聊')
+  assert.equal(result.status, 'written')
+  assert.equal('proposal' in result, false)
+})
+
+test('J127 文字和工具同在时文字仍是聊天增量，工具参数不进入正文', async () => {
+  const args = JSON.stringify({ episode: 4294967295, destination: 'sample' })
+  const pieces = splitArgs(args, 14)
+  const sameChunk = frame({ model: 'writer-v2', choices: [{ delta: {
+    content: '先聊两句',
+    tool_calls: [{ index: 0, id: 'call_0', type: 'function', function: { name: 'draft_episode', arguments: '' } }],
+  } }] })
+  const stream = sameChunk + delta('，') + pieces.map(piece => toolPart(piece)).join('') +
+    delta('再聊') + toolFinish + bill + end
+  let text = ''
+  const write = await openModels({ file, transport: () => fragmented(stream) })
+  const result = await write({ ...task, episodeDraft: true }, chunk => { text += chunk })
+  assert.equal(text, '先聊两句，再聊')
+  assert.equal(result.status, 'proposed')
+  assert.deepEqual(result.proposal, { episode: 4294967295, destination: 'sample' })
+  assert.deepEqual(result.usage, { input: 41, output: 16 })
+  assert.doesNotMatch(text, /episode|destination|sample|draft_episode/)
+})
+
+test('J127 歧义、无效参数、非请求范围或缺完整结束都不交提议', async () => {
+  const ok = { episode: 1, destination: 'sample' }
+  const withArgs = (value, {
+    name = 'draft_episode', finish = 'tool_calls', usage = bill, ending = end, before = '', after = '',
+  } = {}) => toolHead(name) + before + toolPart(typeof value === 'string' ? value : JSON.stringify(value)) + after +
+    (finish ? frame({ choices: [{ delta: {}, finish_reason: finish }] }) : '') + usage + ending
+  const incorrect = frame({ usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 1 } })
+  const multi = toolHead('draft_episode', 0) + toolHead('draft_episode', 1) +
+    toolPart(JSON.stringify(ok), 0) + toolPart(JSON.stringify(ok), 1) + toolFinish + bill + end
+  const cases = [
+    ['多份调用', multi, 'incomplete', { input: 41, output: 16 }],
+    ['集号为零', withArgs({ episode: 0, destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
+    ['集号超上限', withArgs({ episode: 4294967296, destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
+    ['集号小数', withArgs({ episode: 1.5, destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
+    ['集号字符串', withArgs({ episode: '1', destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
+    ['缺去向', withArgs({ episode: 1 }), 'incomplete', { input: 41, output: 16 }],
+    ['去向未知', withArgs({ episode: 1, destination: 'draft' }), 'incomplete', { input: 41, output: 16 }],
+    ['多余参数', withArgs({ ...ok, season: 1 }), 'incomplete', { input: 41, output: 16 }],
+    ['参数不是对象', withArgs('[1]'), 'incomplete', { input: 41, output: 16 }],
+    ['坏参数', withArgs('{"episode":1'), 'incomplete', { input: 41, output: 16 }],
+    ['非固定工具', withArgs(ok, { name: 'write_episode' }), 'incomplete', { input: 41, output: 16 }],
+    ['工具结束无调用', toolFinish + bill + end, 'incomplete', { input: 41, output: 16 }],
+    ['缺结束标记', withArgs(ok, { ending: '' }), 'incomplete', null],
+    ['缺真实用量', withArgs(ok, { usage: '' }), 'incomplete', null],
+    ['用量冲突', withArgs(ok, { usage: incorrect }), 'incomplete', null],
+    ['截断工具提议', withArgs(ok, { finish: 'length' }), 'truncated', { input: 41, output: 16 }],
+    ['停止原因带工具', withArgs(ok, { finish: 'stop' }), 'incomplete', { input: 41, output: 16 }],
+    ['文字和工具却按停止收尾', delta('正文') + toolHead() + toolPart(JSON.stringify(ok)) +
+      frame({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + bill + end, 'incomplete', { input: 41, output: 16 }],
+    ['工具片段带未知类型', toolHead() + toolPart('{"episode":1}') + frame({ choices: [{ delta: {
+      tool_calls: [{ index: 0, type: 'other', function: { name: 'draft_episode' } }],
+    } }] }) + toolFinish + bill + end, 'incomplete', null],
+    ['工具片段没有索引', toolHead() + frame({ choices: [{ delta: {
+      tool_calls: [{ function: { arguments: '{"episode":1,"destination":"paper"}' } }],
+    } }] }) + toolFinish + bill + end, 'incomplete', null],
+    ['工具流中途供应商报错', toolHead() + toolPart('{"episode":1') +
+      frame({ error: { message: '秘密' } }), 'provider_error', null],
+    ['工具流未知结束原因', withArgs(ok, { finish: 'content_filter' }), 'incomplete', { input: 41, output: 16 }],
+  ]
+  for (const [label, stream, status, usage] of cases) {
+    let text = ''
+    let calls = 0
+    const write = await openModels({ file, transport: () => { calls++; return new Response(stream) } })
+    const result = await write({ ...task, episodeDraft: true }, chunk => { text += chunk })
+    assert.equal(result.status, status, label)
+    assert.equal(Object.hasOwn(result, 'proposal'), false, label)
+    assert.deepEqual(result.usage, usage, label)
+    assert.equal(calls, 1, label)
+    assert.doesNotMatch(text, /episode|destination|draft_episode|write_episode|paper|sample/, label)
+  }
+})
+
+test('J127 工具流断流、取消和缺失收尾不交提议', async () => {
+  const broken = await openModels({ file, transport: () => new Response(
+    toolHead() + toolPart('{"episode":1') + 'data: {"bad"\n\n',
+  ) })
+  const brokenResult = await broken({ ...task, episodeDraft: true }, () => assert.fail('不得输出正文'))
+  assert.equal(brokenResult.status, 'interrupted')
+  assert.equal(Object.hasOwn(brokenResult, 'proposal'), false)
+  assert.equal(brokenResult.usage, null)
+
+  const dropped = await openModels({ file, transport: () => new Response(new ReadableStream({
+    start(controller) { controller.error(new Error('上游秘密断流')) },
+  })) })
+  const droppedResult = await dropped({ ...task, episodeDraft: true }, () => assert.fail('不得输出正文'))
+  assert.equal(droppedResult.status, 'interrupted')
+  assert.equal(Object.hasOwn(droppedResult, 'proposal'), false)
+  assert.doesNotMatch(JSON.stringify(droppedResult), /上游秘密断流/)
+
+  const encoder = new TextEncoder()
+  const control = new AbortController()
+  let pulls = 0
+  const stoppable = await openModels({ file, transport: () => new Response(new ReadableStream({
+    pull(controller) {
+      if (pulls++ === 0) controller.enqueue(encoder.encode(toolHead() + toolPart('{"episode":1')))
+      else {
+        control.abort()
+        controller.enqueue(encoder.encode(toolPart(',"destination":"sample"}') + toolFinish + bill + end))
+      }
+    },
+  })) })
+  const stopped = await stoppable({ ...task, episodeDraft: true, signal: control.signal }, () => {
+    assert.fail('工具参数不得作为正文')
+  })
+  assert.equal(stopped.status, 'stopped')
+  assert.equal(Object.hasOwn(stopped, 'proposal'), false)
+  assert.equal(stopped.usage, null)
 })

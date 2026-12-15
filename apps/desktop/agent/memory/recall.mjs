@@ -36,51 +36,30 @@ function scan(text, { pairs, singles, rest }, take) {
   for (const [i,key] of rest) if (text.includes(key)) take(i)
 }
 
-const surrogate = (text, i) => text[i] >= '\uD800' && text[i] <= '\uDFFF'
+const high = ch => ch >= '\uD800' && ch <= '\uDBFF'
+const low = ch => ch >= '\uDC00' && ch <= '\uDFFF'
 
 function excerpt(text, start, length=160) {
   let at = Math.max(0,start-40)
-  if (at > 0 && surrogate(text,at) && surrogate(text,at-1)) at--
+  if (at > 0 && low(text[at]) && high(text[at-1])) at--
   let end = Math.min(text.length,at+length)
-  if (end < text.length && end > 0 && surrogate(text,end) && surrogate(text,end-1)) end--
+  if (end < text.length && high(text[end-1]) && low(text[end])) end--
   return (at ? '…':'')+text.slice(at,end)+(end<text.length?'…':'')
 }
 
-// Map normalized offsets back to the original string so excerpts still point at the raw hit.
-function mapped(text) {
-  let norm = ''
-  const map = []
-  for (let i = 0; i < text.length;) {
-    const ch = String.fromCodePoint(text.codePointAt(i))
-    const piece = ch.normalize('NFKC').toLowerCase()
-    for (let n = 0; n < piece.length; n++) map.push(i)
-    norm += piece
-    i += ch.length
+// Rank searches the whole normalized page; only widen to graphemes when that offset moved.
+let graphemes
+function rawOffset(raw, term, index) {
+  if (normalize(raw.slice(index, index+term.length)) === term) return index
+  graphemes ??= new Intl.Segmenter(undefined, { granularity:'grapheme' })
+  let seen = 0, offset = 0
+  for (const { segment } of graphemes.segment(raw)) {
+    const length = normalize(segment).length
+    if (seen + length > index) return offset
+    seen += length
+    offset += segment.length
   }
-  map.push(text.length)
-  return { norm, map }
-}
-
-function locate(text, term) {
-  let start = 0, first
-  for (let line = 1; ; line++) {
-    const br = text.indexOf('\n', start)
-    const end = br < 0 ? text.length : br
-    const raw = text.slice(start, end > start && text[end-1] === '\r' ? end-1 : end)
-    const trimmed = raw.trim()
-    if (trimmed) {
-      const lead = raw.indexOf(trimmed)
-      if (!first) first = { line, at: start + lead }
-      if (normalize(trimmed).includes(term)) {
-        const { norm, map } = mapped(trimmed)
-        const index = norm.indexOf(term)
-        return { line, at: start + lead + (index >= 0 ? map[index] : 0) }
-      }
-    }
-    if (br < 0) break
-    start = br + 1
-  }
-  return first ?? { line:1, at:0 }
+  return offset
 }
 
 // Rare pairs in a name or object carry more weight than words repeated in every episode.
@@ -117,8 +96,10 @@ function rank(pages, query) {
 
 function cite(page,term,via) {
   if (via) return {...ref(page),line:via.fact.line,text:via.fact.quote,via:via.name}
-  const hit = locate(page.body,term)
-  return { ...ref(page), line:hit.line, text:excerpt(page.body,hit.at) }
+  const raw=page.body
+  const index=term ? normalize(raw).indexOf(term) : -1
+  const at=index < 0 ? Math.max(0,raw.search(/\S/)) : rawOffset(raw,term,index)
+  return { ...ref(page), line:raw.slice(0,at).split('\n').length, text:excerpt(raw,at) }
 }
 
 export function search(pages, query) {

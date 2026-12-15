@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHash, randomUUID } from 'node:crypto'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
+import { search } from '../../apps/desktop/agent/memory/recall.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 import { prepareWriting } from '../../apps/desktop/agent/writing.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
@@ -540,9 +541,18 @@ test('J61 选段另写只带本次所取原句，不带场记推论和无关记�
 })
 
 test('J61 摘录按原文定位保住命中行与相邻上下文，规范化扩长和代理对都不切半个字符', async t => {
-  for (const [label, prefix] of [['规范化扩长', '他在看纪念册。' + '㍿'.repeat(62)], ['双单元笑脸', '😀' + '提'.repeat(38)]]) {
+  const cases = [
+    ['规范化扩长', '他在看纪念册。' + '㍿'.repeat(62) + '\n林川在门口。\n他从出生就双耳失聪，只能看见门上的警示灯。',
+      2, [/林川在门口。/, /他从出生就双耳失聪/]],
+    ['双单元笑脸', '😀' + '提'.repeat(38) + '\n林川在门口。\n他从出生就双耳失聪，只能看见门上的警示灯。',
+      2, [/林川在门口。/, /他从出生就双耳失聪/]],
+    ['相邻表情在前', '😭😯' + '句'.repeat(38) + '林川在门口。\n他从出生就双耳失聪，只能看见门上的警示灯。',
+      1, [/林川在门口。/, /他从出生就双耳失聪/]],
+    ['相邻表情在后', '林川' + '句'.repeat(156) + '😭😯结束', 1, [/林川/]],
+  ]
+  for (const [label, episode30, line, expected] of cases) {
     const book = openBook(t)
-    seed(book, `${prefix}\n林川在门口。\n他从出生就双耳失聪，只能看见门上的警示灯。`)
+    seed(book, episode30)
     const head = '风从门缝吹进来。'
     const cutText = '她低头看地。'
     const tail = '灯影晃了一下。'
@@ -556,10 +566,27 @@ test('J61 摘录按原文定位保住命中行与相邻上下文，规范化扩�
     const content = JSON.parse(calls[0].messages[1].content)
     const evidence = content.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
     assert.ok(evidence, label + ': ' + JSON.stringify(content.memory))
-    assert.equal(evidence.line, 2, label)
+    assert.equal(evidence.line, line, label)
     assert.equal(evidence.revision, 1, label)
     assert.equal(evidence.text.isWellFormed(), true, label)
-    assert.match(evidence.text, /林川在门口。/, label)
-    assert.match(evidence.text, /他从出生就双耳失聪/, label)
+    for (const pattern of expected) assert.match(evidence.text, pattern, label)
   }
+  const page = body => ({ operation: randomUUID(), project: randomUUID(), season: 1, episode: 30, revision: 1, body })
+  const cafe = page('旧场。'.repeat(87) + '\nCafe\u0301 到了。')
+  const exact = search([cafe], 'Café')[0]
+  assert.equal(exact.exact, true)
+  assert.equal(exact.line, 2)
+  assert.match(exact.text, /Cafe\u0301 到了。/)
+  assert.equal(exact.text.isWellFormed(), true)
+  const cross = page('旧场。'.repeat(87) + '\n雨落了。\n风也停了。')
+  const overlap = search([cross], '雨落了。\n风也停了。')[0]
+  assert.equal(overlap.exact, true)
+  assert.equal(overlap.line, 2)
+  assert.match(overlap.text, /雨落了。\n风也停了。/)
+  assert.equal(overlap.text.isWellFormed(), true)
+  const empty = search([cafe], '')[0]
+  assert.equal(empty.episode, 30)
+  assert.equal(empty.line, 1)
+  assert.equal(empty.exact, true)
+  assert.equal(empty.text.isWellFormed(), true)
 })

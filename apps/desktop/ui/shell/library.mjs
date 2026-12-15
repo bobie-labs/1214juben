@@ -1,5 +1,5 @@
 import { app, esc, events, market, targetLabel } from './common.mjs'
-import { counts, selectBooks, destination } from './catalog.mjs'
+import { counts, selectBooks, destination, pointer, resumeCards, progressTitle } from './catalog.mjs'
 import { brand, dots, icon, motif } from './graphics.mjs'
 
 const sections = [
@@ -29,17 +29,30 @@ function cover(book, index) {
       <span>${count ? '已写集数' : '尚无正文'} · ${market(book.project.market)}市场</span></span>
     </button>`
 }
-function resume(books) {
-  const recent = books.filter(b => b.entries.length)
-  const body = recent.slice(0,4).map((book, i) => {
-    const t = book.entries[0]
+function goalCard(book, plan, index) {
+  const total = plan.onlyPolish ? (plan.total ?? plan.end-plan.start+1) : plan.end-plan.start+1
+  const count = plan.onlyPolish ? (plan.finishedItems ?? 0) : plan.saved+plan.skipped
+  const step = progressTitle(plan)
+  const action = ['paused','interrupted'].includes(plan.state) ? '继续写作'
+    : plan.state==='done' ? '查看交稿' : '看写作进度'
+  return `<article><span class="task-icon ${index>1?'simple':''}">${icon('film')}</span>
+    <div><h3>${projectTitle(book)}</h3><p><strong>${step}</strong><br>第 ${plan.season} 季 · 本次 ${count} / ${total} 集</p>
+    <button class="mini" data-goal="${book.project.id}" data-season="${plan.season}"
+      aria-label="${action} · ${projectTitle(book)} 第 ${plan.season} 季">${action}</button></div>
+    </article>`
+}
+function resume(books, plans) {
+  const cards = resumeCards(books, plans)
+  const body = cards.slice(0,4).map(({book, plan, entry}, i) => {
+    if (plan) return goalCard(book, plan, i)
+    const t = entry
     return `<article><span class="task-icon ${i>1?'simple':''}">${icon(t.episode ? 'film' : 'pencil')}</span>
       <div><h3>${projectTitle(book)}</h3><p>${targetLabel(t)}<br>${date(book.updated_ms)} 保存</p>
       <button class="mini" data-project="${book.project.id}">${t.episode?'接着写':'打开'+focus(t)}</button></div>
       </article>`
   }).join('')
-  return `<aside class="resume paper"><header><h2>继续<span>创作</span></h2><b class="badge">${recent.length}</b></header>
-    <p class="muted">回到上次保存的位置</p>
+  return `<aside class="resume paper"><header><h2>继续<span>创作</span></h2><b class="badge">${cards.length}</b></header>
+    <p class="muted">${cards.some(card=>card.plan) ? '正在写的委托和上次保存的位置' : '回到上次保存的位置'}</p>
     ${body || '<p class="nothing">保存第一段灵感后，就能从这里接着写。</p>'}</aside>`
 }
 function table(books) {
@@ -56,7 +69,7 @@ function empty() {
     <button class="button" data-create>${icon('add')}新建第一部作品</button></section>`
 }
 
-export function library(books, filters, open, create) {
+export function library(books, filters, open, create, plans = []) {
   document.title = '我的作品 · 漫剧工坊'
   app.innerHTML = `<div class="desk">
     <nav>${brand}<div class="menu">${sections.map(([id, glyph, title]) =>
@@ -90,7 +103,7 @@ export function library(books, filters, open, create) {
     const showCards = dashboard && items.length
     const body = showCards ? `<div class="split"><div><header class="subhead">
       <h2>最近<span>作品</span></h2><button data-section="all">查看全部 ${icon('arrow')}</button></header>
-      <div class="covers">${items.slice(0,6).map(cover).join('')}</div>${table(items)}</div>${resume(items)}</div>`
+      <div class="covers">${items.slice(0,6).map(cover).join('')}</div>${table(items)}</div>${resume(items, plans)}</div>`
       : items.length ? table(items) : books.length ? `<section class="zero paper"><h2>没有符合条件的作品</h2>
       <p>可以换个名字搜索，或回到作品首页。</p><button class="button" data-reset>查看全部作品</button></section>` : empty()
     desk.querySelector('#results').innerHTML = (books.length&&dashboard ? status(books) : '') + body
@@ -107,6 +120,13 @@ export function library(books, filters, open, create) {
   events(desk, 'project', id => {
     const book = books.find(b => b.project.id === id)
     open(book, destination(book, filters.section))
+  })
+  events(desk, 'goal', (id, button) => {
+    const book = books.find(b => b.project.id === id)
+    const season = Number(button.dataset.season)
+    if (!book || !season) return
+    const target = book.entries.find(t => t.season === season) ?? pointer(book.project.id, season, 'inspiration')
+    open(book, target, true)
   })
   draw()
 }

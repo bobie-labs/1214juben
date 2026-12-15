@@ -20,6 +20,8 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const sample = '车票是 71 号。票面有一滴蓝漆。'
   const calls = []
   const holdScene = Promise.withResolvers()
+  const releaseEpisode4 = Promise.withResolvers()
+  let holdEpisode4 = false
   const ledger = openLedger(':memory:')
   const owner = deviceIdentity(deviceDir)
   assert.equal(owner === deviceIdentity(deviceDir), true)
@@ -105,7 +107,14 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   agent.goals = openGoals({file:':memory:',journal,agent,shelf,credits,memory})
   agent.desk=sampleDesk
   agent.linked=linkDesk({shelf,journal,credits})
-  const host = await startPreview({ shelf, agent, credits })
+  const host = await startPreview({ shelf: async request => {
+    const result = await shelf(request)
+    if (holdEpisode4 && request.action === 'read' && request.target?.episode === 4) {
+      holdEpisode4 = false
+      await releaseEpisode4.promise
+    }
+    return result
+  }, agent, credits })
   const click = name => page.getByRole('button',{name,exact:true}).click()
   const readShelf=async request=>{
     const { ok, value }=await shelf(request)
@@ -277,8 +286,18 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await shot(page,'goal')
     await click('关闭')
     await page.reload()
-    await page.locator('.cover').filter({hasText:'车票上的海'}).click()
-    await click('连续写作')
+    const resumeCard = page.locator('.resume article').filter({hasText:'车票上的海'})
+    await resumeCard.getByText('正在写第 3 集',{exact:true}).waitFor()
+    assert.match(await resumeCard.innerText(),/第 1 季 · 本次 0 \/ 2 集/)
+    assert.equal(calls.length,9)
+    await page.mouse.move(1,1)
+    await shot(page,'home-goal')
+    const full = page.viewportSize()
+    await page.setViewportSize({...full,width:640,height:400})
+    await resumeCard.scrollIntoViewIfNeeded()
+    await shot(page,'home-goal-narrow')
+    await page.setViewportSize(full)
+    await resumeCard.getByRole('button',{name:/看写作进度/}).click()
     await page.locator('.goal .excerpt').filter({hasText:'报站声'}).waitFor()
     assert.equal(calls.length,9)
     holdScene.resolve()
@@ -286,9 +305,31 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.match(await page.locator('.goal-progress').innerText(),/0\.00052/)
     assert.equal(calls.length,10)
     assert.ok(calls[9].some(m=>m.content.includes('只剩一根杆')))
-    await click('看第 4 集')
-    await page.getByRole('heading',{name:'第 1 季 · 第 4 集'}).waitFor()
-    assert.match(await field.inputValue(),/父亲的领带/)
+    await click('关闭')
+    await page.reload()
+    const finishedCard = page.locator('.resume article').filter({hasText:'车票上的海'})
+    await finishedCard.getByText('已交稿',{exact:true}).waitFor()
+    await finishedCard.getByRole('button',{name:/查看交稿/}).click()
+    await page.locator('.goal-progress').filter({hasText:'已交稿'}).waitFor()
+    try {
+      holdEpisode4 = true
+      await Promise.all([
+        page.waitForRequest(request => {
+          if (request.method() !== 'POST' || !request.url().endsWith('/api/shelf')) return false
+          const body = request.postDataJSON()
+          return body.action === 'read' && body.target?.episode === 4
+        }),
+        click('看第 4 集'),
+      ])
+      await page.getByText('正在处理…',{exact:true}).waitFor()
+      await page.getByRole('heading',{name:'第 1 季 · 第 4 集'}).waitFor()
+      assert.match(await field.inputValue(),/父亲的领带/)
+      assert.equal(await page.getByRole('button',{name:'第 1 集',exact:true}).isDisabled(),true)
+      assert.equal(await page.locator('#directory button:not(:disabled)').count(),0)
+    } finally {
+      holdEpisode4 = false
+      releaseEpisode4.resolve()
+    }
     await click('第 1 集')
     await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
     assert.equal(await field.inputValue(),mine)
@@ -692,6 +733,8 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   } finally {
     resume()
     holdScene.resolve()
+    holdEpisode4 = false
+    releaseEpisode4.resolve()
     await host.close()
     await agent.goals.close()
     journal.close()

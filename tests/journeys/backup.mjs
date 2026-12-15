@@ -70,15 +70,28 @@ export async function backupJourney(page,button,shot,call,project,revision) {
   const shelfActions=[]
   const draftRequests=[]
   const modelCalls=[]
+  const goalReads=[]
+  const invalidRequests=[]
   const watch=request=>{
-    const path=new URL(request.url()).pathname
+    const url=new URL(request.url())
+    const path=url.pathname
     if (path==='/api/shelf'&&request.method()==='POST') {
       try {
         const body=request.postDataJSON()
         shelfActions.push(body.action)
         if (body.action==='import_drafts') draftRequests.push(body)
       } catch {}
-    } else if (['/api/room','/api/write','/api/accept','/api/credits','/api/goal','/api/linked','/api/comparison','/api/memory','/api/research'].includes(path)) {
+    } else if (path.startsWith('/api/goal')) {
+      let body
+      try { body=request.postDataJSON() } catch {}
+      const keys=body&&typeof body==='object'&&!Array.isArray(body)?Object.keys(body):[]
+      if (path==='/api/goal'&&request.method()==='POST'&&url.search===''&&keys.length===1&&keys[0]==='action'&&body.action==='progress')
+        goalReads.push(body)
+      else {
+        invalidRequests.push({method:request.method(),url:path+url.search,body:body??null})
+        modelCalls.push('/api/goal')
+      }
+    } else if (path.startsWith('/api/')) {
       modelCalls.push(path)
     }
   }
@@ -86,6 +99,8 @@ export async function backupJourney(page,button,shot,call,project,revision) {
     shelfActions.length=0
     draftRequests.length=0
     modelCalls.length=0
+    goalReads.length=0
+    invalidRequests.length=0
   }
   page.on('request',watch)
   const current=await count()
@@ -117,6 +132,8 @@ export async function backupJourney(page,button,shot,call,project,revision) {
   assert.equal(await count(),current)
   assert.equal(shelfActions.includes('import_drafts'),false)
   assert.deepEqual(modelCalls,[])
+  assert.deepEqual(goalReads,[])
+  assert.deepEqual(invalidRequests,[])
   resetTraffic()
 
   await uploadDrafts([['10.md',lastBytes],['1.txt',first],['第2集 风起.txt',second]])
@@ -156,9 +173,12 @@ export async function backupJourney(page,button,shot,call,project,revision) {
   await page.locator('#notice').filter({hasText:'已作为独立作品导入第 1 季'}).waitFor()
   await page.locator('.cover').first().waitFor()
   assert.equal(shelfActions.filter(action=>action==='import_drafts').length,1)
+  assert.equal(shelfActions.filter(action=>action==='catalog').length,1)
   assert.ok(shelfActions.every(action=>action==='import_drafts'||action==='catalog'),shelfActions.join(','))
   assert.equal(shelfActions.includes('save'),false)
   assert.deepEqual(modelCalls,[])
+  assert.deepEqual(goalReads,[{action:'progress'}])
+  assert.deepEqual(invalidRequests,[])
   assert.equal(draftRequests.length,1)
   assert.deepEqual(Object.keys(draftRequests[0]).sort(),['action','episodes','market','title'])
   assert.deepEqual(draftRequests[0].episodes.map(row=>row.episode),[1,2,10])
@@ -262,8 +282,11 @@ export async function backupJourney(page,button,shot,call,project,revision) {
   await page.locator('#notice').filter({hasText:'两百集匿名样稿'}).waitFor()
   await page.locator('.cover').first().waitFor()
   assert.equal(shelfActions.filter(action=>action==='import_drafts').length,1)
+  assert.equal(shelfActions.filter(action=>action==='catalog').length,1)
   assert.equal(shelfActions.includes('save'),false)
   assert.deepEqual(modelCalls,[])
+  assert.deepEqual(goalReads,[{action:'progress'}])
+  assert.deepEqual(invalidRequests,[])
   assert.equal(draftRequests.length,1)
   assert.equal(draftRequests[0].episodes.length,200)
   assert.deepEqual(draftRequests[0].episodes.map(row=>row.episode),Array.from({length:200},(_,index)=>index+1))

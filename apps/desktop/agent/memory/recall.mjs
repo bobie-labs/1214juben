@@ -5,12 +5,36 @@ const before = (p, season, episode) => p.season<season || p.season===season && (
 
 function terms(text) {
   const found = new Set()
-  for (const word of normalize(text).match(/[\p{Script=Han}]+|[\p{Letter}]+|\d+/gu) ?? []) {
+  // Han is also Letter; keep non-Han runs from swallowing adjacent Han characters.
+  for (const word of normalize(text).match(/[\p{Script=Han}]+|(?:(?!\p{Script=Han})[\p{Letter}])+|\d+/gu) ?? []) {
     if (!/^\p{Script=Han}/u.test(word) || word.length<3) found.add(word)
-    else for (let n=1;n<word.length && found.size<72;n++) found.add(word.slice(n-1,n+1))
-    if (found.size>=72) break
+    else for (let n=1;n<word.length;n++) found.add(word.slice(n-1,n+1))
   }
   return [...found]
+}
+
+function profile(text) {
+  const keys = terms(text)
+  const pairs = new Map(), singles = new Map(), rest = []
+  for (const [i,key] of keys.entries()) {
+    if (!/^\p{Script=Han}/u.test(key)) rest.push([i,key])
+    else if (key.length===1) singles.set(key,i)
+    else pairs.set(key,i)
+  }
+  return { keys, pairs, singles, rest }
+}
+
+// Han pairs and single characters are scanned in one pass; other terms still check includes per term.
+function scan(text, { pairs, singles, rest }, take) {
+  if (pairs.size || singles.size) {
+    for (const run of text.match(/[\p{Script=Han}]+/gu) ?? []) {
+      if (singles.size) for (const ch of run) { const i=singles.get(ch); if (i!==undefined) take(i) }
+      if (pairs.size) for (let n=1;n<run.length;n++) {
+        const i=pairs.get(run.slice(n-1,n+1)); if (i!==undefined) take(i)
+      }
+    }
+  }
+  for (const [i,key] of rest) if (text.includes(key)) take(i)
 }
 
 function excerpt(text, start, length=160) {
@@ -20,7 +44,7 @@ function excerpt(text, start, length=160) {
 
 // Rare pairs in a name or object carry more weight than words repeated in every episode.
 function rank(pages, query) {
-  const keys = terms(query)
+  const { keys, ...shape } = profile(query)
   const counts = keys.map(()=>0)
   const candidates = []
   const phrase = normalize(query).trim()
@@ -28,16 +52,15 @@ function rank(pages, query) {
     const text = normalize(page.body)
     const aliases = (page.note?.facts ?? []).flatMap(fact=>
       [fact.about,fact.alias].filter(Boolean).map(name=>({fact,key:normalize(name).trim(),name})))
-    const matches = keys.flatMap((k,i)=>{
-      const direct = text.includes(k)
-      const via = direct ? undefined : aliases.find(a=>a.key.includes(k))
-      if (!direct && !via) return []
-      counts[i]++
-      return [{i,via}]
-    })
+    const found = new Map()
+    scan(text,shape,i=>{ if (!found.has(i)) found.set(i,{i}) })
+    for (const via of aliases) scan(via.key,shape,i=>{ if (!found.has(i)) found.set(i,{i,via}) })
+    const matches = [...found.values()].sort((a,b)=>a.i-b.i)
     const hit=!!phrase && text.includes(phrase)
     const alias=aliases.find(a=>a.key===phrase)
-    if (matches.length || hit || alias) candidates.push({page,matches,hit,alias})
+    if (!matches.length && !hit && !alias) continue
+    for (const match of matches) counts[match.i]++
+    candidates.push({page,matches,hit,alias})
   }
   const scores = counts.map(n=>Math.log((pages.length+1)/(n+1))+0.2)
   return candidates.map(({page,matches,hit,alias})=>{

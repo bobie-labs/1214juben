@@ -74,7 +74,7 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
     const prompt = command(plan,turn?.body)
     await agent.run({ ...key,operation:token.operation,kind:'compose',revision:0,after,prompt },
       event=>{if (event.type==='TEXT_MESSAGE_CONTENT') stream(event.delta)},signal,
-      {id:plan.id,title:'连续写作 · 第 '+part+' 集\n'+plan.prompt,
+      {id:plan.id,title:'连续写作 · 第 '+part+' 集\n'+plan.prompt,intent:plan.prompt,
         idea:plan.arc && {text:plan.arc,basis:store.get(plan.id,'arc-basis')}})
     turn = journal.find(token.operation)?.turn
   }

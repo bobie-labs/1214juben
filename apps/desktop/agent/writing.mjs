@@ -38,8 +38,9 @@ async function suggestion(idea,dependencies,read) {
   return idea.text
 }
 
-export async function prepareWriting({ key, project, request, read, history, methods, memory, idea }) {
+export async function prepareWriting({ key, project, request, read, history, methods, memory, idea, intent }) {
   const { part, prompt, kind, revision } = request
+  const requestText = intent ?? prompt
   const target = manuscript(key, part)
   const purpose = target.document ?? 'episode'
   if (!Object.hasOwn(pages,purpose)) throw new RangeError('请先选好目标稿件')
@@ -70,10 +71,10 @@ export async function prepareWriting({ key, project, request, read, history, met
   // A fresh take deliberately skips discussion, old fixes and summaries extracted from this scene.
   if (kind==='retake') return {target,base:current.revision,dependencies,
     ...retake(current.text,request.cut,material,project,target,prompt)}
-  const distant = await memory?.context({ ...key, episode:target.episode, prompt,
+  const distant = await memory?.context({ ...key, episode:target.episode, prompt:requestText,
     recent:material.filter(m=>Number.isInteger(m.name)).map(m=>m.text).join('\n'), current:current.text })
   if (distant) dependencies.push(...distant.dependencies)
-  const hints = techniques(methods,project.market,purpose,request)
+  const hints = techniques(methods,project.market,purpose,{ ...request, prompt:requestText })
   const possible = await suggestion(idea,dependencies,read)
   const context = { title:project.title, market:project.market, season:key.season, part, material,
     memory:distant?.memory, current:current.text, possible }

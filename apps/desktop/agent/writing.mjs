@@ -102,7 +102,8 @@ async function suggestion(idea,dependencies,read,cache,project) {
   return idea.text
 }
 
-// Only an explicitly typed manual compose turn adopted verbatim for this revision can supply its requirement.
+// Only an author-delegated single-episode compose turn (typed on the paper or handed from a verified dialogue proposal)
+// adopted verbatim for this revision can supply its requirement.
 function adoptedRequirement(current, history, key, part) {
   const receipt = current.receipt
   if (!receipt || receipt.restored_from != null || !receipt.target) return

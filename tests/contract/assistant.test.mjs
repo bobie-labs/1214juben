@@ -694,6 +694,28 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   assert.equal((await agent.accept({ ...context, part:2, operation:nextIntent.operation, text:nextTurn.body })).ok, true)
   assert.equal(pageOf(ep(2)).text, '妹妹把 71 号票按在掌心。')
 
+  let reviewInput
+  reply = async (input, output) => {
+    assert.equal(input.slot, 'primary')
+    reviewInput = input
+    output('[]')
+    return written(18, 4)
+  }
+  const beforeReview = calls.length
+  const reviewIntent = { ...context, part:2, revision:1, kind:'review', operation:randomUUID(),
+    prompt:'对照前文，检查本集有无穿帮。', after:nextIntent.operation }
+  await agent.run(reviewIntent, () => {})
+  assert.equal(calls.length, beforeReview + 1)
+  const reviewRequest = JSON.parse(reviewInput.messages[1].content)
+  const requirements = reviewRequest.本集及参考原文.filter(page => page.part === '写这版时的作者要求')
+  assert.equal(requirements.length, 1)
+  assert.equal(requirements[0].season, 1)
+  assert.equal(requirements[0].text.replace(/^【[^】]+】/u, ''), nextWords)
+  const reviewPayload = JSON.stringify(reviewInput.messages)
+  assert.ok(reviewPayload.includes(nextWords))
+  assert.equal(reviewPayload.includes(nextProposal.turn.body), false)
+  assert.equal(reviewPayload.includes('让父亲来接班'), false)
+
   const thirdAsk = '再给第三集两个开场办法。'
   const thirdOptions = '第一种先关灯。第二种让妹妹把 71 号票折成纸船。'
   const thirdAskTurn = await sendTalk(thirdAsk, async (input, output) => {
@@ -756,7 +778,7 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   assert.equal(talkReplay.at(-1).event.result.replay, true)
   assert.equal(Object.hasOwn(talkReplay.at(-1).event.result, 'draftOperation'), false)
   assert.ok(agent.room(context).turns.some(turn => turn.body === proposalReply))
-  assert.equal(calls.length, 8)
+  assert.equal(calls.length, 9)
 })
 
 test('J125-C16 手改总结后旧选项退出，新提议只承接同版选项', async t => {

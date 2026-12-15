@@ -7,6 +7,10 @@ on:
         type: string
         required: true
         description: 已审查的本仓分支头，填写完整 40 位提交号
+      season200:
+        type: boolean
+        default: false
+        description: 显式勾选才在同一产物上加跑从空库连续写到第 200 集的长篇复验
 permissions:
   contents: read
 jobs:
@@ -50,6 +54,8 @@ jobs:
           $digest = (Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash
           Write-Output "studio-local $env:GITHUB_SHA $digest"
       - name: 独立浏览器从空作品库到跨季重开
+        env:
+          JOURNEY_SEASON_200: ${{ inputs.season200 }}
         run: ./ops/verify/journeys.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() && env.PREVIEW_OWNER != '' }}

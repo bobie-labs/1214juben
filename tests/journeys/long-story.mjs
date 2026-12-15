@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { openShelf } from '../../ops/preview/shelf.mjs'
+import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
@@ -12,11 +13,18 @@ import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 
-export async function longStoryJourney(bin, scratch) {
-  await mkdir(scratch, { recursive: true })
-  const root = await mkdtemp(join(scratch, 'long-story-'))
-  const books = join(root, '作品')
-  const state = join(root, '资料')
+export async function longStoryJourney(bin) {
+  const folder = createTempDirectory(workspaceRoot, 'long-story-')
+  try {
+    await runLongStory(bin, folder)
+  } finally {
+    removeTempDirectory(workspaceRoot, folder)
+  }
+}
+
+async function runLongStory(bin, folder) {
+  const books = join(folder, '作品')
+  const state = join(folder, '资料')
   await mkdir(books)
   await mkdir(state)
   const shelf = await openShelf(bin, books)
@@ -260,12 +268,10 @@ export async function longStoryJourney(bin, scratch) {
     console.log('Journey verified: the same-title project and earlier three episodes stay out of the new evidence, and a hand edit during Goal 151 wins while its draft remains unsaved')
   } finally {
     for (const service of opened.splice(0).reverse()) await service.close()
-    await rm(root, { recursive: true, force: true, maxRetries: 2 })
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const bin = resolve(process.argv[2] ?? '')
-  const scratch = resolve(process.argv[3] ?? join(process.cwd(), 'tmp'))
-  await longStoryJourney(bin, scratch)
+  if (process.argv.length !== 3) throw new Error('长篇样本只接受作品库程序，临时资料只用仓内 tmp。')
+  await longStoryJourney(resolve(process.argv[2]))
 }

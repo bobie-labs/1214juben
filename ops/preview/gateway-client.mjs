@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { isPublicBusinessMessage } from '../../apps/gateway/src/http/protocol.mjs'
 
 const credentialPattern = /^[0-9a-f]{64}$/
 const jsonLimit = 1024 * 1024
@@ -13,7 +14,14 @@ const normalStatuses = new Set([
 ])
 const notSentStatuses = new Set(['inactive', 'exhausted', 'locked'])
 
-class ResponseError extends Error {}
+export class GatewayUnavailable extends Error {}
+class ResponseError extends GatewayUnavailable {}
+export class GatewayRejection extends Error {}
+
+// Reuse the gateway's fixed business-error list; never relay arbitrary response text.
+function rejected(status, message) {
+  return status === 409 && isPublicBusinessMessage(message)
+}
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const count = value => Number.isSafeInteger(value) && value >= 0
@@ -23,7 +31,7 @@ export function newDeviceCredential() {
   return randomBytes(32).toString('hex')
 }
 
-function loopbackPort(origin) {
+export function loopbackPort(origin) {
   let url
   try { url = new URL(origin) }
   catch { throw new RangeError('网关地址必须是本机回环地址。') }
@@ -164,13 +172,14 @@ async function requestJson(port, path, body, credential, timeout, validate) {
         body: JSON.stringify(body),
       })
     } catch {
-      if (limit.timedOut()) throw new Error('网关请求超时。')
-      throw new Error('网关请求未完成。')
+      if (limit.timedOut()) throw new GatewayUnavailable('网关请求超时。')
+      throw new GatewayUnavailable('网关请求未完成。')
     }
     if (!response.ok) {
       const message = await responseMessage(response)
-      if (limit.timedOut()) throw new Error('网关请求超时。')
-      throw new Error(message)
+      if (limit.timedOut()) throw new GatewayUnavailable('网关请求超时。')
+      if (rejected(response.status, message)) throw new GatewayRejection(message)
+      throw new ResponseError('网关请求未完成。')
     }
     if (String(response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') {
       if (response.body) await Promise.allSettled([response.body.cancel()])
@@ -181,7 +190,7 @@ async function requestJson(port, path, body, credential, timeout, validate) {
       const bytes = await readBytes(response, jsonLimit)
       value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
     } catch {
-      if (limit.timedOut()) throw new Error('网关请求超时。')
+      if (limit.timedOut()) throw new GatewayUnavailable('网关请求超时。')
       throw new ResponseError('网关响应无效。')
     }
     if (!validate(value)) throw new ResponseError('网关响应无效。')
@@ -229,8 +238,9 @@ async function writeStream(port, credential, request, onText, timeout) {
     if (!response.ok) {
       const message = await responseMessage(response)
       if (request.signal?.aborted) return { status: 'stopped' }
-      if (limit.timedOut()) throw new Error('网关请求超时。')
-      throw new Error(message)
+      if (limit.timedOut()) throw new GatewayUnavailable('网关请求超时。')
+      if (rejected(response.status, message)) throw new GatewayRejection(message)
+      throw new ResponseError('网关请求未完成。')
     }
     if (String(response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'text/event-stream' ||
         !response.body) {

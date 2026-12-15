@@ -26,15 +26,15 @@
 
 ### 已有 Git 检出与 CI
 
-从仓库根运行。以下轻检只用 Git 与 Node.js 24，不需要模型密钥。跨进程测试另用 Rust 稳定工具链，窗口测试的浏览器驱动仅装在共享机的临时目录。
+从仓库根运行。以下轻检只用 Git 与 Node.js 24，不需要模型密钥。跨进程测试另用 Rust 稳定工具链，窗口测试的浏览器、npm 缓存和临时资料只装在本次仓内 `target/preview-<run>-<attempt>` 目录；窗口入口只接受本次 `GITHUB_RUN_ID`、`GITHUB_RUN_ATTEMPT` 对应的该目录，核对路径和父级重解析点后才加载依赖或写入。合成测试的临时账本和工作区由 [temp.mjs](ops/verify/temp.mjs) 建在仓内 `tmp/`，并显式传给子进程 `TEMP`、`TMP`、`TMPDIR`；独立长篇样本也经同一工具在仓内 `tmp/` 新建自己的临时目录。指定目录或父目录被符号链接、Win32 junction 重定向时拒绝写入和清理。
 
 ```sh
 git config --local core.hooksPath ops/hooks
 node ops/verify/repository.mjs
-node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify/repository.test.mjs ops/verify/source.test.mjs "tests/contract/*.test.mjs"
+node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify/repository.test.mjs ops/verify/temp.test.mjs ops/verify/source.test.mjs "tests/contract/*.test.mjs"
 ```
 
-第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心。[Windows 工作任务](.github/workflows/windows.yml)通过 `ops/verify/windows.ps1` 使用独立工具链运行这套全检，再复验 Windows 文件、跨进程和窗口。托管 Ubuntu 任务先在同一检出核对提交与原票，运行 `node ops/verify/repository.mjs` 检查 G01/G02，再用 `git archive HEAD` 导出到仓内 `tmp` 的全新目录，在确认没有 `.git` 的导出目录运行 `node ops/verify/source.mjs`，由它完成合成测试、按锁测试/编译与空库核验，不在同一任务重复跑同一批编译测试。源码包验收不替代这些 Git 检查、托管 CI 或 Windows 独立验证。
+第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心。它在仓内 `tmp/check-*` 新建本次运行目录并把子进程的 `TEMP`、`TMP`、`TMPDIR` 指向那里；Cargo 的 `CARGO_TARGET_DIR`、`CARGO_BUILD_TARGET_DIR`、`CARGO_BUILD_BUILD_DIR` 统一指向其中的 `cargo-target` 并清除继承的外部改向与 `CARGO_BUILD_TARGET`，只沿用 Windows 入口已建好的 `tmp/ci-*/out` 受控交付目标，并保留 `CARGO_HOME`、工具链和其他环境；结束、失败或受控目标校验不通过时只回收本次目录。[Windows 工作任务](.github/workflows/windows.yml)通过 `ops/verify/windows.ps1` 使用独立工具链运行这套全检，再复验 Windows 文件、跨进程和窗口。托管 Ubuntu 任务先在同一检出核对提交与原票，运行 `node ops/verify/repository.mjs` 检查 G01/G02，再用 `git archive HEAD` 导出到仓内 `tmp` 的全新目录，在确认没有 `.git` 的导出目录运行 `node ops/verify/source.mjs`，由它完成合成测试、按锁测试/编译与空库核验，不在同一任务重复跑同一批编译测试。源码包验收不替代这些 Git 检查、托管 CI 或 Windows 独立验证。
 
 ### GitHub 源码包换机验收
 
@@ -44,15 +44,33 @@ node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify
 node ops/verify/source.mjs
 ```
 
-这是**源码包验收**，不是 Git 检查：它不运行依赖 Git 索引的 G01/G02，也不读取 `private`、模型配置或已有作品。命令按顺序运行合成测试、`cargo fetch --locked`、`cargo test --offline --locked --jobs 1`，再按锁离线编译本平台 `studio-local`。编译目录是本次在仓内 `tmp/source-*` 新建的隔离目录，不复用旧程序；产物 SHA256、`Cargo.lock` 摘要和工具版本会打印并写入该目录的 `provenance.json`。任一步失败立即停止并回收本次目录。
+这是**源码包验收**，不是 Git 检查：它不运行依赖 Git 索引的 G01/G02，也不读取 `private`、模型配置或已有作品。它先在仓内 `tmp/source-build-*` 新建隔离构建工作区，不复用旧程序；`cargo`/`rustc` 的 `--version` 探测与后续合成测试、`cargo fetch --locked`、`cargo test --offline --locked --jobs 1`、按锁离线编译本平台 `studio-local`、空库核验的子进程都在同一次受控目录内显式使用其中的 `temp` 作 `TEMP`、`TMP`、`TMPDIR`，Cargo 的 `CARGO_TARGET_DIR`、`CARGO_BUILD_TARGET_DIR`、`CARGO_BUILD_BUILD_DIR` 统一指向其中的 `cargo-target` 并清除继承的外部改向与 `CARGO_BUILD_TARGET`；缺工具保留缺少 `cargo`/`rustc` 的原始原因。产物 SHA256、`Cargo.lock` 摘要和工具版本会打印并写入 `provenance.json`。成功后把程序、`provenance.json` 与 `workshop` 移入新的 `tmp/source-*` 交付目录，整个构建工作区回收，交付目录移出清理登记、不再可清理；任一步（包括版本核对）失败立即停止并只回收本次构建或交付目录，同处旧物保留。
 
-通过后，它用现有 [portable.mjs](ops/verify/portable.mjs) 对刚编译的程序做空库核验，并创建一个全新的空作品目录 `tmp/source-*/workshop`，最后打印可直接运行的手写预览命令，形如（Windows 程序名带 `.exe`）：
+通过后，它在仓内 `tmp/portable-*` 独立目录用现有 [portable.mjs](ops/verify/portable.mjs) 对刚编译的程序做空库核验，并创建一个全新的空作品目录 `tmp/source-*/workshop`，最后打印可直接运行的手写预览命令，形如（Windows 程序名带 `.exe`）：
 
 ```sh
 node ops/verify/preview.mjs tmp/source-XXXXXX/studio-local.exe tmp/source-XXXXXX/workshop
 ```
 
 这个小入口清除 `STUDIO_MODELS_FILE` 和 `STUDIO_CREDITS_DIR` 后调用现有 [预览服务](ops/preview/studio.mjs)。从解压目录根运行打印的命令，打开输出的 `http://127.0.0.1:<端口>` 即可手写，Ctrl+C 结束，不留常驻服务。预览只连接这个新建空目录，不读取模型、研究资料、积分或已有作品；保留该目录并再次运行同一命令可找回这次手写的稿件。
+
+### 受信任本机的独立网关预览
+
+只在操作员掌管的同一台 Windows 电脑上验证。模型配置和账本只留在独立网关进程；工作台预览只接受可信命令行显式传入的回环地址和专用系统凭据目录。两个终端都从仓库根运行，先在终端一启动本轮 [开发网关](ops/preview/gateway.mjs)（`STUDIO_CREDITS_DIR` 与 `STUDIO_MODELS_FILE` 只设在这个进程）：
+
+```powershell
+$env:STUDIO_CREDITS_DIR = '<本轮网关专用账本目录>'
+$env:STUDIO_MODELS_FILE = '<本机模型配置>'
+node ops/preview/gateway.mjs
+```
+
+记下输出的 `http://127.0.0.1:<端口>`，再在终端二用本机已有的受验作品库程序和作品目录启动预览：
+
+```powershell
+node ops/preview/studio.mjs "<作品库程序>" "<作品目录>" --gateway "http://127.0.0.1:<端口>" --device "<专用系统凭据目录>"
+```
+
+`--gateway` 和 `--device` 必须同时由命令行显式给出，地址只接受原调用端认可的 `http://127.0.0.1:<端口>`，不接受环境变量预设地址。预览进程里若仍设有 `STUDIO_MODELS_FILE` 或 `STUDIO_CREDITS_DIR` 会拒绝启动，独立网关不能与进程内模型或账本混用；专用系统凭据目录还必须与作品目录独立，不能相同或互相包含；命令行解析与直接组合共用同一处启动前判断，同时核对字面路径与双方已存在最深祖先的真实路径（含尚未创建的子目录），经符号链接或 junction 指向对方或其内部也会拒绝，断链或无权访问时明确报错，不修改目录或创建探测文件。该判断只适用于操作员可信传入的路径，不抵抗启动后或运行中被恶意替换目录或链接。设备凭据沿用 [windows-device.mjs](apps/desktop/local/windows-device.mjs) 保护的同一份 32 字节原件，旧 `deviceIdentity()` 摘要不变；解密值只在预览进程内交给回环网关客户端，不写入磁盘、日志或网页。网关经 [openAssistant](ops/preview/assistant.mjs) 原组合接入同一个客户端，灵感、单集、Goal、联动、打磨与兑换共用；预览不打开模型配置或账本。网关拒绝兑换时只转达网关白名单业务提示（如兑换码已绑定另一台电脑），断网时提示积分服务暂时无法响应，仍能手写、保存和取回本机作品，不显示零积分假象，也不自动退到别的模型；断网后已完成的 Goal 与联动仍可读回本机计划、已存集数和提议，读不到的用量明确显示待核，不冒充零。手写源码入口、已有本机工坊快捷方式和自动化测试的合成供应方保持不变；真实供应商、跨机使用和正式分发另验。
 
 [本机作品验证](docs/检查表.md#offline)用独立进程和实际 Markdown 文件重放《末班车》。读到票号 71 后，恢复到 17 会新增一版，作者仍可再取回 71。测试只用合成作品。
 

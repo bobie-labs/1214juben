@@ -82,7 +82,7 @@ export function linkedEdit(project,draft,onSaved) {
     const action=state==='proposed'?'apply':state==='applied'?'undo':null
     mount(`<div class="link-total"><strong>${states[state]}</strong>
       <p>${esc(view.prompt)}</p><small>${scope?'核对范围 '+scope.selected+' / '+scope.total+' 页　':''}
-      ${usage?'已扣 '+amount(usage.paid)+' 积分'+(usage.pending?' · 用量待核':''):''}</small></div>
+      ${usage?'已扣 '+amount(usage.paid)+' 积分'+(usage.pending?' · 用量待核':''):'用量待核'}</small></div>
       ${message?'<p>'+esc(message)+'</p>':''}
       <div class="link-diffs"></div>
       <div class="choices"><button data-new>${state==='running'?'查看进度':'新的改动'}</button>${action?`<button class="button" data-apply>${action==='apply'?'整组采用':'撤回这组改动'} · ${changes.length} 页</button>`:''}</div>`)

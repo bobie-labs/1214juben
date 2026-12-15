@@ -136,6 +136,26 @@ test('联动提案复用异步账本，等回余额与任务用量，读用量�
   assert.equal(commits.length,0)
 })
 
+test('联动本地结果保留用量未核实，恢复后不重发', async t => {
+  const { open, request, credits, calls, commits } = book(t)
+  const desk = open()
+  assert.equal((await desk(request)).state, 'proposed')
+  const tally = credits.taskUsage
+  credits.taskUsage = async () => null
+  const down = await desk({ ...request, action: 'status' })
+  assert.equal(down.state, 'proposed')
+  assert.equal(down.usage, null)
+  assert.equal(down.changes.length, 2)
+  assert.equal(JSON.stringify(down).includes('usage":null'), true)
+  assert.equal(calls.length, 1)
+  credits.taskUsage = tally
+  const back = await desk({ ...request, action: 'status' })
+  assert.equal(back.state, 'proposed')
+  assert.deepEqual({ ...back.usage }, { paid: 75, pending: 0 })
+  assert.equal(calls.length, 1)
+  assert.equal(commits.length, 0)
+})
+
 test('联动等下一批余额时停止不发下一批，余额不回也能结束',{timeout:2000},async t=>{
   const abort=new AbortController()
   const {open,request,pages,calls,commits,credits}=book(t)

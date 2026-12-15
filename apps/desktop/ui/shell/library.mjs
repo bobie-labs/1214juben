@@ -36,7 +36,7 @@ function goalCard(book, plan, index) {
   const action = ['paused','interrupted'].includes(plan.state) ? '继续写作'
     : plan.state==='done' ? '查看交稿' : '看写作进度'
   return `<article><span class="task-icon ${index>1?'simple':''}">${icon('film')}</span>
-    <div><h3>${projectTitle(book)}</h3><p><strong>${step}</strong><br>第 ${plan.season} 季 · ${count} / ${total} 集</p>
+    <div><h3>${projectTitle(book)}</h3><p><strong>${step}</strong><br>第 ${plan.season} 季 · 本次 ${count} / ${total} 集</p>
     <button class="mini" data-goal="${book.project.id}" data-season="${plan.season}"
       aria-label="${action} · ${projectTitle(book)} 第 ${plan.season} 季">${action}</button></div>
     </article>`

@@ -57,20 +57,27 @@ export async function edit(book, start, home, resumeGoal = false) {
     const history = $('[data-move="versions"]')
     history.disabled = busy || !!pending || page.status !== 'saved'
     history.hidden = page.status !== 'saved'
+  }
+
+  function lockNavigation(locked) {
     for (const button of app.querySelectorAll('#directory button, .menu-open, .idea-room > header button, [data-jump]'))
-      button.disabled = busy
+      button.disabled = locked
   }
 
   async function perform(fn) {
     if (busy) return
     busy = true
+    lockNavigation(true)
     $('#problem').textContent = ''
     refresh()
     try { await fn() }
     catch (e) { $('#problem').textContent = e.message }
     finally {
       busy = false
-      if (!listeners.signal.aborted) refresh()
+      if (!listeners.signal.aborted) {
+        lockNavigation(false)
+        refresh()
+      }
     }
   }
 
@@ -262,6 +269,7 @@ export async function edit(book, start, home, resumeGoal = false) {
       }
     })
     refresh()
+    if (busy) lockNavigation(true)
     field.focus({ preventScroll:true })
     $('.episodes [aria-pressed=true]')?.scrollIntoView({block:'nearest'})
     window.scrollTo(0,0)

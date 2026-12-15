@@ -146,19 +146,29 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       const history = journal.page(key,request.part)
       const last = history.at(-1)
       requireThat((last?.operation ?? null) === request.after)
-      const project = (await read({ action:'list' })).find(p => p.id === key.project)
-      requireThat(project)
+      let project, entries
+      if (kind === 'talk') {
+        const book = (await read({ action:'catalog' })).find(item => item?.project?.id === key.project)
+        requireThat(book && Array.isArray(book.entries))
+        project = book.project
+        entries = book.entries
+      } else {
+        project = (await read({ action:'list' })).find(p => p.id === key.project)
+        requireThat(project)
+      }
       const source = request.proposal !== undefined ? proposalTurn(request, key) : undefined
       if (!source && (kind === 'compose' || kind === 'preview'))
         requireThat(!journal.page(key, null).some(t => t.state === 'proposed' && t.meta?.draftOperation === request.operation))
       const conversation = source ? journal.page(key, null) : []
       const prepare = isWriting ? prepareWriting : prepareConversation
-      const { target, base, briefBase, dependencies, context, messages, assemble, boards = [], references = [], discussion = [], episodeDraft = false } =
+      const { target, base, briefBase, dependencies, handoffDependencies = dependencies, chatClosing,
+        context, messages, assemble, boards = [], references = [], discussion = [], episodeDraft = false } =
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory,
-          idea:task?.idea, range:task?.range, fragment:task?.fragment,
+          entries, idea:task?.idea, range:task?.range, fragment:task?.fragment,
           ...(source ? { proposal:source, conversation } : {}) })
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
-      const exists = journal.begin({ ...request, target, base, dependencies,
+      const exists = journal.begin({ ...request, target, base, dependencies:handoffDependencies,
+        ...(chatClosing ? { chatClosing } : {}),
         prompt:task ? task.title : request.prompt, input:JSON.stringify(request) })
       requireThat(!exists)
       events.start()

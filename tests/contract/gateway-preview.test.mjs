@@ -291,7 +291,7 @@ test('J84 独立网关经 openAssistant 原组合接入预览，兑换、流式�
     const shelfCalls = []
     const shelf = async request => {
       shelfCalls.push(request.action)
-      if (request.action === 'catalog') return { ok: true, value: [{ id: project, title: '末班车', market: 'CN' }] }
+      if (request.action === 'catalog') return { ok: true, value: [{ project: { id: project, title: '末班车', market: 'CN' }, updated_ms: 0, entries: [] }] }
       if (request.action === 'list') return { ok: true, value: [{ id: project, title: '末班车', market: 'CN' }] }
       if (request.action === 'read') return { ok: true, value: { status: 'empty', revision: { number: 0 }, text: '' } }
       if (request.action === 'episodes') return { ok: true, value: [] }
@@ -411,7 +411,7 @@ test('J84 独立网关经 openAssistant 原组合接入预览，兑换、流式�
       await ledger.close()
       const shelfDown = await send('/api/shelf', { action: 'catalog' })
       assert.equal(shelfDown.response.status, 200)
-      assert.deepEqual(JSON.parse(shelfDown.text), [{ id: project, title: '末班车', market: 'CN' }])
+      assert.deepEqual(JSON.parse(shelfDown.text), [{ project: { id: project, title: '末班车', market: 'CN' }, updated_ms: 0, entries: [] }])
       assert.ok(shelfCalls.includes('catalog'))
 
       const offline = await creditsPost({})

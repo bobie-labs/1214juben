@@ -1552,6 +1552,29 @@ test('J61 门禁编号长旧集检索只截到残句，连写核对仍取完整�
   assert.equal(change.before,wrong)
   assert.equal(change.after,fixed)
   assert.ok(change.work.startsWith('依据第 1 季第 30 集「'+rule+'」。'))
+  await t.test('长邻居不挤掉完整命中句',async t=>{
+    const rule='VIP8117 是剧院的门禁编号。'
+    const source=rule+'观众走远了。'+'雨'.repeat(620)
+    let scan
+    const b=withMemory(t,(_req,n)=>{
+      if(n===1) return '门卫把VIP8117写进了入场名单。'
+      if(n===2){scan=JSON.parse(_req.messages[1].content);return '{"edits":[]}'}
+      throw new Error('不应再请求模型 '+n)
+    })
+    saved(b,1,30,source); saved(b,1,200,'第一季终场：众人散场。')
+    const lookup=await b.memory.lookup({project:b.request.project,query:'VIP8117'})
+    assert.equal(lookup.hits.some(row=>row.season===1&&row.episode===30),true,'检索应命中门禁编号')
+    const ask={...b.request,season:2,start:1,end:1,prompt:'VIP8117',continuity:true}
+    const status=()=>b.goals.execute({...ask,action:'status'})
+    b.goals.execute(ask)
+    await b.goals.wait()
+    assert.equal(status().state,'done',status().message??status().concern)
+    assert.equal(scan.跨季参照?.length,1)
+    assert.deepEqual(scan.跨季参照[0],{season:1,episode:30,text:'【1-30-1】'+rule})
+    assert.equal(JSON.stringify(scan).split(rule).length-1,1)
+    assert.equal(b.calls.length,2)
+    assert.equal(status().usage.paid,60)
+  })
 })
 
 test('J61 同一末集长终场带入开头独立原句、短终场已覆盖句不重传、末集依赖只记一份',async t=>{

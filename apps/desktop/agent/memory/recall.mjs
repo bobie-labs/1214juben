@@ -96,21 +96,21 @@ function rank(pages, query) {
     b.page.season-a.page.season || b.page.episode-a.page.episode)
 }
 
-function cite(page,term,via,complete=false) {
+function cite(page,term,via,limit=0) {
   const raw=page.body
   if (via) {
     const quote=via.fact.quote
-    if (!complete) return {...ref(page),line:via.fact.line,text:quote,via:via.name}
+    if (!limit) return {...ref(page),line:via.fact.line,text:quote,via:via.name}
     const at=raw.indexOf(quote)
     return {...ref(page),line:via.fact.line,
-      text:at<0 ? quote : completeText(raw,at,at+quote.length),via:via.name}
+      text:at<0 ? quote : completeText(raw,at,at+quote.length,limit,at),via:via.name}
   }
   const index=term ? normalize(raw).indexOf(term) : -1
   const at=index < 0 ? Math.max(0,raw.search(/\S/)) : rawOffset(raw,term,index)
-  if (!complete) return {...ref(page),line:raw.slice(0,at).split('\n').length,text:excerpt(raw,at)}
+  if (!limit) return {...ref(page),line:raw.slice(0,at).split('\n').length,text:excerpt(raw,at)}
   const start=Math.max(0,at-40)
   return {...ref(page),line:raw.slice(0,at).split('\n').length,
-    text:completeText(raw,start,Math.min(raw.length,start+160))}
+    text:completeText(raw,start,Math.min(raw.length,start+160),limit,at)}
 }
 
 export function search(pages, query) {
@@ -121,7 +121,7 @@ export function search(pages, query) {
   }))
 }
 
-export function recall(pages, { season, episode, prompt, recent, current = '', quotesOnly = false, completeOlder = false }) {
+export function recall(pages, { season, episode, prompt, recent, current = '', quotesOnly = false, olderChars = 0 }) {
   const older = pages.filter(p=>before(p,season,episode) && (p.season!==season || !episode || p.episode<episode-3))
   if (!older.length) return
   const used = new Map()
@@ -136,7 +136,7 @@ export function recall(pages, { season, episode, prompt, recent, current = '', q
   for (const {page,term,via} of [...focus,...implicit]) {
     if (used.has(page.operation)) continue
     mark(page)
-    const source=cite(page,term,via,completeOlder && page.season<season)
+    const source=cite(page,term,via,page.season<season ? olderChars : 0)
     sources.push(quotesOnly ? source : {...source, facts:page.note?.facts})
   }
   if (quotesOnly) return { memory:{sources}, used:[...used.values()] }

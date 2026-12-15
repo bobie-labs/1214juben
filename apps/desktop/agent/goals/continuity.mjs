@@ -45,7 +45,7 @@ async function frame({plan,read,memory}) {
     const section=pages.map(p=>p.text).join('\n')
     recalls=await memory.context({project,season,episode:plan.last+1,prompt:plan.prompt,
       current:section,recent:section,...(current.length>selected.size ? {} : {quotesOnly:true}),
-      ...(season>1 ? {completeOlder:true} : {})})
+      ...(season>1 ? {olderChars:olderLimits.chars} : {})})
     for (const hit of recalls?.memory?.sources ?? []) {
       if (hit.season!==season) continue
       const row=current.find(h=>h.target.episode===hit.episode)

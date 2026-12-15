@@ -1,25 +1,6 @@
 import { parseReply, applyExcerpts } from './editing.mjs'
 import { pairsFor, perspective } from '../review.mjs'
-import { indexShots, independentShots, proofsUnchanged, shotId, uncoveredText } from '../shots.mjs'
-
-const validRef=ref=>ref && Number.isSafeInteger(ref.season) && ref.season>0 &&
-  Number.isSafeInteger(ref.episode) && ref.episode>0 && typeof ref.text==='string' && ref.text.trim()
-
-function crossRefs(material) {
-  const closing=material.前季终场
-  const seen=new Set(),rows=[]
-  for (const ref of Array.isArray(material.跨季参照) ? material.跨季参照 : []) {
-    if (!validRef(ref)) continue
-    const sameFinale=closing && ref.season===closing.season && ref.episode===closing.episode
-    const text=sameFinale ? uncoveredText(ref.text,closing.text) : ref.text
-    if (!text.trim()) continue
-    const key=ref.season+'-'+ref.episode+'\n'+text
-    if (seen.has(key)) continue
-    seen.add(key)
-    rows.push(text===ref.text ? ref : {...ref,text})
-  }
-  return rows
-}
+import { indexShots, independentShots, proofsUnchanged, shotId } from '../shots.mjs'
 
 function locate(material,prompt='') {
   const {shots,label}=indexShots()
@@ -29,7 +10,7 @@ function locate(material,prompt='') {
   const closing=material.前季终场
   if (closing) numbered.前季终场={season:closing.season,episode:closing.episode,
     text:label(closing.text,closing.season+'-'+closing.episode,false)}
-  const early=crossRefs(material)
+  const early=material.跨季参照 ?? []
   if (early.length) numbered.跨季参照=early.map(ref=>({season:ref.season,episode:ref.episode,
     text:label(ref.text,ref.season+'-'+ref.episode,false)}))
   const link=(page,text)=>{
@@ -41,7 +22,7 @@ function locate(material,prompt='') {
 }
 
 export function inspect(plan,material,episodes=[],prompt=plan.prompt) {
-  const early=crossRefs(material)
+  const early=material.跨季参照 ?? []
   const {numbered,link}=locate(material,prompt)
   const comparisons=[]
   const all=[...material.本次范围,...material.前后参照]
@@ -125,7 +106,7 @@ export function evidence(reply,material,prompt) {
   const external=new Map()
   const closing=material.前季终场
   if (closing) external.set(closing.season+'-'+closing.episode,closing)
-  for (const ref of crossRefs(material)) external.set(ref.season+'-'+ref.episode,ref)
+  for (const ref of material.跨季参照 ?? []) external.set(ref.season+'-'+ref.episode,ref)
   const edits=rows.map(({target,proof,reason,after})=>{
     const edit={episode:target.origin,before:target.quote,after,source:proof.quote,
       reason:reason.replace(/【([^【】]+)】/gu,(label,key)=>shots.has(key)?'「'+shots.get(key).quote+'」':label)}
@@ -144,7 +125,7 @@ export function adjudicate(plan,material,edits,prompt=plan.prompt) {
     .map(page=>changed.find(p=>p.episode===page.episode) ?? page)
   const compared=edits.map(({source,before,after})=>({原文证据:source,原句:before,拟改:after}))
   const closing=material.前季终场
-  const early=crossRefs(material)
+  const early=material.跨季参照 ?? []
   const guidance=(closing||early.length ? "作者允许跳时、留白或已交代变化时，不因未承接就判原稿有错。" : "")+
     (closing ? "前季终场是紧邻上一季正式末集的只读原句，保留真实季集；拟改只按本季各集拼好，不把前季末集号当成本季原稿或本季顺序。" : "")+
     (early.length ? "跨季旧集是更早已采用分集的只读原句，保留真实季集；可核对本集已定事实，不是本季原稿或本季顺序，也不等于上一镜；作者改口、允许跳时或明定新事实时以作者要求为准。" : "")

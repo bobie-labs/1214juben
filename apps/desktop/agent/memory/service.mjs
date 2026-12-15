@@ -4,10 +4,10 @@ import { closingTail } from '../shots.mjs'
 
 const location = p => ({project:p.project,season:p.season,episode:p.episode})
 export function storyMemory(index, write) {
-  async function context({ project, season, episode, prompt, recent, current, quotesOnly = false, completeOlder = false }) {
+  async function context({ project, season, episode, prompt, recent, current, quotesOnly = false, olderChars = 0 }) {
     const pages = await index.pages(project)
     const opening=season>1 && episode===1
-    const result = recall(pages,{season,episode,prompt,recent,current,quotesOnly,completeOlder})
+    const result = recall(pages,{season,episode,prompt,recent,current,quotesOnly,olderChars})
     if (!result && (quotesOnly || !opening)) return
     const used=result?.used ?? []
     const memory=result?.memory ?? {}

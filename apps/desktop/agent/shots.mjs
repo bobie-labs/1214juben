@@ -50,16 +50,22 @@ function sentencesOf(text) {
   return rows
 }
 
-export function completeText(text,start,end) {
-  let first,last
-  for (const {at,quote} of sentencesOf(text)) {
-    const to=at+quote.length
-    if (at<end && to>start) {
-      if (first===undefined) first=at
+export function completeText(text,start,end,limit=Infinity,hit=start) {
+  let first,last,target
+  for (const row of sentencesOf(text)) {
+    const to=row.at+row.quote.length
+    if (row.at<=hit && hit<to) target=row
+    if (row.at<end && to>start) {
+      if (first===undefined) first=row.at
       last=to
     }
   }
-  return first===undefined ? '' : text.slice(first,last)
+  if (first===undefined) return ''
+  const span=text.slice(first,last)
+  if (span.length<=limit) return span
+  if (!target) return ''
+  const quote=text.slice(target.at,target.at+target.quote.length)
+  return quote.length<=limit ? quote : ''
 }
 
 export function uncoveredText(text,covered) {

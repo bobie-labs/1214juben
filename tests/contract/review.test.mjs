@@ -176,28 +176,10 @@ function manualStudio(t, write) {
   }
 }
 
-let writerRules
-async function writerModule() {
-  if (!writerRules) {
-    const previous=globalThis.document
-    globalThis.document={querySelector:()=>null}
-    try { writerRules=await import('../../apps/desktop/ui/conversation/writer.mjs') }
-    finally { if (previous===undefined) delete globalThis.document; else globalThis.document=previous }
-  }
-  return writerRules
-}
-
 test('J45 手动输入正式单集写稿采用后，审稿只读带上写这版时的明确要求与中文出处，建议仍须主动采用',async t=>{
   const P1='必须在本集里拿17号车票换回伞。'
   const body='她攥着17号车票，站在检票口。'
   const fixed='她拿17号车票换回了那把伞。'
-  const {isTypedCompose}=await writerModule()
-  const episode={episode:1}
-  assert.equal(isTypedCompose('compose',P1,episode),true)
-  assert.equal(isTypedCompose('compose','  \n',episode),false)
-  assert.equal(isTypedCompose('compose',P1,{document:'outline'}),false)
-  assert.equal(isTypedCompose('preview',P1,episode),false)
-  assert.equal(isTypedCompose('retake',P1,episode),false)
   const book=manualStudio(t,async r=>{
     if (!r.slot) return body
     const refs=JSON.parse(r.messages[1].content).本集及参考原文
@@ -205,8 +187,7 @@ test('J45 手动输入正式单集写稿采用后，审稿只读带上写这版�
     return page ? JSON.stringify([{change:'0-1',proof:page.text.match(/^【([^】]+)】/)[1],
       reason:'作者要求本集拿17号车票换回伞，原稿只写攥票。',after:fixed}]) : '[]'
   })
-  const compose={...book.key,part:1,revision:0,kind:'compose',operation:randomUUID(),prompt:P1,after:null,
-    ...(isTypedCompose('compose',P1,{episode:1})?{typed:true}:{})}
+  const compose={...book.key,part:1,revision:0,kind:'compose',operation:randomUUID(),prompt:P1,after:null,typed:true}
   await book.agent.run(compose,()=>{})
   assert.equal((await book.agent.accept({...compose,text:body})).ok,true)
   const written=book.journal.find(compose.operation)

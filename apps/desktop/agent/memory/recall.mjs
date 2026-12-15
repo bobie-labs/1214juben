@@ -1,5 +1,4 @@
 const normalize = text => text.normalize('NFKC').toLowerCase()
-const lines = text => text.split(/\r?\n/).map((v,i)=>({ text:v.trim(), line:i+1 })).filter(v=>v.text)
 const ref = p => ({ season:p.season, episode:p.episode, revision:p.revision })
 const before = (p, season, episode) => p.season<season || p.season===season && (!episode || p.episode<episode)
 
@@ -37,9 +36,51 @@ function scan(text, { pairs, singles, rest }, take) {
   for (const [i,key] of rest) if (text.includes(key)) take(i)
 }
 
+const surrogate = (text, i) => text[i] >= '\uD800' && text[i] <= '\uDFFF'
+
 function excerpt(text, start, length=160) {
-  const at = Math.max(0,start-40)
-  return (at ? '…':'')+text.slice(at,at+length)+(at+length<text.length?'…':'')
+  let at = Math.max(0,start-40)
+  if (at > 0 && surrogate(text,at) && surrogate(text,at-1)) at--
+  let end = Math.min(text.length,at+length)
+  if (end < text.length && end > 0 && surrogate(text,end) && surrogate(text,end-1)) end--
+  return (at ? '…':'')+text.slice(at,end)+(end<text.length?'…':'')
+}
+
+// Map normalized offsets back to the original string so excerpts still point at the raw hit.
+function mapped(text) {
+  let norm = ''
+  const map = []
+  for (let i = 0; i < text.length;) {
+    const ch = String.fromCodePoint(text.codePointAt(i))
+    const piece = ch.normalize('NFKC').toLowerCase()
+    for (let n = 0; n < piece.length; n++) map.push(i)
+    norm += piece
+    i += ch.length
+  }
+  map.push(text.length)
+  return { norm, map }
+}
+
+function locate(text, term) {
+  let start = 0, first
+  for (let line = 1; ; line++) {
+    const br = text.indexOf('\n', start)
+    const end = br < 0 ? text.length : br
+    const raw = text.slice(start, end > start && text[end-1] === '\r' ? end-1 : end)
+    const trimmed = raw.trim()
+    if (trimmed) {
+      const lead = raw.indexOf(trimmed)
+      if (!first) first = { line, at: start + lead }
+      if (normalize(trimmed).includes(term)) {
+        const { norm, map } = mapped(trimmed)
+        const index = norm.indexOf(term)
+        return { line, at: start + lead + (index >= 0 ? map[index] : 0) }
+      }
+    }
+    if (br < 0) break
+    start = br + 1
+  }
+  return first ?? { line:1, at:0 }
 }
 
 // Rare pairs in a name or object carry more weight than words repeated in every episode.
@@ -76,9 +117,8 @@ function rank(pages, query) {
 
 function cite(page,term,via) {
   if (via) return {...ref(page),line:via.fact.line,text:via.fact.quote,via:via.name}
-  const all = lines(page.body)
-  const match = all.find(l=>normalize(l.text).includes(term)) ?? all[0]
-  return { ...ref(page), line:match.line, text:excerpt(page.body,normalize(page.body).indexOf(term)) }
+  const hit = locate(page.body,term)
+  return { ...ref(page), line:hit.line, text:excerpt(page.body,hit.at) }
 }
 
 export function search(pages, query) {
@@ -104,7 +144,8 @@ export function recall(pages, { season, episode, prompt, recent, current = '', q
   for (const {page,term,via} of [...focus,...implicit]) {
     if (used.has(page.operation)) continue
     mark(page)
-    sources.push({...cite(page,term,via), facts:page.note?.facts})
+    const source=cite(page,term,via)
+    sources.push(quotesOnly ? source : {...source, facts:page.note?.facts})
   }
   if (quotesOnly) return { memory:{sources}, used:[...used.values()] }
   // Give the writer a coarse view of past seasons, then zoom into the latest chapters.

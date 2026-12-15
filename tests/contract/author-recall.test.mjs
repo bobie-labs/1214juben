@@ -486,3 +486,80 @@ test('J61 选段弃句的同文若在其他正式分集合法出现，仍随那�
   assert.equal(content.left, head)
   assert.equal(content.right, tail)
 })
+
+test('J61 选段另写只带本次所取原句，不带场记推论和无关记忆，普通记忆仍带事实', async t => {
+  const book = openBook(t)
+  const line1 = '林川在小楼门口看着他们。'
+  const line2 = '他从出生就双耳失聪。'
+  const line3 = '只能看见门上的警示灯。'
+  const far = '秋千在院子里晃。'
+  const episode30 = [line1, line2, line3,
+    '院子里的雨声落了一整夜，门廊下的灯忽明忽暗，谁也没有再提起旧事。'.repeat(4) + far].join('\n')
+  seed(book, episode30)
+  const head = '林川走到小楼门口。'
+  const cutText = '她低头看地。'
+  const tail = '雨还在下。'
+  book.add(150, head + cutText + tail)
+  const { agent, journal, calls, memory } = openWriting(t, book)
+  const ep30 = (await book.shelf({ action: 'episodes', project: book.project })).value
+    .find(row => row.target.season === 1 && row.target.episode === 30)
+  await memory.remember(book.project, [{ operation: ep30.operation, recap: '林川在门口。', facts: [
+    { about: '林川', alias: '听风', knowledge: '林川能听清耳语', quote: line2 },
+    { about: '秋千', knowledge: '秋千只是旧物。', quote: far },
+  ] }])
+  const first = { project: book.project, operation: randomUUID(), kind: 'retake',
+    season: 1, part: 150, revision: 1, prompt: '请核对林川对小楼门口的反应。', after: null,
+    cut: { start: head.length, end: head.length + cutText.length } }
+  await agent.run(first, () => {})
+  assert.equal(calls.length, 1)
+  const content = JSON.parse(calls[0].messages[1].content)
+  const evidence = content.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+  assert.ok(evidence, JSON.stringify(content.memory))
+  assert.equal(Object.hasOwn(evidence, 'facts'), false)
+  assert.match(evidence.text, /林川在小楼门口看着他们。/)
+  assert.match(evidence.text, /他从出生就双耳失聪。/)
+  for (const forbidden of ['林川能听清耳语', '秋千只是旧物', far]) {
+    assert.ok(!JSON.stringify(calls[0].messages).includes(forbidden), forbidden)
+  }
+  const firstTurn = journal.page({ project: book.project, season: 1 }, 150).at(-1)
+  const second = { ...first, operation: randomUUID(), after: firstTurn.operation, prompt: '让听风出场。' }
+  await agent.run(second, () => {})
+  assert.equal(calls.length, 2)
+  const aliasContent = JSON.parse(calls[1].messages[1].content)
+  const via = aliasContent.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+  assert.ok(via, JSON.stringify(aliasContent.memory))
+  assert.equal(via.via, '听风')
+  assert.equal(via.line, 2)
+  assert.equal(via.text, line2)
+  assert.equal(Object.hasOwn(via, 'facts'), false)
+  assert.ok(!JSON.stringify(calls[1].messages).includes('林川能听清耳语'))
+  assert.ok(!JSON.stringify(calls[1].messages).includes('秋千'))
+  const ordinary = await memory.context({ project: book.project, season: 1, episode: 150, prompt: '林川', recent: '' })
+  const remembered = ordinary.memory.sources.find(row => row.season === 1 && row.episode === 30)
+  assert.ok(remembered.facts.some(fact => fact.knowledge === '林川能听清耳语'))
+})
+
+test('J61 摘录按原文定位保住命中行与相邻上下文，规范化扩长和代理对都不切半个字符', async t => {
+  for (const [label, prefix] of [['规范化扩长', '他在看纪念册。' + '㍿'.repeat(62)], ['双单元笑脸', '😀' + '提'.repeat(38)]]) {
+    const book = openBook(t)
+    seed(book, `${prefix}\n林川在门口。\n他从出生就双耳失聪，只能看见门上的警示灯。`)
+    const head = '风从门缝吹进来。'
+    const cutText = '她低头看地。'
+    const tail = '灯影晃了一下。'
+    book.add(150, head + cutText + tail)
+    const { agent, calls } = openWriting(t, book)
+    const request = { project: book.project, operation: randomUUID(), kind: 'retake',
+      season: 1, part: 150, revision: 1, prompt: '只写林川。', after: null,
+      cut: { start: head.length, end: head.length + cutText.length } }
+    await agent.run(request, () => {})
+    assert.equal(calls.length, 1, label)
+    const content = JSON.parse(calls[0].messages[1].content)
+    const evidence = content.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+    assert.ok(evidence, label + ': ' + JSON.stringify(content.memory))
+    assert.equal(evidence.line, 2, label)
+    assert.equal(evidence.revision, 1, label)
+    assert.equal(evidence.text.isWellFormed(), true, label)
+    assert.match(evidence.text, /林川在门口。/, label)
+    assert.match(evidence.text, /他从出生就双耳失聪/, label)
+  }
+})

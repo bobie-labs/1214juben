@@ -12,7 +12,7 @@ export async function openShelf(executable, folder) {
     env: { SystemRoot: process.env.SystemRoot }, encoding: 'utf8',
   }
   return request => new Promise((resolve, reject) => {
-    const archive = ['backup','inspect_backup','import_copy'].includes(request.action)
+    const archive = ['backup','inspect_backup','import_copy','import_drafts'].includes(request.action)
     const limits = archive ? {...options, timeout:120000, maxBuffer:64 * 1024 ** 2} : options
     const child = execFile(bin, [root], limits, (error, result) => {
       if (error?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER' && archive) {
@@ -31,6 +31,7 @@ export async function openShelf(executable, folder) {
           verify:'还不能确认保存结果，请保留文字，再次保存会核对同一次操作。',
           format:'作品格式无法识别。请保留原文件，核对作品库版本。',
           integrity:'正文与保存时不一致，原件已保留。请在历史版本中核对。',
+          drafts:'散稿内容不符合导入要求，请重新选择文件；没有创建新作品。',
         }
         const message = messages[value.code] ?? '未能完成操作，请保留文字并检查本机作品库。'
         resolve({ ok:false, value:{ code:value.code, message } })

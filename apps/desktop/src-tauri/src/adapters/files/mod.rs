@@ -1,8 +1,10 @@
 mod backup;
 mod batch;
 mod disk;
+mod drafts;
 pub use backup::Backup;
 pub use batch::Edit;
+pub use drafts::EpisodeDraft;
 
 use crate::work::history::{Change, History, Market, Project};
 use crate::work::{Conflict, Draft, Revision, Target};
@@ -198,19 +200,40 @@ impl Shelf {
         if title.trim().is_empty() {
             return Err(Error::new("title", "请填写作品名称"));
         }
-        let id = Uuid::new_v4();
-        let project = Project { id, title, market };
+        let project = Project {
+            id: Uuid::new_v4(),
+            title,
+            market,
+        };
+        self.establish(History::new(project), &[])
+    }
+
+    // One atomic manifest switch and readback shared by create, draft import and backup restore.
+    fn establish(&self, history: History, texts: &[String]) -> Result<Project> {
+        let id = history.project.id;
         let manifest = Manifest {
             format: 1,
-            history: History::new(project),
+            history,
         };
-        disk::initialize(
-            &self.root,
-            id,
-            &serde_json::to_vec(&manifest)?,
-            std::iter::empty(),
-        )?;
-        Ok(self.manifest(id)?.history.project)
+        let bodies = manifest
+            .history
+            .records()
+            .iter()
+            .zip(texts)
+            .map(|(change, text)| (change.operation, text.as_bytes()));
+        disk::initialize(&self.root, id, &serde_json::to_vec(&manifest)?, bodies)?;
+        let actual = self.manifest(id)?;
+        if actual.history.records() != manifest.history.records()
+            || actual.history.records().len() != texts.len()
+        {
+            return Err(Error::new("verify", "建立作品后目录有变更，请回首页核对。"));
+        }
+        for (change, text) in actual.history.records().iter().zip(texts) {
+            if page(&self.dir(id), change)?.text != text.as_str() {
+                return Err(Error::new("verify", "建立作品后读回正文不一致，请回首页核对。"));
+            }
+        }
+        Ok(actual.history.project)
     }
 
     fn dir(&self, id: Uuid) -> PathBuf {

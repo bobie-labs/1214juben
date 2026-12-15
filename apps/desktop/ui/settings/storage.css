@@ -1,4 +1,4 @@
-.store-tools {display:grid;gap:14px}
+.store-tools {display:grid;gap:14px;max-height:calc(90dvh - 104px);overflow-y:auto;padding-right:2px}
 .store-tools h3 {font-size:17px;letter-spacing:-.4px}
 .store-tools p,.store-tools small,.store-choice {margin:5px 0 0;font-size:13px;line-height:1.65}
 .store-tools small {color:var(--muted);display:block;margin:0}
@@ -9,8 +9,21 @@
 .store-choice {margin:0;min-width:0}
 .store-choice select {overflow:hidden;text-overflow:ellipsis}
 .store-choice .button {margin-top:12px;width:100%}
-.store-restore {padding-top:15px;border-top:1px solid #dedfe0}
-.store-restore .load-book {display:flex;align-items:center;gap:5px;font-size:13px;border:1px solid #d1d1d6;border-radius:24px;padding:9px 16px;margin-top:10px}
-.store-restore .load-book:hover {background:#eee}
-.store-preview form {margin-top:14px;padding:14px;border-radius:18px;background:#edf0f4}
-.store-preview label {margin-top:10px}
+.store-restore,.store-import {padding-top:15px;border-top:1px solid #dedfe0}
+.store-restore .load-book,.store-import .load-drafts {display:flex;align-items:center;gap:5px;font-size:13px;border:1px solid #d1d1d6;border-radius:24px;padding:9px 16px;margin-top:10px}
+.store-restore .load-book:hover,.store-import .load-drafts:hover {background:#eee}
+.store-import code {font-size:12px;background:#edf0f4;border-radius:5px;padding:1px 5px;overflow-wrap:anywhere}
+.store-preview form,.draft-preview form {margin-top:14px;padding:14px;border-radius:18px;background:#edf0f4}
+.store-preview label,.draft-preview label {margin-top:10px}
+.store-problems {margin:0;padding-left:18px;font-size:13px;line-height:1.7}
+.draft-summary {font-weight:600}
+.draft-gaps {color:#8a4a16}
+.draft-list {list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px;max-height:220px;overflow-y:auto}
+.draft-list li {display:grid;gap:2px;padding:8px 10px;border-radius:12px;background:#fff}
+.draft-list b {font-size:13px}
+.draft-file {font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.draft-snippet {font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:3.6em;overflow:hidden}
+.draft-actions {display:flex;gap:8px;margin-top:16px}
+.draft-actions .button {flex:1;min-width:0}
+.draft-actions .draft-cancel {border:1px solid #d1d1d6;border-radius:99px;padding:0 14px;font-size:13px;background:#fff}
+.draft-actions .draft-cancel:hover {background:#eee}

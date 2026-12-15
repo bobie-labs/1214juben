@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { setImmediate } from 'node:timers/promises'
 import { startPreview } from '../../ops/preview/host.mjs'
 
-test('跨季备份可超过单次稿纸限制，普通保存仍使用较小的上限',async()=>{
+test('跨季备份与散稿导入可超过单次稿纸限制，普通保存仍使用较小的上限',async()=>{
   const received=[]
   const host=await startPreview({shelf:async({action})=>{
     received.push(action)
@@ -19,7 +19,8 @@ test('跨季备份可超过单次稿纸限制，普通保存仍使用较小的�
     assert.equal((await post('save')).status,413)
     assert.equal((await post('inspect_backup')).status,200)
     assert.equal((await post('import_copy')).status,200)
-    assert.deepEqual(received,['inspect_backup','import_copy'])
+    assert.equal((await post('import_drafts')).status,200)
+    assert.deepEqual(received,['inspect_backup','import_copy','import_drafts'])
   } finally { await host.close() }
 })
 

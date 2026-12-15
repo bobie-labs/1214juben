@@ -1,4 +1,4 @@
-use super::{digest, disk, page, Error, Manifest, Result, Shelf};
+use super::{digest, page, Error, Result, Shelf};
 use crate::work::history::{History, Market, Project};
 use crate::work::Target;
 use serde::{Deserialize, Serialize};
@@ -100,20 +100,6 @@ impl Shelf {
             return Err(Error::new("title", "请填写副本名称"));
         }
         let Manuscripts { history, texts, .. } = backup.data;
-        let history = history.into_copy(title);
-        let id = history.project.id;
-        let manifest = Manifest { format: 1, history };
-        let bodies = manifest
-            .history
-            .records()
-            .iter()
-            .zip(&texts)
-            .map(|(change, text)| (change.operation, text.as_bytes()));
-        disk::initialize(&self.root, id, &serde_json::to_vec(&manifest)?, bodies)?;
-        let actual = self.manifest(id)?;
-        if actual.history.records() != manifest.history.records() {
-            return Err(Error::uncertain(id, "建立副本后目录有变更"));
-        }
-        Ok(actual.history.project)
+        self.establish(history.into_copy(title), &texts)
     }
 }

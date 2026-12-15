@@ -43,7 +43,7 @@ async function receive(req) {
     parts.push(part)
   }
   const value = JSON.parse(Buffer.concat(parts))
-  if (size > 4 * 1024 ** 2 && !['inspect_backup','import_copy'].includes(value?.action)) throw new RangeError()
+  if (size > 4 * 1024 ** 2 && !['inspect_backup','import_copy','import_drafts'].includes(value?.action)) throw new RangeError()
   return value
 }
 

@@ -3,6 +3,7 @@ import { icon } from '../shell/graphics.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { download } from '../bridge/download.mjs'
 import { filename } from '../board/edition.mjs'
+import { DRAFT_LIMITS, excerpt, formatGaps, formatNumbers, inspectDrafts } from './drafts.mjs'
 
 function bookName({project,entries,updated_ms}) {
   const episodes=entries.filter(e=>e.episode).length
@@ -21,6 +22,8 @@ async function readFile(file) {
   }
 }
 
+const mb = bytes => bytes / 1024 ** 2
+
 export async function storage(reload) {
   modal('本机存储',`<section class="store-tools">
     <div class="store-card">
@@ -37,7 +40,15 @@ export async function storage(reload) {
       <button class="load-book">选择备份文件 ${icon('arrow')}</button>
       <div class="store-preview"></div>
     </div>
-    <p role="status"></p><p role="alert"></p>
+    <div class="store-import">
+      <h3>导入第一季散稿</h3>
+      <p>其他软件写好的第一季，每集存成一个 UTF-8 文本文件（.txt 或 .md，可带 BOM）。文件名开头写明确集号，例如 <code>1.txt</code>、<code>010.md</code>、<code>第2集 风起.txt</code>；不猜年份、季号或长文里的内部章节。</p>
+      <small>一次最多 ${DRAFT_LIMITS.files} 份，单份不超过 ${mb(DRAFT_LIMITS.file)} MiB，合计不超过 ${mb(DRAFT_LIMITS.total)} MiB。确认后才新建一部独立作品并归入第 1 季，每集从第 1 版保存。</small>
+      <input type="file" accept=".txt,.md,text/plain,text/markdown" multiple hidden>
+      <button class="load-drafts">选择散稿文件 ${icon('arrow')}</button>
+      <div class="draft-preview"></div>
+    </div>
+    <p role="status"></p><div role="alert"></div>
   </section>`)
   const root=dialog.querySelector('.store-tools')
   const find=q=>root.querySelector(q)
@@ -45,7 +56,9 @@ export async function storage(reload) {
   const status=find('[role=status]')
   const problem=find('[role=alert]')
   const preview=find('.store-preview')
-  async function perform(wait,action,writing=false) {
+  const draftsPreview=find('.draft-preview')
+  const draftInput=find('.store-import input[type=file]')
+  async function perform(wait,action,writing=false,tail=' 如有中断，请先回首页核对副本。') {
     if (!active() || root.inert) return
     const close=dialog.querySelector('#dismiss')
     if (writing) {
@@ -60,14 +73,120 @@ export async function storage(reload) {
       if (active()) status.textContent=message??''
     } catch(e) {
       status.textContent=''
-      problem.textContent=e.message+(writing?' 如有中断，请先回首页核对副本。':'')
+      problem.textContent=e.message+(writing?tail:'')
     } finally {
       root.inert=false
       if (writing) { close.disabled=false; dialog.oncancel=null }
     }
   }
+  function showProblems(problems) {
+    const list=document.createElement('ul')
+    list.className='store-problems'
+    for (const message of problems) {
+      const item=document.createElement('li')
+      item.textContent=message
+      list.append(item)
+    }
+    problem.replaceChildren(list)
+  }
+  function showDraftPreview(result) {
+    draftsPreview.replaceChildren()
+    const form=document.createElement('form')
+    const summary=document.createElement('p')
+    summary.className='draft-summary'
+    summary.textContent='将新建独立作品，归入第 1 季，共 '+result.episodes.length+' 集：第 '+formatNumbers(result.episodes.map(row=>row.episode))+' 集。'
+    form.append(summary)
+    if (result.missing.length) {
+      const gaps=document.createElement('p')
+      gaps.className='draft-gaps'
+      gaps.textContent='缺号：'+formatGaps(result.missing)+'。可以只导入部分集，之后仍可继续补写。'
+      form.append(gaps)
+    }
+    const list=document.createElement('ol')
+    list.className='draft-list'
+    for (const row of result.episodes) {
+      const item=document.createElement('li')
+      const number=document.createElement('b')
+      number.textContent='第 '+row.episode+' 集'
+      const file=document.createElement('span')
+      file.className='draft-file'
+      file.textContent=row.name
+      const snippet=document.createElement('span')
+      snippet.className='draft-snippet'
+      snippet.textContent=excerpt(row.text)
+      item.append(number,file,snippet)
+      list.append(item)
+    }
+    form.append(list)
+    const titleLabel=document.createElement('label')
+    titleLabel.textContent='作品名称'
+    const title=document.createElement('input')
+    title.name='title'
+    title.required=true
+    title.autocomplete='off'
+    title.placeholder='给这部作品起个名字'
+    titleLabel.append(title)
+    form.append(titleLabel)
+    const fieldset=document.createElement('fieldset')
+    const legend=document.createElement('legend')
+    legend.textContent='想写给哪里的观众？'
+    fieldset.append(legend)
+    const choice=document.createElement('div')
+    choice.className='choice'
+    for (const [value,label] of [['CN','中国'],['NA','北美']]) {
+      const item=document.createElement('label')
+      const radio=document.createElement('input')
+      radio.type='radio'
+      radio.name='market'
+      radio.value=value
+      radio.required=true
+      item.append(radio,document.createTextNode(label))
+      choice.append(item)
+    }
+    fieldset.append(choice)
+    form.append(fieldset)
+    const note=document.createElement('p')
+    note.className='muted'
+    note.textContent='确认后才新建作品，把所选 '+result.episodes.length+' 集同时写入第 1 季第 1 版；不会改动已有作品或备份。'
+    form.append(note)
+    const actions=document.createElement('div')
+    actions.className='draft-actions'
+    const cancel=document.createElement('button')
+    cancel.type='button'
+    cancel.className='draft-cancel'
+    cancel.textContent='取消'
+    const submit=document.createElement('button')
+    submit.className='button'
+    submit.textContent='导入为第一季作品'
+    actions.append(cancel,submit)
+    form.append(actions)
+    cancel.onclick=()=>{
+      if (root.inert) return
+      draftInput.value=''
+      draftsPreview.replaceChildren()
+      status.textContent=''
+      problem.textContent=''
+    }
+    form.onsubmit=event=>{
+      event.preventDefault()
+      if (!active() || root.inert) return
+      const titleText=title.value.trim()
+      if (!titleText) return title.focus()
+      const picked=form.querySelector('input[name=market]:checked')
+      if (!picked) return form.querySelector('input[name=market]').focus()
+      const episodes=result.episodes.map(({episode,text})=>({episode,text}))
+      perform('正在新建作品并写入每一集…',async()=>{
+        await shelf('import_drafts',{title:titleText,market:picked.value,episodes})
+        dialog.close()
+        await reload()
+        notice('《'+titleText+'》已作为独立作品导入第 1 季，共 '+result.episodes.length+' 集。')
+      },true,' 没有自动重试。如有中断，请先回首页核对作品是否已创建。')
+    }
+    draftsPreview.append(form)
+    form.scrollIntoView({block:'nearest'})
+  }
 
-  const file=find('input[type=file]')
+  const file=find('.store-restore input[type=file]')
   find('.load-book').onclick=()=>file.click()
   file.onchange=()=>{
     const chosen=file.files[0]
@@ -99,12 +218,25 @@ export async function storage(reload) {
       form.scrollIntoView({block:'nearest'})
     })
   }
+  find('.load-drafts').onclick=()=>draftInput.click()
+  draftInput.onchange=()=>{
+    const chosen=[...draftInput.files]
+    draftInput.value=''
+    if (!chosen.length) return
+    draftsPreview.replaceChildren()
+    perform('正在读取散稿并核对文件…',async()=>{
+      const result=await inspectDrafts(chosen)
+      if (!active()) return
+      if (!result.ok) return showProblems(result.problems)
+      showDraftPreview(result)
+    })
+  }
 
   await perform('正在读取本机作品…',async()=>{
     const books=await shelf('catalog')
     if (!active()) return
     if (!books.length) {
-      find('.store-choice').textContent='还没有本机作品，可以先恢复一份备份。'
+      find('.store-choice').textContent='还没有本机作品，可以先恢复一份备份，或导入第一季散稿。'
       return
     }
     find('.store-choice').innerHTML=`<label>要备份的作品<select>

@@ -35,31 +35,32 @@ function techniques(methods,market,task,{method,prompt}) {
   return [choice]
 }
 
-const sameTarget = (a,b) => Boolean(a && b) && a.project===b.project && a.season===b.season &&
+export const sameTarget = (a,b) => Boolean(a && b) && a.project===b.project && a.season===b.season &&
   a.episode===b.episode && a.document===b.document
 const sourceKey = target => [target.project,target.season,target.episode ?? '',target.document ?? ''].join('\n')
 
 // The same source revisions must still be current both at drafting and at save.
 async function currentBasis(basis,dependencies,read,cache,project) {
-  if (!Array.isArray(basis)) return null
-  const more=[]
+  if (!Array.isArray(basis)) return false
+  const added=[], upgrades=new Set()
   for (const dep of basis) {
     const {target,revision}=dep ?? {}
-    if (!target || target.project!==project || !Number.isSafeInteger(revision?.number)) return null
-    const known=dependencies.find(item=>sameTarget(item.target,target))
+    if (!target || target.project!==project || !Number.isSafeInteger(revision?.number)) return false
+    const known=dependencies.find(item=>sameTarget(item.target,target)) ??
+      added.find(item=>sameTarget(item.target,target))
     let page=known
     if (!page) {
       const key=sourceKey(target)
       if (!cache.pages.has(key)) cache.pages.set(key,await read({action:'read',target}))
       page=cache.pages.get(key)
     }
-    if (page.revision?.number!==revision.number) return null
+    if (page.revision?.number!==revision.number) return false
     if (dep.season_end) {
-      if (target.document!==undefined || !Number.isSafeInteger(target.episode) || target.episode<1) return null
-      const end=dependencies.find(item=>item.season_end && item.target?.project===project &&
+      if (target.document!==undefined || !Number.isSafeInteger(target.episode) || target.episode<1) return false
+      const end=[...dependencies,...added].find(item=>item.season_end && item.target?.project===project &&
         item.target.season===target.season && item.target.document===undefined)
       if (end) {
-        if (!sameTarget(end.target,target) || end.revision?.number!==revision.number) return null
+        if (!sameTarget(end.target,target) || end.revision?.number!==revision.number) return false
       } else {
         cache.ends ??= read({action:'episodes',project}).then(heads=>{
           const ends=new Map()
@@ -70,21 +71,21 @@ async function currentBasis(basis,dependencies,read,cache,project) {
           }
           return ends
         })
-        const end=(await cache.ends).get(target.season) ?? null
-        if (end!==(revision.number===0 ? null : target.episode)) return null
+        const last=(await cache.ends).get(target.season) ?? null
+        if (last!==(revision.number===0 ? null : target.episode)) return false
       }
     }
-    if (!known && !more.some(item=>sameTarget(item.target,target)))
-      more.push({target,revision,...(dep.season_end ? {season_end:true} : {})})
+    if (!known) added.push({target,revision,...(dep.season_end ? {season_end:true} : {})})
+    else if (dep.season_end && !known.season_end) upgrades.add(known)
   }
-  return more
+  for (const dep of upgrades) dep.season_end=true
+  dependencies.push(...added)
+  return true
 }
 
 async function suggestion(idea,dependencies,read,cache,project) {
   if (!idea?.basis) return
-  const more=await currentBasis(idea.basis,dependencies,read,cache,project)
-  if (!more) return
-  dependencies.push(...more)
+  if (!await currentBasis(idea.basis,dependencies,read,cache,project)) return
   return idea.text
 }
 
@@ -154,16 +155,12 @@ export async function prepareWriting({ key, project, request, read, history, met
   const discussion = []
   // Review builds its own evidence; only prompts that carry discussion inherit its dependencies.
   if (kind !== 'review') {
-    for (const turn of [...history].reverse()) {
-      if (discussion.length === 3) break
-      if (turn.kind !== 'discuss' || turn.state !== 'written' ||
-          turn.base?.number !== revision || !sameTarget(turn.target,target)) continue
-      const more = await currentBasis(turn.dependencies,dependencies,read,cache,key.project)
-      if (!more) continue
-      dependencies.push(...more)
+    const recent = history.filter(t=>t.kind==='discuss' && t.state==='written' &&
+      t.base?.number===revision && sameTarget(t.target,target)).slice(-3)
+    for (const turn of recent) {
+      if (!await currentBasis(turn.dependencies,dependencies,read,cache,key.project)) continue
       discussion.push(turn)
     }
-    discussion.reverse()
   }
   const requirement = kind === 'review' ? adoptedRequirement(current, history, key, part) : undefined
   const context = { title:project.title, market:project.market, season:key.season, part, material,

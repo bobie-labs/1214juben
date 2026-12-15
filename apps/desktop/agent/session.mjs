@@ -168,6 +168,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
           ...(source ? { proposal:source, conversation } : {}) })
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
       const exists = journal.begin({ ...request, target, base, dependencies:handoffDependencies,
+        ...(chatClosing ? { chatClosing } : {}),
         prompt:task ? task.title : request.prompt, input:JSON.stringify(request) })
       requireThat(!exists)
       events.start()
@@ -186,8 +187,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
           if (signal?.aborted) return
           body += delta
           if (body.length - stored >= 64) {
-            journal.record(request.operation,'running',body,{ boards, references,
-              ...(chatClosing ? { closing: chatClosing } : {}) })
+            journal.record(request.operation,'running',body,{ boards, references })
             stored = body.length
           }
           events.append(delta)
@@ -208,7 +208,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         }
       } catch (error) {
         journal.record(request.operation,signal?.aborted ? 'stopped' : 'interrupted',body,{
-          boards, references, ...(chatClosing ? { closing: chatClosing } : {}),
+          boards, references,
           ...(result ? { usage:result.usage, route:result.slot, requested:result.requested,
             model:result.reported, elapsed:Date.now()-began } : {}),
         })
@@ -228,7 +228,6 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       }
       journal.record(request.operation,state,body,{
         ...(state === 'proposed' ? { proposal, draftOperation, discussion } : {}),
-        ...(state !== 'proposed' && chatClosing ? { closing: chatClosing } : {}),
         ...(state === 'written' && briefBase ? { briefBase, offer:/^\s*创作简报[ \t]*\r?\n\s*\S/u.test(body) } : {}),
         ...(state === 'written' && kind === 'compose' && target.episode !== undefined && !task && (input.typed === true || source) ? { typed: true } : {}),
         ...(state === 'written' && kind === 'discuss' ? { discussion } : {}),

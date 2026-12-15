@@ -128,8 +128,8 @@ export async function prepareConversation({ request, key, history, project, read
   const cache = { pages:new Map(), ends:null }
   async function currentTurn(turn) {
     const basis = recordedDependencies(key, turn?.dependencies)
-    if (!basis || !citesSource(basis, source)) return
-    return await currentBasis(basis, dependencies, read, cache, key.project) ? basis : undefined
+    if (!basis || !citesSource(basis, source)) return false
+    return currentBasis(basis, dependencies, read, cache, key.project)
   }
   const approved = kind === 'summary' ? await page('brief') : undefined
   const proposed = last?.kind === 'brief' || (last?.kind === 'talk' && last.meta?.briefBase)
@@ -157,15 +157,14 @@ export async function prepareConversation({ request, key, history, project, read
     }
     for (const turn of history.slice(boundary + 1)) {
       if (!['talk','ideas'].includes(turn.kind) && !turn.responded) continue
-      const basis = await currentTurn(turn)
-      if (!basis) continue
-      if (closing && turn.state === 'written' && ['talk','ideas'].includes(turn.kind) &&
-          basis.some(dep => dep?.season_end && sameTarget(dep.target, closing.dependency.target) &&
-            dep.revision?.number === closing.dependency.revision.number))
-        closingSelected = true
+      if (!await currentTurn(turn)) continue
       discussion.push(turn)
-      if (turn.state === 'written' && ['talk','ideas'].includes(turn.kind))
+      if (turn.state === 'written' && ['talk','ideas'].includes(turn.kind)) {
         selected.push(turn)
+        if (closing && turn.dependencies?.some(dep => dep?.season_end &&
+            sameTarget(dep.target, closing.dependency.target)))
+          closingSelected = true
+      }
     }
   }
   // Only a selected exchange that cited this closing keeps it as a proposal's writing basis.

@@ -107,6 +107,11 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   agent.linked=linkDesk({shelf,journal,credits})
   const host = await startPreview({ shelf, agent, credits })
   const click = name => page.getByRole('button',{name,exact:true}).click()
+  const readShelf=async request=>{
+    const { ok, value }=await shelf(request)
+    assert.ok(ok,JSON.stringify(value))
+    return value
+  }
   try {
     await page.goto(host.origin)
     await click('市场情报')
@@ -186,6 +191,15 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('[data-jump="1"]').click()
     await click('写第 1 集')
     await page.getByText('已保存 · 第 1 版',{exact:true}).waitFor()
+    const project=(await readShelf({action:'list'})).find(entry=>entry.title==='车票上的海')
+    const savedTurn=async episode=>{
+      const saved=await readShelf({action:'read',target:{project:project.id,season:1,episode}})
+      const found=journal.find(saved.receipt.operation)
+      assert.ok(found,`第 ${episode} 集已保存修订 ${saved.receipt.operation} 应有会话记录`)
+      return found.turn
+    }
+    const firstTurn=await savedTurn(1)
+    assert.ok(!Object.hasOwn(firstTurn.meta,'typed'))
     assert.ok(calls[3].some(m=>m.content.includes('票面有一滴蓝漆')))
     const field = page.locator('#text')
     assert.match(await field.inputValue(),/17 号/)
@@ -216,6 +230,10 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await prompt.fill(direction)
     await click('写第 2 集')
     await page.getByText('已保存 · 第 1 版',{exact:true}).waitFor()
+    const secondTurn=await savedTurn(2)
+    assert.equal(secondTurn.meta.typed,true)
+    assert.equal(secondTurn.prompt,direction)
+    console.log('Journey verified: saved episode 1 compose records no typed flag, saved episode 2 records typed:true with prompt equal to the author direction')
     assert.match(await field.inputValue(),/71 号/)
     assert.ok(calls.at(-1).some(m=>m.content.includes(mine)))
     assert.equal(calls.at(-1).at(-1).content,direction)

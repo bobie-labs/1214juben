@@ -172,10 +172,13 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   async function ask(kind,method,selection) {
     if (running || accepting) return
     if (dirty()) return fail(new Error('请先保存手上的修改，让编剧按新版继续。'))
-    const prompt = selection?.prompt || input.value.trim() || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
+    const typed = input.value.trim()
+    const prompt = selection?.prompt || typed || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
       page.text ? '保住明确设定，给这页做一次有针对性的润色。' : '依据已定内容，写出'+label+'。')
     const operation = crypto.randomUUID()
     const request = { ...key,operation,prompt,kind,revision:page.revision.number,after:last?.operation }
+    // Only explicit text typed for a full single-episode compose can become a read-only review requirement.
+    if (kind==='compose' && Number.isInteger(target?.episode) && typed) request.typed=true
     if (method) request.method=method
     if (selection) request.cut=selection.cut
     if (kind==='review') request.reviewRoute = $('.check-scene select').value

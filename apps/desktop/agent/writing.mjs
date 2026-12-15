@@ -38,6 +38,19 @@ async function suggestion(idea,dependencies,read) {
   return idea.text
 }
 
+// Only an explicitly typed manual compose turn adopted verbatim for this revision can supply its requirement.
+function adoptedRequirement(current, history, key, part) {
+  const receipt = current.receipt
+  if (!receipt || receipt.restored_from != null || !receipt.target) return
+  const { project, season, episode } = receipt.target
+  if (project !== key.project || season !== key.season || episode !== part) return
+  const turn = history.find(t => t.operation === receipt.operation)
+  if (!turn || turn.meta?.typed !== true || turn.state !== 'written' || turn.kind !== 'compose') return
+  if (turn.target?.project !== key.project || turn.target?.season !== key.season || turn.target?.episode !== part) return
+  if (typeof turn.body !== 'string' || turn.body !== current.text) return
+  return typeof turn.prompt === 'string' && turn.prompt.trim() ? turn.prompt : undefined
+}
+
 export async function prepareWriting({ key, project, request, read, history, methods, memory, idea, intent }) {
   const { part, prompt, kind, revision } = request
   const requestText = intent ?? prompt
@@ -76,8 +89,9 @@ export async function prepareWriting({ key, project, request, read, history, met
   if (distant) dependencies.push(...distant.dependencies)
   const hints = techniques(methods,project.market,purpose,{ ...request, prompt:requestText })
   const possible = await suggestion(idea,dependencies,read)
+  const requirement = kind === 'review' ? adoptedRequirement(current, history, key, part) : undefined
   const context = { title:project.title, market:project.market, season:key.season, part, material,
-    memory:distant?.memory, current:current.text, possible }
+    memory:distant?.memory, current:current.text, possible, ...(requirement ? { requirement } : {}) }
   const discussion = history.filter(t=>t.kind==='discuss' && t.state==='written' &&
     t.base?.number===revision && (t.target.episode ?? t.target.document)===part)
   const reference=hints.map(({id,version,title,source,technique,avoid,check})=>({id,version,title,source,technique,avoid,check}))

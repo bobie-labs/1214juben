@@ -42,10 +42,10 @@ export function cargoEnvironment(directory, target, environment = process.env) {
 
 export function runCheck({ cwd = root, runCommand = run, env = process.env } = {}) {
   const runDir = createTempDirectory(cwd, 'check-')
-  const target = controlledCargoTarget(cwd, env.CARGO_TARGET_DIR) || join(runDir, 'cargo-target')
-  const nodeEnv = tempEnvironment(runDir, env)
-  const cargoEnv = cargoEnvironment(runDir, target, env)
   try {
+    const target = controlledCargoTarget(cwd, env.CARGO_TARGET_DIR) || join(runDir, 'cargo-target')
+    const nodeEnv = tempEnvironment(runDir, env)
+    const cargoEnv = cargoEnvironment(runDir, target, env)
     runCommand(process.execPath, ['ops/verify/repository.mjs'], { cwd, env: nodeEnv })
     runSynthetic({ cwd, runCommand, env: nodeEnv })
     fetchCargo({ cwd, env: cargoEnv, runCommand })

@@ -34,7 +34,10 @@ $work = Join-Path $tmp $workName
 if (Test-Path -LiteralPath $work) { throw 'Rust workspace already exists' }
 [void][IO.Directory]::CreateDirectory($work)
 $work = Assert-PlainDirectory $work 'Rust workspace'
-if ((Split-Path -Parent $work) -ne $tmp -or (Split-Path -Leaf $work) -cnotmatch '^ci-[0-9a-f]{12}$') { throw 'Unexpected Rust workspace' }
+if ((Split-Path -Parent $work) -ne $tmp -or (Split-Path -Leaf $work) -cne $workName) { throw 'Unexpected Rust workspace' }
+$workMarker = Join-Path $work '.ci-owner'
+$workOwner = [guid]::NewGuid().ToString('N')
+[IO.File]::WriteAllText($workMarker, $workOwner)
 $env:TEMP = $env:TMP = $env:TMPDIR = $work
 try {
     foreach ($pkg in $archives.Keys) {
@@ -80,10 +83,11 @@ try {
     node ops/verify/check.mjs
     if ($LASTEXITCODE) { throw 'Workspace checks failed' }
     if ([string]::IsNullOrWhiteSpace($env:PREVIEW_DIR)) { throw 'Missing preview directory' }
+    if ([string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ID) -or
+        [string]::IsNullOrWhiteSpace($env:GITHUB_RUN_ATTEMPT)) { throw 'Missing preview context' }
+    if ([string]::IsNullOrWhiteSpace($env:GITHUB_ENV)) { throw 'Missing GitHub env file' }
     $previewName = "preview-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
     if ($env:PREVIEW_DIR -cnotin @("target/$previewName", "target\$previewName")) { throw 'Unexpected preview directory' }
-    $marker = Join-Path $tmp "preview-created-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-    if (Test-Path -LiteralPath $marker) { throw 'Preview marker already exists' }
     $target = [IO.Path]::GetFullPath((Join-Path $root 'target'))
     if (!(Test-Path -LiteralPath $target -PathType Container)) {
         [void][IO.Directory]::CreateDirectory($target)
@@ -93,20 +97,35 @@ try {
     if (Test-Path -LiteralPath $preview) { throw 'Preview workspace already exists' }
     [void][IO.Directory]::CreateDirectory($preview)
     $preview = Assert-PlainDirectory $preview 'preview workspace'
-    if ((Split-Path -Parent $preview) -ne $target) { throw 'Unexpected preview workspace' }
-    [IO.File]::WriteAllText($marker, "target\$previewName")
+    if ((Split-Path -Parent $preview) -ne $target -or (Split-Path -Leaf $preview) -cne $previewName) { throw 'Unexpected preview workspace' }
+    $previewMarker = Join-Path $preview '.preview-owner'
+    $previewOwner = [guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText($previewMarker, $previewOwner)
+    [IO.File]::AppendAllText($env:GITHUB_ENV, "PREVIEW_OWNER=$previewOwner`n", [Text.Encoding]::ASCII)
     Copy-Item -LiteralPath "$work\out\debug\studio-local.exe" -Destination $preview
 } finally {
-    if (Test-Path -LiteralPath $work) {
-        if ((Resolve-Path -LiteralPath $work).Path -ne $work -or
-            (Split-Path -Parent $work) -ne $tmp -or
-            (Split-Path -Leaf $work) -cnotmatch '^ci-[0-9a-f]{12}$' -or
-            (Resolve-Path -LiteralPath $tmp).Path -ne $tmp -or
-            ((Get-Item -LiteralPath $work).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-            ((Get-Item -LiteralPath $tmp).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            throw 'Unexpected cleanup destination'
+    if ($null -ne $workOwner -and (Test-Path -LiteralPath $work)) {
+        $safeTmp = Assert-PlainDirectory $tmp 'temp root'
+        $safeWork = Assert-PlainDirectory $work 'Rust workspace'
+        if ($safeTmp -ne [IO.Path]::GetFullPath((Join-Path $root 'tmp')) -or
+            $safeWork -ne $work -or
+            (Split-Path -Parent $safeWork) -ne $safeTmp -or
+            (Split-Path -Leaf $safeWork) -cne $workName -or
+            !(Test-Path -LiteralPath $workMarker -PathType Leaf)) {
+            throw 'Unexpected Rust workspace cleanup destination'
         }
-        Remove-Item -LiteralPath $work -Recurse -Force
+        $markerInfo = Get-Item -LiteralPath $workMarker
+        if ($markerInfo.PSIsContainer -or ($markerInfo.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Unexpected Rust workspace ownership marker'
+        }
+        if (([IO.File]::ReadAllText($workMarker)).Trim() -cne $workOwner) {
+            throw 'Unexpected Rust workspace ownership'
+        }
+        Remove-Item -LiteralPath $safeWork -Recurse -Force
+        Write-Output 'Removed isolated Rust workspace'
+    } elseif ($null -ne $workOwner) {
+        Write-Output 'Isolated Rust workspace already absent'
+    } else {
+        Write-Output 'No isolated Rust workspace owned by this run'
     }
-    Write-Output 'Removed isolated Rust workspace'
 }

@@ -51,7 +51,7 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
         writeFileSync(file, bytes)
       }
     }
-    const keys = ['CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_BUILD_DIR', 'CARGO_BUILD_TARGET']
+    const keys = ['CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_BUILD_DIR', 'CARGO_BUILD_TARGET', 'TEMP', 'TMP', 'TMPDIR']
     const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]))
     let result
     try {
@@ -66,6 +66,8 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
 
     assert.equal(calls.some(call => call.command === 'git'), false)
     assert.equal(calls.some(call => call.args.includes('ops/verify/repository.mjs')), false)
+    const versions = calls.filter(call => call.args[0] === '--version')
+    assert.deepEqual(versions.map(call => call.command), ['cargo', 'rustc'])
     const synthetic = calls.find(call => call.args[0] === '--import')
     assert.deepEqual(synthetic.args, ['--import', './ops/verify/boundaries.mjs', '--test', '--test-concurrency=1', ...syntheticTests])
     const cargo = calls.filter(call => call.command === 'cargo' && call.args[0] !== '--version')
@@ -81,11 +83,15 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
     assert.deepEqual(portable.args, ['ops/verify/portable.mjs', join(workDir, basename(result.binary))])
     const deliverDir = dirname(result.binary)
     const temp = join(workDir, 'temp')
-    const isolated = [synthetic, ...cargo, portable]
-    assert.ok(isolated.every(call => call.options.env.TEMP === temp))
+    assert.ok([...versions, synthetic, ...cargo, portable].every(call => call.options.cwd === cwd &&
+      call.options.env.TEMP === temp && call.options.env.TMP === temp && call.options.env.TMPDIR === temp))
+    assert.ok(versions.every(call => call.options.env.CARGO_TARGET_DIR === undefined &&
+      call.options.env.CARGO_BUILD_TARGET_DIR === undefined && call.options.env.CARGO_BUILD_BUILD_DIR === undefined &&
+      call.options.env.CARGO_BUILD_TARGET === undefined))
     assert.ok([synthetic, portable].every(call => call.options.env.CARGO_TARGET_DIR === undefined &&
       call.options.env.CARGO_BUILD_TARGET_DIR === undefined && call.options.env.CARGO_BUILD_BUILD_DIR === undefined &&
       call.options.env.CARGO_BUILD_TARGET === undefined))
+    for (const key of keys) assert.equal(existsSync(join(cwd, 'external-' + key.toLowerCase())), false)
     assert.equal(existsSync(temp), false)
 
     assert.notEqual(workDir, deliverDir)
@@ -160,15 +166,15 @@ test('项目 tmp 被符号链接或 Win32 junction 重定向时拒绝写入且�
     mkdirSync(outside)
     writeFileSync(join(outside, 'keep.txt'), 'old bytes')
     symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir')
-    let ran = false
+    const calls = []
     const fakeRun = (command, args) => {
+      calls.push(command + ' ' + args.join(' '))
       if (command === 'cargo' && args[0] === '--version') return 'cargo 1.96.0'
       if (command === 'rustc' && args[0] === '--version') return 'rustc 1.96.0'
-      ran = true
       throw new Error('不应继续执行 ' + command)
     }
     assert.throws(() => verifySource({ cwd, runCommand: fakeRun, log: () => {} }), /tmp/)
-    assert.equal(ran, false)
+    assert.deepEqual(calls, [])
     assert.deepEqual(readdirSync(outside), ['keep.txt'])
     assert.equal(readFileSync(join(outside, 'keep.txt'), 'utf8'), 'old bytes')
   } finally {
@@ -180,16 +186,46 @@ test('项目 tmp 被符号链接或 Win32 junction 重定向时拒绝写入且�
   }
 })
 
-test('Rust 版本不足时直说缺项并停止，不创建临时目录', () => {
+test('Rust 版本不足时直说缺项并停止，回收受控临时目录且不运行后续步骤', () => {
   const cwd = fixture()
   try {
-    const fakeRun = (command, args) => {
+    const calls = []
+    const fakeRun = (command, args, options) => {
+      calls.push({ command, args })
+      assert.ok(existsSync(options.env.TEMP))
+      assert.equal(options.env.TEMP, options.env.TMP)
+      assert.equal(options.env.TEMP, options.env.TMPDIR)
       if (command === 'cargo' && args[0] === '--version') return 'cargo 1.88.0'
       if (command === 'rustc' && args[0] === '--version') return 'rustc 1.88.0'
       throw new Error('不应继续执行 ' + command)
     }
     assert.throws(() => verifySource({ cwd, runCommand: fakeRun, log: () => {} }), /需要 Rust 1\.89\+/)
-    assert.equal(existsSync(join(cwd, 'tmp')), false)
+    assert.deepEqual(calls.map(call => call.command), ['cargo', 'rustc'])
+    assert.deepEqual(readdirSync(join(cwd, 'tmp')), [])
+  } finally {
+    removeTempDirectory(root, cwd)
+  }
+})
+
+test('缺少 cargo 时保留原始缺件原因并回收受控临时目录', () => {
+  const cwd = fixture()
+  try {
+    let calls = 0
+    const fakeRun = (command, args, options) => {
+      calls++
+      assert.equal(command, 'cargo')
+      assert.deepEqual(args, ['--version'])
+      assert.ok(existsSync(options.env.TEMP))
+      const error = new Error('spawn cargo ENOENT')
+      error.code = 'ENOENT'
+      throw error
+    }
+    assert.throws(
+      () => verifySource({ cwd, runCommand: fakeRun, log: () => {} }),
+      error => error.message.includes('缺少 cargo') && error.cause?.code === 'ENOENT',
+    )
+    assert.equal(calls, 1)
+    assert.deepEqual(readdirSync(join(cwd, 'tmp')), [])
   } finally {
     removeTempDirectory(root, cwd)
   }

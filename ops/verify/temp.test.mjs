@@ -5,12 +5,41 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, sy
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runCheck, root } from './check.mjs'
-import { createTempDirectory, deliverTempDirectory, removeTempDirectory } from './temp.mjs'
+import { controlledPreviewDirectory, createTempDirectory, deliverTempDirectory, removeTempDirectory } from './temp.mjs'
 import { verifyPortable } from './portable.mjs'
 
 const fixture = () => createTempDirectory(root, 'temp-test-')
 const linkType = process.platform === 'win32' ? 'junction' : 'dir'
 const removeLink = path => process.platform === 'win32' ? rmdirSync(path) : unlinkSync(path)
+
+function runPreviewCleanup(env) {
+  const workflow = readFileSync(join(root, '.github/workflows/windows.yml'), 'utf8').split(/\r?\n/)
+  const step = workflow.findIndex(line => line.includes('- name: 清理本次预览副本'))
+  if (step < 0) throw new Error('Windows cleanup step is missing')
+  const run = workflow.findIndex((line, index) => index > step && /^\s+run: \|\s*$/.test(line))
+  if (run < 0) throw new Error('Windows cleanup script is missing')
+  const indent = workflow[run].search(/\S/) + 2
+  const lines = []
+  for (let index = run + 1; index < workflow.length; index++) {
+    const line = workflow[index]
+    if (line.trim() === '') { lines.push(''); continue }
+    const width = line.length - line.trimStart().length
+    if (width < indent) break
+    lines.push(line.slice(indent))
+  }
+  const script = lines.join('\n')
+  let missing
+  for (const command of ['powershell', 'pwsh']) {
+    const result = spawnSync(command, [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script,
+    ], {
+      cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 15000,
+    })
+    if (result.error?.code === 'ENOENT') { missing = result.error; continue }
+    return result
+  }
+  throw missing
+}
 
 test('普通 check 从真入口为实际子进程隔离临时路径，并压住外部 Cargo 改向', () => {
   const cwd = fixture()
@@ -139,6 +168,202 @@ test('普通 check 失败只回收本次目录，保留同处旧物', () => {
     assert.equal(readFileSync(join(old, 'keep.txt'), 'utf8'), 'old bytes')
   } finally {
     removeTempDirectory(root, cwd)
+  }
+})
+
+test('普通 check 受控目标校验失败时仍回收本轮临时目录', () => {
+  const cwd = fixture()
+  try {
+    const tmp = join(cwd, 'tmp')
+    const work = join(tmp, 'ci-0123456789ab')
+    const target = join(work, 'out')
+    mkdirSync(work, { recursive: true })
+    writeFileSync(target, 'not a directory')
+    const calls = []
+    assert.throws(
+      () => runCheck({
+        cwd,
+        runCommand: (...args) => { calls.push(args) },
+        env: { ...process.env, CARGO_TARGET_DIR: target },
+      }),
+      /受控 Cargo 目标不是普通目录/,
+    )
+    assert.deepEqual(calls, [])
+    assert.deepEqual(readdirSync(tmp), ['ci-0123456789ab'])
+    assert.equal(readFileSync(target, 'utf8'), 'not a directory')
+  } finally {
+    removeTempDirectory(root, cwd)
+  }
+})
+
+test('受控预览目录只接受本次 target/preview-，拒绝其他目录和链接父级', () => {
+  const cwd = fixture()
+  let link
+  try {
+    const target = join(cwd, 'target')
+    const preview = join(target, 'preview-123-1')
+    mkdirSync(preview, { recursive: true })
+    assert.equal(controlledPreviewDirectory(cwd, preview, '123', '1'), preview)
+    assert.throws(() => controlledPreviewDirectory(cwd, preview, undefined, '1'), /运行编号/)
+    assert.throws(() => controlledPreviewDirectory(cwd, preview, '123', undefined), /运行编号/)
+    assert.throws(() => controlledPreviewDirectory(cwd, join(cwd, 'tmp'), '123', '1'), /预览目录必须是/)
+    assert.throws(() => controlledPreviewDirectory(cwd, join(target, 'preview-123-2'), '123', '1'), /预览目录必须是/)
+
+    rmSync(target, { recursive: true, force: true })
+    const outside = join(cwd, 'outside')
+    const outsidePreview = join(outside, 'preview-123-1')
+    mkdirSync(outsidePreview, { recursive: true })
+    writeFileSync(join(outsidePreview, 'keep.txt'), 'outside')
+    link = target
+    symlinkSync(outside, link, linkType)
+    assert.throws(() => controlledPreviewDirectory(cwd, preview, '123', '1'), /普通目录/)
+    assert.equal(readFileSync(join(outsidePreview, 'keep.txt'), 'utf8'), 'outside')
+    removeLink(link)
+    link = null
+
+    mkdirSync(target)
+    link = preview
+    symlinkSync(outsidePreview, link, linkType)
+    assert.throws(() => controlledPreviewDirectory(cwd, preview, '123', '1'), /普通目录/)
+    assert.equal(readFileSync(join(outsidePreview, 'keep.txt'), 'utf8'), 'outside')
+    removeLink(link)
+    link = null
+  } finally {
+    if (link && existsSync(link)) removeLink(link)
+    removeTempDirectory(root, cwd)
+  }
+})
+
+test('writing 入口在加载外部目录依赖和写入前拒绝非受控目录', () => {
+  const cwd = fixture()
+  try {
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'fixture', private: true }))
+    const moduleDir = join(cwd, 'node_modules', 'playwright-core')
+    mkdirSync(moduleDir, { recursive: true })
+    writeFileSync(join(moduleDir, 'package.json'), JSON.stringify({ name: 'playwright-core', main: 'index.js' }))
+    writeFileSync(join(moduleDir, 'index.js'),
+      "require('node:fs').writeFileSync(require('node:path').join(__dirname, 'loaded.txt'), 'loaded')\n")
+    const result = spawnSync(process.execPath, ['tests/journeys/writing.mjs', cwd], {
+      cwd: root,
+      env: { ...process.env, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1' },
+      encoding: 'utf8', windowsHide: true, timeout: 10000,
+    })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /预览目录必须是/)
+    assert.equal(existsSync(join(moduleDir, 'loaded.txt')), false)
+    assert.deepEqual(readdirSync(cwd).sort(), ['node_modules', 'package.json'])
+  } finally {
+    removeTempDirectory(root, cwd)
+  }
+})
+
+test('独立长篇样本只用 temp.mjs 的仓内 tmp 目录并拒绝外部临时目录参数', () => {
+  const cwd = fixture()
+  try {
+    const rejected = join(cwd, 'scratch')
+    const extra = spawnSync(process.execPath, ['tests/journeys/long-story.mjs', join(cwd, 'missing-bin'), rejected], {
+      cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    })
+    assert.notEqual(extra.status, 0)
+    assert.match(extra.stderr, /只接受作品库程序/)
+    assert.equal(existsSync(rejected), false)
+
+    const before = readdirSync(join(root, 'tmp')).sort()
+    const standalone = spawnSync(process.execPath, ['tests/journeys/long-story.mjs', join(cwd, 'missing-bin')], {
+      cwd, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    })
+    assert.notEqual(standalone.status, 0)
+    assert.equal(existsSync(join(cwd, 'tmp')), false)
+    assert.deepEqual(readdirSync(join(root, 'tmp')).sort(), before)
+    assert.deepEqual(readdirSync(cwd), [])
+  } finally {
+    removeTempDirectory(root, cwd)
+  }
+})
+
+test('Windows 预览清理只删本次归属目录，旧目录、替换目录和链接保留', { skip: process.platform !== 'win32' }, () => {
+  const fixtures = []
+  const links = []
+  const make = () => {
+    const cwd = fixture()
+    fixtures.push(cwd)
+    const env = { ...process.env }
+    for (const key of ['PREVIEW_OWNER', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_WORKSPACE']) delete env[key]
+    Object.assign(env, { GITHUB_WORKSPACE: cwd, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1' })
+    return { cwd, env }
+  }
+  const addLink = (from, to) => {
+    symlinkSync(to, from, 'junction')
+    links.push(from)
+  }
+  const owner = 'a'.repeat(32)
+  try {
+    {
+      const { cwd, env } = make()
+      const preview = join(cwd, 'target', 'preview-123-1')
+      mkdirSync(preview, { recursive: true })
+      writeFileSync(join(preview, 'old.txt'), 'old')
+      mkdirSync(join(cwd, 'tmp'))
+      const legacy = join(cwd, 'tmp', 'preview-created-123-1')
+      writeFileSync(legacy, 'target\\preview-123-1')
+      const result = runPreviewCleanup(env)
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(readFileSync(join(preview, 'old.txt'), 'utf8'), 'old')
+      assert.equal(readFileSync(legacy, 'utf8'), 'target\\preview-123-1')
+    }
+    {
+      const { cwd, env } = make()
+      const target = join(cwd, 'target')
+      const preview = join(target, 'preview-123-1')
+      mkdirSync(preview, { recursive: true })
+      writeFileSync(join(preview, '.preview-owner'), owner)
+      writeFileSync(join(preview, 'studio-local.exe'), 'binary')
+      writeFileSync(join(cwd, 'sibling.txt'), 'keep')
+      const result = runPreviewCleanup({ ...env, PREVIEW_OWNER: owner })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(existsSync(preview), false)
+      assert.equal(readFileSync(join(cwd, 'sibling.txt'), 'utf8'), 'keep')
+    }
+    {
+      const { cwd, env } = make()
+      const preview = join(cwd, 'target', 'preview-123-1')
+      mkdirSync(preview, { recursive: true })
+      writeFileSync(join(preview, 'victim.txt'), 'victim')
+      let result = runPreviewCleanup({ ...env, PREVIEW_OWNER: owner })
+      assert.notEqual(result.status, 0)
+      assert.equal(readFileSync(join(preview, 'victim.txt'), 'utf8'), 'victim')
+      writeFileSync(join(preview, '.preview-owner'), 'b'.repeat(32))
+      result = runPreviewCleanup({ ...env, PREVIEW_OWNER: owner })
+      assert.notEqual(result.status, 0)
+      assert.equal(readFileSync(join(preview, 'victim.txt'), 'utf8'), 'victim')
+    }
+    {
+      const { cwd, env } = make()
+      const outside = join(cwd, 'outside')
+      const victim = join(outside, 'preview-123-1')
+      mkdirSync(victim, { recursive: true })
+      writeFileSync(join(victim, '.preview-owner'), owner)
+      writeFileSync(join(victim, 'victim.txt'), 'linked')
+      addLink(join(cwd, 'target'), outside)
+      const result = runPreviewCleanup({ ...env, PREVIEW_OWNER: owner })
+      assert.notEqual(result.status, 0)
+      assert.equal(readFileSync(join(victim, 'victim.txt'), 'utf8'), 'linked')
+    }
+    {
+      const { cwd, env } = make()
+      const outside = join(cwd, 'outside-preview')
+      mkdirSync(outside, { recursive: true })
+      writeFileSync(join(outside, '.preview-owner'), owner)
+      writeFileSync(join(outside, 'victim.txt'), 'linked-preview')
+      mkdirSync(join(cwd, 'target'))
+      addLink(join(cwd, 'target', 'preview-123-1'), outside)
+      const result = runPreviewCleanup({ ...env, PREVIEW_OWNER: owner })
+      assert.notEqual(result.status, 0)
+      assert.equal(readFileSync(join(outside, 'victim.txt'), 'utf8'), 'linked-preview')
+    }
+  } finally {
+    for (const link of links) if (existsSync(link)) removeLink(link)
+    for (const cwd of fixtures) removeTempDirectory(root, cwd)
   }
 })
 

@@ -16,9 +16,9 @@ export function builtBinary(target, platform = process.platform) {
   return join(target, 'debug', platform === 'win32' ? 'studio-local.exe' : 'studio-local')
 }
 
-function toolVersion(command, cwd, runCommand) {
+function toolVersion(command, cwd, runCommand, env) {
   try {
-    return runCommand(command, ['--version'], { cwd, capture: true })
+    return runCommand(command, ['--version'], { cwd, env, capture: true })
   } catch (error) {
     if (error?.code === 'ENOENT') {
       throw new Error(`缺少 ${command}。请启用现成 Node.js 24、符合 Cargo.toml rust-version 的 Rust/Cargo 与平台链接器；源码包核验不下载或安装工具链。`, { cause: error })
@@ -43,21 +43,6 @@ export function verifySource({
     if (!existsSync(file) || !statSync(file).isFile()) throw new Error(`源码包缺少 ${path}，请重新下载完整源码包。`)
   }
 
-  const cargoVersion = toolVersion('cargo', cwd, runCommand)
-  const rustcVersion = toolVersion('rustc', cwd, runCommand)
-  const cargoToml = readFileSync(join(cwd, manifest), 'utf8')
-  const minimum = /^rust-version\s*=\s*"(\d+)\.(\d+)/m.exec(cargoToml)
-  const current = /^rustc\s+(\d+)\.(\d+)/.exec(rustcVersion)
-  if (!minimum) throw new Error(`${manifest} 缺少 rust-version，无法确认所需 Rust 版本。`)
-  if (!current) throw new Error(`无法识别 rustc 版本：${rustcVersion}`)
-  if (Number(current[1]) < Number(minimum[1]) ||
-      (Number(current[1]) === Number(minimum[1]) && Number(current[2]) < Number(minimum[2]))) {
-    throw new Error(`需要 Rust ${minimum[1]}.${minimum[2]}+（见 ${manifest} 的 rust-version），当前 ${rustcVersion}。`)
-  }
-
-  log('源码包验收（不运行 Git 索引 G01/G02）：依次运行合成测试、锁定 Rust 测试与编译、空库核验。')
-  if (existsSync(join(cwd, '.git'))) log('检测到 .git：此命令仍只作源码包验收，不替代 node ops/verify/check.mjs 的 Git 与 CI 检查。')
-
   let workDir
   let deliverDir
   let done = false
@@ -69,6 +54,21 @@ export function verifySource({
     if (existsSync(target)) throw new Error('临时编译目录已存在，停止以免复用旧产物。')
     const runEnv = tempEnvironment(temp)
     const cargoEnv = cargoEnvironment(temp, target)
+    const cargoVersion = toolVersion('cargo', cwd, runCommand, runEnv)
+    const rustcVersion = toolVersion('rustc', cwd, runCommand, runEnv)
+    const cargoToml = readFileSync(join(cwd, manifest), 'utf8')
+    const minimum = /^rust-version\s*=\s*"(\d+)\.(\d+)/m.exec(cargoToml)
+    const current = /^rustc\s+(\d+)\.(\d+)/.exec(rustcVersion)
+    if (!minimum) throw new Error(`${manifest} 缺少 rust-version，无法确认所需 Rust 版本。`)
+    if (!current) throw new Error(`无法识别 rustc 版本：${rustcVersion}`)
+    if (Number(current[1]) < Number(minimum[1]) ||
+        (Number(current[1]) === Number(minimum[1]) && Number(current[2]) < Number(minimum[2]))) {
+      throw new Error(`需要 Rust ${minimum[1]}.${minimum[2]}+（见 ${manifest} 的 rust-version），当前 ${rustcVersion}。`)
+    }
+
+    log('源码包验收（不运行 Git 索引 G01/G02）：依次运行合成测试、锁定 Rust 测试与编译、空库核验。')
+    if (existsSync(join(cwd, '.git'))) log('检测到 .git：此命令仍只作源码包验收，不替代 node ops/verify/check.mjs 的 Git 与 CI 检查。')
+
     const cargoTomlSha256 = digest(join(cwd, manifest))
     const cargoLockSha256 = digest(join(cwd, lock))
 
@@ -130,8 +130,11 @@ export function verifySource({
     log('预览只使用这个新建空目录，清除模型与积分变量后调用现有预览服务，不读取已有作品或研究资料。')
     return { binary: delivered, workshop, provenance, command }
   } finally {
-    if (workDir) removeTempDirectory(cwd, workDir)
-    if (deliverDir && !done) removeTempDirectory(cwd, deliverDir)
+    try {
+      if (workDir) removeTempDirectory(cwd, workDir)
+    } finally {
+      if (deliverDir && !done) removeTempDirectory(cwd, deliverDir)
+    }
   }
 }
 

@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parsePreviewArgs } from '../../ops/preview/options.mjs'
@@ -15,6 +15,7 @@ import { deviceCredential, deviceIdentity } from '../../apps/desktop/local/windo
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { startGateway } from '../../apps/gateway/src/http/server.mjs'
 import { isPublicBusinessMessage, publicErrorMessage } from '../../apps/gateway/src/http/protocol.mjs'
+import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.mjs'
 import { fixture } from './goal-book.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -22,9 +23,8 @@ const windows = process.platform === 'win32'
 const loopback = 'http://127.0.0.1:42001'
 
 function tempDir(t, prefix) {
-  mkdirSync(join(root, 'tmp'), { recursive: true })
-  const dir = mkdtempSync(join(root, 'tmp', prefix))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const dir = createTempDirectory(root, prefix)
+  t.after(() => removeTempDirectory(root, dir))
   return dir
 }
 

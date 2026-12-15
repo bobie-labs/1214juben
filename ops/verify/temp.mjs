@@ -115,6 +115,33 @@ export function controlledCargoTarget(root, candidate) {
   return target
 }
 
+export function controlledPreviewDirectory(root, candidate, runId, attempt) {
+  if (typeof runId !== 'string' || typeof attempt !== 'string' ||
+      !/^[0-9]+$/.test(runId) || !/^[0-9]+$/.test(attempt)) {
+    throw new Error('缺少本次工作流运行编号，拒绝使用预览目录。')
+  }
+  if (typeof candidate !== 'string' || !candidate) throw new Error('缺少本次工作流预览目录，拒绝使用。')
+  const base = resolve(root)
+  const target = join(base, 'target')
+  const name = `preview-${runId}-${attempt}`
+  const expected = join(target, name)
+  if (!same(resolve(candidate), expected)) {
+    throw new Error('预览目录必须是本次工作流受控的 target/preview-<run>-<attempt>，拒绝使用其他目录。')
+  }
+  plain(base, '仓库根目录不是普通目录，拒绝使用预览目录。')
+  const realBase = realpathSync.native(base)
+  plain(target, '预览父目录不存在或不是仓内普通目录，拒绝写入。')
+  const realTarget = realpathSync.native(target)
+  if (!same(realTarget, join(realBase, 'target'))) {
+    throw new Error('预览父目录被链接重定向，拒绝写入。')
+  }
+  plain(expected, '预览目录不存在或不是本次受控的仓内普通目录，拒绝写入。')
+  if (!same(realpathSync.native(expected), join(realTarget, name))) {
+    throw new Error('预览目录被链接重定向，拒绝写入。')
+  }
+  return expected
+}
+
 export function removeTempDirectory(root, path) {
   const target = ownedDirectory(root, path, '清理')
   if (!target) {

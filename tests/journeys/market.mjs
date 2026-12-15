@@ -4,6 +4,7 @@ import { notices } from '../../apps/research/policy/notices.mjs'
 
 const at=new Date('2026-12-15T05:00:00Z')
 const edition='2026-12-15'
+const caseURL='https://www.nrta.gov.cn/col/col114/art/2026/art_ffde1ff68d7d48038fd4838b3b7baba5.html'
 const archive={
   last:()=>({instant:at.toISOString(),edition,digest:'fixture'}),
   history:()=>[{edition,instant:at.toISOString(),digest:'fixture',rows:notices('CN',edition)}],
@@ -109,6 +110,11 @@ export async function exploreMarket(page,shot,click) {
   await desk.getByText(/不能推断全国禁止/).waitFor()
   assert.equal(await desk.getByRole('link',{name:'打开原文'}).getAttribute('href'),china.guidance.cards[0].url)
   await shot(page,'submission')
+  await desk.getByRole('button',{name:/红果作品与机构处置/}).click()
+  await desk.getByText(/《1\*\*机》/).waitFor()
+  assert.match(await desk.locator('.submission .feature-story').innerText(),/《1\*\*机》/)
+  assert.equal(await desk.getByRole('link',{name:'打开原文'}).getAttribute('href'),caseURL)
+  await shot(page,'submission-case')
   await desk.getByRole('button',{name:/片名和宣推/}).click()
   await desk.getByText(/专项时段/).waitFor()
   await desk.getByRole('button',{name:'北美',exact:true}).click()

@@ -11,6 +11,8 @@ const day='2026-12-15'
 const path='/art/2026/12/7/art_114_75649.html'
 const title='微短剧管理通知'
 const url=new URL(path,homepage).href
+const caseURL='https://www.nrta.gov.cn/col/col114/art/2026/art_ffde1ff68d7d48038fd4838b3b7baba5.html'
+const caseTitle='网络视听节目不良传播行为治理典型案例'
 const link=`<a href="${path}" title="微短剧\n管理通知">阅读</a>`
 const home=link+link+link.replace(path,'//invalid.example/other')+link.replace('.html','.html?go=ignored')
 const body=(headline,rawPath,date)=>`<meta name="Url" content="${rawPath}">
@@ -104,4 +106,25 @@ test('同链接换标题，解读停用。首页新发现仍在待核处',async 
   assert.match(guide.cards[0].warning,/未对上/)
   assert.equal(guide.cards[0].action,undefined)
   assert.equal(guide.watch.pending[0].title,title)
+})
+
+test('红果处置案例按原文入中国栏，保留遮名和范围日期出处，错页停用解读',async t=>{
+  const {archive,load,known}=sample(t)
+  const item=known.find(n=>n.url===caseURL)
+  assert.ok(item)
+  assert.equal(item.title,caseTitle)
+  assert.equal(item.issuer,'国家广播电视总局')
+  assert.equal(item.published,'2026-11-28')
+  assert.equal(item.checked,day)
+  assert.equal(item.version,'fba9497c6388bc752ae0b6ff4b3b01f6c519d24c5f48de48dc17d274ece03176')
+  assert.match(item.scope,/红果/)
+  assert.match(item.text,/《1\*\*机》/)
+  await updateNotices(archive,{now,load:async source=>{
+    const html=await load(source)
+    return source===caseURL ? html.replace(caseTitle,'异文标题') : html
+  }})
+  const card=submission(archive,'CN',now()).cards.find(c=>c.url===caseURL)
+  assert.match(card.warning,/未对上/)
+  assert.equal(card.text,undefined)
+  assert.equal(card.action,undefined)
 })

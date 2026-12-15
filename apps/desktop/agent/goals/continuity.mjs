@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { afterWriting } from './step.mjs'
-import { basics, doCall, readGroup, unableToCall } from './section.mjs'
+import { basics, doCall, readGroup, requireReplay, sameDependencies, sameTarget, unableToCall } from './section.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
 import { inspect, evidence, adjudicate, sceneNotes } from './scene-check.mjs'
 import { closingTail, closingText, uncoveredText } from '../shots.mjs'
@@ -9,9 +9,6 @@ export const checking=plan=>['scan','judge','repair'].includes(plan.phase)
 const changed='核对时有了新修改。这一段保留最新稿，续写按新稿走。'
 const unlocated='上次核对的版本已无法定位，保留原稿。'
 const olderLimits={pages:4,chars:600,budget:1800}
-
-const sameTarget=(a,b)=>a?.project===b?.project && a?.season===b?.season &&
-  a?.episode===b?.episode && a?.document===b?.document
 
 // A proposed edit makes its episode's fresh notes unconfirmed; other episodes' notes remain independent.
 function independentNotes(notes,changes,collect=[]) {
@@ -144,7 +141,8 @@ function submit(frame,edits) {
 async function saveChanges(env,record) {
   const {plan,read}=env
   const {dependencies,fixes,basis}=record
-  const edits=fixes.map(row=>row.edit)
+  const edits=Array.isArray(fixes) ? fixes.map(row=>row?.edit) : []
+  await requireReplay(plan,read,dependencies,edits)
   const result=await read({action:'revise',project:plan.project,edits,dependencies,basis})
   if (result.length!==edits.length || result.some((r,n)=>r.operation!==edits[n].operation))
     throw new Error('修订尚未读回。')
@@ -165,7 +163,7 @@ async function complete({plan,store,memory},patch={},notes) {
 }
 
 export async function correct(env) {
-  const {plan,store,credits,signal}=env
+  const {plan,store,read,credits,signal}=env
   const key='continuity/'+plan.saved
   const record=store.get(plan.id,key)
   let collected=[]
@@ -189,7 +187,7 @@ export async function correct(env) {
   if (!group) return note(changed)
   if (record && (typeof record.basis!=='string' || !record.basis || typeof record.commission!=='boolean')) return note(unlocated)
   if (record && (record.basis!==group.basis || record.commission!==group.commission ||
-      JSON.stringify(record.dependencies)!==JSON.stringify(group.dependencies))) return note(changed)
+      !sameDependencies(record.dependencies, group.dependencies))) return note(changed)
   const {material,dependencies,collect,basis,commission}=group
   const scanning=plan.phase==='scan'
   const prompt=commission ? plan.prompt : ''

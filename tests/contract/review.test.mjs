@@ -5,6 +5,7 @@ import { compareReview, inspectScene, pairsFor } from '../../apps/desktop/agent/
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
+import { prepareWriting } from '../../apps/desktop/agent/writing.mjs'
 
 const current = '今天清晨。父亲走到车库，递给妹妹一张旧票。姐姐抬头。'
 const source = '父亲三年前已去世。'
@@ -177,6 +178,37 @@ function manualStudio(t, write, memory, season=1) {
   }
 }
 
+async function reviewContext(pages,season,part,prompt) {
+  const project=pages[0].project
+  const memory=storyMemory({pages:async()=>pages,confirm:async()=>{}})
+  const read=async({target})=>{
+    if (target.episode!==undefined) {
+      const page=pages.find(p=>p.season===target.season && p.episode===target.episode)
+      return {status:page?'saved':'empty',text:page?.body ?? '',revision:{number:page?.revision ?? 0}}
+    }
+    return {status:'empty',text:'',revision:{number:0}}
+  }
+  const {context}=await prepareWriting({key:{project,season},project:{title:'末班车',market:'CN'},
+    request:{part,prompt,revision:pages.find(p=>p.season===season&&p.episode===part).revision,kind:'review'},
+    read,history:[],memory})
+  return context
+}
+
+async function inspectReview(context,prompt,reply) {
+  let sent, delivered
+  const result=await inspectScene(async(input,out)=>{
+    sent=JSON.parse(input.messages[1].content)
+    out(typeof reply==='function'?reply(sent):reply)
+    return {status:'written'}
+  },{},context,prompt,text=>{delivered=text})
+  return {sent,result,delivered}
+}
+
+function markedShots(refs) {
+  return refs.flatMap(page=>[...page.text.matchAll(/【([^【】]+)】([\s\S]+?)(?=【[^【】]+】|$)/gu)]
+    .map(match=>({id:match[1],quote:match[2].trim(),page})))
+}
+
 test('J45 手动输入正式单集写稿采用后，审稿只读带上写这版时的明确要求与中文出处，建议仍须主动采用',async t=>{
   const P1='必须在本集里拿17号车票换回伞。'
   const body='她攥着17号车票，站在检票口。'
@@ -347,16 +379,16 @@ test('J101 手动审第二季首集带上上季正式结尾，同片段不重复
   const finale='周荷从柜边重新拿起蓝色折叠伞。男孩抬头看着她。弟弟把右掌贴上玻璃。周荷握紧蓝色折叠伞，没有松手。'
   const current='周荷从柜边重新拿起蓝色折叠伞。弟弟并没动。'
   const queries=[]
+  const pages=[
+    {project:'p',season:1,episode:30,operation:'ep-30',revision:1,body:'周荷握紧蓝色折叠伞，没有松手。'},
+    {project:'p',season:1,episode:40,operation:'ep-40',revision:1,body:'上季中段她曾把伞留在柜台。'},
+    {project:'p',season:1,episode:200,operation:'ep-200',revision:1,body:finale},
+    {project:'p',season:2,episode:1,operation:'ep-2-1',revision:1,body:current},
+  ]
+  const real=storyMemory({pages:async()=>pages,confirm:async()=>{}})
   const memory={async context(query){
     queries.push(query)
-    return {dependencies:[],memory:{
-      closing:{season:1,episode:200,revision:{number:1},excerpt:finale,partial:false},
-      sources:[
-        {season:1,episode:200,text:'…周荷从柜边重新拿起蓝色折叠伞。男孩抬头看着她。…'},
-        {season:1,episode:40,text:'上季中段她曾把伞留在柜台。'},
-        {season:1,episode:30,text:'周荷握紧蓝色折叠伞，没有松手。'},
-      ],
-    }}
+    return real.context(query)
   }}
   const book=manualStudio(t,async r=>{
     const request=JSON.parse(r.messages[1].content)
@@ -403,32 +435,31 @@ test('J101 手动审第二季首集带上上季正式结尾，同片段不重复
 
 test('J101 截断的前季终场不经检索重引残句，同集独立原句仍保留',async()=>{
   const project='p'
-  const body='弟弟声称姐姐拿走了车票，监控却证明她根本没'+('拿走车票。'+'雪'.repeat(34)+'。VIP7832。男孩开了口。'+'雨。'.repeat(900)).slice(0,1800)
-  const current='姐姐没有拿走车票。'
-  const memory=storyMemory({pages:async()=>[
-    {project,season:1,episode:200,operation:'ep-200',revision:1,body},
-  ],confirm:async()=>{}})
-  const distant=await memory.context({project,season:2,episode:1,prompt:'VIP7832',recent:'',current})
-  assert.equal(distant.memory.closing.partial,true)
-  assert.equal(distant.memory.closing.episode,200)
-  assert.match(distant.memory.sources[0].text,/^…拿走车票。/u)
+  const head='弟弟声称姐姐拿走了车票，监控却证明她根本没'
+  const ticket='弟弟声称姐姐拿走了车票，监控却证明她根本没拿走车票。'
   const independent='弟弟后来把车票夹回旧书。'
   const fact='她没有松手…'
   const otherSeason='她把蓝伞放回柜边。'
   const requirement='必须在本集查清车票去向。'
-  const scene={current,season:2,part:1,material:[{name:'前季灵感总结',text:'上一季的设想。'}],requirement,
-    memory:{...distant.memory,sources:[
-      ...distant.memory.sources,
-      {season:1,episode:200,text:independent,facts:[{quote:fact}]},
-      {season:1,episode:30,text:otherSeason},
-    ]},
-  }
-  let sent
-  await inspectScene(async(input,out)=>{
-    sent=JSON.parse(input.messages[1].content)
-    out('[]')
-    return {status:'written'}
-  },{},scene,'VIP7832',()=>{})
+  const current='姐姐没有拿走车票。'
+  const body=independent+'\n'+fact+'\n'+head+('拿走车票。'+'雪'.repeat(34)+'。VIP7832。男孩开了口。'+'雨。'.repeat(900)).slice(0,1800)
+  const context=await reviewContext([
+    {project,season:1,episode:30,operation:'ep-30',revision:1,body:otherSeason},
+    {project,season:1,episode:200,operation:'ep-200',revision:1,body,
+      note:{recap:'终场。',facts:[
+        {about:'车票',knowledge:'弟弟把车票夹回旧书。',quote:independent,line:1},
+        {about:'手',knowledge:'她没有松手。',quote:fact,line:2},
+      ]}},
+    {project,season:2,episode:1,operation:'ep-2-1',revision:1,body:current},
+  ],2,1,'VIP7832 蓝伞')
+  context.requirement=requirement
+  const distant=context.memory
+  assert.equal(distant.closing.partial,true)
+  assert.equal(distant.closing.episode,200)
+  assert.equal(distant.closing.excerpt.startsWith('拿走车票。'),true)
+  const remembered=distant.sources.find(s=>s.season===1&&s.episode===200)
+  assert.equal(remembered.text,ticket)
+  const {sent}=await inspectReview(context,'VIP7832 蓝伞','[]')
   const refs=sent.本集及参考原文
   const idFor=quote=>{
     for (const page of refs) {
@@ -438,9 +469,9 @@ test('J101 截断的前季终场不经检索重引残句，同集独立原句仍
     assert.fail('没有找到原句：'+quote)
   }
   assert.ok(!refs.some(p=>p.text.includes('】拿走车票。')))
-  assert.equal(distant.memory.closing.excerpt.startsWith('拿走车票。'),true)
   const closing=refs.find(p=>p.season===1&&p.part===200&&p.text.includes('VIP7832'))
   assert.match(closing.text,/【[^】]+】雪{34}。/u)
+  assert.equal(refs.filter(p=>p.season===1&&p.part===200&&p.text.includes('VIP7832')).length,1)
   const keep=idFor(independent)
   assert.equal(keep.page.season,1)
   assert.equal(keep.page.part,200)
@@ -449,7 +480,7 @@ test('J101 截断的前季终场不经检索重引残句，同集独立原句仍
   assert.equal(factShot.page.part,200)
   assert.equal(factShot.page.text,'【'+factShot.id+'】'+fact)
   assert.equal(idFor(otherSeason).page.part,30)
-  const apply=proof=>compareReview(JSON.stringify([{change:idFor(current).id,proof,reason:'核对。',after:'姐姐站在原地。'}]),scene)
+  const apply=proof=>compareReview(JSON.stringify([{change:idFor(current).id,proof,reason:'核对。',after:'姐姐站在原地。'}]),context)
   assert.equal(apply(keep.id).edits[0].source,independent)
   assert.equal(apply(keep.id).edits[0].part,200)
   assert.equal(apply(factShot.id).edits[0].source,fact)
@@ -457,4 +488,124 @@ test('J101 截断的前季终场不经检索重引残句，同集独立原句仍
   const asked=apply(idFor(requirement).id)
   assert.equal(asked.edits[0].source,requirement)
   assert.equal(asked.edits[0].part,'写这版时的作者要求')
+})
+
+test('J61-N15 手动审稿同季与跨季都从原稿取完整句，截断残句和场记碎片不能作独立证据',async()=>{
+  const project='p'
+  const ticket='弟弟声称姐姐拿走了车票，监控却证明她根本没拿走车票。'
+  const currentText='姐姐没有拿走车票。'
+  const oldBody=ticket+'雪'.repeat(34)+'。VIP7832。男孩开了口。'+'雨。'.repeat(40)
+  for (const [season,episode] of [[1,150],[2,1]]) {
+    for (const prompt of ['VIP7832','旧票根','监控']) {
+      const pages=[
+        {project,season,episode,operation:'cur-'+season+'-'+episode,revision:1,body:currentText},
+        {project,season:1,episode:30,operation:'old-30',revision:2,body:oldBody,
+          note:{recap:'旧事。',facts:[{about:'车票',alias:'旧票根',knowledge:'姐姐没有拿走车票。',
+            quote:'拿走车票。',line:1}]}},
+        ...(season===2?[{project,season:1,episode:200,operation:'finale',revision:1,body:'上一季终场。'}]:[]),
+      ]
+      const context=await reviewContext(pages,season,episode,prompt)
+      const source=context.memory.sources.find(row=>row.season===1&&row.episode===30)
+      assert.ok(source,season+'/'+episode+' '+prompt)
+      assert.match(source.text,/弟弟声称姐姐拿走了车票，监控却证明她根本没拿走车票。/u)
+      assert.ok(!source.text.startsWith('…'))
+      assert.equal(source.revision,2)
+      assert.ok(!(source.facts??[]).some(fact=>fact.quote==='拿走车票。'))
+      if (prompt==='旧票根') assert.equal(source.via,'旧票根')
+      const {sent}=await inspectReview(context,prompt,'[]')
+      const refs=sent.本集及参考原文
+      const oldPages=refs.filter(row=>row.season===1&&row.part===30)
+      assert.equal(oldPages.length,1,season+'/'+episode+' '+prompt)
+      assert.ok(!refs.some(row=>row.text.includes('】拿走车票。')))
+      const shots=markedShots(refs)
+      assert.ok(shots.some(shot=>shot.quote===ticket))
+      assert.ok(!shots.some(shot=>shot.quote==='拿走车票。'))
+      const change=shots.find(shot=>shot.quote===currentText)
+      assert.ok(change)
+      const fragment=shots.find(shot=>shot.quote==='拿走车票。')
+      const proof=fragment?.id ?? `${refs.length}-1`
+      const {result,delivered}=await inspectReview(context,prompt,JSON.stringify([
+        {change:change.id,proof,reason:'旧集说她拿走了车票。',after:'姐姐确实拿走车票。'}]))
+      assert.equal(result.status,'unverified')
+      assert.equal(delivered,undefined)
+    }
+  }
+  const positive='姐姐确实拿走车票。'
+  const positiveContext=await reviewContext([
+    {project,season:1,episode:30,operation:'old-30',revision:3,body:positive},
+    {project,season:1,episode:150,operation:'cur-1-150',revision:1,body:currentText},
+  ],1,150,'确实')
+  const positiveSource=positiveContext.memory.sources.find(row=>row.season===1&&row.episode===30)
+  assert.equal(positiveSource.revision,3)
+  assert.equal(positiveSource.text,positive)
+  assert.ok(!JSON.stringify(positiveContext.memory).includes('没拿走车票'))
+  const {sent:positiveSent,result:positiveResult,delivered:positiveDelivered}=await inspectReview(positiveContext,'确实',sent=>{
+    const page=sent.本集及参考原文.find(row=>row.season===1&&row.part===30)
+    assert.ok(page)
+    const id=page.text.match(/【([^】]+)】姐姐确实拿走车票。/u)?.[1]
+    assert.ok(id)
+    return JSON.stringify([{change:'0-1',proof:id,reason:'旧集写明姐姐确实拿走车票。',after:positive}])
+  })
+  assert.ok(positiveSent)
+  assert.equal(positiveResult.status,'written')
+  assert.equal(positiveResult.edits[0].source,positive)
+  assert.equal(positiveResult.edits[0].season,1)
+  assert.equal(positiveResult.edits[0].part,30)
+  assert.equal(positiveDelivered,positive)
+})
+
+test('J61-N15 手动审稿保住截尾完整句、丢掉过长整句，并分开只差一个没的相邻原句',async()=>{
+  const project='p'
+  const full='若今晚公演取消，原本的演出安排仍会照常进行，'+'因为所有座位已经售完并且演员也都到场，'.repeat(8)+'所以不会取消。'
+  assert.ok(full.length>160&&full.length<600)
+  const context=await reviewContext([
+    {project,season:1,episode:30,operation:'full-30',revision:1,body:full},
+    {project,season:1,episode:150,operation:'cur-full',revision:1,body:'今晚开演。'},
+  ],1,150,'原本')
+  const {sent}=await inspectReview(context,'原本','[]')
+  const old=sent.本集及参考原文.find(row=>row.season===1&&row.part===30)
+  assert.ok(old)
+  const oldShots=markedShots([old])
+  assert.equal(oldShots.length,1)
+  assert.equal(oldShots[0].quote,full)
+  assert.match(old.text,/所以不会取消。$/u)
+
+  const long='若今晚公演取消，原本'+'的演出安排仍照常进行'.repeat(70)+'。'
+  assert.ok(long.length>600)
+  const short='姐姐确实拿走车票。'
+  const longContext=await reviewContext([
+    {project,season:1,episode:30,operation:'long-30',revision:1,body:long},
+    {project,season:1,episode:31,operation:'short-31',revision:1,body:short},
+    {project,season:1,episode:150,operation:'cur-long',revision:1,body:'姐姐没有拿走车票。'},
+  ],1,150,'若今晚公演取消 拿走车票')
+  assert.ok(!longContext.memory.sources.some(row=>row.episode===30))
+  const {sent:longSent}=await inspectReview(longContext,'若今晚公演取消 拿走车票','[]')
+  const longRefs=longSent.本集及参考原文
+  assert.ok(!longRefs.some(row=>row.text.includes('若今晚公演取消')))
+  const shortPage=longRefs.find(row=>row.season===1&&row.part===31)
+  assert.ok(shortPage)
+  assert.match(shortPage.text,/【[^】]+】姐姐确实拿走车票。/u)
+
+  const diffContext=await reviewContext([
+    {project,season:1,episode:30,operation:'neg-30',revision:1,body:'姐姐没拿走车票。'},
+    {project,season:1,episode:31,operation:'pos-31',revision:1,body:'姐姐拿走车票。'},
+    {project,season:1,episode:150,operation:'cur-diff',revision:1,body:'姐姐问了车票。'},
+  ],1,150,'拿走车票')
+  const {sent:diffSent}=await inspectReview(diffContext,'拿走车票','[]')
+  const diffShots=markedShots(diffSent.本集及参考原文)
+  assert.ok(diffShots.some(shot=>shot.quote==='姐姐没拿走车票。'&&shot.page.part===30))
+  assert.ok(diffShots.some(shot=>shot.quote==='姐姐拿走车票。'&&shot.page.part===31))
+
+  const adjContext=await reviewContext([
+    {project,season:1,episode:32,operation:'adj-32',revision:1,body:'姐姐没拿走车票。弟弟把车票夹回旧书。'},
+    {project,season:1,episode:150,operation:'cur-adj',revision:1,body:'姐姐没有拿走车票。'},
+  ],1,150,'拿走车票')
+  const {sent:adjSent}=await inspectReview(adjContext,'拿走车票','[]')
+  const adjShots=markedShots(adjSent.本集及参考原文)
+  const first=adjShots.find(shot=>shot.quote==='姐姐没拿走车票。')
+  const second=adjShots.find(shot=>shot.quote==='弟弟把车票夹回旧书。')
+  assert.ok(first&&second)
+  const apply=proof=>compareReview(JSON.stringify([
+    {change:'0-1',proof,reason:'相邻完整句作证。',after:'弟弟把车票夹回旧书。'}]),adjContext)
+  assert.equal(apply(second.id).edits[0].source,'弟弟把车票夹回旧书。')
 })

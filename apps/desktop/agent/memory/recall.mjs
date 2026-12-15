@@ -1,4 +1,4 @@
-import { completeText } from '../shots.mjs'
+import { completeText, uncoveredText } from '../shots.mjs'
 
 const normalize = text => text.normalize('NFKC').toLowerCase()
 const ref = p => ({ season:p.season, episode:p.episode, revision:p.revision })
@@ -101,9 +101,9 @@ function cite(page,term,via,limit=0) {
   if (via) {
     const quote=via.fact.quote
     if (!limit) return {...ref(page),line:via.fact.line,text:quote,via:via.name}
-    const at=raw.indexOf(quote)
+    const at=quote ? raw.indexOf(quote) : -1
     return {...ref(page),line:via.fact.line,
-      text:at<0 ? quote : completeText(raw,at,at+quote.length,limit,at),via:via.name}
+      text:at<0 || raw.indexOf(quote,at+1)>=0 ? '' : completeText(raw,at,at+quote.length,limit,at),via:via.name}
   }
   const index=term ? normalize(raw).indexOf(term) : -1
   const at=index < 0 ? Math.max(0,raw.search(/\S/)) : rawOffset(raw,term,index)
@@ -111,6 +111,25 @@ function cite(page,term,via,limit=0) {
   const start=Math.max(0,at-40)
   return {...ref(page),line:raw.slice(0,at).split('\n').length,
     text:completeText(raw,start,Math.min(raw.length,start+160),limit,at)}
+}
+
+// Review evidence must be read back from the manuscript, not trusted from a note fragment.
+const reviewLimits={chars:600}
+function reviewFacts(raw,facts,covered) {
+  const rows=[],seen=new Set()
+  for (const fact of facts) {
+    const quote=fact?.quote
+    if (typeof quote!=='string' || !quote.trim()) continue
+    const at=raw.indexOf(quote)
+    if (at<0 || raw.indexOf(quote,at+1)>=0) continue
+    let text=completeText(raw,at,at+quote.length,reviewLimits.chars,at)
+    if (!text.includes(quote.trim())) continue
+    if (covered) text=uncoveredText(text,covered)
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    rows.push({...fact,quote:text})
+  }
+  return rows
 }
 
 export function search(pages, query) {
@@ -121,7 +140,7 @@ export function search(pages, query) {
   }))
 }
 
-export function recall(pages, { season, episode, prompt, recent, current = '', quotesOnly = false, olderChars = 0, closing }) {
+export function recall(pages, { season, episode, prompt, recent, current = '', quotesOnly = false, olderChars = 0, closing, completeQuotes = false }) {
   const older = pages.filter(p=>before(p,season,episode) && (p.season!==season || !episode || p.episode<episode-3))
   if (!older.length) return
   const used = new Map()
@@ -141,9 +160,20 @@ export function recall(pages, { season, episode, prompt, recent, current = '', q
   for (const {page,term,via} of [...focus,...implicit]) {
     if (sources.length>=7) break
     if (used.has(page.operation)) continue
+    if (!completeQuotes) {
+      mark(page)
+      const source=cite(page,term,via,page.season<season ? olderChars : 0)
+      sources.push(quotesOnly ? source : {...source, facts:page.note?.facts})
+      continue
+    }
+    const covered=closing?.text && page.season===closing.season && page.episode===closing.episode ? closing.text : ''
+    const source=cite(page,term,via,reviewLimits.chars)
+    if (covered) source.text=uncoveredText(source.text,covered)
+    let facts=page.note?.facts ? reviewFacts(page.body,page.note.facts,covered) : undefined
+    if (facts) facts=facts.filter(fact=>uncoveredText(fact.quote,source.text))
+    if (!source.text && !facts?.length) continue
     mark(page)
-    const source=cite(page,term,via,page.season<season ? olderChars : 0)
-    sources.push(quotesOnly ? source : {...source, facts:page.note?.facts})
+    sources.push({...source, ...(facts ? {facts} : {})})
   }
   if (quotesOnly) return { memory:{sources}, used:[...used.values()] }
   // Give the writer a coarse view of past seasons, then zoom into the latest chapters.

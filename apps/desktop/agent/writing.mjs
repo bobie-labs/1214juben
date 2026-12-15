@@ -108,7 +108,8 @@ export async function prepareWriting({ key, project, request, read, history, met
       ...retake(sides,material,project,target,prompt,distant?.memory)}
   }
   const distant = await memory?.context({ ...key, episode:target.episode, prompt:requestText,
-    recent:material.filter(m=>Number.isInteger(m.name)).map(m=>m.text).join('\n'), current:current.text })
+    recent:material.filter(m=>Number.isInteger(m.name)).map(m=>m.text).join('\n'), current:current.text,
+    ...(kind==='review' ? {completeQuotes:true} : {}) })
   if (distant) dependencies.push(...distant.dependencies)
   const hints = techniques(methods,project.market,purpose,{ ...request, prompt:requestText })
   const possible = await suggestion(idea,dependencies,read)

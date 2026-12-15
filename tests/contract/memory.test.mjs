@@ -156,3 +156,82 @@ test('P05 第二季第一场同时读取上一季总结、远处线索与当前�
   assert.ok(result.dependencies.some(r=>r.target.episode===7 && r.target.season===1))
   for (const expected of ['前季已定','姐妹二人','蓝漆']) assert.ok(result.messages[1].content.includes(expected))
 })
+
+test('J61 短委托续季开场用末集近况查回约定，改稿取新版，非开场与手动搜索不扩围', async t=>{
+  const {add,project,index} = book(t)
+  const old='青瓷碗倒扣在堂鼓上，就连演三夜。'
+  const rule='青瓷碗倒扣在堂鼓上，就取消今晚的演出。只有报幕人知道这个约定。'
+  const newer='青瓷碗倒扣在堂鼓上，就改演日场。只有舞台监督记得。'
+  const branches=[
+    [35,'她把旧锁匙擦亮后压回箱底，谁也没有再提。'],
+    [101,'罐头在灶台上冒着热气，窗外的风停了。'],
+    [40,'洋槐树的影子越过院墙，落在空水缸边。'],
+  ]
+  const ending='她当众把青瓷碗倒扣在堂鼓上。'
+  const finale=branches.map(([,text])=>text).join('')+'掌声'.repeat(150)+ending
+  for(const [episode,text] of [[1,'旧季开场，锣声响起。'],[29,'第29集的旧事。'],[30,old],[30,rule],
+    [31,'第31集的旧事。'],[39,'台下响起掌声。'],[75,'掌声停了。'],[99,'第99集的旧事。'],
+    ...branches,[200,finale]]) add(episode,text)
+  const other=randomUUID()
+  add(30,'另一部同名剧的青瓷碗倒扣在堂鼓上，约定完全不同。',1,other)
+  add(30,'下一季同号集：青瓷碗倒扣在堂鼓上，照常演出。',2)
+  const memory=storyMemory(index)
+  const short='接着写下一场。'
+  const explicit='接着写青瓷碗倒扣在堂鼓上的下一场。'
+  const found=await memory.context({project,season:2,episode:1,prompt:short,recent:''})
+  const first=found.memory.sources.find(row=>row.season===1&&row.episode===30)
+  assert.ok(first,'短委托应靠末段查回第30集')
+  assert.equal(first.revision,2)
+  assert.match(first.text,/只有报幕人知道这个约定/)
+  assert.ok(found.memory.sources.every(row=>row.season===1&&![35,101,40,200].includes(row.episode)))
+  assert.equal(found.memory.closing.episode,200)
+  assert.ok(found.memory.closing.excerpt.includes(finale))
+  assert.ok(found.memory.sources.length<=7)
+  assert.doesNotMatch(JSON.stringify(found.memory.sources),/另一部同名|下一季同号|就连演三夜/)
+  const dep30=found.dependencies.find(dep=>dep.target.season===1&&dep.target.episode===30)
+  assert.equal(dep30.revision.number,2)
+  assert.equal(dep30.season_end,undefined)
+  const ends=found.dependencies.filter(dep=>dep.target.season===1&&dep.target.episode===200)
+  assert.equal(ends.length,1)
+  assert.equal(ends[0].season_end,true)
+  const lookup=await memory.lookup({project,query:short})
+  assert.equal(lookup.hits.some(row=>row.season===1&&row.episode===30),false,'手动搜索不扩大')
+
+  add(30,newer)
+  const fresh=await memory.context({project,season:2,episode:1,prompt:short,recent:''})
+  const next=fresh.memory.sources.find(row=>row.season===1&&row.episode===30)
+  assert.equal(next.revision,3)
+  assert.match(next.text,/只有舞台监督记得/)
+  assert.ok(!JSON.stringify(fresh.memory.sources).includes('只有报幕人知道这个约定'))
+  assert.equal(fresh.dependencies.find(dep=>dep.target.season===1&&dep.target.episode===30).revision.number,3)
+  const direct=await memory.context({project,season:2,episode:1,prompt:explicit,recent:''})
+  assert.equal(direct.memory.sources.find(row=>row.season===1&&row.episode===30).revision,3)
+
+  const docs={characters:'阿好是盲人。',world:'债契只认手印。',summary:'前季已定。'}
+  const read=async({target})=>{const text=target.season===1&&docs[target.document]||''
+    return {text,revision:{number:text?1:0}}}
+  for(const kind of ['talk','brief','ideas']){
+    const {messages,dependencies}=await prepareConversation({key:{project,season:2},memory,
+      project:{title:'末班车',market:'CN'},history:[],read,request:{kind,prompt:short}})
+    const carry=JSON.parse(messages[1].content.slice(messages[1].content.indexOf('\n')+1)).continuation
+    assert.equal(carry.memory.sources.find(item=>item.season===1&&item.episode===30)?.revision,3,kind)
+    assert.equal(messages.at(-1).content,short)
+    assert.ok(dependencies.some(dep=>dep.target.season===1&&dep.target.episode===30&&dep.revision.number===3))
+  }
+  const result=await prepareWriting({request:{part:1,prompt:short,revision:0,kind:'compose'},
+    key:{project,season:2},project:{title:'末班车',market:'CN'},read,history:[],memory})
+  const context=JSON.parse(result.messages[1].content.slice(result.messages[1].content.indexOf('\n')+1))
+  assert.equal(context.memory.sources.find(item=>item.season===1&&item.episode===30)?.revision,3)
+  assert.equal(context.memory.closing.episode,200)
+  assert.equal(result.messages.at(-1).content,short)
+  assert.ok(result.dependencies.some(dep=>dep.target.season===1&&dep.target.episode===30&&dep.revision.number===3))
+  const closing=result.dependencies.filter(dep=>dep.target.season===1&&dep.target.episode===200)
+  assert.equal(closing.length,1)
+  assert.equal(closing[0].season_end,true)
+
+  for(const place of [{season:2,episode:30},{season:1,episode:150}]){
+    const outside=await memory.context({project,...place,prompt:short,recent:''})
+    assert.equal(outside?.memory?.sources?.length??0,0,JSON.stringify(place))
+    assert.equal(outside?.memory?.closing,undefined,JSON.stringify(place))
+  }
+})

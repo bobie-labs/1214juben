@@ -5,6 +5,13 @@ export async function versions(target, revision, apply, focus) {
   const history = await shelf('history', { target })
   if (!history.length) throw new Error('第一次保存后，这里会留下可恢复的版本。')
   const list = [...history].reverse()
+  const latest = Math.max(...list.map(r => r.base + 1))
+  const note = target.episode
+    ? '恢复会把整集换成所选版本，并新存一个版本；当前稿仍可找回。'
+    : '恢复后会多存一个版本，原稿仍可找回。'
+  const newer = latest > revision.number
+    ? `<p class="muted" data-newer>之后又保存了第 ${latest} 版。恢复前会按最新版本核对，不会覆盖那次修改。</p>`
+    : ''
   let picked = 0
   if (focus) {
     picked = list.findIndex(r => r.operation === focus.operation && r.base + 1 === focus.revision)
@@ -12,10 +19,11 @@ export async function versions(target, revision, apply, focus) {
   }
   modal('历史版本', `<form>
     <label>${esc(targetLabel(target))}<select name="version">${list.map((r, i) =>
-      `<option value="${i}"${i === picked ? ' selected' : ''}>第 ${r.base+1} 版${r.base+1 === revision.number ? ' · 当前打开' : ''}${r.restored_from ? '　从第 '+r.restored_from+' 版恢复' : ''}</option>`
+      `<option value="${i}"${i === picked ? ' selected' : ''}>第 ${r.base+1} 版${r.base+1 === revision.number ? ' · 当前打开' : ''}${r.base+1 === latest ? ' · 最新版' : ''}${r.restored_from ? '　从第 '+r.restored_from+' 版恢复' : ''}</option>`
     ).join('')}</select></label>
+    ${newer}
     <pre class="version-text"></pre>
-    <p class="muted">恢复会把整集换成所选版本，并新存一个版本；当前稿仍可找回。</p>
+    <p class="muted">${note}</p>
     <p role="alert"></p>
     <button class="button" disabled>恢复这一版</button>
   </form>`)

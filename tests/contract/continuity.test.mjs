@@ -744,7 +744,7 @@ test('J103 第二季首集连续写作对照上一季正式终场自行纠偏，
   assert.deepEqual(change.target,{project:b.request.project,season:2,episode:1})
   assert.deepEqual([change.beforeRevision,change.afterRevision],[1,2])
   assert.notEqual(change.beforeOperation,b.pages.get(200).receipt.operation)
-  assert.equal(change.afterOperation,b.pages.get('2:1').receipt.operation)
+  assert.equal(Object.hasOwn(change,'afterOperation'),false)
 })
 
 test('J103 前季末集与本季首集集号相同时按真实季集分开编号，只读作证并只改本季',async t=>{
@@ -794,7 +794,7 @@ test('J103 前季末集与本季首集集号相同时按真实季集分开编号
   assert.equal(change.work,'依据第 1 季第 1 集「周荷握紧蓝色折叠伞，没有松手。」。'+reason)
   assert.deepEqual(change.target,{project:b.request.project,season:2,episode:1})
   assert.deepEqual([change.beforeRevision,change.afterRevision],[1,2])
-  assert.equal(change.afterOperation,b.pages.get('2:1').receipt.operation)
+  assert.equal(Object.hasOwn(change,'afterOperation'),false)
   const material={设定:{},前后参照:[],本次范围:[{episode:1,text:wrong}],
     前季终场:{season:1,episode:1,text:finale}}
   const [edit]=evidence(JSON.stringify({edits:[{change:'1-1',proof:'1-1-2',reason,after:fixed}]}),material,'')
@@ -1105,12 +1105,16 @@ test('J110 同集两次修正各自指向改前原版，之后手改也不改变
   assert.deepEqual(second.target,first.target)
   assert.deepEqual([first.beforeRevision,first.afterRevision],[1,2])
   assert.deepEqual([second.beforeRevision,second.afterRevision],[2,3])
-  assert.notEqual(first.beforeOperation,first.afterOperation)
-  assert.equal(second.beforeOperation,first.afterOperation)
-  assert.equal(second.afterOperation,b.pages.get(3).receipt.operation)
+  assert.deepEqual(Object.keys(first).sort(),
+    ['after','afterRevision','before','beforeOperation','beforeRevision','target','work'])
+  assert.deepEqual(Object.keys(second),Object.keys(first))
+  assert.notEqual(first.beforeOperation,second.beforeOperation)
   const originalLookup=await b.shelf({action:'lookup',target:first.target,operation:first.beforeOperation})
   assert.equal(originalLookup.value.text,first3)
   assert.equal(originalLookup.value.revision.number,1)
+  const secondLookup=await b.shelf({action:'lookup',target:second.target,operation:second.beforeOperation})
+  assert.equal(secondLookup.value.text,second3)
+  assert.equal(secondLookup.value.revision.number,2)
   const revised=await b.shelf({action:'revise',project:b.request.project,edits:[{
     target:first.target,operation:randomUUID(),base:{number:3},replacement:{text:'作者后来手改的。'}}]})
   assert.equal(revised.ok,true)

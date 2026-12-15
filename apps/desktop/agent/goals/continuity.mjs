@@ -191,6 +191,5 @@ export async function correctionDiff(plan,read,index) {
   if (!verified(before,change.original) || !verified(after,change.revised))
     throw new RangeError('这次修正的版本对不上原稿记录，原稿没有改动，请重新打开核对。')
   return {before:before.text,after:after.text,work:'依据'+(change.sourceFrom ?? '')+'「'+change.source+'」。'+change.reason,
-    target,beforeRevision:before.revision.number,afterRevision:after.revision.number,
-    beforeOperation:change.original,afterOperation:change.revised}
+    target,beforeRevision:before.revision.number,afterRevision:after.revision.number,beforeOperation:change.original}
 }

@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { once } from 'node:events'
 import { serveAssistant } from './assistant.mjs'
 import { serveCredits } from './credits.mjs'
+import { GatewayRejection, GatewayUnavailable } from './gateway-client.mjs'
+
+const creditsOffline = '积分服务暂时无法响应，本机稿件仍可读写。请稍后再试。'
 
 const ui = fileURLToPath(new URL('../../apps/desktop/ui/', import.meta.url))
 const types = { '.mjs':'text/javascript', '.css':'text/css', '.html':'text/html' }
@@ -68,8 +71,11 @@ export async function startPreview({ shelf, agent, credits }) {
     if (req.url === '/api/credits') {
       try { return reply(res,200,await serveCredits(credits,request)) }
       catch (error) {
-        if (!(error instanceof RangeError)) throw error
-        return reply(res,409,{ message:error.message })
+        if (error instanceof RangeError || error instanceof GatewayRejection) {
+          return reply(res,409,{ message:error.message })
+        }
+        console.error('Credits request failed', error.code ?? error.name)
+        return reply(res,503,{ message:creditsOffline })
       }
     }
     if (req.url !== '/api/shelf') return serveAssistant(req.url,request,agent,res,reply)
@@ -80,6 +86,12 @@ export async function startPreview({ shelf, agent, credits }) {
   const active = new Set()
   const server = createServer((req, res) => {
     const job = route(req, res).catch(error => {
+      if (error instanceof GatewayUnavailable) {
+        console.error('Gateway request failed', error.code ?? error.name)
+        if (!res.headersSent) reply(res, 503, { message:creditsOffline })
+        else res.destroy()
+        return
+      }
       console.error('Preview request failed', error.code ?? error.name)
       if (!res.headersSent) reply(res, 503, { message:'作品库暂时无法响应。请保留文字，重新连接后核对。' })
       else res.destroy()

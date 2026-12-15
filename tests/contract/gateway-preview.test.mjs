@@ -1,0 +1,366 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parsePreviewArgs } from '../../ops/preview/options.mjs'
+import { openAssistant } from '../../ops/preview/assistant.mjs'
+import { startPreview } from '../../ops/preview/host.mjs'
+import { newDeviceCredential, openGatewayClient } from '../../ops/preview/gateway-client.mjs'
+import { deviceCredential, deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
+import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { startGateway } from '../../apps/gateway/src/http/server.mjs'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const windows = process.platform === 'win32'
+const loopback = 'http://127.0.0.1:42001'
+
+function tempDir(t, prefix) {
+  mkdirSync(join(root, 'tmp'), { recursive: true })
+  const dir = mkdtempSync(join(root, 'tmp', prefix))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+function post(origin, path, body) {
+  return fetch(origin + path, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Studio-Request': 'desktop' },
+    body: JSON.stringify(body),
+  })
+}
+
+function supplier() {
+  const calls = []
+  const waiting = []
+  function provider(request, onText) {
+    const call = {
+      request,
+      release: Promise.withResolvers(),
+      async write(text) { await onText(text) },
+    }
+    calls.push(call)
+    for (const wake of waiting.splice(0)) wake()
+    return new Promise((resolve, reject) => {
+      const abort = () => reject(new Error('aborted'))
+      if (request.signal?.aborted) return reject(new Error('aborted'))
+      request.signal?.addEventListener('abort', abort, { once: true })
+      call.release.promise.then(receipt => {
+        request.signal?.removeEventListener('abort', abort)
+        resolve(receipt)
+      }, reject)
+    })
+  }
+  return {
+    calls, provider,
+    async waitCall(index) {
+      while (!calls[index]) await new Promise(resolve => waiting.push(resolve))
+      return calls[index]
+    },
+  }
+}
+
+test('J84 操作员命令行显式选择独立网关，旧入口保留并拒绝混用、额外参数和回环外地址', () => {
+  assert.deepEqual(parsePreviewArgs(['studio-local.exe', 'books'], {}),
+    { bin: 'studio-local.exe', root: 'books', researchDir: undefined })
+  assert.deepEqual(parsePreviewArgs(['studio-local.exe', 'books', 'research'], {}),
+    { bin: 'studio-local.exe', root: 'books', researchDir: 'research' })
+  assert.deepEqual(parsePreviewArgs(['studio-local.exe', 'books', '--gateway', loopback, '--device', 'device-dir'], {}),
+    { bin: 'studio-local.exe', root: 'books', researchDir: undefined, gateway: loopback, device: 'device-dir' })
+  assert.deepEqual(parsePreviewArgs(['--gateway', loopback, '--device', 'device-dir', 'studio-local.exe', 'books', 'research'], {}),
+    { bin: 'studio-local.exe', root: 'books', researchDir: 'research', gateway: loopback, device: 'device-dir' })
+  assert.deepEqual(parsePreviewArgs(['studio-local.exe', 'books'], { STUDIO_GATEWAY: loopback }),
+    { bin: 'studio-local.exe', root: 'books', researchDir: undefined })
+
+  for (const origin of [
+    'http://localhost:42001', 'https://127.0.0.1:42001', 'http://127.0.0.1:42001/v1',
+    'http://user:pass@127.0.0.1:42001', 'http://127.0.0.1', 'http://127.0.0.1:0',
+    'http://127.0.0.1:65536', 'http://[::1]:42001', 'http://192.168.1.2:42001', 'not-an-address',
+  ]) {
+    assert.throws(() => parsePreviewArgs(['bin', 'books', '--gateway', origin, '--device', 'device-dir'], {}), /本机回环/, origin)
+  }
+  for (const [argv, env, pattern] of [
+    [['bin', 'books', '--gateway', loopback], {}, /同时指定/],
+    [['bin', 'books', '--device', 'device-dir'], {}, /同时指定/],
+    [['bin', 'books', '--gateway', loopback, '--device', 'device-dir'], { STUDIO_CREDITS_DIR: 'ledger-dir' }, /同时配置/],
+    [['bin', 'books', '--gateway', loopback, '--device', 'device-dir'], { STUDIO_MODELS_FILE: 'models.md' }, /同时配置/],
+    [['bin', 'books', '--gateway'], {}, /--gateway/],
+    [['bin', 'books', '--device', '--gateway', loopback], {}, /--device/],
+    [['bin', 'books', '--gateway', loopback, '--gateway', loopback, '--device', 'device-dir'], {}, /只能指定一次/],
+    [['bin', 'books', '--device', 'a', '--device', 'b', '--gateway', loopback], {}, /只能指定一次/],
+    [['bin', 'books', '--gateway', loopback, '--device', 'device-dir', '--other'], {}, /无法识别/],
+    [['bin', 'books', 'research', 'extra'], {}, /作品库程序/],
+  ]) {
+    assert.throws(() => parsePreviewArgs(argv, env), pattern, argv.join(' '))
+  }
+
+  for (const [argv, env, pattern] of [
+    [['studio-local.exe', 'books', '--gateway', 'http://localhost:42001', '--device', 'device-dir'], {}, /本机回环/],
+    [['studio-local.exe', 'books', '--gateway', loopback, '--device', 'device-dir'],
+      { ...process.env, STUDIO_MODELS_FILE: 'models.md' }, /同时配置/],
+  ]) {
+    const result = spawnSync(process.execPath, ['ops/preview/studio.mjs', ...argv], {
+      cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, pattern)
+  }
+})
+
+test('J84 预览只转达网关白名单业务拒绝，任意响应文案不出现，断网不冒充零积分', async t => {
+  let mode = 'bound'
+  const server = createServer((req, res) => {
+    req.resume()
+    req.on('end', () => {
+      if (mode === 'offline') return res.destroy()
+      const message = mode === 'bound' ? '兑换码已绑定另一台电脑。' : '秘密响应文案 SECRET_RESPONSE'
+      res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ message }))
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise(resolve => {
+    server.closeAllConnections()
+    server.close(resolve)
+  }))
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const credential = newDeviceCredential()
+  const client = openGatewayClient({ origin, credential })
+  const errors = []
+  t.mock.method(console, 'error', (...args) => errors.push(args.map(String).join(' ')))
+  const host = await startPreview({ shelf: async () => ({ ok: true, value: {} }), credits: client })
+  t.after(host.close)
+
+  const bound = await post(host.origin, '/api/credits', { voucher: 'a'.repeat(32) })
+  assert.equal(bound.status, 409)
+  assert.deepEqual(await bound.json(), { message: '兑换码已绑定另一台电脑。' })
+  assert.equal(errors.length, 0)
+
+  mode = 'arbitrary'
+  await assert.rejects(client.redeem('a'.repeat(32)), error =>
+    !String(error.message).includes('SECRET_RESPONSE') && /网关请求未完成/.test(error.message))
+  const arbitrary = await post(host.origin, '/api/credits', { voucher: 'a'.repeat(32) })
+  assert.equal(arbitrary.status, 503)
+  const arbitraryText = await arbitrary.text()
+  assert.doesNotMatch(arbitraryText, /SECRET_RESPONSE|余额.*0|enabled|作品库/)
+  assert.match(arbitraryText, /积分服务暂时无法响应/)
+
+  mode = 'offline'
+  const offline = await post(host.origin, '/api/credits', {})
+  assert.equal(offline.status, 503)
+  const offlineText = await offline.text()
+  assert.match(offlineText, /积分服务暂时无法响应/)
+  assert.doesNotMatch(offlineText, /余额.*0|enabled|作品库/)
+  const all = [arbitraryText, offlineText, ...errors].join('\n')
+  assert.equal(all.includes(credential), false)
+})
+
+test('J84 Windows 设备凭据沿用同一受保护 32 字节，旧 deviceIdentity 摘要不变且磁盘不露明文',
+  { skip: !windows }, t => {
+    const dir = tempDir(t, 'device-')
+    const credential = deviceCredential(dir)
+    assert.match(credential, /^[0-9a-f]{64}$/)
+    const owner = deviceIdentity(dir)
+    assert.equal(owner, createHash('sha256').update(Buffer.from(credential, 'hex')).digest('hex'))
+    assert.equal(deviceCredential(dir), credential)
+    assert.equal(deviceIdentity(dir), owner)
+    assert.deepEqual(readdirSync(dir), ['device-v1.bin'])
+    const stored = readFileSync(join(dir, 'device-v1.bin'))
+    assert.equal(stored.includes(Buffer.from(credential, 'hex')), false)
+    assert.equal(stored.includes(Buffer.from(credential, 'utf8')), false)
+    assert.equal(stored.equals(Buffer.from(credential, 'hex')), false)
+  })
+
+test('J84 独立网关经 openAssistant 原组合接入预览，兑换、流式用量、同号重放、断服和响应均守住边界',
+  { skip: !windows, timeout: 20000 }, async t => {
+    const work = tempDir(t, 'preview-work-')
+    const service = tempDir(t, 'preview-service-')
+    const device = tempDir(t, 'preview-device-')
+    const books = join(work, 'books')
+    mkdirSync(books)
+    const credential = deviceCredential(device)
+    const owner = deviceIdentity(device)
+    const otherCredential = newDeviceCredential()
+    const ledger = openLedger(join(service, 'gateway.sqlite'))
+    const control = supplier()
+    const gateway = await startGateway({ ledger, provider: control.provider })
+    const other = openGatewayClient({ origin: gateway.origin, credential: otherCredential })
+    const project = randomUUID()
+    const shelfCalls = []
+    const shelf = async request => {
+      shelfCalls.push(request.action)
+      if (request.action === 'catalog') return { ok: true, value: [{ id: project, title: '末班车', market: 'CN' }] }
+      if (request.action === 'list') return { ok: true, value: [{ id: project, title: '末班车', market: 'CN' }] }
+      if (request.action === 'read') return { ok: true, value: { status: 'empty', revision: { number: 0 }, text: '' } }
+      if (request.action === 'episodes') return { ok: true, value: [] }
+      return { ok: true, value: {} }
+    }
+    const responses = []
+    const logs = []
+    const saved = { error: console.error, warn: console.warn, log: console.log }
+    for (const key of Object.keys(saved)) console[key] = (...args) => logs.push(args.map(String).join(' '))
+    let assistant, host
+    try {
+      assistant = await openAssistant(shelf, books, undefined, undefined, { origin: gateway.origin, device })
+      host = await startPreview({ shelf, agent: assistant.agent, credits: assistant.credits })
+      const creditsPost = async body => {
+        const response = await post(host.origin, '/api/credits', body)
+        responses.push(await response.clone().text())
+        return response
+      }
+      const send = async (path, body) => {
+        const response = await post(host.origin, path, body)
+        const text = await response.text()
+        responses.push(text)
+        return { response, text }
+      }
+
+      const fresh = await creditsPost({})
+      assert.equal(fresh.status, 200)
+      assert.deepEqual(await fresh.json(), { enabled: true, activated: false, balance: 0, last: [] })
+
+      const otherCode = ledger.issue()
+      assert.equal((await other.redeem(otherCode)).added, 200_000_000)
+      const bound = await creditsPost({ voucher: otherCode })
+      assert.equal(bound.status, 409)
+      assert.deepEqual(await bound.json(), { message: '兑换码已绑定另一台电脑。' })
+
+      const malformed = await creditsPost({ voucher: 'not-a-code' })
+      assert.equal(malformed.status, 409)
+      assert.deepEqual(await malformed.json(), { message: '请核对兑换码。' })
+
+      const missing = await creditsPost({ voucher: 'f'.repeat(32) })
+      assert.equal(missing.status, 409)
+      assert.deepEqual(await missing.json(), { message: '没有找到这个兑换码。' })
+
+      const code = ledger.issue()
+      const paid = await creditsPost({ voucher: code })
+      assert.equal(paid.status, 200)
+      const record = await paid.json()
+      assert.deepEqual([record.enabled, record.activated, record.added, record.balance],
+        [true, true, 200_000_000, 200_000_000])
+      const replayCode = await creditsPost({ voucher: code })
+      assert.equal(replayCode.status, 200)
+      assert.deepEqual([(await replayCode.json()).added, (await other.balance()).activated], [0, true])
+      assert.equal((await other.balance()).balance, 200_000_000)
+
+      const request = {
+        project, season: 1, kind: 'talk', operation: randomUUID(), prompt: '姐妹俩坐末班车。', after: null,
+      }
+      const writing = await post(host.origin, '/api/write', request)
+      assert.equal(writing.status, 200)
+      const reader = writing.body.getReader()
+      const decoder = new TextDecoder()
+      let text = ''
+      let ended = false
+      const readUntil = async (check, label) => {
+        const started = Date.now()
+        while (!check()) {
+          if (ended) throw new Error('预览流提前结束：' + label)
+          if (Date.now() - started > 4000) throw new Error('等待预览流超时：' + label)
+          const { done, value } = await reader.read()
+          if (done) { ended = true; break }
+          text += decoder.decode(value, { stream: true })
+        }
+        if (!check()) throw new Error('预览流没有出现：' + label)
+      }
+      const finish = async () => {
+        while (!ended) {
+          const { done, value } = await reader.read()
+          if (done) { ended = true; break }
+          text += decoder.decode(value, { stream: true })
+        }
+        text += decoder.decode()
+        responses.push(text)
+      }
+      const call = await control.waitCall(0)
+      assert.equal(call.request.messages.at(-1).content, request.prompt)
+      await call.write('妹妹捏紧车票，')
+      await readUntil(() => text.includes('妹妹捏紧车票，'), '第一段文字')
+      assert.equal(ended, false)
+      const mid = await assistant.credits.balance()
+      assert.equal(mid.balance, 200_000_000)
+      assert.equal(mid.pending, 'running')
+      await call.write('她是怕姐姐看见谁的名字？')
+      call.release.resolve({
+        status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2',
+        usage: { input: 20, output: 6 },
+      })
+      await finish()
+      assert.match(text, /RUN_STARTED/)
+      assert.match(text, /RUN_FINISHED/)
+      assert.doesNotMatch(text, /RUN_ERROR/)
+      const settled = await assistant.credits.balance()
+      assert.equal(settled.balance, 199_999_974)
+      assert.equal(settled.pending, undefined)
+      assert.deepEqual([settled.last[0].state, settled.last[0].input, settled.last[0].output, settled.last[0].model],
+        ['settled', 20, 6, 'writer-v2'])
+      assert.equal(ledger.status(owner).balance, 199_999_974)
+      assert.equal(control.calls.length, 1)
+
+      const replay = await send('/api/write', request)
+      assert.equal(replay.response.status, 200)
+      assert.match(replay.text, /妹妹捏紧车票，.*她是怕姐姐看见谁的名字？/s)
+      assert.match(replay.text, /RUN_FINISHED/)
+      assert.equal(control.calls.length, 1)
+      assert.equal((await assistant.credits.balance()).balance, 199_999_974)
+
+      await gateway.close()
+      await ledger.close()
+      const shelfDown = await send('/api/shelf', { action: 'catalog' })
+      assert.equal(shelfDown.response.status, 200)
+      assert.deepEqual(JSON.parse(shelfDown.text), [{ id: project, title: '末班车', market: 'CN' }])
+      assert.ok(shelfCalls.includes('catalog'))
+
+      const offline = await creditsPost({})
+      assert.equal(offline.status, 503)
+      const notice = await offline.text()
+      assert.match(notice, /积分服务暂时无法响应/)
+      assert.doesNotMatch(notice, /作品库|余额.*0|enabled/)
+
+      const stopped = await send('/api/write', {
+        ...request, operation: randomUUID(), prompt: '网关停了。', after: request.operation,
+      })
+      assert.equal(stopped.response.status, 200)
+      assert.match(stopped.text, /RUN_ERROR/)
+      assert.doesNotMatch(stopped.text, /RUN_FINISHED/)
+      assert.equal(control.calls.length, 1)
+      assert.equal(existsSync(join(books, 'gateway.sqlite')), false)
+
+      const output = responses.join('\n') + '\n' + logs.join('\n')
+      assert.equal(output.includes(credential), false)
+      assert.equal(output.includes(owner), false)
+      assert.equal(output.includes(otherCredential), false)
+      assert.equal(existsSync(join(work, 'gateway.sqlite')), false)
+    } finally {
+      Object.assign(console, saved)
+      await host?.close()
+      await assistant?.close()
+      await gateway.close()
+      try { ledger.close() } catch {}
+    }
+  })
+
+test('J84 openAssistant 独立网关分支也拒绝进程内模型或账本环境混入', { skip: !windows, timeout: 10000 }, async t => {
+  const work = tempDir(t, 'preview-mix-')
+  const device = tempDir(t, 'preview-mix-device-')
+  const shelf = async () => ({ ok: true, value: {} })
+  for (const key of ['STUDIO_MODELS_FILE', 'STUDIO_CREDITS_DIR']) {
+    const old = process.env[key]
+    process.env[key] = join(work, 'operator-config')
+    try {
+      await assert.rejects(openAssistant(shelf, work, undefined, undefined,
+        { origin: loopback, device }), /同时配置/)
+    } finally {
+      if (old === undefined) delete process.env[key]
+      else process.env[key] = old
+    }
+  }
+  assert.equal(existsSync(join(work, 'gateway.sqlite')), false)
+  assert.equal(existsSync(join(work, 'operator-config')), false)
+})

@@ -1,7 +1,8 @@
 import { join } from 'node:path'
-import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
+import { deviceCredential, deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { openGatewayClient } from './gateway-client.mjs'
 
 // Development integration only. Never distribute an operator's ledger or routes.
 export function connectCredits(directory, provider) {
@@ -12,6 +13,12 @@ export function connectCredits(directory, provider) {
   const owner = deviceIdentity(directory)
   const ledger = openLedger(join(directory,'gateway.sqlite'))
   return { ...bindDevice(ledger,owner,provider), close:ledger.close }
+}
+
+// Independent gateway mode keeps the model config and ledger in the gateway process.
+export function connectGateway({ origin, device }) {
+  if (!device) throw new RangeError('请指定专用的本机凭据目录。')
+  return openGatewayClient({ origin, credential: deviceCredential(device) })
 }
 
 export async function serveCredits(service, body) {

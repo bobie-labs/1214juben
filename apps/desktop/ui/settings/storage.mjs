@@ -42,8 +42,8 @@ export async function storage(reload) {
     </div>
     <div class="store-import">
       <h3>导入第一季散稿</h3>
-      <p>其他软件写好的第一季，每集存成一个 UTF-8 文本文件（.txt 或 .md，可带 BOM）。文件名开头写明确集号，例如 <code>1.txt</code>、<code>010.md</code>、<code>第2集 风起.txt</code>；不猜年份、季号或长文里的内部章节。含 NUL 空字符的文本会拒绝，请另存为 UTF-8。</p>
-      <small>一次最多 ${DRAFT_LIMITS.files} 份，每集正文不超过 ${DRAFT_LIMITS.units.toLocaleString('zh-CN')} 码元（与工坊写稿、改稿上限一致），整批正文按 UTF-8 编码合计不超过 ${mb(DRAFT_LIMITS.total)} MiB，超限不会截断。确认后只新建一部独立作品并归入第 1 季，每集从第 1 版保存，不能接着导入同一部。</small>
+      <p>把其他软件写好的第一季放进来：每集单独一份文字文件（.txt 或 .md，UTF-8 编码）。文件名开头写集号，例如 <code>1.txt</code>、<code>010.md</code>、<code>第2集 风起.txt</code>；不猜年份、季号，也不拆开一份长文。</p>
+      <small>一次最多 ${DRAFT_LIMITS.files} 份，每集最多 ${DRAFT_LIMITS.units.toLocaleString('zh-CN')} 个字（表情按两个算），整批最多 ${mb(DRAFT_LIMITS.total)} MiB，超限不会截断。确认后整批只新建一部第 1 季新作品，不能接着导入同一部。</small>
       <input type="file" accept=".txt,.md,text/plain,text/markdown" multiple hidden>
       <button class="load-drafts">选择散稿文件 ${icon('arrow')}</button>
       <div class="draft-preview"></div>

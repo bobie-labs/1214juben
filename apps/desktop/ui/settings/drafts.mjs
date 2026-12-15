@@ -59,6 +59,26 @@ export async function inspectDrafts(files, limits = DRAFT_LIMITS) {
   if (selected.length > limits.files)
     return { ok: false, problems: ['一次最多导入 ' + limits.files + ' 份散稿，当前选了 ' + selected.length + ' 份。'] }
   const problems = []
+  // A valid UTF-8 file uses at most 3 bytes per UTF-16 code unit, plus one 3-byte BOM.
+  // Exclude clearly oversized files and batches before reading any body into memory.
+  const maxFileBytes = limits.units * 3 + 3
+  const maxBatchBytes = limits.total + selected.length * 3
+  const overTotal = bytes => '所选散稿合计 ' + size(bytes) + ' MiB，超过整批 ' + size(limits.total) +
+    ' MiB 上限。每次导入会新建一部独立作品，请减少本次文件或删减正文。'
+  let rawTotal = 0
+  let sizesKnown = true
+  for (const file of selected) {
+    const bytes = Number(file.size)
+    if (!Number.isFinite(bytes) || bytes < 0) {
+      sizesKnown = false
+      continue
+    }
+    rawTotal += bytes
+    if (bytes > maxFileBytes)
+      problems.push('《' + file.name + '》文件太大，超过单集 ' + count(limits.units) + ' 码元上限，不会自动截断。')
+  }
+  if (!problems.length && sizesKnown && rawTotal > maxBatchBytes) problems.push(overTotal(rawTotal))
+  if (problems.length) return { ok: false, problems }
   const rows = []
   let actualBytes = 0
   for (const file of selected) {
@@ -86,12 +106,12 @@ export async function inspectDrafts(files, limits = DRAFT_LIMITS) {
     try {
       text = decodeText(bytes)
     } catch {
-      problems.push('《' + file.name + '》不是有效的 UTF-8 文本，请先另存为 UTF-8 再选。')
+      problems.push('《' + file.name + '》打开像乱码，不是有效的 UTF-8 文本，请先另存为 UTF-8 再选。')
       continue
     }
     actualBytes += encoder.encode(text).byteLength
     if (text.includes('\0')) {
-      problems.push('《' + file.name + '》包含 NUL 空字符，可能是 UTF-16 等非 UTF-8 文本，请先另存为 UTF-8 再选。')
+      problems.push('《' + file.name + '》里夹有空字符或乱码，可能不是能直接读取的文字，请先另存为 UTF-8 再选。')
       continue
     }
     if (!text.trim()) {
@@ -105,9 +125,7 @@ export async function inspectDrafts(files, limits = DRAFT_LIMITS) {
     }
     rows.push({ episode: parsed.episode, name: file.name, text })
   }
-  if (actualBytes > limits.total)
-    problems.push('所选散稿正文合计 ' + size(actualBytes) + ' MiB，超过整批 ' + size(limits.total) +
-      ' MiB 上限。每次导入会新建一部独立作品，请减少本次文件或删减正文。')
+  if (actualBytes > limits.total) problems.push(overTotal(actualBytes))
 
   const grouped = new Map()
   for (const row of rows) grouped.set(row.episode, [...(grouped.get(row.episode) ?? []), row])

@@ -45,7 +45,7 @@ test('S3 导入预览去掉 UTF-8 BOM，保留换行、空白、标点和表情'
   assert.equal(excerpt('😀'.repeat(5), 3), '😀😀😀…')
 })
 
-test('S3 重号、空白、非法号、无集号、非 UTF-8、NUL 与超限都说明问题且不给预览', async () => {
+test('S3 重号、空白、非法号、无集号、非 UTF-8、空字符与超限都说明问题且不给预览', async () => {
   assert.equal((await inspectDrafts([])).ok, false)
   const duplicate = await inspectDrafts([file('1.txt', '甲'), file('第1集 旧稿.md', '乙')])
   assert.equal(duplicate.ok, false)
@@ -70,7 +70,8 @@ test('S3 重号、空白、非法号、无集号、非 UTF-8、NUL 与超限都�
   ])
   assert.equal(nul.ok, false)
   assert.equal(nul.problems.length, 1)
-  assert.ok(nul.problems[0].includes('5.txt') && /NUL/.test(nul.problems[0]) && /另存为 UTF-8/.test(nul.problems[0]))
+  assert.ok(nul.problems[0].includes('5.txt') && /空字符/.test(nul.problems[0]) && /另存为 UTF-8/.test(nul.problems[0]))
+  assert.ok(!/NUL|UTF-16/.test(nul.problems[0]))
   const names = await inspectDrafts([
     file('第0集.txt', '甲'), file('2024年总结.txt', '乙'), file('第2季 风起.md', '丙'), file('故事.pdf', '丁'),
   ])
@@ -97,11 +98,11 @@ test('S3 重号、空白、非法号、无集号、非 UTF-8、NUL 与超限都�
   assert.ok(total.problems.every(message => !message.includes('分批')))
 })
 
-test('S3 按实际 UTF-8 字节和 48,000 码元限制整批，保证单集可再编辑', async () => {
+test('S3 按实际 UTF-8 字节和 48,000 码元限制整批，明显超限先排除不读正文', async () => {
   assert.deepEqual(DRAFT_LIMITS, { files: 1000, units: 48_000, total: 8 * 1024 ** 2 })
   const bommed = new Uint8Array([0xef, 0xbb, 0xbf, ...encode('甲乙')])
   const actual = await inspectDrafts([{
-    name: '1.txt', size: 99_999, arrayBuffer: async () => bommed,
+    name: '1.txt', size: bommed.byteLength, arrayBuffer: async () => bommed,
   }], { files: 9, units: 100, total: 6 })
   assert.equal(actual.ok, true)
   assert.equal(actual.totalBytes, 6)
@@ -113,16 +114,37 @@ test('S3 按实际 UTF-8 字节和 48,000 码元限制整批，保证单集可�
   assert.equal(overUnits.ok, false)
   assert.match(overUnits.problems[0], /48,001 码元.*单集 48,000 码元上限.*不会自动截断/)
   assert.ok(!('episodes' in overUnits))
-  const extreme = await inspectDrafts([file('1.txt', 'a'.repeat(4 * 1024 * 1024))])
+  let reads = 0
+  const unread = (name, size) => ({
+    name, size, arrayBuffer: async () => { reads++; throw new Error('不应读取正文') },
+  })
+  const extreme = await inspectDrafts([unread('1.txt', 1024 ** 3)])
   assert.equal(extreme.ok, false)
+  assert.equal(reads, 0)
   assert.match(extreme.problems[0], /超过单集 48,000 码元上限/)
-  const heavy = Array.from({ length: 59 }, (_, index) => file((index + 1) + '.md', '风'.repeat(48_000)))
+  const heavy = Array.from({ length: 100 }, (_, index) => unread((index + 1) + '.md', 100_000))
   const overTotal = await inspectDrafts(heavy)
   assert.equal(overTotal.ok, false)
   assert.equal(overTotal.problems.length, 1)
+  assert.equal(reads, 0)
   assert.match(overTotal.problems[0], /超过整批 8 MiB 上限/)
   assert.ok(overTotal.problems[0].includes('每次导入会新建一部独立作品'))
   assert.ok(!overTotal.problems[0].includes('分批'))
+  const decodedTotal = await inspectDrafts([
+    { name: '1.txt', size: 6, arrayBuffer: async () => new Uint8Array([0xef, 0xbb, 0xbf, ...encode('abc')]) },
+    { name: '2.txt', size: 3, arrayBuffer: async () => encode('abc') },
+  ], { files: 9, units: 100, total: 5 })
+  assert.equal(decodedTotal.ok, false)
+  assert.ok(decodedTotal.problems[0].includes('每次导入会新建一部独立作品'))
+  const maxFileBytes = DRAFT_LIMITS.units * 3 + 3
+  const justOver = await inspectDrafts([unread('2.md', maxFileBytes + 1)])
+  assert.equal(justOver.ok, false)
+  assert.equal(reads, 0)
+  const boundary = await inspectDrafts([{
+    name: '3.md', size: maxFileBytes, arrayBuffer: async () => { reads++; return encode('甲') },
+  }])
+  assert.equal(boundary.ok, true)
+  assert.equal(reads, 1)
 })
 
 test('S3 允许只导入部分集，200 份匿名文件按数值排序并保留原号', async () => {

@@ -13,6 +13,16 @@ const olderLimits={pages:4,chars:600,budget:1800}
 const sameTarget=(a,b)=>a?.project===b?.project && a?.season===b?.season &&
   a?.episode===b?.episode && a?.document===b?.document
 
+// A proposed edit makes its episode's fresh notes unconfirmed; other episodes' notes remain independent.
+function independentNotes(notes,edits,collect=[]) {
+  const rows=Array.isArray(edits) ? edits : []
+  const episodes=new Set(rows.map(row=>row?.episode))
+  const changed=new Set(rows.map(row=>row?.original).filter(Boolean))
+  for (const page of collect ?? [])
+    if (episodes.has(page?.target?.episode)) changed.add(page.operation)
+  return Array.isArray(notes) ? notes.filter(entry=>!changed.has(entry?.operation)) : []
+}
+
 // The frozen commission stands only while every page the plan adopted is still its current revision.
 function stillOwned(plan,heads) {
   const current=new Set(heads.filter(h=>h.target.season===plan.season).map(h=>h.operation))
@@ -127,7 +137,7 @@ function submit(frame,edits) {
   return {dependencies,fixes}
 }
 
-async function saveChanges(env,record) {
+async function saveChanges(env,record,notes) {
   const {plan,read}=env
   const {dependencies,fixes,basis}=record
   const edits=fixes.map(row=>row.edit)
@@ -141,7 +151,7 @@ async function saveChanges(env,record) {
     corrections.push({episode,original,revised:edit.operation,source,reason,
       ...(sourceFrom ? {sourceFrom} : {})})
   }
-  await complete(env,{written,corrections},record.notes)
+  await complete(env,{written,corrections},notes)
 }
 
 async function complete({plan,store,memory},patch={},notes) {
@@ -154,11 +164,13 @@ export async function correct(env) {
   const {plan,store,credits,signal}=env
   const key='continuity/'+plan.saved
   const record=store.get(plan.id,key)
-  const note=concern=>complete(env,{concern},record?.notes)
+  const rowEdits=record?.fixes ?? record?.edits
+  let notes=independentNotes(record?.notes,rowEdits)
+  const note=concern=>complete(env,{concern},notes)
   if (plan.phase==='repair') {
     if (signal.aborted) return
     if (typeof record?.basis!=='string' || !record.basis || typeof record.commission!=='boolean') return note(unlocated)
-    try {return await saveChanges(env,record)}
+    try {return await saveChanges(env,record,notes)}
     catch (error) {
       if (error instanceof RangeError) return note(changed)
       throw error
@@ -169,6 +181,7 @@ export async function correct(env) {
   if (block) return store.save(plan,{state:'paused',pending:null,message:block})
   const group=await frame(env)
   if (signal.aborted) return
+  notes=independentNotes(record?.notes,rowEdits,group?.collect)
   if (!group) return note(changed)
   if (record && (typeof record.basis!=='string' || !record.basis || typeof record.commission!=='boolean')) return note(unlocated)
   if (record && (record.basis!==group.basis || record.commission!==group.commission ||
@@ -190,9 +203,9 @@ export async function correct(env) {
   try {
     if (scanning) {
       const edits=evidence(reply,material,prompt)
-      const notes=sceneNotes(reply,material,collect,prompt)
-      if (!edits.length) return complete(env,{},notes)
-      next={dependencies,edits,notes,basis,commission}
+      const scanned=sceneNotes(reply,material,collect,prompt)
+      if (!edits.length) return complete(env,{},scanned)
+      next={dependencies,edits,notes:independentNotes(scanned,edits,collect),basis,commission}
     } else {
       const verdict=parseReply(reply)
       if (typeof verdict?.conflict!=='boolean' || typeof verdict.keep!=='boolean' ||
@@ -206,7 +219,7 @@ export async function correct(env) {
           '复核对这次提议的意见　'+verdict.reason.slice(0,1200),
         ].join('\n'))
       }
-      next={...submit(group,record.edits),notes:record.notes,basis:record.basis,commission:record.commission}
+      next={...submit(group,record.edits),notes,basis:record.basis,commission:record.commission}
     }
   } catch (error) {
     if (!(error instanceof RangeError || error instanceof SyntaxError)) throw error

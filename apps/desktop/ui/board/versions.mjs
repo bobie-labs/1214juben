@@ -21,6 +21,7 @@ export async function versions(target, revision, apply, focus) {
     <label>${esc(targetLabel(target))}<select name="version">${list.map((r, i) =>
       `<option value="${i}"${i === picked ? ' selected' : ''}>第 ${r.base+1} 版${r.base+1 === revision.number ? ' · 当前打开' : ''}${r.base+1 === latest ? ' · 最新版' : ''}${r.restored_from ? '　从第 '+r.restored_from+' 版恢复' : ''}</option>`
     ).join('')}</select></label>
+    <p class="muted" data-current>当前打开的是第 ${revision.number} 版。</p>
     ${newer}
     <pre class="version-text"></pre>
     <p class="muted">${note}</p>

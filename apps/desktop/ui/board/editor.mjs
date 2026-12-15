@@ -202,7 +202,7 @@ export async function edit(book, start, home, resumeGoal = false) {
     dialog.close()
     leave(() => perform(async () => {
       const fresh=await loadPage(to,true,'')
-      await versions(to,fresh.revision.number,commit,focus)
+      await versions(to,fresh.revision,commit,focus)
     }))
   }
 

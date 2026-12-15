@@ -84,7 +84,7 @@ function validUsage(value) {
   return object(value) && Object.keys(value).length === 2 && count(value.input) && count(value.output)
 }
 
-function validReceipt(value, hasText) {
+function validReceipt(value, hasText, allowProposal) {
   if (!object(value) || typeof value.status !== 'string') return false
   if (Object.hasOwn(value, 'notSent')) {
     return value.notSent === true && notSentStatuses.has(value.status) &&
@@ -101,7 +101,7 @@ function validReceipt(value, hasText) {
   }
   const hasProposal = Object.hasOwn(value, 'proposal')
   if (value.status === 'proposed') {
-    if (!hasProposal || !readEpisodeProposal(value.proposal) || value.usage === null) return false
+    if (!allowProposal || !hasProposal || !readEpisodeProposal(value.proposal) || value.usage === null) return false
   } else if (hasProposal) return false
   return value.status !== 'written' || (hasText && value.usage !== null)
 }
@@ -282,7 +282,7 @@ async function writeStream(port, credential, request, onText, timeout) {
         return
       }
       if (event === 'receipt') {
-        if (!validReceipt(value, hasText)) throw new ResponseError('网关响应无效。')
+        if (!validReceipt(value, hasText, request.episodeDraft === true)) throw new ResponseError('网关响应无效。')
         receipt = value
         return
       }

@@ -22,33 +22,23 @@ function requestBody(route, { messages, maxTokens, direct, episodeDraft }) {
   })
 }
 
-function accumulateToolCalls(calls, deltas, finished) {
-  if (finished || !Array.isArray(deltas)) return false
-  for (const part of deltas) {
-    if (!part || typeof part !== 'object' || Array.isArray(part)) return false
-    const { index, id, type, function: fn } = part
-    if (!Number.isSafeInteger(index) || index < 0) return false
-    if (type !== undefined && type !== 'function') return false
-    if (id !== undefined && (typeof id !== 'string' || !id)) return false
-    if (fn !== undefined && (!fn || typeof fn !== 'object' || Array.isArray(fn))) return false
-    let call = calls.get(index)
-    if (!call) {
-      call = { id: undefined, name: '', arguments: '' }
-      calls.set(index, call)
-    }
-    if (id !== undefined) {
-      if (call.id !== undefined && call.id !== id) return false
-      call.id = id
-    }
-    if (fn?.name !== undefined) {
-      if (typeof fn.name !== 'string') return false
-      call.name += fn.name
-    }
-    if (fn?.arguments !== undefined) {
-      if (typeof fn.arguments !== 'string') return false
-      call.arguments += fn.arguments
-    }
+function applyToolDelta(call, deltas, finished) {
+  if (finished || !Array.isArray(deltas) || deltas.length !== 1) return false
+  const [part] = deltas
+  if (!part || typeof part !== 'object' || Array.isArray(part)) return false
+  const { index, id, type, function: fn } = part
+  if (index !== 0) return false
+  if (type !== undefined && type !== 'function') return false
+  if (id !== undefined && (typeof id !== 'string' || !id)) return false
+  if (fn !== undefined && (!fn || typeof fn !== 'object' || Array.isArray(fn))) return false
+  if (fn?.name !== undefined && typeof fn.name !== 'string') return false
+  if (fn?.arguments !== undefined && typeof fn.arguments !== 'string') return false
+  if (id !== undefined) {
+    if (call.id !== undefined && call.id !== id) return false
+    call.id = id
   }
+  if (fn?.name !== undefined) call.name += fn.name
+  if (fn?.arguments !== undefined) call.arguments += fn.arguments
   return true
 }
 
@@ -78,25 +68,23 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
         return { ...result, status: 'rejected', http: response.status }
       }
       let usage
-      const calls = new Map()
+      let tool
+      let toolBroken = false
+      let hasTool = false
       for await (const data of dataEvents(response.body)) {
         stop.throwIfAborted()
         if (data.trim() === '[DONE]') {
           result.usage = readUsage(usage)
           if (finish === 'length') return { ...result, status: 'truncated' }
           if (finish === 'tool_calls') {
-            if (result.usage && calls.size === 1) {
-              const [call] = calls.values()
-              if (call.name === 'draft_episode') {
-                let args
-                try { args = JSON.parse(call.arguments) } catch {}
-                const proposal = readEpisodeProposal(args)
-                if (proposal) return { ...result, status: 'proposed', proposal }
-              }
+            if (request.episodeDraft === true && result.usage && !toolBroken &&
+                tool?.name === 'draft_episode') {
+              const proposal = readEpisodeProposal(JSON.parse(tool.arguments))
+              if (proposal) return { ...result, status: 'proposed', proposal }
             }
             return { ...result, status: 'incomplete' }
           }
-          if (finish !== 'stop' || calls.size) return { ...result, status: 'incomplete' }
+          if (finish !== 'stop' || hasTool) return { ...result, status: 'incomplete' }
           return { ...result, status: hasText ? 'written' : 'empty' }
         }
         const chunk = JSON.parse(data)
@@ -113,8 +101,13 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
           await onText(text)
           delivering = false
         }
-        if (choice.delta?.tool_calls != null && !accumulateToolCalls(calls, choice.delta.tool_calls, finish)) {
-          return { ...result, status: 'incomplete' }
+        if (choice.delta?.tool_calls != null) {
+          const deltas = choice.delta.tool_calls
+          if (!(Array.isArray(deltas) && deltas.length === 0)) {
+            hasTool = true
+            tool ??= { id: undefined, name: '', arguments: '' }
+            if (!toolBroken && !applyToolDelta(tool, deltas, finish)) toolBroken = true
+          }
         }
         if (choice.finish_reason) {
           if (finish && choice.finish_reason !== finish) return { ...result, status: 'incomplete' }

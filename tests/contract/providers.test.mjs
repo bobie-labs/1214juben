@@ -228,7 +228,12 @@ test('J127 歧义、无效参数、非请求范围或缺完整结束都不交提
     ['去向未知', withArgs({ episode: 1, destination: 'draft' }), 'incomplete', { input: 41, output: 16 }],
     ['多余参数', withArgs({ ...ok, season: 1 }), 'incomplete', { input: 41, output: 16 }],
     ['参数不是对象', withArgs('[1]'), 'incomplete', { input: 41, output: 16 }],
-    ['坏参数', withArgs('{"episode":1'), 'incomplete', { input: 41, output: 16 }],
+    ['坏参数', withArgs('{"episode":1'), 'interrupted', { input: 41, output: 16 }],
+    ['工具序号越界', toolHead('draft_episode', 4) + toolPart(JSON.stringify(ok), 4) + toolFinish + bill + end,
+      'incomplete', { input: 41, output: 16 }],
+    ['工具参数不是文本', toolHead() + frame({ choices: [{ delta: {
+      tool_calls: [{ index: 0, function: { arguments: 12 } }],
+    } }] }) + toolPart(JSON.stringify(ok)) + toolFinish + bill + end, 'incomplete', { input: 41, output: 16 }],
     ['非固定工具', withArgs(ok, { name: 'write_episode' }), 'incomplete', { input: 41, output: 16 }],
     ['工具结束无调用', toolFinish + bill + end, 'incomplete', { input: 41, output: 16 }],
     ['缺结束标记', withArgs(ok, { ending: '' }), 'incomplete', null],
@@ -240,10 +245,10 @@ test('J127 歧义、无效参数、非请求范围或缺完整结束都不交提
       frame({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + bill + end, 'incomplete', { input: 41, output: 16 }],
     ['工具片段带未知类型', toolHead() + toolPart('{"episode":1}') + frame({ choices: [{ delta: {
       tool_calls: [{ index: 0, type: 'other', function: { name: 'draft_episode' } }],
-    } }] }) + toolFinish + bill + end, 'incomplete', null],
+    } }] }) + toolFinish + bill + end, 'incomplete', { input: 41, output: 16 }],
     ['工具片段没有索引', toolHead() + frame({ choices: [{ delta: {
       tool_calls: [{ function: { arguments: '{"episode":1,"destination":"paper"}' } }],
-    } }] }) + toolFinish + bill + end, 'incomplete', null],
+    } }] }) + toolFinish + bill + end, 'incomplete', { input: 41, output: 16 }],
     ['工具流中途供应商报错', toolHead() + toolPart('{"episode":1') +
       frame({ error: { message: '秘密' } }), 'provider_error', null],
     ['工具流未知结束原因', withArgs(ok, { finish: 'content_filter' }), 'incomplete', { input: 41, output: 16 }],
@@ -258,6 +263,26 @@ test('J127 歧义、无效参数、非请求范围或缺完整结束都不交提
     assert.deepEqual(result.usage, usage, label)
     assert.equal(calls, 1, label)
     assert.doesNotMatch(text, /episode|destination|draft_episode|write_episode|paper|sample/, label)
+  }
+})
+
+test('J127 未声明工具的请求不交提议，坏工具片段仍读完并保留真实用量', async () => {
+  const args = JSON.stringify({ episode: 1, destination: 'paper' })
+  const stream = toolHead() + splitArgs(args, 14).map(piece => toolPart(piece)).join('') +
+    toolFinish + bill + end
+  for (const request of [task, { ...task, episodeDraft: false }]) {
+    let sent
+    let text = ''
+    const write = await openModels({ file, transport: (url, options) => {
+      sent = JSON.parse(options.body)
+      return new Response(stream)
+    } })
+    const result = await write(request, chunk => { text += chunk })
+    assert.equal(Object.hasOwn(sent, 'tools'), false)
+    assert.equal(result.status, 'incomplete')
+    assert.equal(Object.hasOwn(result, 'proposal'), false)
+    assert.deepEqual(result.usage, { input: 41, output: 16 })
+    assert.equal(text, '')
   }
 })
 

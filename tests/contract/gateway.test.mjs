@@ -641,6 +641,7 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
     ['valid', delta('字') + receipt(validReceipt)],
     ['proposed-valid', receipt(proposedReceipt)],
     ['proposed-with-text', delta('聊') + receipt(proposedReceipt)],
+    ['proposed-unrequested', receipt(proposedReceipt)],
     ['proposed-no-proposal', receipt({ status: 'proposed', slot: 'primary', requested: 'writer',
       reported: 'writer-v2', usage: { input: 5, output: 2 } })],
     ['proposed-no-usage', receipt({ ...proposedReceipt, usage: null })],
@@ -661,29 +662,31 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
     res.end(scripts.get(body.operation))
   }, async origin => {
     const client = openGatewayClient({ origin, credential, timeouts: { request: 200, write: 200 } })
-    for (const [operation, expected] of [
-      ['only-status', 'interrupted'],
-      ['written-without-text', 'interrupted'],
-      ['missing-usage', 'interrupted'],
-      ['bad-usage', 'interrupted'],
-      ['whitespace-text', 'interrupted'],
-      ['extra-field', 'interrupted'],
-      ['valid', 'written'],
-      ['proposed-valid', 'proposed'],
-      ['proposed-with-text', 'proposed'],
-      ['proposed-no-proposal', 'interrupted'],
-      ['proposed-no-usage', 'interrupted'],
-      ['proposed-bad-destination', 'interrupted'],
-      ['proposed-extra-property', 'interrupted'],
-      ['proposed-episode-zero', 'interrupted'],
-      ['proposed-episode-over', 'interrupted'],
-      ['proposed-episode-string', 'interrupted'],
-      ['proposed-extra-field', 'interrupted'],
-      ['written-with-proposal', 'interrupted'],
-      ['incomplete-with-proposal', 'interrupted'],
+    for (const [operation, expected, requested] of [
+      ['only-status', 'interrupted', false],
+      ['written-without-text', 'interrupted', false],
+      ['missing-usage', 'interrupted', false],
+      ['bad-usage', 'interrupted', false],
+      ['whitespace-text', 'interrupted', false],
+      ['extra-field', 'interrupted', false],
+      ['valid', 'written', false],
+      ['proposed-valid', 'proposed', true],
+      ['proposed-with-text', 'proposed', true],
+      ['proposed-unrequested', 'interrupted', false],
+      ['proposed-no-proposal', 'interrupted', true],
+      ['proposed-no-usage', 'interrupted', true],
+      ['proposed-bad-destination', 'interrupted', true],
+      ['proposed-extra-property', 'interrupted', true],
+      ['proposed-episode-zero', 'interrupted', true],
+      ['proposed-episode-over', 'interrupted', true],
+      ['proposed-episode-string', 'interrupted', true],
+      ['proposed-extra-field', 'interrupted', true],
+      ['written-with-proposal', 'interrupted', false],
+      ['incomplete-with-proposal', 'interrupted', false],
     ]) {
       let text = ''
-      const result = await client.write({ ...task, operation }, chunk => { text += chunk })
+      const result = await client.write({ ...task, operation, ...(requested ? { episodeDraft: true } : {}) },
+        chunk => { text += chunk })
       assert.equal(result.status, expected, operation)
       if (operation === 'valid') {
         assert.equal(text, '字')
@@ -697,12 +700,16 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
         assert.equal(text, '聊')
         assert.deepEqual(result, proposedReceipt)
       }
+      if (operation === 'proposed-unrequested') {
+        assert.equal(text, '')
+        assert.equal(Object.hasOwn(result, 'proposal'), false)
+      }
     }
   })
   assert.deepEqual(writeHits, [
     'only-status', 'written-without-text', 'missing-usage', 'bad-usage',
     'whitespace-text', 'extra-field', 'valid',
-    'proposed-valid', 'proposed-with-text', 'proposed-no-proposal', 'proposed-no-usage',
+    'proposed-valid', 'proposed-with-text', 'proposed-unrequested', 'proposed-no-proposal', 'proposed-no-usage',
     'proposed-bad-destination', 'proposed-extra-property', 'proposed-episode-zero',
     'proposed-episode-over', 'proposed-episode-string', 'proposed-extra-field',
     'written-with-proposal', 'incomplete-with-proposal',
@@ -842,6 +849,93 @@ test('J127 无效工具参数与缺用量不交提议，缺用量仍记待核且
       assert.fail('未知账期间不得再发调用')), { status: 'locked', notSent: true })
     assert.equal(control.calls.length, 2)
     assert.equal((await clientA.balance()).balance, 200_000_000 - 40)
+  })
+})
+
+test('J127 未声明工具、越界序号和坏参数都不交提议，仍把后续真实尾包用量结清', async () => {
+  await withGateway(async ({ ledger, control, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    const usage524 = { prompt_tokens: 467, completion_tokens: 57, total_tokens: 524 }
+    const args = JSON.stringify({ episode: 1, destination: 'paper' })
+    const pieces = splitArgs(args, 14)
+
+    const undeclaredText = []
+    const undeclared = clientA.write({ ...task, operation: 'undeclared-1', task: 'task-undeclared' },
+      text => undeclaredText.push(text))
+    const first = await control.waitCall(0)
+    first.raw(frame({ model: 'writer-v2', choices: [{ delta: { role: 'assistant', content: null,
+      tool_calls: [{ index: 0, id: 'call_0', type: 'function', function: { name: 'draft_episode', arguments: '' } }],
+    } }] }))
+    for (const piece of pieces) first.raw(frame({ choices: [{ delta: {
+      tool_calls: [{ index: 0, function: { arguments: piece } }],
+    } }] }))
+    first.usage(usage524)
+    first.finishToolCalls()
+    const firstResult = await undeclared
+    assert.deepEqual(undeclaredText, [])
+    assert.equal(firstResult.status, 'incomplete')
+    assert.equal(Object.hasOwn(firstResult, 'proposal'), false)
+    assert.deepEqual(firstResult.usage, { input: 467, output: 57 })
+
+    const indexed = clientA.write({ ...task, operation: 'index4-1', task: 'task-index4', episodeDraft: true },
+      () => assert.fail('工具参数不得成为正文'))
+    const second = await control.waitCall(1)
+    second.raw(frame({ model: 'writer-v2', choices: [{ delta: { role: 'assistant', content: null,
+      tool_calls: [{ index: 4, id: 'call_4', type: 'function', function: { name: 'draft_episode', arguments: '' } }],
+    } }] }))
+    second.raw(frame({ choices: [{ delta: {
+      tool_calls: [{ index: 4, function: { arguments: args } }],
+    } }] }))
+    second.usage(usage524)
+    second.finishToolCalls()
+    const secondResult = await indexed
+    assert.equal(secondResult.status, 'incomplete')
+    assert.equal(Object.hasOwn(secondResult, 'proposal'), false)
+    assert.deepEqual(secondResult.usage, { input: 467, output: 57 })
+
+    const numeric = clientA.write({ ...task, operation: 'numeric-1', task: 'task-numeric', episodeDraft: true },
+      () => assert.fail('工具参数不得成为正文'))
+    const third = await control.waitCall(2)
+    third.raw(frame({ model: 'writer-v2', choices: [{ delta: { role: 'assistant', content: null,
+      tool_calls: [{ index: 0, id: 'call_0', type: 'function', function: { name: 'draft_episode', arguments: '' } }],
+    } }] }))
+    third.raw(frame({ choices: [{ delta: {
+      tool_calls: [{ index: 0, function: { arguments: 12 } }],
+    } }] }))
+    third.raw(frame({ choices: [{ delta: {
+      tool_calls: [{ index: 0, function: { arguments: args } }],
+    } }] }))
+    third.usage(usage524)
+    third.finishToolCalls()
+    const thirdResult = await numeric
+    assert.equal(thirdResult.status, 'incomplete')
+    assert.equal(Object.hasOwn(thirdResult, 'proposal'), false)
+    assert.deepEqual(thirdResult.usage, { input: 467, output: 57 })
+
+    const brokenArgs = clientA.write({ ...task, operation: 'broken-args-1', task: 'task-broken-args', episodeDraft: true },
+      () => assert.fail('工具参数不得成为正文'))
+    const fourth = await control.waitCall(3)
+    fourth.raw(frame({ model: 'writer-v2', choices: [{ delta: { role: 'assistant', content: null,
+      tool_calls: [{ index: 0, id: 'call_0', type: 'function', function: { name: 'draft_episode', arguments: '' } }],
+    } }] }))
+    fourth.raw(frame({ choices: [{ delta: {
+      tool_calls: [{ index: 0, function: { arguments: '{"episode":1' } }],
+    } }] }))
+    fourth.usage(usage524)
+    fourth.finishToolCalls()
+    const fourthResult = await brokenArgs
+    assert.equal(fourthResult.status, 'interrupted')
+    assert.equal(Object.hasOwn(fourthResult, 'proposal'), false)
+    assert.deepEqual(fourthResult.usage, { input: 467, output: 57 })
+
+    const after = await clientA.balance()
+    assert.equal(after.balance, 200_000_000 - 524 * 4)
+    assert.equal(after.pending, undefined)
+    assert.equal(after.last[0].state, 'settled')
+    for (const taskId of ['task-undeclared', 'task-index4', 'task-numeric', 'task-broken-args']) {
+      assert.deepEqual({ ...await clientA.taskUsage(taskId) }, { tokens: 524, paid: 524, pending: 0 })
+    }
+    assert.equal(control.calls.length, 4)
   })
 })
 

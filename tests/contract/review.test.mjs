@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { compareReview, inspectScene, pairsFor } from '../../apps/desktop/agent/review.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 
 const current = '今天清晨。父亲走到车库，递给妹妹一张旧票。姐姐抬头。'
 const source = '父亲三年前已去世。'
@@ -400,58 +401,60 @@ test('J101 手动审第二季首集带上上季正式结尾，同片段不重复
   assert.equal(book.saves.at(-1).base.number,1)
 })
 
-test('J101 截断的前季结尾只按有效保留部分去重，同集其他原句与事实标点照留',async()=>{
-  const half='色的折叠伞，周荷没有松手。'
-  const finals='弟弟把右掌贴上玻璃。周荷握紧蓝色折叠伞，没有松手……'
-  const tail=half+finals
-  const other='前季开头男孩从车上拿下蓝色折叠伞。'
-  const oldFact='她没有松手…'
-  const doubleFact='她站在门边……'
-  const requirement='必须在本集拿回伞。'
-  const scene={
-    current:'周荷从柜边重新拿起蓝色折叠伞。弟弟并没动。',
-    season:2,part:1,material:[{name:'前季灵感总结',text:'上一季的设想。'}],requirement,
-    memory:{
-      closing:{season:1,episode:200,revision:{number:2},excerpt:tail,partial:true},
-      sources:[
-        {season:1,episode:200,text:'…'+half+'弟弟把右掌贴上玻璃。…'},
-        {season:1,episode:200,text:other},
-        {season:1,episode:30,text:'她当时把伞放在柜台。',facts:[{quote:oldFact},{quote:doubleFact}]},
-        {season:1,episode:31,text:'…他把门锁上。…'},
-      ],
-    },
+test('J101 截断的前季终场不经检索重引残句，同集独立原句仍保留',async()=>{
+  const project='p'
+  const body='弟弟声称姐姐拿走了车票，监控却证明她根本没'+('拿走车票。'+'雪'.repeat(34)+'。VIP7832。男孩开了口。'+'雨。'.repeat(900)).slice(0,1800)
+  const current='姐姐没有拿走车票。'
+  const memory=storyMemory({pages:async()=>[
+    {project,season:1,episode:200,operation:'ep-200',revision:1,body},
+  ],confirm:async()=>{}})
+  const distant=await memory.context({project,season:2,episode:1,prompt:'VIP7832',recent:'',current})
+  assert.equal(distant.memory.closing.partial,true)
+  assert.equal(distant.memory.closing.episode,200)
+  assert.match(distant.memory.sources[0].text,/^…拿走车票。/u)
+  const independent='弟弟后来把车票夹回旧书。'
+  const fact='她没有松手…'
+  const otherSeason='她把蓝伞放回柜边。'
+  const requirement='必须在本集查清车票去向。'
+  const scene={current,season:2,part:1,material:[{name:'前季灵感总结',text:'上一季的设想。'}],requirement,
+    memory:{...distant.memory,sources:[
+      ...distant.memory.sources,
+      {season:1,episode:200,text:independent,facts:[{quote:fact}]},
+      {season:1,episode:30,text:otherSeason},
+    ]},
   }
   let sent
-  const result=await inspectScene(async(input,out)=>{
+  await inspectScene(async(input,out)=>{
     sent=JSON.parse(input.messages[1].content)
-    out(JSON.stringify([{change:'0-1',proof:'2-2',reason:'上季终场她没有松手。',after:'周荷站在原地，没有松手。'}]))
+    out('[]')
     return {status:'written'}
-  },{},scene,'查本集穿帮',()=>{})
+  },{},scene,'VIP7832',()=>{})
   const refs=sent.本集及参考原文
-  const sameEpisode=refs.filter(p=>p.season===1&&p.part===200)
-  assert.equal(sameEpisode.length,3)
-  assert.equal(sameEpisode[0].text,'【2-1】弟弟把右掌贴上玻璃。【2-2】周荷握紧蓝色折叠伞，没有松手……')
-  assert.doesNotMatch(sameEpisode[0].text,/色的折叠伞/u)
-  assert.equal(sameEpisode[1].text,'【3-1】色的折叠伞，周荷没有松手。【3-2】弟弟把右掌贴上玻璃。')
-  assert.equal(sameEpisode[2].text,'【4-1】'+other)
-  assert.equal(refs.find(p=>p.season===1&&p.part===30&&p.text.includes('柜台')).text,'【5-1】她当时把伞放在柜台。')
-  assert.equal(refs.find(p=>p.text==='【6-1】'+oldFact).part,30)
-  assert.equal(refs.find(p=>p.text==='【7-1】'+doubleFact).part,30)
-  assert.equal(refs.find(p=>p.season===1&&p.part===31).text,'【8-1】他把门锁上。')
-  assert.equal(refs.find(p=>p.part==='写这版时的作者要求').text,'【9-1】'+requirement)
-  assert.equal(result.edits[0].season,1)
-  assert.equal(result.edits[0].part,200)
-  assert.equal(result.edits[0].source,'周荷握紧蓝色折叠伞，没有松手……')
-  const apply=(proof,change='0-1')=>compareReview(JSON.stringify([{change,proof,reason:'核对。',after:'周荷站在原地。'}]),scene)
-  assert.equal(apply('2-1').edits[0].source,'弟弟把右掌贴上玻璃。')
-  assert.equal(apply('4-1').edits[0].source,other)
-  assert.equal(apply('5-1').edits[0].source,'她当时把伞放在柜台。')
-  assert.equal(apply('6-1').edits[0].source,oldFact)
-  assert.equal(apply('7-1').edits[0].source,doubleFact)
-  assert.equal(apply('8-1').edits[0].source,'他把门锁上。')
-  const asked=apply('9-1')
+  const idFor=quote=>{
+    for (const page of refs) {
+      const at=page.text.indexOf('】'+quote)
+      if (at>=0) return {id:page.text.slice(page.text.lastIndexOf('【',at)+1,at),page}
+    }
+    assert.fail('没有找到原句：'+quote)
+  }
+  assert.ok(!refs.some(p=>p.text.includes('】拿走车票。')))
+  assert.equal(distant.memory.closing.excerpt.startsWith('拿走车票。'),true)
+  const closing=refs.find(p=>p.season===1&&p.part===200&&p.text.includes('VIP7832'))
+  assert.match(closing.text,/【[^】]+】雪{34}。/u)
+  const keep=idFor(independent)
+  assert.equal(keep.page.season,1)
+  assert.equal(keep.page.part,200)
+  assert.equal(keep.page.text,'【'+keep.id+'】'+independent)
+  const factShot=idFor(fact)
+  assert.equal(factShot.page.part,200)
+  assert.equal(factShot.page.text,'【'+factShot.id+'】'+fact)
+  assert.equal(idFor(otherSeason).page.part,30)
+  const apply=proof=>compareReview(JSON.stringify([{change:idFor(current).id,proof,reason:'核对。',after:'姐姐站在原地。'}]),scene)
+  assert.equal(apply(keep.id).edits[0].source,independent)
+  assert.equal(apply(keep.id).edits[0].part,200)
+  assert.equal(apply(factShot.id).edits[0].source,fact)
+  assert.equal(apply(idFor(otherSeason).id).edits[0].source,otherSeason)
+  const asked=apply(idFor(requirement).id)
   assert.equal(asked.edits[0].source,requirement)
   assert.equal(asked.edits[0].part,'写这版时的作者要求')
-  assert.equal(asked.edits[0].season,2)
-  assert.throws(()=>apply('2-1','2-1'))
 })

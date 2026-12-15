@@ -23,14 +23,18 @@ function sourcesOf({current,material,memory,season,part,requirement}) {
     part:m.name, season:m.name==='前季灵感总结'?season-1:season, text:m.text,
   }))]
   const closingTail=memory?.closing
+  const closingRaw=closingTail?.excerpt ?? ''
   const closing=closingText(closingTail)
   if (closing) items.push({season:closingTail.season,part:closingTail.episode,text:closing})
   for (const s of memory?.sources ?? []) {
-    const same=closing && s.season===closingTail.season && s.episode===closingTail.episode
-    for (const text of [s.text ? s.text.replace(/^…|…$/g,'') : '',...(s.facts ?? []).map(f=>f.quote)]) {
-      if (!text || (same && closing.includes(text))) continue
+    const same=closingRaw && s.season===closingTail.season && s.episode===closingTail.episode
+    const text=s.text ? s.text.replace(/^…|…$/g,'') : ''
+    const cut=same && s.text?.startsWith('…') && closingRaw.includes(text)
+    if (text && !cut && !(same && closing.includes(text)))
       items.push({season:s.season,part:s.episode,text})
-    }
+    for (const quote of (s.facts ?? []).map(f=>f.quote))
+      if (quote && !(same && closing.includes(quote)))
+        items.push({season:s.season,part:s.episode,text:quote})
   }
   if (requirement) items.push({season,part:requirementSource,text:requirement})
   return items

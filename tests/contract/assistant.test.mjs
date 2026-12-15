@@ -639,6 +639,15 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   assert.deepEqual(proposalTurn.turn.meta.discussion, [askTurn.turn.operation])
   const operation = proposalTurn.frames.at(-1).event.result.draftOperation
   assert.equal(proposalTurn.turn.meta.draftOperation, operation)
+  const pageAsk = '第一集旁边只聊想法：开场还能怎么起？'
+  const pageOld = '另一种开场：姐姐朝门口挥手。'
+  reply = async (input, output) => {
+    assert.equal(input.messages.at(-1).content, pageAsk)
+    output(pageOld)
+    return written(5, 2)
+  }
+  const pageTurn = { ...context, part:1, operation:randomUUID(), kind:'discuss', revision:0, prompt:pageAsk, after:null }
+  await agent.run(pageTurn, () => {})
 
   let draftInput
   reply = async (input, output) => {
@@ -647,12 +656,15 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
     output('姐姐把 17 号寄存票摊在车窗上。')
     return written(20, 6)
   }
-  const draftIntent = { ...context, part:1, operation, kind:'compose', revision:0, after:null,
+  const draftIntent = { ...context, part:1, operation, kind:'compose', revision:0, after:pageTurn.operation,
     prompt:authorWords, proposal:proposalTurn.req.operation }
   await agent.run(draftIntent, () => {})
   const payload = JSON.stringify(draftInput.messages)
   assert.ok(payload.includes('妹妹知道票号 71'))
   assert.ok(payload.includes(options))
+  assert.equal(payload.includes(pageAsk), false)
+  assert.equal(payload.includes(pageOld), false)
+  assert.deepEqual(draftInput.messages.filter(message => message.role === 'assistant').map(message => message.content), [options])
   assert.equal(payload.includes('让父亲来接班'), false)
   assert.equal(payload.includes('手记旧说'), false)
   assert.equal(draftInput.messages.at(-1).content, authorWords)
@@ -746,7 +758,7 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
       assert.equal(talkPayload.includes(old), false, old)
     assert.deepEqual(input.messages.map(message => message.role), ['system', 'user', 'user', 'assistant', 'user'])
     output('交给稿纸。')
-    return proposed(3, 'paper', 26, 7)
+    return proposed(3, 'sample', 26, 7)
   })
   assert.deepEqual(thirdProposal.turn.meta.discussion, [thirdAskTurn.turn.operation])
   let thirdInput
@@ -755,7 +767,7 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
     output('妹妹把 71 号票折成纸船。')
     return written(28, 9)
   }
-  await agent.run({ ...context, part:3, operation:thirdProposal.turn.meta.draftOperation, kind:'compose',
+  await agent.run({ ...context, part:3, operation:thirdProposal.turn.meta.draftOperation, kind:'preview',
     revision:0, after:null, prompt:thirdWords, proposal:thirdProposal.req.operation }, () => {})
   const thirdPayload = JSON.stringify(thirdInput.messages)
   assert.ok(thirdPayload.includes(thirdAsk))
@@ -778,8 +790,9 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   await agent.run(draftIntent, (event, id) => draftReplay.push({ id, event }))
   assert.equal(calls.length, beforeReplay)
   assert.equal(draftReplay.at(-1).event.type, 'RUN_FINISHED')
-  assert.equal(agent.room({ ...context, part:1 }).turns.length, 1)
+  assert.equal(agent.room({ ...context, part:1 }).turns.length, 2)
   assert.equal(pageOf(ep(1)).text, edited)
+  assert.ok(journal.page(context, 1).some(turn => turn.kind === 'discuss' && turn.body === pageOld))
   const talkReplay = []
   await agent.run(proposalTurn.req, (event, id) => talkReplay.push({ id, event }))
   assert.equal(calls.length, beforeReplay)
@@ -787,7 +800,7 @@ test('J125-C16 对话提议走原稿纸请求，同版选项进入编剧，提�
   assert.equal(talkReplay.at(-1).event.result.replay, true)
   assert.equal(Object.hasOwn(talkReplay.at(-1).event.result, 'draftOperation'), false)
   assert.ok(agent.room(context).turns.some(turn => turn.body === proposalReply))
-  assert.equal(calls.length, 9)
+  assert.equal(calls.length, 10)
 })
 
 test('J125-C16 手改总结后旧选项退出，新提议只承接同版选项', async t => {

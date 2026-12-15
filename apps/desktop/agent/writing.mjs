@@ -150,7 +150,7 @@ export async function prepareWriting({ key, project, request, read, history, met
     dependencies.push({target:prior,revision:page.revision})
     if (page.text) material.push({name:'前季灵感总结',text:page.text})
   }
-  const carried = []
+  const discussion = []
   if (proposal) {
     const source = sources.at(-1)
     if (!source || source.target.document !== 'summary' || !source.text)
@@ -163,7 +163,7 @@ export async function prepareWriting({ key, project, request, read, history, met
     for (const turn of conversation) {
       if (chosen.has(turn.operation) && turn.state === 'written' && !turn.meta?.notSent &&
           ['talk','ideas'].includes(turn.kind))
-        carried.push(turn)
+        discussion.push(turn)
     }
   }
   // A fresh take skips discussion, old fixes and summaries extracted from this scene,
@@ -183,9 +183,10 @@ export async function prepareWriting({ key, project, request, read, history, met
   if (distant) dependencies.push(...distant.dependencies)
   const hints = techniques(methods,project.market,purpose,request)
   const possible = await suggestion(idea,dependencies,read,cache,key.project)
-  const discussion = []
-  // Review builds its own evidence; only prompts that carry discussion inherit its dependencies.
-  if (kind !== 'review') {
+  // Who started the turn decides its one discussion source: an inspiration proposal carries only
+  // its selected exchange, a continuous commission carries none, and only a paper-initiated turn
+  // inherits this page's recent exchanges and their dependencies. Reviews build their own evidence.
+  if (kind !== 'review' && !proposal && !range) {
     const eligible = history.filter(t=>t.kind==='discuss' && t.state==='written' && !t.meta?.notSent &&
       t.base?.number===revision && sameTarget(t.target,target))
     const recent = eligible.slice(-3)
@@ -231,7 +232,6 @@ export async function prepareWriting({ key, project, request, read, history, met
     return [
       { role:'system',content:guide.join('\n') },
       { role:'user',content:'本机已保存的素材（序号为数字的是前文集号）\n'+JSON.stringify({...context,optional}) },
-      ...carried.flatMap(t=>[{role:'user',content:t.prompt},{role:'assistant',content:t.body}]),
       ...discussion.flatMap(t=>[{role:'user',content:t.prompt},{role:'assistant',content:t.body}]),
       { role:'user',content:prompt },
     ]

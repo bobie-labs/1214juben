@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { manuscript, currentSources } from '../writing.mjs'
+import { manuscript, currentSources, sameTarget } from '../writing.mjs'
 
 const keyOf = plan=>({project:plan.project,season:plan.season})
-export const sameTarget=(a,b)=>a?.project===b?.project && a?.season===b?.season &&
-  a?.episode===b?.episode && a?.document===b?.document
 const absentNote = dep => dep?.target?.document==='inspiration' && dep.revision?.number===0
 
 // Old records also listed an absent note as revision 0; that is not a second source.

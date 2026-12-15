@@ -958,6 +958,174 @@ test('J61 续季短委托自动场记用近况窗口查回约定，并覆盖长�
   })
 })
 
+test('J45-AB15 有效讨论随续写保留保存依赖，未再命中的远集复查一次且待采用时手改不落稿', async t => {
+  const book = openBook(t)
+  seed(book, '铜铃上刻的暗号是 DAX941。')
+  const shelf = book.shelf
+  const reads = []
+  const actions = []
+  book.shelf = request => {
+    actions.push(request.action)
+    if (request.action === 'read' && request.target) reads.push(request.target)
+    return shelf(request)
+  }
+  const ask = 'DAX941 是什么？'
+  const answer = 'DAX941 是第 30 集留下的暗号。'
+  const follow = '第二条怎么演？'
+  const { agent, journal, calls, credits } = openWriting(t, book, {
+    provider: async input => input.messages.at(-1).content === ask ? answer : '第二季第一集正文。',
+  })
+  const key = { project:book.project, season:2 }
+  const thread = { ...key, part:1, operation:randomUUID(), kind:'discuss', revision:0, prompt:ask, after:null }
+  await agent.run(thread, () => {})
+  const far = dep => dep.target?.season === 1 && dep.target.episode === 30
+  const discussed = journal.page(key, 1).at(-1)
+  assert.ok(discussed.dependencies.some(dep => far(dep) && dep.revision.number === 1))
+  assert.match(calls[0].messages[1].content, /DAX941/)
+  const bid = { ...thread, operation:randomUUID(), kind:'compose', prompt:follow, after:thread.operation }
+  await agent.run(bid, () => {})
+  assert.equal(calls.length, 2)
+  assert.equal(JSON.stringify(parseContext(calls[1].messages).memory ?? {}).includes('DAX941'), false)
+  assert.ok(calls[1].messages.some(row => row.role === 'assistant' && row.content === answer))
+  assert.equal(calls[1].messages.at(-1).content, follow)
+  const turn = journal.page(key, 1).at(-1)
+  assert.equal(turn.operation, bid.operation)
+  assert.equal(turn.dependencies.filter(far).length, 1)
+  assert.equal(turn.dependencies.find(far).revision.number, 1)
+  assert.equal(reads.filter(target => target.project === book.project && target.season === 1 && target.episode === 30).length, 1)
+  assert.equal(actions.filter(action => action === 'episodes').length, 0)
+  book.add(30, '铜铃上刻的暗号改成了 ZZZ000。')
+  const stale = await agent.accept({ ...bid, text: turn.body })
+  assert.equal(stale.ok, false)
+  assert.equal(stale.value.code, 'stale_inputs')
+  const paid = credits.balance().balance
+  assert.equal(paid, 200_000_000 - 60)
+  await agent.run(bid, () => {})
+  assert.equal(calls.length, 2)
+  assert.equal(credits.balance().balance, paid)
+  const again = { ...bid, operation:randomUUID(), after:bid.operation }
+  await agent.run(again, () => {})
+  assert.equal(calls.length, 3)
+  assert.equal(calls[2].messages.some(row => row.role === 'assistant' && row.content === answer), false)
+  assert.equal(credits.balance().balance, 200_000_000 - 90)
+})
+
+test('J45-AB15 最近三次同页讨论先取后核，失效不向更早补位且审稿不带入讨论', async t => {
+  const book = openBook(t)
+  seed(book, '铜铃上刻的暗号是 DAX941。')
+  book.add(1, '本集正文。', 2)
+  const shelf = book.shelf
+  const reads = []
+  book.shelf = request => {
+    if (request.action === 'read' && request.target) reads.push(request.target)
+    return shelf(request)
+  }
+  const answers = { '问一':'答一。', '问二':'答二。', '问三':'答三。', 'DAX941 是什么？':'答四有暗号。' }
+  const { agent, journal, calls } = openWriting(t, book, {
+    provider: async input => {
+      if (input.slot === 'primary') return '{"场记":[],"edits":[]}'
+      const prompt = input.messages.at(-1).content
+      return answers[prompt] ?? '正文。'
+    },
+  })
+  const key = { project:book.project, season:2 }
+  let after = null
+  for (const prompt of ['问一', '问二', '问三', 'DAX941 是什么？']) {
+    const operation = randomUUID()
+    await agent.run({ ...key, part:1, operation, kind:'discuss', revision:1, prompt, after }, () => {})
+    after = operation
+  }
+  const turns = journal.page(key, 1)
+  const far = dep => dep.target?.season === 1 && dep.target.episode === 30
+  assert.equal(turns[2].dependencies.some(far), false)
+  assert.ok(turns[3].dependencies.some(far))
+  assert.deepEqual(turns[3].meta.discussion, turns.slice(0,3).map(turn => turn.operation))
+  reads.length = 0
+  const review = { ...key, part:1, operation:randomUUID(), kind:'review', revision:1, prompt:'查穿帮', after, reviewRoute:'primary' }
+  await agent.run(review, () => {})
+  const reviewed = journal.page(key, 1).at(-1)
+  assert.equal(reviewed.kind, 'review')
+  assert.equal(reviewed.dependencies.some(far), false)
+  assert.equal(reads.some(target => far({ target })), false)
+  assert.equal(JSON.stringify(calls.at(-1).messages).includes('答二。'), false)
+  assert.equal(JSON.stringify(calls.at(-1).messages).includes('DAX941 是什么？'), false)
+  book.add(30, '铜铃上刻的暗号改成了 ZZZ000。')
+  const compose = { ...key, part:1, operation:randomUUID(), kind:'compose', revision:1, prompt:'照刚才的聊法写。', after:review.operation }
+  await agent.run(compose, () => {})
+  const sent = calls.at(-1).messages
+  assert.deepEqual(sent.filter(row => row.role === 'assistant').map(row => row.content), ['答二。', '答三。'])
+  assert.equal(sent.some(row => row.content === '答一。' || row.content === '答四有暗号。'), false)
+  assert.equal(journal.page(key, 1).at(-1).dependencies.some(far), false)
+  assert.equal(calls.length, 6)
+})
+
+test('J45-AB15 旧式讨论继承同页同基版旧链来源，手改退出且新讨论独立生效', async t => {
+  const book = openBook(t)
+  seed(book, '铜铃上刻的暗号是 DAX941。')
+  const shelf = book.shelf
+  const reads = []
+  book.shelf = request => {
+    if (request.action === 'read' && request.target) reads.push(request.target)
+    return shelf(request)
+  }
+  const answers = {
+    '按刚才第二种写。': '第一版候选。',
+    '改完再写一版。': '改后候选。',
+    '现在该怎么写？': '新答复。',
+    '照新回答写。': '新正文。',
+  }
+  const { agent, journal, calls } = openWriting(t, book, {
+    provider: async input => answers[input.messages.at(-1).content] ?? '正文。',
+  })
+  const key = { project:book.project, season:2 }
+  const target = { project:book.project, season:2, episode:1 }
+  const far = dep => dep.target?.season === 1 && dep.target.episode === 30
+  const dep30 = { target:{ project:book.project, season:1, episode:30 }, revision:{ number:1 } }
+  const old = (prompt, body, after, dependencies = []) => {
+    const operation = randomUUID()
+    journal.begin({ ...key, part:1, operation, kind:'discuss', revision:0, prompt, after,
+      target, base:{ number:0 }, dependencies })
+    journal.record(operation, 'written', body, { route:'primary' })
+    return operation
+  }
+  const a1 = '园丁用 DAX941 开门。', a2 = '园丁仍然用这个暗号开门。'
+  const a3 = '先让门房听见铃声。', a4 = '再让姐姐从侧门进来。'
+  const t1 = old('DAX941 是什么？', a1, null, [dep30])
+  const t2 = old('第二条怎么演？', a2, t1)
+  const t3 = old('第三条怎么演？', a3, t2)
+  const t4 = old('第四条怎么演？', a4, t3)
+  const request = (kind, prompt, after) => ({ ...key, part:1, operation:randomUUID(), kind, revision:0, prompt, after })
+  const first = request('preview', '按刚才第二种写。', t4)
+  await agent.run(first, () => {})
+  assert.deepEqual(calls[0].messages.filter(row => row.role === 'assistant').map(row => row.content), [a2, a3, a4])
+  const firstTurn = journal.page(key, 1).at(-1)
+  assert.equal(firstTurn.dependencies.filter(far).length, 1)
+  assert.equal(firstTurn.dependencies.find(far).revision.number, 1)
+  assert.equal(reads.filter(item => far({ target:item })).length, 1)
+  book.add(30, '铜铃上刻的暗号改成了 ZZZ000。')
+  const rejected = await agent.accept({ ...first, text:'第一版候选。' })
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.value.code, 'stale_inputs')
+  reads.length = 0
+  const second = request('preview', '改完再写一版。', first.operation)
+  await agent.run(second, () => {})
+  assert.deepEqual(calls[1].messages.filter(row => row.role === 'assistant'), [])
+  assert.equal(reads.filter(item => far({ target:item })).length, 1)
+  assert.equal(journal.page(key, 1).at(-1).dependencies.some(far), false)
+  const fresh = request('discuss', '现在该怎么写？', second.operation)
+  await agent.run(fresh, () => {})
+  const freshTurn = journal.page(key, 1).at(-1)
+  assert.equal(freshTurn.kind, 'discuss')
+  assert.deepEqual(freshTurn.meta.discussion, [])
+  assert.equal(freshTurn.dependencies.some(far), false)
+  assert.deepEqual(calls[2].messages.filter(row => row.role === 'assistant'), [])
+  const latest = request('preview', '照新回答写。', fresh.operation)
+  await agent.run(latest, () => {})
+  assert.deepEqual(calls[3].messages.filter(row => row.role === 'assistant').map(row => row.content), ['新答复。'])
+  assert.equal(journal.page(key, 1).at(-1).dependencies.some(far), false)
+  assert.equal(calls.length, 4)
+})
+
 test('J61 再查时由同季召回补进可改首集，也带回前季终场与末集保护', async t => {
   const prompt = '值班员的橘色手环后来怎么了。'
   const wrong = '值班员从右腕解下橘色手环，挂在门把手上。'

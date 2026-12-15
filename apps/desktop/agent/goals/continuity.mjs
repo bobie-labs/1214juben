@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { afterWriting } from './step.mjs'
-import { basics, doCall, readGroup, requireReplay, sameDependencies, sameTarget, unableToCall } from './section.mjs'
+import { basics, doCall, readGroup, requireReplay, sameDependencies, unableToCall } from './section.mjs'
+import { sameTarget } from '../writing.mjs'
 import { applyExcerpts, parseReply } from './editing.mjs'
 import { inspect, evidence, adjudicate, sceneNotes } from './scene-check.mjs'
 import { closingText, uncoveredText } from '../shots.mjs'

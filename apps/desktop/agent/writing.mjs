@@ -35,18 +35,57 @@ function techniques(methods,market,task,{method,prompt}) {
   return [choice]
 }
 
+export const sameTarget = (a,b) => Boolean(a && b) && a.project===b.project && a.season===b.season &&
+  a.episode===b.episode && a.document===b.document
+const sourceKey = target => [target.project,target.season,target.episode ?? '',target.document ?? ''].join('\n')
+
 // The same source revisions must still be current both at drafting and at save.
-async function suggestion(idea,dependencies,read) {
-  if (!idea?.basis) return
-  const more=[]
-  for (const {target,revision} of idea.basis) {
-    const seen=dependencies.find(dep=>dep.target.document===target.document &&
-      dep.target.season===target.season && dep.target.episode===target.episode)
-    const page=seen ?? await read({action:'read',target})
-    if (page.revision.number!==revision.number) return
-    if (!seen) more.push({target,revision})
+async function currentBasis(basis,dependencies,read,cache,project) {
+  if (!Array.isArray(basis)) return false
+  const added=[], upgrades=new Set()
+  for (const dep of basis) {
+    const {target,revision}=dep ?? {}
+    if (!target || target.project!==project || !Number.isSafeInteger(revision?.number)) return false
+    const known=dependencies.find(item=>sameTarget(item.target,target)) ??
+      added.find(item=>sameTarget(item.target,target))
+    let page=known
+    if (!page) {
+      const key=sourceKey(target)
+      if (!cache.pages.has(key)) cache.pages.set(key,await read({action:'read',target}))
+      page=cache.pages.get(key)
+    }
+    if (page.revision?.number!==revision.number) return false
+    if (dep.season_end) {
+      if (target.document!==undefined || !Number.isSafeInteger(target.episode) || target.episode<1) return false
+      const end=[...dependencies,...added].find(item=>item.season_end && item.target?.project===project &&
+        item.target.season===target.season && item.target.document===undefined)
+      if (end) {
+        if (!sameTarget(end.target,target) || end.revision?.number!==revision.number) return false
+      } else {
+        cache.ends ??= read({action:'episodes',project}).then(heads=>{
+          const ends=new Map()
+          for (const head of heads) {
+            const one=head?.target
+            if (!one || one.project!==project || one.document!==undefined || !Number.isSafeInteger(one.episode)) continue
+            if (!ends.has(one.season) || ends.get(one.season)<one.episode) ends.set(one.season,one.episode)
+          }
+          return ends
+        })
+        const last=(await cache.ends).get(target.season) ?? null
+        if (last!==(revision.number===0 ? null : target.episode)) return false
+      }
+    }
+    if (!known) added.push({target,revision,...(dep.season_end ? {season_end:true} : {})})
+    else if (dep.season_end && !known.season_end) upgrades.add(known)
   }
-  dependencies.push(...more)
+  for (const dep of upgrades) dep.season_end=true
+  dependencies.push(...added)
+  return true
+}
+
+async function suggestion(idea,dependencies,read,cache,project) {
+  if (!idea?.basis) return
+  if (!await currentBasis(idea.basis,dependencies,read,cache,project)) return
   return idea.text
 }
 
@@ -73,6 +112,7 @@ export async function prepareWriting({ key, project, request, read, history, met
   if (current.revision.number !== revision) throw new RangeError('作者已经改动稿纸')
   const dependencies = []
   const material = []
+  const cache = { pages:new Map(), ends:null }
   const include = async stage => {
     if (stage === part) return false
     const page = await load(stage)
@@ -111,13 +151,31 @@ export async function prepareWriting({ key, project, request, read, history, met
     ...(kind==='review' ? {completeQuotes:true} : {}) })
   if (distant) dependencies.push(...distant.dependencies)
   const hints = techniques(methods,project.market,purpose,request)
-  const possible = await suggestion(idea,dependencies,read)
+  const possible = await suggestion(idea,dependencies,read,cache,key.project)
+  const discussion = []
+  // Review builds its own evidence; only prompts that carry discussion inherit its dependencies.
+  if (kind !== 'review') {
+    const eligible = history.filter(t=>t.kind==='discuss' && t.state==='written' && !t.meta?.notSent &&
+      t.base?.number===revision && sameTarget(t.target,target))
+    const recent = eligible.slice(-3)
+    const inherited = new Map()
+    const chain = []
+    for (const turn of eligible) {
+      const deps = Array.isArray(turn.dependencies) ? turn.dependencies : null
+      if (recent.includes(turn) && !Array.isArray(turn.meta?.discussion))
+        inherited.set(turn, deps ? [...chain, ...deps] : null)
+      if (deps) chain.push(...deps)
+    }
+    for (const turn of recent) {
+      const basis = inherited.has(turn) ? inherited.get(turn) : turn.dependencies
+      if (!await currentBasis(basis,dependencies,read,cache,key.project)) continue
+      discussion.push(turn)
+    }
+  }
   const requirement = kind === 'review' ? adoptedRequirement(current, history, key, part) : undefined
   const context = { title:project.title, market:project.market, season:key.season, part, material,
     ...(range ? { range } : {}), ...(fragment ? { fragment: fragment.slice(-2000) } : {}),
     memory:distant?.memory, current:current.text, possible, ...(requirement ? { requirement } : {}) }
-  const discussion = history.filter(t=>t.kind==='discuss' && t.state==='written' &&
-    t.base?.number===revision && (t.target.episode ?? t.target.document)===part)
   const reference=hints.map(({id,version,title,source,technique,avoid,check})=>({id,version,title,source,technique,avoid,check}))
   context.optional=hints.map(({technique,avoid,check})=>({technique,avoid,check}))
   function draft(optional) {
@@ -142,11 +200,11 @@ export async function prepareWriting({ key, project, request, read, history, met
     return [
       { role:'system',content:guide.join('\n') },
       { role:'user',content:'本机已保存的素材（序号为数字的是前文集号）\n'+JSON.stringify({...context,optional}) },
-      ...discussion.slice(-3).flatMap(t=>[{role:'user',content:t.prompt},{role:'assistant',content:t.body}]),
+      ...discussion.flatMap(t=>[{role:'user',content:t.prompt},{role:'assistant',content:t.body}]),
       { role:'user',content:prompt },
     ]
   }
   const messages=draft(context.optional)
-  return { target,base:current.revision,dependencies,context,
+  return { target,base:current.revision,dependencies,context,discussion:discussion.map(t=>t.operation),
     references:reference,messages,withoutMethod:()=>draft([]) }
 }

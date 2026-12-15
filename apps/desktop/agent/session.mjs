@@ -111,7 +111,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       const project = (await read({ action:'list' })).find(p => p.id === key.project)
       requireThat(project)
       const prepare = isWriting ? prepareWriting : prepareConversation
-      const { target, base, briefBase, dependencies, context, messages, assemble, boards = [], references = [] } =
+      const { target, base, briefBase, dependencies, context, messages, assemble, boards = [], references = [], discussion = [] } =
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory,
           idea:task?.idea, range:task?.range, fragment:task?.fragment })
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
@@ -153,6 +153,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       journal.record(request.operation,state,body,{
         ...(state === 'written' && briefBase ? { briefBase, offer:/^\s*创作简报[ \t]*\r?\n\s*\S/u.test(body) } : {}),
         ...(state === 'written' && kind === 'compose' && target.episode !== undefined && !task && input.typed === true ? { typed: true } : {}),
+        ...(state === 'written' && kind === 'discuss' ? { discussion } : {}),
         boards, references, fragment, edits:result.edits, notSent:result.notSent, usage:result.usage,
         route:result.slot, requested:result.requested, model:result.reported, elapsed:Date.now()-began,
       })

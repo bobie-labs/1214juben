@@ -27,3 +27,7 @@ node "$dir/node_modules/playwright-core/cli.js" install --only-shell chromium
 if ($LASTEXITCODE) { throw 'Pinned browser unavailable' }
 node tests/journeys/writing.mjs $dir
 if ($LASTEXITCODE) { throw 'Window journey failed' }
+if ($env:JOURNEY_SEASON_200 -eq 'true') {
+    node tests/journeys/season-200.mjs (Join-Path $dir 'studio-local.exe')
+    if ($LASTEXITCODE) { throw 'Season 200 journey failed' }
+}

@@ -8,22 +8,37 @@ const labels=['更想追 A','更想追 B','差不多','都不想追']
 const choices=[0,1,'tie','skip']
 const stopped={running:'尚在写作，稍后重开查看。',stopped:'已停下，保留写到的地方。',
   unfinished:'这次没能写全两版。',interrupted:'上次写作中断，先核对用量。'}
+const ended=['stopped','unfinished','interrupted']
+const shown=view=>Boolean(view.decision)||ended.includes(view.state)
 
 function details(item) {
-  if (!item) return '还没开始'
-  if (item.notSent) return '没有发出请求，请核对积分'
-  const tokens=item.usage && item.usage.input+item.usage.output
-  return (tokens!=null ? amount(tokens)+' 积分' : '用量待核')+' · '+Math.ceil((item.elapsed ?? 0)/1000)+' 秒'
+  if (!item || item.notSent) return '没有发出请求'
+  const usage=item.usage
+  const tokens=usage && Number.isFinite(usage.input) && Number.isFinite(usage.output) ? usage.input+usage.output : null
+  return [
+    tokens==null ? '原始 Token 待核' : '原始 '+tokens.toLocaleString('zh-CN')+' Token',
+    Number.isFinite(item.elapsed) ? '耗时 '+Math.ceil(item.elapsed/1000)+' 秒' : '耗时待核',
+  ].join(' · ')
+}
+
+function chargeSummary(view) {
+  const versions=view.versions ?? []
+  if (!versions.length || versions.every(version=>version?.notSent)) return '两版都没有发出请求'
+  const charge=view.charge
+  if (!charge || charge.pending || !(charge.paid>0)) return '本次实际扣分待核'
+  return '本次实际扣 '+amount(charge.paid)+' 积分'+(charge.paid<charge.tokens?' · 本次扣至零':'')
 }
 
 function sheets(view) {
+  const reveal=shown(view)
+  const versions=view.versions ?? []
   return '<div class="two-sheets">'+letters.map((name,i)=>{
-    const version=view.versions[i]
+    const version=versions[i]
     const revealed=view.decision ? (i===view.versionWithMethod ? esc(view.method.title):'未加试验写法') : ''
-    const usage=view.decision || stopped[view.state] ? details(version) : ''
+    const usage=reveal ? details(version) : ''
     return `<article><header><strong>${name}</strong>${revealed}<small>${usage}</small></header>
       <div tabindex="0" aria-label="试写 ${name}">${esc(version?.text ?? '')}</div></article>`
-  }).join('')+'</div>'
+  }).join('')+'</div>'+(reveal?`<p class="pair-charge">${chargeSummary(view)}</p>`:'')
 }
 
 // Stay in the technique dialog. Never publish a version just because the reader preferred it.

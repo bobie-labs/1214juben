@@ -12,6 +12,7 @@ dialog:has(.tryouts) {width:min(1020px,95vw);background:radial-gradient(ellipse 
 .two-sheets header strong {background:#17181a;border-radius:50%;color:white;width:30px;height:30px;text-align:center;line-height:30px}
 .two-sheets small {margin-left:auto;font-weight:400}
 .two-sheets article>div {min-height:96px;max-height:40vh;white-space:pre-wrap;font-size:16px;line-height:1.9;overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere;margin-top:12px}
+.tryouts .pair-charge {margin:0 0 14px;color:#54565b;font-size:13px}
 .pair-options,.craft footer {display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 .craft footer {margin:0 8px 8px;justify-content:flex-start}
 .craft footer .button {margin:0}

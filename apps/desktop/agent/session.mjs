@@ -26,7 +26,7 @@ function authorText(text) {
 
 const writing = ['compose','preview','discuss','review','retake']
 
-export function studioAgent({ shelf, journal, write, research, methods, memory }) {
+export function studioAgent({ shelf, journal, write, research, methods, memory, taskUsage }) {
   const active = new Set()
   const running = session => session.project + '/' + session.season
 
@@ -36,7 +36,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory }
     return result.value
   }
 
-  const trials=comparisons({journal,read,shelf,write,methods,memory})
+  const trials=comparisons({journal,read,shelf,write,methods,memory,taskUsage})
   function comparison(input) {
     const key=scope(input)
     requireThat(input.action==='status' || !active.has(running(key)))

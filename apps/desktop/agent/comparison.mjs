@@ -11,7 +11,7 @@ const same=(a,b)=>a.project===b.project && a.season===b.season && a.episode===b.
 
 // Both versions start from the very same manuscript, agreed facts and discussion.
 // Generation order is randomized before any model is called. Neither draft reads the other.
-export function comparisons({journal,read,shelf,write,methods,memory}) {
+export function comparisons({journal,read,shelf,write,methods,memory,taskUsage}) {
   const running=new Set()
   async function draft(key,request,send,signal) {
     const {part,operation,prompt,revision,method}=request
@@ -75,6 +75,15 @@ export function comparisons({journal,read,shelf,write,methods,memory}) {
     events.end(state)
   }
 
+  async function chargeOf(operation,sent) {
+    if (!sent || typeof taskUsage!=='function') return null
+    let usage
+    try { usage=await taskUsage(operation) } catch { return null }
+    if (!usage || !['tokens','paid','pending'].every(key=>Number.isSafeInteger(usage[key]) && usage[key]>=0)) return null
+    if (usage.pending || usage.tokens<=0 || usage.paid<=0) return null
+    return {tokens:usage.tokens,paid:usage.paid,pending:0}
+  }
+
   async function control(key,input) {
     const {part,action,operation}=input
     assert(Number.isSafeInteger(part) && part>0)
@@ -118,15 +127,19 @@ export function comparisons({journal,read,shelf,write,methods,memory}) {
     const current=await read({action:'read',target})
     const applied=current.receipt?.operation===turn.operation
     const reveal=state==='decided'
+    const status=state==='running' && !running.has(turn.operation)?'interrupted':state
+    const shown=reveal || ['stopped','unfinished','interrupted'].includes(status)
+    const sent=Boolean(meta?.versions?.some(v=>!v.notSent))
     return {operation:turn.operation,prompt,applied,base:base.number,
       created:record.created,older:entries[index+1]?.operation,newer:entries[index-1]?.operation,
       stale:!applied && current.revision.number!==base.number,
-      state:state==='running' && !running.has(turn.operation)?'interrupted':state,
+      state:status,
       versions:meta?.versions?.map(({text,usage,elapsed,notSent})=>({
-        text,...(reveal || state!=='written'?{usage,elapsed,notSent}:{}),
+        text,...(shown?{usage,elapsed,notSent}:{}),
       })) ?? [],
       ...(reveal?{method:meta.references[0],versionWithMethod:meta.versionWithMethod,
         decision:meta.decision,audience:meta.audience ?? []}:{}),
+      ...(shown?{charge:await chargeOf(turn.operation,sent)}:{}),
     }
   }
   return {draft,control,has:(key,part)=>!!journal.last(key,group(part))}

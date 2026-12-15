@@ -71,6 +71,10 @@ kbd {font:11px "Segoe UI",sans-serif}
 .resume header+p {margin-top:5px}
 .resume article {display:flex;gap:14px;align-items:start;padding:22px 0;border-bottom:1px solid var(--line)}
 .resume article:last-child {border:0;padding-bottom:5px}
+.resume-pager {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 10px;
+  padding-top:12px;border-top:1px solid var(--line)}
+.resume-range {color:var(--muted);font-size:12px;line-height:1.4}
+.resume-pager>div {display:flex;gap:6px}
 .resume article>div {min-width:0}
 .resume h3 {font-size:15px;line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .resume article p {font-size:13px;color:#595b60;margin:5px 0 13px}
@@ -117,6 +121,8 @@ kbd {font:11px "Segoe UI",sans-serif}
 @media (max-width:950px) {
   .split {grid-template-columns:minmax(0,1fr)}
   .resume {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .resume-list {grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .resume-pager {grid-column:1/-1}
   .resume article {padding:10px 0}
   .resume header,.resume header+p {grid-column:1/-1}
   .stat {display:flex;flex-direction:column;gap:2px}
@@ -135,6 +141,7 @@ kbd {font:11px "Segoe UI",sans-serif}
   .row {grid-template-columns:minmax(0,1fr) 70px 70px}
   .row>:last-child {display:none}
   .resume {display:block}
+  .resume-list {display:block}
 }
 @media (max-width:540px) {
   .desk {display:block;padding:0 14px}

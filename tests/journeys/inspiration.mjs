@@ -22,6 +22,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const holdScene = Promise.withResolvers()
   const releaseEpisode4 = Promise.withResolvers()
   let holdEpisode4 = false
+  let hold = null
   const ledger = openLedger(':memory:')
   const owner = deviceIdentity(deviceDir)
   assert.equal(owner === deviceIdentity(deviceDir), true)
@@ -98,6 +99,11 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
       await holdScene.promise
       output('窗外的车站只剩一根杆。')
     } else if (calls.length === 10) output('车站那根杆上系着父亲的领带。')
+    else if (hold) {
+      output('雨还没停。')
+      hold.entered.resolve()
+      await hold.gate.promise
+    }
     else output('妹妹把 71 号票夹回本子。')
     return { status:'written', usage:{input:20,output:6}, reported:'fixture' }
   })
@@ -881,11 +887,159 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(calls.length,32)
     assert.equal(credits.balance().balance,200_000_000-32*26)
     console.log('Journey verified: North American method and evidence available before writing, no call or charge')
+
+    const five = []
+    for (let i = 0; i < 5; i++) {
+      const { id } = await readShelf({ action:'create', title:'同名五部', market:'CN' })
+      const one = `同名五部第 ${i+1} 部，第一季第 1 集原稿。`
+      const two = `同名五部第 ${i+1} 部，第二季最近保存。`
+      for (const [season, text] of [[1, one], [2, two]]) {
+        const target = { project:id, season, episode:1 }
+        const base = (await readShelf({ action:'read', target })).revision
+        await readShelf({ action:'save', target, operation:crypto.randomUUID(), base, text })
+      }
+      five.push({ id, one })
+    }
+    for (const { id } of five) {
+      hold = { entered: Promise.withResolvers(), gate: Promise.withResolvers() }
+      const started = await agent.goals.execute({
+        action:'start', id:crypto.randomUUID(), project:id, season:1, start:1, end:1,
+        prompt:'先写第一季这一集，等作者回来继续。', continuity:false, planAhead:false, onlyPolish:false,
+      })
+      await hold.entered.promise
+      await agent.goals.execute({ action:'stop', project:id, season:1, id:started.id })
+      hold.gate.resolve()
+      await agent.goals.wait()
+      hold = null
+    }
+    const pausedPlans = agent.goals.execute({ action:'progress' }).filter(plan => five.some(book => book.id === plan.project))
+    assert.equal(pausedPlans.length, 5)
+    assert.ok(pausedPlans.every(plan => plan.state === 'paused' && plan.season === 1))
+
+    await page.goto(host.origin)
+    const resumePanel = page.locator('.resume')
+    await resumePanel.locator('article').first().waitFor()
+    const totalCards = Number(await resumePanel.locator('.badge').innerText())
+    assert.ok(totalCards > 4)
+    const desktopSize = page.viewportSize()
+    const firstGroup = async () => {
+      assert.equal(await resumePanel.locator('article').count(), 4)
+      assert.equal(await resumePanel.locator('.resume-range').innerText(), `第 1–4 条 · 共 ${totalCards} 条`)
+      assert.equal(await resumePanel.getByRole('button', { name:'上一组', exact:true }).isDisabled(), true)
+      assert.equal(await resumePanel.getByRole('button', { name:'下一组', exact:true }).isEnabled(), true)
+    }
+    await firstGroup()
+    const pagingRequests = []
+    const watchPaging = request => {
+      const path = new URL(request.url()).pathname
+      if (path.startsWith('/api/')) pagingRequests.push(path)
+    }
+    page.on('request', watchPaging)
+    const callsBefore = calls.length
+    const balanceBefore = credits.balance().balance
+    await resumePanel.getByRole('button', { name:'下一组', exact:true }).focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(total => document.querySelector('.resume-range')?.textContent === `第 5–8 条 · 共 ${total} 条`, totalCards)
+    assert.equal(await resumePanel.locator('article').count(), 4)
+    assert.equal(await resumePanel.getByRole('button', { name:'下一组', exact:true }).isEnabled(), true)
+    assert.equal(await resumePanel.getByRole('button', { name:'上一组', exact:true }).isEnabled(), true)
+    const fifthButton = resumePanel.locator('article').first().locator('button[data-goal]')
+    const fifthId = await fifthButton.getAttribute('data-goal')
+    assert.equal(await fifthButton.getAttribute('data-season'), '1')
+    assert.match(await fifthButton.getAttribute('aria-label'), /^继续写作 · 同名五部 第 1 季$/)
+    assert.match(await resumePanel.locator('article').first().innerText(), /已暂停[\s\S]*第 1 季 · 本次 0 \/ 1 集/)
+    assert.deepEqual(await page.evaluate(() => {
+      const el = document.activeElement, rect = el.getBoundingClientRect()
+      return [!!el.closest('.resume'), el.tagName, el.dataset.goal ?? null, rect.top >= 0 && rect.bottom <= innerHeight]
+    }), [true, 'BUTTON', fifthId, true])
+    await page.mouse.move(1, 1)
+    await shot(page, 'home-resume-next')
+    await resumePanel.getByRole('button', { name:'上一组', exact:true }).focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(total => document.querySelector('.resume-range')?.textContent === `第 1–4 条 · 共 ${total} 条`, totalCards)
+    await firstGroup()
+    await resumePanel.getByRole('button', { name:'下一组', exact:true }).click()
+    await page.getByLabel('搜索作品').fill('同名五部')
+    await page.waitForFunction(() => document.querySelector('.resume-range')?.textContent === '第 1–4 条 · 共 5 条')
+    assert.equal(await resumePanel.locator('article').count(), 4)
+    assert.equal(await resumePanel.getByRole('button', { name:'下一组', exact:true }).isEnabled(), true)
+    await resumePanel.getByRole('button', { name:'下一组', exact:true }).focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.querySelector('.resume-range')?.textContent === '第 5 条 · 共 5 条')
+    assert.equal(await resumePanel.locator('article').count(), 1)
+    assert.equal(await resumePanel.getByRole('button', { name:'下一组', exact:true }).isDisabled(), true)
+    assert.equal(await resumePanel.getByRole('button', { name:'上一组', exact:true }).isEnabled(), true)
+    assert.equal(await resumePanel.locator('article button[data-goal]').getAttribute('data-goal'), fifthId)
+    assert.equal(await resumePanel.locator('article button[data-goal]').getAttribute('data-season'), '1')
+    assert.deepEqual(await page.evaluate(id => {
+      const el = document.activeElement, rect = el.getBoundingClientRect()
+      return [!!el.closest('.resume'), el.tagName, el.dataset.goal === id, rect.top >= 0 && rect.bottom <= innerHeight]
+    }, fifthId), [true, 'BUTTON', true, true])
+    await page.mouse.move(1, 1)
+    await shot(page, 'home-resume-last')
+    await page.setViewportSize({ width:640, height:400 })
+    await resumePanel.getByRole('button', { name:'上一组', exact:true }).scrollIntoViewIfNeeded()
+    await resumePanel.getByRole('button', { name:'上一组', exact:true }).focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.querySelector('.resume-range')?.textContent === '第 1–4 条 · 共 5 条')
+    assert.equal(await resumePanel.locator('article').count(), 4)
+    await resumePanel.getByRole('button', { name:'下一组', exact:true }).focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.querySelector('.resume-range')?.textContent === '第 5 条 · 共 5 条')
+    assert.equal(await page.evaluate(() => {
+      const el = document.activeElement, rect = el.getBoundingClientRect()
+      return !!el.closest('.resume') && rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth
+    }), true)
+    await page.mouse.move(1, 1)
+    await shot(page, 'home-resume-narrow')
+    await page.setViewportSize(desktopSize)
+    await page.getByLabel('搜索作品').fill('')
+    await page.waitForFunction(total => document.querySelector('.resume-range')?.textContent === `第 1–4 条 · 共 ${total} 条`, totalCards)
+    await resumePanel.getByRole('button', { name:'下一组', exact:true }).click()
+    await page.waitForFunction(total => document.querySelector('.resume-range')?.textContent === `第 5–8 条 · 共 ${total} 条`, totalCards)
+    await click('北美')
+    await page.waitForFunction(() => document.querySelector('.resume .badge')?.textContent === '3')
+    assert.equal(await resumePanel.locator('.resume-pager').count(), 0)
+    assert.equal(await resumePanel.getByRole('button', { name:'上一组', exact:true }).count(), 0)
+    assert.equal(await resumePanel.locator('article').count(), 3)
+    await shot(page, 'home-resume-three')
+    await click('全部市场')
+    await page.waitForFunction(total => document.querySelector('.resume-range')?.textContent === `第 1–4 条 · 共 ${total} 条`, totalCards)
+    await resumePanel.getByRole('button', { name:'下一组', exact:true }).click()
+    await page.waitForFunction(total => document.querySelector('.resume-range')?.textContent === `第 5–8 条 · 共 ${total} 条`, totalCards)
+    await click('全部作品')
+    await page.waitForFunction(() => document.querySelector('.resume') === null)
+    await click('作品首页')
+    await page.waitForFunction(total => document.querySelector('.resume-range')?.textContent === `第 1–4 条 · 共 ${total} 条`, totalCards)
+    await firstGroup()
+    assert.deepEqual(pagingRequests, [])
+    assert.equal(calls.length, callsBefore)
+    assert.equal(credits.balance().balance, balanceBefore)
+    page.off('request', watchPaging)
+
+    await page.getByLabel('搜索作品').fill('同名五部')
+    await page.waitForFunction(() => document.querySelector('.resume-range')?.textContent === '第 1–4 条 · 共 5 条')
+    await resumePanel.getByRole('button', { name:'下一组', exact:true }).click()
+    await page.waitForFunction(() => document.querySelector('.resume-range')?.textContent === '第 5 条 · 共 5 条')
+    const catalogNow = await readShelf({ action:'catalog' })
+    const fifthBook = catalogNow.find(book => book.project.id === fifthId)
+    assert.equal(fifthBook.entries[0].season, 2)
+    await resumePanel.locator('article button[data-goal]').click()
+    await page.getByRole('heading', { name:'连续写作 · 第 1 季' }).waitFor()
+    await page.locator('.goal .goal-progress > div > strong').filter({ hasText:'已暂停' }).waitFor()
+    await click('关闭')
+    await page.getByRole('heading', { name:'第 1 季 · 第 1 集' }).waitFor()
+    assert.equal(await field.inputValue(), five.find(book => book.id === fifthId).one)
+    console.log('Journey verified: home resume pages through groups, resets after filters and navigation, focuses and reveals the last single card, hides controls within four, and opens the fifth same-name plan in season one')
+    await click('作品首页')
+    await page.getByLabel('搜索作品').fill('')
+    await resumePanel.locator('.resume-pager').waitFor()
   } finally {
     resume()
     holdScene.resolve()
     holdEpisode4 = false
     releaseEpisode4.resolve()
+    if (hold) { hold.gate.resolve(); hold = null }
     await host.close()
     await agent.goals.close()
     journal.close()

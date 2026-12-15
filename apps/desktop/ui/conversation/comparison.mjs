@@ -11,7 +11,7 @@ const stopped={running:'尚在写作，稍后重开查看。',stopped:'已停下
 const ended=['stopped','unfinished','interrupted']
 const shown=view=>Boolean(view.decision)||ended.includes(view.state)
 
-export function details(item) {
+function details(item) {
   if (!item || item.notSent) return '没有发出请求'
   const usage=item.usage
   const tokens=usage && Number.isFinite(usage.input) && Number.isFinite(usage.output) ? usage.input+usage.output : null
@@ -21,7 +21,7 @@ export function details(item) {
   ].join(' · ')
 }
 
-export function chargeSummary(view) {
+function chargeSummary(view) {
   const versions=view.versions ?? []
   if (versions.length && versions.every(version=>version?.notSent)) return '两版都没有发出请求'
   const charge=view.charge

@@ -11,7 +11,7 @@ const same=(a,b)=>a.project===b.project && a.season===b.season && a.episode===b.
 
 // Both versions start from the very same manuscript, agreed facts and discussion.
 // Generation order is randomized before any model is called. Neither draft reads the other.
-export function comparisons({journal,read,shelf,write,methods,memory,credits}) {
+export function comparisons({journal,read,shelf,write,methods,memory,taskUsage}) {
   const running=new Set()
   async function draft(key,request,send,signal) {
     const {part,operation,prompt,revision,method}=request
@@ -76,9 +76,9 @@ export function comparisons({journal,read,shelf,write,methods,memory,credits}) {
   }
 
   async function chargeOf(operation,sent) {
-    if (!sent || typeof credits?.taskUsage!=='function') return null
+    if (!sent || typeof taskUsage!=='function') return null
     let usage
-    try { usage=await credits.taskUsage(operation) } catch { return null }
+    try { usage=await taskUsage(operation) } catch { return null }
     if (!usage || !['tokens','paid','pending'].every(key=>Number.isSafeInteger(usage[key]) && usage[key]>=0)) return null
     if (usage.pending || usage.tokens<=0 || usage.paid<=0) return null
     return {tokens:usage.tokens,paid:usage.paid,pending:0}

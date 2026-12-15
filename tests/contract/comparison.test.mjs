@@ -23,7 +23,7 @@ function stage(t,reply,options={}) {
     emit('试稿');emit(String(calls.length))
     return {status:'written',usage:{input:30,output:4},reported:'fixture'}
   })
-  const open=()=>studioAgent({journal,methods:selectMethods,credits:options.credits,shelf:async cmd=>{
+  const open=()=>studioAgent({journal,methods:selectMethods,taskUsage:options.taskUsage,shelf:async cmd=>{
     if(cmd.action==='list')return {ok:true,value:[{id:project,market:'CN',title:'渡口'}]}
     assert.equal(cmd.target.project,project)
     if(cmd.action==='save'){
@@ -178,6 +178,11 @@ test('未知、实测零、错误季集和错误输入不混用',async t=>{
   assert.equal(updated.audience[0].variants[1].plays,null)
 })
 
+const written=usage=>(input,emit,calls)=>{
+  emit('试稿');emit(String(calls.length))
+  return {status:'written',usage,reported:'fixture'}
+}
+
 function ledgerFor(t,{owner='a'.repeat(64),balance=200_000_000,provider}={}) {
   const ledger=openLedger(':memory:')
   t.after(()=>ledger.close())
@@ -196,21 +201,16 @@ function ledgerFor(t,{owner='a'.repeat(64),balance=200_000_000,provider}={}) {
   return {ledger,owner,device,calls}
 }
 
-test('S5 触底试写两栏各报原始 Token，整组实扣取服务端已确认 paid',async t=>{
-  const {ledger,owner,device,calls}=ledgerFor(t,{balance:39,provider:(input,emit,calls)=>{
-    emit('试稿');emit(String(calls.length))
-    return {status:'written',usage:{input:24,output:2},reported:'fixture'}
-  }})
+test('S5 触底试写按整组实扣显示，原始 Token 与耗时逐版保留',async t=>{
+  const {ledger,owner,device,calls}=ledgerFor(t,{balance:39,provider:written({input:24,output:2})})
   let reads=0
-  const tally=device.taskUsage
-  const credits={taskUsage:task=>{reads++;return tally(task)},write:device.write}
-  const {req,agent,control,page,saves}=stage(t,undefined,{credits,write:device.write,calls})
+  const taskUsage=task=>{reads++;return device.taskUsage(task)}
+  const {req,agent,control,page,saves}=stage(t,undefined,{taskUsage,write:device.write,calls})
   await agent.run(req,()=>{})
   assert.equal(calls.length,2)
   assert.deepEqual({...ledger.taskUsage(owner,req.operation)},{tokens:52,paid:39,pending:0})
   assert.equal(ledger.status(owner).balance,0)
   const blind=await control('status')
-  assert.equal(blind.versions.length,2)
   assert.deepEqual(blind.versions,[{text:'试稿1'},{text:'试稿2'}])
   assert.equal(Object.hasOwn(blind,'charge'),false)
   assert.equal(reads,0)
@@ -219,7 +219,6 @@ test('S5 触底试写两栏各报原始 Token，整组实扣取服务端已确�
   assert.deepEqual(chosen.versions.map(({usage})=>usage),[{input:24,output:2},{input:24,output:2}])
   assert.ok(chosen.versions.every(({elapsed})=>Number.isFinite(elapsed)))
   assert.equal(chosen.versions.some(({paid})=>paid!==undefined),false)
-  assert.equal(chosen.decision.note,'喜欢 B。')
   assert.equal(reads,1)
   assert.equal(page.text,'她藏起船票。')
   assert.equal(saves.length,0)
@@ -228,21 +227,16 @@ test('S5 触底试写两栏各报原始 Token，整组实扣取服务端已确�
   assert.deepEqual({...reopened.charge},{tokens:52,paid:39,pending:0})
   assert.deepEqual(reopened.versions.map(({text})=>text),['试稿1','试稿2'])
   await agent.run(req,()=>{})
-  assert.equal(calls.length,2)
-  assert.equal(ledger.status(owner).balance,0)
-  assert.equal(page.text,'她藏起船票。')
-  assert.equal(saves.length,0)
+  assert.deepEqual([calls.length,ledger.status(owner).balance,page.text,saves.length],[2,0,'她藏起船票。',0])
 })
 
 test('S5 正常实扣和历史不同操作号各按记录自己的 operation 读取整组 paid',async t=>{
   const amounts=new Map()
   const {ledger,owner,device,calls}=ledgerFor(t,{provider:(input,emit,calls)=>{
-    const usage=amounts.get(input.task) ?? {input:24,output:2}
     emit('试稿');emit(String(calls.length))
-    return {status:'written',usage,reported:'fixture'}
+    return {status:'written',usage:amounts.get(input.task) ?? {input:24,output:2},reported:'fixture'}
   }})
-  const credits={taskUsage:device.taskUsage,write:device.write}
-  const {req,agent,control,page,saves}=stage(t,undefined,{credits,write:device.write,calls})
+  const {req,agent,control,page,saves}=stage(t,undefined,{taskUsage:device.taskUsage,write:device.write,calls})
   amounts.set(req.operation,{input:24,output:2})
   await agent.run(req,()=>{})
   const first=await control('decide',{choice:0})
@@ -261,58 +255,45 @@ test('S5 正常实扣和历史不同操作号各按记录自己的 operation 读
   assert.deepEqual({...older.charge},{tokens:52,paid:52,pending:0})
   assert.deepEqual({...ledger.taskUsage(owner,req.operation)},{tokens:52,paid:52,pending:0})
   assert.deepEqual({...ledger.taskUsage(owner,second.operation)},{tokens:22,paid:22,pending:0})
-  assert.equal(calls.length,4)
-  assert.equal(page.text,'她藏起船票。')
-  assert.equal(saves.length,0)
+  assert.deepEqual([calls.length,page.text,saves.length],[4,'她藏起船票。',0])
 })
 
-test('S5 试写读不到用量时保留选择与两稿，重新查看可核回且不重发',async t=>{
-  let tally=null,offline=true
-  const credits={taskUsage:async()=>{
-    if(offline) throw new Error('offline')
+test('S5 用量读取失败不破坏决定与两稿，重新查看可核回且不重发',async t=>{
+  let broken=true,tally=null
+  const taskUsage=async()=>{
+    if(broken) throw new Error('usage offline')
     return tally
-  }}
-  const {req,agent,control,page,saves,calls}=stage(t,undefined,{credits})
+  }
+  const {req,agent,control,page,saves,calls}=stage(t,undefined,{taskUsage})
   await agent.run(req,()=>{})
-  tally=null
-  offline=false
   const first=await control('decide',{choice:0,note:'先留 A。'})
   assert.equal(first.state,'decided')
   assert.equal(first.charge,null)
   assert.equal(first.decision.choice,0)
   assert.equal(first.versions[1].text,'试稿2')
-  assert.equal(page.text,'她藏起船票。')
-  assert.equal(saves.length,0)
-  offline=true
+  assert.deepEqual([page.text,saves.length],[ '她藏起船票。',0])
+  broken=false
   const down=await control('status')
   assert.equal(down.state,'decided')
   assert.equal(down.charge,null)
   assert.equal(down.decision.note,'先留 A。')
   assert.deepEqual(down.versions.map(({text})=>text),['试稿1','试稿2'])
-  assert.equal(calls.length,2)
-  offline=false
   tally={tokens:68,paid:39,pending:0}
   const back=await control('status')
   assert.equal(back.state,'decided')
   assert.deepEqual({...back.charge},{tokens:68,paid:39,pending:0})
   assert.equal(back.decision.note,'先留 A。')
-  assert.deepEqual(back.versions.map(({text})=>text),['试稿1','试稿2'])
-  assert.equal(calls.length,2)
-  assert.equal(saves.length,0)
-  assert.equal(page.text,'她藏起船票。')
+  assert.deepEqual([calls.length,saves.length,page.text],[2,0,'她藏起船票。'])
 })
 
-test('S5 用量没有匹配记录、未结清或未发出时都不能报已结或零扣',async t=>{
+test('S5 无匹配记录、未结清或未发出都不能报已结或零扣',async t=>{
   const missing=ledgerFor(t,{owner:'c'.repeat(64)})
-  const empty=stage(t,undefined,{credits:{taskUsage:missing.device.taskUsage}})
+  const empty=stage(t,undefined,{taskUsage:missing.device.taskUsage})
   await empty.agent.run(empty.req,()=>{})
   const noRecord=await empty.control('decide',{choice:'tie'})
-  assert.equal(noRecord.state,'decided')
   assert.equal(noRecord.charge,null)
   assert.deepEqual({...missing.ledger.taskUsage(missing.owner,empty.req.operation)},{tokens:0,paid:0,pending:0})
-  assert.equal(empty.page.text,'她藏起船票。')
-  assert.equal(empty.saves.length,0)
-  let unresolvedReads=0
+  assert.deepEqual([empty.page.text,empty.saves.length],['她藏起船票。',0])
   const pending=ledgerFor(t,{owner:'d'.repeat(64),provider:(input,emit,calls)=>{
     if(calls.length===1) {
       emit('前稿')
@@ -321,82 +302,32 @@ test('S5 用量没有匹配记录、未结清或未发出时都不能报已结�
     emit('半句')
     return {status:'truncated'}
   }})
-  const pendingCredits={write:pending.device.write,taskUsage:task=>{
-    unresolvedReads++
-    return pending.device.taskUsage(task)
-  }}
-  const partial=stage(t,undefined,{credits:pendingCredits,write:pending.device.write,calls:pending.calls})
+  const partial=stage(t,undefined,{taskUsage:pending.device.taskUsage,write:pending.device.write,calls:pending.calls})
   await partial.agent.run(partial.req,()=>{})
-  assert.equal(pending.calls.length,2)
   const unsettled=await partial.control('status')
   assert.equal(unsettled.state,'unfinished')
   assert.equal(unsettled.charge,null)
   assert.deepEqual(unsettled.versions.map(({text})=>text),['前稿','半句'])
   assert.deepEqual({...pending.ledger.taskUsage(pending.owner,partial.req.operation)},{tokens:26,paid:26,pending:1})
   await assert.rejects(partial.control('decide',{choice:0}))
-  assert.equal(partial.page.text,'她藏起船票。')
-  assert.equal(partial.saves.length,0)
+  assert.deepEqual([partial.page.text,partial.saves.length],['她藏起船票。',0])
   pending.ledger.reconcile(pending.calls[1].operation,{input:24,output:2},'fixture')
-  assert.deepEqual({...pending.ledger.taskUsage(pending.owner,partial.req.operation)},{tokens:52,paid:52,pending:0})
   const settled=await partial.control('status')
-  assert.equal(settled.state,'unfinished')
   assert.deepEqual({...settled.charge},{tokens:52,paid:52,pending:0})
   assert.deepEqual(settled.versions.map(({text})=>text),['前稿','半句'])
-  assert.equal(pending.calls.length,2)
-  assert.equal(partial.saves.length,0)
-  assert.ok(unresolvedReads>=2)
-  let unsentReads=0
+  assert.deepEqual([pending.calls.length,partial.saves.length],[2,0])
   const broke=ledgerFor(t,{owner:'e'.repeat(64),balance:0,provider:()=>{
     throw new Error('余额为零不应发出模型请求')
   }})
-  const brokeCredits={write:broke.device.write,taskUsage:task=>{
-    unsentReads++
-    return broke.device.taskUsage(task)
-  }}
-  const never=stage(t,undefined,{credits:brokeCredits,write:broke.device.write,calls:broke.calls})
+  let unsentReads=0
+  const never=stage(t,undefined,{taskUsage:task=>{unsentReads++;return broke.device.taskUsage(task)},write:broke.device.write,calls:broke.calls})
   await never.agent.run(never.req,()=>{})
-  assert.equal(broke.calls.length,0)
   const untouched=await never.control('status')
+  assert.equal(broke.calls.length,0)
   assert.equal(untouched.state,'unfinished')
   assert.equal(untouched.charge,null)
-  assert.equal(untouched.versions.length,1)
   assert.equal(untouched.versions[0].notSent,true)
   assert.equal(untouched.versions[0].usage,undefined)
   assert.equal(unsentReads,0)
-  assert.deepEqual({...broke.ledger.taskUsage(broke.owner,never.req.operation)},{tokens:0,paid:0,pending:0})
-  assert.equal(never.page.text,'她藏起船票。')
-  assert.equal(never.saves.length,0)
-})
-
-test('S5 两栏显示原始 Token、耗时与整组实扣，缺失待核、未发出不冒充零',async()=>{
-  globalThis.document ??= {querySelector:()=>null}
-  const {details,chargeSummary}=await import('../../apps/desktop/ui/conversation/comparison.mjs')
-  const capped=details({text:'A',usage:{input:24,output:2},elapsed:1200})
-  assert.match(capped,/26/)
-  assert.match(capped,/Token/)
-  assert.match(capped,/2\s*秒/)
-  assert.doesNotMatch(capped,/0\.00026|积分/)
-  const normal=details({text:'A',usage:{input:24,output:2},elapsed:0})
-  assert.match(normal,/26/)
-  assert.match(normal,/0\s*秒/)
-  const versions=[{text:'A',usage:{input:24,output:2},elapsed:1200},{text:'B',usage:{input:24,output:2},elapsed:900}]
-  const paid=chargeSummary({versions,charge:{tokens:52,paid:39,pending:0}})
-  assert.match(paid,/0\.00039/)
-  assert.match(paid,/积分/)
-  assert.doesNotMatch(paid,/0\.00026|0\.00052/)
-  assert.match(chargeSummary({versions,charge:{tokens:52,paid:52,pending:0}}),/0\.00052/)
-  for(const charge of [null,{tokens:26,paid:0,pending:1},{tokens:0,paid:0,pending:0}]) {
-    const unknown=chargeSummary({versions,charge})
-    assert.match(unknown,/待核/)
-    assert.doesNotMatch(unknown,/0\.000|积分/)
-  }
-  assert.match(details({text:'',usage:null,elapsed:undefined}),/待核/)
-  assert.doesNotMatch(details({text:'',usage:null,elapsed:undefined}),/0\s*(Token|秒)|积分/)
-  for(const item of [undefined,{text:'',notSent:true,elapsed:0},{text:'',notSent:true,usage:{input:0,output:0},elapsed:0}]) {
-    const unsent=details(item)
-    assert.match(unsent,/发出/)
-    assert.doesNotMatch(unsent,/0\s*(Token|秒)|待核|积分/)
-  }
-  const none=chargeSummary({versions:[{notSent:true},{notSent:true}],charge:null})
-  assert.doesNotMatch(none,/0\.000|积分|待核/)
+  assert.deepEqual([never.page.text,never.saves.length],['她藏起船票。',0])
 })

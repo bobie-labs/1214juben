@@ -49,7 +49,7 @@ export async function openAssistant(shelf, root, researchDir, creditDir, gateway
   const memory = storyMemory(index,credits.write)
   const desk=archive && dailyDesk(archive)
   const agent = studioAgent({ shelf, journal, write:credits.write, memory, methods:selectMethods,
-    research:desk?.sample, credits })
+    research:desk?.sample, taskUsage:credits.taskUsage })
   agent.desk=desk
   agent.linked=linkDesk({shelf,journal,credits})
   agent.goals = openGoals({file:join(root,'writing-plans.sqlite'), journal, agent, shelf, credits, memory})

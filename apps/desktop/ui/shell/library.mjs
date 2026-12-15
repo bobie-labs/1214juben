@@ -41,19 +41,30 @@ function goalCard(book, plan, index) {
       aria-label="${action} · ${projectTitle(book)} 第 ${plan.season} 季">${action}</button></div>
     </article>`
 }
-function resume(books, plans) {
-  const cards = resumeCards(books, plans)
-  const body = cards.slice(0,4).map(({book, plan, entry}, i) => {
-    if (plan) return goalCard(book, plan, i)
-    const t = entry
-    return `<article><span class="task-icon ${i>1?'simple':''}">${icon(t.episode ? 'film' : 'pencil')}</span>
-      <div><h3>${projectTitle(book)}</h3><p>${targetLabel(t)}<br>${date(book.updated_ms)} 保存</p>
-      <button class="mini" data-project="${book.project.id}">${t.episode?'接着写':'打开'+focus(t)}</button></div>
-      </article>`
-  }).join('')
+const PAGE = 4
+function resumeCard({book, plan, entry}, i) {
+  if (plan) return goalCard(book, plan, i)
+  const t = entry
+  return `<article><span class="task-icon ${i>1?'simple':''}">${icon(t.episode ? 'film' : 'pencil')}</span>
+    <div><h3>${projectTitle(book)}</h3><p>${targetLabel(t)}<br>${date(book.updated_ms)} 保存</p>
+    <button class="mini" data-project="${book.project.id}">${t.episode?'接着写':'打开'+focus(t)}</button></div>
+    </article>`
+}
+function resumeRange(cards, page) {
+  const start = page * PAGE
+  const end = Math.min(cards.length, start + PAGE)
+  return `${end - start === 1 ? '第 ' + end : '第 ' + (start + 1) + '–' + end} 条 · 共 ${cards.length} 条`
+}
+function resume(cards, page = 0) {
+  const body = cards.slice(page * PAGE, page * PAGE + PAGE).map(resumeCard).join('')
+  const pager = cards.length > PAGE ? `<footer class="resume-pager">
+    <span class="resume-range" aria-live="polite">${resumeRange(cards, page)}</span>
+    <div><button type="button" class="mini" data-resume="prev" ${page ? '' : 'disabled'}>上一组</button>
+    <button type="button" class="mini" data-resume="next" ${(page + 1) * PAGE < cards.length ? '' : 'disabled'}>下一组</button></div>
+  </footer>` : ''
   return `<aside class="resume paper"><header><h2>继续<span>创作</span></h2><b class="badge">${cards.length}</b></header>
     <p class="muted">${cards.some(card=>card.plan) ? '正在写的委托和上次保存的位置' : '回到上次保存的位置'}</p>
-    ${body || '<p class="nothing">保存第一段灵感后，就能从这里接着写。</p>'}</aside>`
+    ${cards.length ? `<div class="resume-list">${body}</div>` : '<p class="nothing">保存第一段灵感后，就能从这里接着写。</p>'}${pager}</aside>`
 }
 function table(books) {
   return `<section class="list paper"><header><h2>作品<span>列表</span></h2><span class="live">${books.length} 部</span></header>
@@ -90,8 +101,12 @@ export function library(books, filters, open, create, plans = []) {
       <div id="results"></div></div></div>`
 
   const desk = app.querySelector('.desk')
+  let page = 0
+  let cards = []
   const draw = () => {
+    page = 0
     const items = selectBooks(books, filters)
+    cards = resumeCards(items, plans)
     const dashboard = filters.section === 'home'
     const title = dashboard ? '我的作品' : sections.find(s => s[0] === filters.section)[2]
     desk.querySelector('h1').innerHTML = title.slice(0,2) + '<span>' + title.slice(2) + '</span>'
@@ -103,7 +118,7 @@ export function library(books, filters, open, create, plans = []) {
     const showCards = dashboard && items.length
     const body = showCards ? `<div class="split"><div><header class="subhead">
       <h2>最近<span>作品</span></h2><button data-section="all">查看全部 ${icon('arrow')}</button></header>
-      <div class="covers">${items.slice(0,6).map(cover).join('')}</div>${table(items)}</div>${resume(items, plans)}</div>`
+      <div class="covers">${items.slice(0,6).map(cover).join('')}</div>${table(items)}</div>${resume(cards, page)}</div>`
       : items.length ? table(items) : books.length ? `<section class="zero paper"><h2>没有符合条件的作品</h2>
       <p>可以换个名字搜索，或回到作品首页。</p><button class="button" data-reset>查看全部作品</button></section>` : empty()
     desk.querySelector('#results').innerHTML = (books.length&&dashboard ? status(books) : '') + body
@@ -115,6 +130,21 @@ export function library(books, filters, open, create, plans = []) {
     Object.assign(filters, { query: '', region: '', section: 'home' })
     desk.querySelector('#search').value = ''
     draw()
+  })
+  events(desk, 'resume', direction => {
+    const pages = Math.ceil(cards.length / PAGE)
+    const next = Math.min(pages - 1, Math.max(0, page + (direction === 'next' ? 1 : -1)))
+    if (next === page) return
+    page = next
+    const aside = desk.querySelector('.resume')
+    const list = aside.querySelector('.resume-list')
+    list.innerHTML = cards.slice(page * PAGE, page * PAGE + PAGE).map(resumeCard).join('')
+    aside.querySelector('.resume-range').textContent = resumeRange(cards, page)
+    aside.querySelector('[data-resume="prev"]').disabled = page === 0
+    aside.querySelector('[data-resume="next"]').disabled = page === pages - 1
+    const first = list.querySelector('article')
+    first?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    first?.querySelector('button')?.focus({ preventScroll: true })
   })
   events(desk, 'create', create)
   events(desk, 'project', id => {

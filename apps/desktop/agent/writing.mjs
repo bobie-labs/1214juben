@@ -155,10 +155,20 @@ export async function prepareWriting({ key, project, request, read, history, met
   const discussion = []
   // Review builds its own evidence; only prompts that carry discussion inherit its dependencies.
   if (kind !== 'review') {
-    const recent = history.filter(t=>t.kind==='discuss' && t.state==='written' &&
-      t.base?.number===revision && sameTarget(t.target,target)).slice(-3)
+    const eligible = history.filter(t=>t.kind==='discuss' && t.state==='written' && !t.meta?.notSent &&
+      t.base?.number===revision && sameTarget(t.target,target))
+    const recent = eligible.slice(-3)
+    const inherited = new Map()
+    const chain = []
+    for (const turn of eligible) {
+      const deps = Array.isArray(turn.dependencies) ? turn.dependencies : null
+      if (recent.includes(turn) && !Array.isArray(turn.meta?.discussion))
+        inherited.set(turn, deps ? [...chain, ...deps] : null)
+      if (deps) chain.push(...deps)
+    }
     for (const turn of recent) {
-      if (!await currentBasis(turn.dependencies,dependencies,read,cache,key.project)) continue
+      const basis = inherited.has(turn) ? inherited.get(turn) : turn.dependencies
+      if (!await currentBasis(basis,dependencies,read,cache,key.project)) continue
       discussion.push(turn)
     }
   }
@@ -195,6 +205,6 @@ export async function prepareWriting({ key, project, request, read, history, met
     ]
   }
   const messages=draft(context.optional)
-  return { target,base:current.revision,dependencies,context,
+  return { target,base:current.revision,dependencies,context,discussion:discussion.map(t=>t.operation),
     references:reference,messages,withoutMethod:()=>draft([]) }
 }

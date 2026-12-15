@@ -10,10 +10,12 @@ import { fileURLToPath } from 'node:url'
 import { parsePreviewArgs } from '../../ops/preview/options.mjs'
 import { openAssistant } from '../../ops/preview/assistant.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
-import { newDeviceCredential, openGatewayClient } from '../../ops/preview/gateway-client.mjs'
+import { GatewayUnavailable, newDeviceCredential, openGatewayClient } from '../../ops/preview/gateway-client.mjs'
 import { deviceCredential, deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { startGateway } from '../../apps/gateway/src/http/server.mjs'
+import { isPublicBusinessMessage, publicErrorMessage } from '../../apps/gateway/src/http/protocol.mjs'
+import { fixture } from './goal-book.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const windows = process.platform === 'win32'
@@ -75,6 +77,15 @@ test('J84 操作员命令行显式选择独立网关，旧入口保留并拒绝�
     { bin: 'studio-local.exe', root: 'books', researchDir: 'research', gateway: loopback, device: 'device-dir' })
   assert.deepEqual(parsePreviewArgs(['studio-local.exe', 'books'], { STUDIO_GATEWAY: loopback }),
     { bin: 'studio-local.exe', root: 'books', researchDir: undefined })
+  assert.deepEqual(parsePreviewArgs(['studio-local.exe', 'base/作品', '--gateway', loopback, '--device', 'base/设备'], {}),
+    { bin: 'studio-local.exe', root: 'base/作品', researchDir: undefined, gateway: loopback, device: 'base/设备' })
+  for (const [rootPath, devicePath] of [
+    ['books', 'books'], ['books', 'books/device'], ['books', '.'], ['books', './books'],
+    ['books', 'books/../books'], ['base/作品', 'base'],
+  ]) {
+    assert.throws(() => parsePreviewArgs(['bin', rootPath, '--gateway', loopback, '--device', devicePath], {}),
+      /凭据目录必须与作品目录独立/, rootPath + ' / ' + devicePath)
+  }
 
   for (const origin of [
     'http://localhost:42001', 'https://127.0.0.1:42001', 'http://127.0.0.1:42001/v1',
@@ -102,6 +113,7 @@ test('J84 操作员命令行显式选择独立网关，旧入口保留并拒绝�
     [['studio-local.exe', 'books', '--gateway', 'http://localhost:42001', '--device', 'device-dir'], {}, /本机回环/],
     [['studio-local.exe', 'books', '--gateway', loopback, '--device', 'device-dir'],
       { ...process.env, STUDIO_MODELS_FILE: 'models.md' }, /同时配置/],
+    [['studio-local.exe', 'books', '--gateway', loopback, '--device', 'books'], {}, /凭据目录必须与作品目录独立/],
   ]) {
     const result = spawnSync(process.execPath, ['ops/preview/studio.mjs', ...argv], {
       cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 10000,
@@ -158,6 +170,15 @@ test('J84 预览只转达网关白名单业务拒绝，任意响应文案不出�
   assert.doesNotMatch(offlineText, /余额.*0|enabled|作品库/)
   const all = [arbitraryText, offlineText, ...errors].join('\n')
   assert.equal(all.includes(credential), false)
+})
+
+test('J84 业务拒绝清单只在协议一处维护，服务端仍只认 RangeError，客户端不接收任意文案', () => {
+  assert.equal(isPublicBusinessMessage('兑换码已绑定另一台电脑。'), true)
+  assert.equal(isPublicBusinessMessage('任意响应文案'), false)
+  assert.equal(isPublicBusinessMessage(undefined), false)
+  assert.equal(publicErrorMessage(new RangeError('兑换码已绑定另一台电脑。')), '兑换码已绑定另一台电脑。')
+  assert.equal(publicErrorMessage(new Error('兑换码已绑定另一台电脑。')), null)
+  assert.equal(publicErrorMessage(new RangeError('任意响应文案')), null)
 })
 
 test('J84 Windows 设备凭据沿用同一受保护 32 字节，旧 deviceIdentity 摘要不变且磁盘不露明文',
@@ -350,6 +371,9 @@ test('J84 openAssistant 独立网关分支也拒绝进程内模型或账本环�
   const work = tempDir(t, 'preview-mix-')
   const device = tempDir(t, 'preview-mix-device-')
   const shelf = async () => ({ ok: true, value: {} })
+  await assert.rejects(openAssistant(shelf, work, undefined, undefined,
+    { origin: loopback, device: work }), /凭据目录必须与作品目录独立/)
+  assert.equal(existsSync(join(work, 'device-v1.bin')), false)
   for (const key of ['STUDIO_MODELS_FILE', 'STUDIO_CREDITS_DIR']) {
     const old = process.env[key]
     process.env[key] = join(work, 'operator-config')
@@ -364,3 +388,97 @@ test('J84 openAssistant 独立网关分支也拒绝进程内模型或账本环�
   assert.equal(existsSync(join(work, 'gateway.sqlite')), false)
   assert.equal(existsSync(join(work, 'operator-config')), false)
 })
+
+test('J84 独立网关断线后实际组合仍读回已完成 Goal，用量未核实，恢复不重发',
+  { skip: !windows, timeout: 20000 }, async t => {
+    const work = tempDir(t, 'goal-work-')
+    const service = tempDir(t, 'goal-service-')
+    const device = tempDir(t, 'goal-device-')
+    const books = join(work, 'books')
+    mkdirSync(books)
+    const credential = deviceCredential(device)
+    const owner = deviceIdentity(device)
+    const ledger = openLedger(join(service, 'gateway.sqlite'))
+    const calls = []
+    async function provider(request, onText) {
+      calls.push(request)
+      await onText('妹妹把 71 号票夹进本子。')
+      return {
+        status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2',
+        usage: { input: 20, output: 6 },
+      }
+    }
+    let gateway = await startGateway({ ledger, provider })
+    const origin = gateway.origin
+    const port = Number(new URL(origin).port)
+    const book = fixture(t)
+    const request = { ...book.request, start: 1, end: 1, prompt: '写第一集。' }
+    const outputs = []
+    const saved = { error: console.error, warn: console.warn, log: console.log }
+    for (const key of Object.keys(saved)) console[key] = (...args) => outputs.push(args.map(String).join(' '))
+    let assistant, host
+    try {
+      assistant = await openAssistant(book.shelf, books, undefined, undefined, { origin, device })
+      host = await startPreview({ shelf: book.shelf, agent: assistant.agent, credits: assistant.credits })
+      const goal = async body => {
+        const response = await post(host.origin, '/api/goal', body)
+        const text = await response.text()
+        outputs.push(text)
+        return { status: response.status, body: JSON.parse(text) }
+      }
+      const paid = await post(host.origin, '/api/credits', { voucher: ledger.issue() })
+      outputs.push(await paid.text())
+      assert.equal(paid.status, 200)
+      assert.equal((await goal(request)).status, 200)
+      const started = Date.now()
+      let done
+      for (;;) {
+        const current = await goal({ ...request, action: 'status' })
+        assert.equal(current.status, 200)
+        if (current.body.state === 'done') { done = current.body; break }
+        if (Date.now() - started > 5000) throw new Error('Goal 未完成')
+        await new Promise(resolve => setTimeout(resolve, 10))
+      }
+      assert.equal(done.saved, 1)
+      assert.deepEqual({ ...done.usage }, { tokens: 26, paid: 26, pending: 0 })
+      assert.equal(calls.length, 1)
+      assert.equal(book.pages.get(1).text, '妹妹把 71 号票夹进本子。')
+
+      await gateway.close()
+      const raw = openGatewayClient({ origin, credential })
+      await assert.rejects(raw.taskUsage(request.id), GatewayUnavailable)
+      assert.equal(await assistant.credits.taskUsage(request.id), null)
+      await assert.rejects(assistant.credits.balance(), GatewayUnavailable)
+      await assert.rejects(assistant.credits.redeem('a'.repeat(32)), GatewayUnavailable)
+      const down = await goal({ ...request, action: 'status' })
+      assert.equal(down.status, 200)
+      assert.equal(down.body.state, 'done')
+      assert.equal(down.body.saved, 1)
+      assert.equal(down.body.usage, null)
+      assert.equal(calls.length, 1)
+      assert.equal(book.pages.get(1).text, '妹妹把 71 号票夹进本子。')
+
+      gateway = await startGateway({ ledger, provider, port })
+      assert.equal(gateway.origin, origin)
+      const recovered = await goal({ ...request, action: 'status' })
+      assert.equal(recovered.status, 200)
+      assert.equal(recovered.body.state, 'done')
+      assert.equal(recovered.body.saved, 1)
+      assert.deepEqual({ ...recovered.body.usage }, { tokens: 26, paid: 26, pending: 0 })
+      const again = await goal(request)
+      assert.equal(again.status, 200)
+      assert.equal(again.body.state, 'done')
+      assert.equal(again.body.saved, 1)
+      assert.equal(calls.length, 1)
+      assert.equal(book.pages.get(1).text, '妹妹把 71 号票夹进本子。')
+      const output = outputs.join('\n')
+      assert.equal(output.includes(credential), false)
+      assert.equal(output.includes(owner), false)
+    } finally {
+      Object.assign(console, saved)
+      await host?.close()
+      await assistant?.close()
+      await gateway.close()
+      try { ledger.close() } catch {}
+    }
+  })

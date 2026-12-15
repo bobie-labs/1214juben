@@ -1,4 +1,16 @@
+import { resolve, relative, isAbsolute, sep } from 'node:path'
 import { loopbackPort } from './gateway-client.mjs'
+
+function contains(parent, child) {
+  const path = relative(resolve(parent), resolve(child))
+  return path === '' || (path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path))
+}
+
+export function assertIndependentDirectories(device, root) {
+  if (contains(device, root) || contains(root, device)) {
+    throw new RangeError('凭据目录必须与作品目录独立，不能相同或互相包含。')
+  }
+}
 
 // Only the operator's trusted command line selects the independent gateway.
 export function parsePreviewArgs(argv, env = process.env) {
@@ -34,6 +46,7 @@ export function parsePreviewArgs(argv, env = process.env) {
   if (env.STUDIO_MODELS_FILE || env.STUDIO_CREDITS_DIR) {
     throw new RangeError('独立网关不能与进程内模型或积分目录同时配置。')
   }
+  assertIndependentDirectories(device, root)
   loopbackPort(gateway)
   return { bin, root, researchDir, gateway, device }
 }

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { publicErrorMessage } from '../../apps/gateway/src/http/protocol.mjs'
+import { isPublicBusinessMessage } from '../../apps/gateway/src/http/protocol.mjs'
 
 const credentialPattern = /^[0-9a-f]{64}$/
 const jsonLimit = 1024 * 1024
@@ -20,7 +20,7 @@ export class GatewayRejection extends Error {}
 
 // Reuse the gateway's fixed business-error list; never relay arbitrary response text.
 function rejected(status, message) {
-  return status === 409 && publicErrorMessage(new RangeError(message)) === message
+  return status === 409 && isPublicBusinessMessage(message)
 }
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)

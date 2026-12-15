@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { deviceCredential, deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
-import { openGatewayClient } from './gateway-client.mjs'
+import { GatewayRejection, GatewayUnavailable, openGatewayClient } from './gateway-client.mjs'
 
 // Development integration only. Never distribute an operator's ledger or routes.
 export function connectCredits(directory, provider) {
@@ -18,7 +18,18 @@ export function connectCredits(directory, provider) {
 // Independent gateway mode keeps the model config and ledger in the gateway process.
 export function connectGateway({ origin, device }) {
   if (!device) throw new RangeError('请指定专用的本机凭据目录。')
-  return openGatewayClient({ origin, credential: deviceCredential(device) })
+  const client = openGatewayClient({ origin, credential: deviceCredential(device) })
+  return {
+    ...client,
+    // A completed local plan or linked proposal stays readable when gateway usage is unavailable.
+    async taskUsage(task) {
+      try { return await client.taskUsage(task) }
+      catch (error) {
+        if (error instanceof GatewayUnavailable || error instanceof GatewayRejection) return null
+        throw error
+      }
+    },
+  }
 }
 
 export async function serveCredits(service, body) {

@@ -104,17 +104,11 @@ export async function gatewayJourney(page, dir) {
       check()
     })
     assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
-    assert.equal(origin, gateway.origin)
+    assert.match(gateway.origin, /^http:\/\/127\.0\.0\.1:\d+$/)
+    assert.notEqual(origin, gateway.origin)
 
     await page.goto(origin)
     await button('新建第一部作品').waitFor()
-    await click('新建作品')
-    await page.getByLabel('作品名称').fill('车票上的海')
-    await page.getByLabel('中国', { exact: true }).check()
-    await click('开始创作')
-    const input = page.getByLabel('说说你的想法')
-    await input.waitFor()
-
     await click('积分与兑换')
     const wallet = page.locator('.wallet')
     await page.getByText('尚未激活', { exact: true }).waitFor()
@@ -132,6 +126,13 @@ export async function gatewayJourney(page, dir) {
     assert.equal(ledger.status(owner).balance, 200_000_000)
     console.log('Journey verified: protected device file, independent gateway balance and rejected foreign voucher')
 
+    await click('新建作品')
+    await page.getByLabel('作品名称').fill('车票上的海')
+    await page.getByLabel('中国', { exact: true }).check()
+    await click('开始创作')
+    const input = page.getByLabel('说说你的想法')
+    await input.waitFor()
+
     await input.fill('姐妹俩坐末班车，妹妹手里拿着 71 号票。')
     await click('发送')
     await page.getByText('妹妹捏紧车票，', { exact: true }).waitFor()
@@ -148,6 +149,9 @@ export async function gatewayJourney(page, dir) {
     assert.equal(settled.balance, 199_999_974)
     assert.deepEqual([settled.last[0].state, settled.last[0].input, settled.last[0].output, settled.last[0].model],
       ['settled', 20, 6, 'writer-fixture'])
+    await page.locator('.inspiration .stop').waitFor({ state: 'hidden' })
+    await until(async () => (await input.inputValue()) === '')
+    await click('作品首页')
     await click('积分与兑换')
     await page.getByText('1,999.99974', { exact: true }).waitFor()
     const recent = await page.locator('.wallet').innerText()
@@ -155,12 +159,6 @@ export async function gatewayJourney(page, dir) {
     assert.match(recent, /输出 6/)
     await click('关闭')
     console.log('Journey verified: first streamed text before usage, gateway receipt settles once')
-
-    await page.reload()
-    await page.getByText('车票上的海', { exact: true }).first().click()
-    await page.getByText(/谁的名字/).waitFor()
-    assert.equal(calls.length, 1)
-    assert.equal(ledger.status(owner).balance, 199_999_974)
 
     await gateway.close()
     await ledger.close()
@@ -171,6 +169,12 @@ export async function gatewayJourney(page, dir) {
     assert.doesNotMatch(offline, /尚未激活|本机余额|0\s*积分|作品库/)
     await click('关闭')
     console.log('Journey verified: gateway stopped, wallet reports unavailable instead of zero balance')
+
+    await page.reload()
+    await page.getByText('车票上的海', { exact: true }).first().click()
+    await page.getByText(/谁的名字/).waitFor()
+    assert.equal(calls.length, 1)
+    assert.equal(ledgerClosed, true)
 
     await click('进入稿纸')
     await page.getByRole('heading', { name: '第 1 季 · 第 1 集' }).waitFor()

@@ -10,6 +10,7 @@ import { openArchive } from '../../apps/research/adapters/archive.mjs'
 import { dailyDesk } from '../../apps/research/analysis/desk.mjs'
 import { selectMethods } from '../../apps/research/knowledge/select.mjs'
 import { connectCredits, connectGateway } from './credits.mjs'
+import { assertIndependentDirectories } from './options.mjs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 
@@ -20,6 +21,7 @@ export async function openAssistant(shelf, root, researchDir, creditDir, gateway
     if (creditDir || process.env.STUDIO_MODELS_FILE || process.env.STUDIO_CREDITS_DIR) {
       throw new Error('独立网关不能与进程内模型或积分目录同时配置。')
     }
+    assertIndependentDirectories(gateway.device, root)
     await mkdir(gateway.device, { recursive: true })
     credits = connectGateway(gateway)
   } else {

@@ -10,15 +10,37 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
   const project = randomUUID()
   const request = {project,season:1,id:randomUUID(),action:'start',start:1,end:3,prompt:'从第一集写到第三集。'}
   const journal = openJournal(file)
-  const pages = new Map()
+  const order = new Map()
+  class Pages extends Map {
+    set(key,value) {
+      const previous = this.get(key)
+      super.set(key,value)
+      if (!previous || previous.receipt?.operation!==value?.receipt?.operation ||
+          previous.revision?.number!==value?.revision?.number || previous.text!==value?.text) {
+        order.delete(key)
+        order.set(key,value?.receipt?.operation)
+      }
+      return this
+    }
+  }
+  const pages = new Pages()
   const calls = []
   const versions = new Map()
   const options = {}
+  const head = () => {
+    const key = [...order.keys()].at(-1)
+    return pages.get(key)?.receipt?.operation
+  }
   const shelf = async cmd=>{
     if (cmd.action==='list') return {ok:true,value:[{id:project,title:'末班车',market:'CN'}]}
-    if (cmd.action==='episodes') return {ok:true,value:[...pages.values()].map(p=>({
+    if (cmd.action==='episodes') return {ok:true,value:[...pages.values()]
+      .filter(p=>!p.receipt.target || p.receipt.target.episode!==undefined).map(p=>({
       ...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')
     }))}
+    if (cmd.action==='manuscripts') return {ok:true,value:[...order.keys()].reverse().flatMap(key=>{
+      const p=pages.get(key)
+      return p ? [{...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')}] : []
+    })}
     if (cmd.action==='sources') return {ok:true,value:cmd.operations.map(id=>{
       const p=[...pages.values()].find(p=>p.receipt.operation===id)
       return {...p,receipt:{...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')}}
@@ -26,6 +48,10 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
     if (cmd.action==='lookup') return {ok:true,value:versions.get(cmd.operation)}
     if (cmd.action==='revise') {
       if (options.conflict) return {ok:false,value:{code:'stale_inputs'}}
+      options.beforeRevise?.(cmd)
+      const replay=cmd.edits.every(e=>versions.has(e.operation))
+      if (!replay && cmd.basis!==undefined && cmd.basis!==head())
+        return {ok:false,value:{code:'stale_inputs'}}
       const result=cmd.edits.map(e=>{
         if (!versions.has(e.operation)) {
           const key=e.target.episode,prev=pages.get(key)

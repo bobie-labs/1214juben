@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
+import { readEpisodeProposal } from '../providers/episode-draft.mjs'
 
 export const MAX_WRITE_BODY = 4 * 1024 * 1024
 
 const operationKey = /^[a-zA-Z0-9_-]{1,128}$/
 const roles = new Set(['system', 'user', 'assistant'])
-const writeKeys = new Set(['operation', 'task', 'slot', 'messages', 'maxTokens', 'direct'])
+const writeKeys = new Set(['operation', 'task', 'slot', 'messages', 'maxTokens', 'direct', 'episodeDraft'])
 const businessErrors = new Set([
   '设备凭据无效', '请核对兑换码。', '没有找到这个兑换码。', '兑换码已绑定另一台电脑。',
   '余额超限，请联系管理员。', '调用编号无效', '线路不明', '调用归属冲突',
@@ -71,6 +72,7 @@ export function parseWrite(value) {
   })
   if (!Number.isSafeInteger(value.maxTokens) || value.maxTokens < 1 || value.maxTokens > 100_000) invalid()
   if (Object.hasOwn(value, 'direct') && typeof value.direct !== 'boolean') invalid()
+  if (Object.hasOwn(value, 'episodeDraft') && typeof value.episodeDraft !== 'boolean') invalid()
   return {
     operation: value.operation,
     slot,
@@ -78,6 +80,7 @@ export function parseWrite(value) {
     messages,
     maxTokens: value.maxTokens,
     ...(Object.hasOwn(value, 'direct') ? { direct: value.direct } : {}),
+    ...(Object.hasOwn(value, 'episodeDraft') ? { episodeDraft: value.episodeDraft } : {}),
   }
 }
 
@@ -96,6 +99,11 @@ export function publicReceipt(result) {
     requested: typeof result.requested === 'string' ? result.requested : null,
     reported: typeof result.reported === 'string' ? result.reported : null,
     usage,
+  }
+  if (result.status === 'proposed') {
+    const proposal = readEpisodeProposal(result.proposal)
+    if (proposal && usage) receipt.proposal = proposal
+    else receipt.status = 'incomplete'
   }
   if (Number.isSafeInteger(result.http)) receipt.http = result.http
   return receipt

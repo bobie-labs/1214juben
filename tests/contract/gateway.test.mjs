@@ -19,6 +19,17 @@ const frame = value => 'data: ' + JSON.stringify(value) + '\n\n'
 const task = { operation: 'write-1', task: 'task-a', slot: 'primary', direct: true, maxTokens: 512,
   messages: [{ role: 'user', content: '末班车' }] }
 
+function pushToolCall(call, fragments, { index = 0, name = 'draft_episode' } = {}) {
+  call.raw(frame({ model: 'writer-v2', choices: [{ delta: { role: 'assistant', content: null,
+    tool_calls: [{ index, id: 'call_' + index, type: 'function', function: { name, arguments: '' } }],
+  } }] }))
+  for (const piece of Array.isArray(fragments) ? fragments : [fragments]) {
+    call.raw(frame({ choices: [{ delta: {
+      tool_calls: [{ index, function: { name: null, arguments: piece } }],
+    } }] }))
+  }
+}
+
 function supplier() {
   const calls = []
   const waiting = []
@@ -48,9 +59,13 @@ function supplier() {
         if (closed) throw new Error('supplier stream closed')
         controller.enqueue(encoder.encode(frame({ choices: [], usage: value })))
       },
-      stop() {
+      raw(text) {
         if (closed) throw new Error('supplier stream closed')
-        controller.enqueue(encoder.encode(frame({ choices: [{ delta: {}, finish_reason: 'stop' }] })))
+        controller.enqueue(encoder.encode(text))
+      },
+      stop(reason = 'stop') {
+        if (closed) throw new Error('supplier stream closed')
+        controller.enqueue(encoder.encode(frame({ choices: [{ delta: {}, finish_reason: reason }] })))
         controller.enqueue(encoder.encode('data: [DONE]\n\n'))
         closed = true
         controller.close()
@@ -351,6 +366,8 @@ test('J79 拒绝越权字段和端点注入，敏感信息不进入响应、日�
     const code = ledger.issue()
     const origin = gateway.origin
     const bad = 'secret-bad-token'
+    assert.equal((await raw(origin, { path: '/v1/write', headers: { authorization: 'Bearer ' + bad },
+      body: { ...task, episodeDraft: true } })).status, 401)
     const responses = []
     const logs = []
     const saved = { log: console.log, warn: console.warn, error: console.error, info: console.info, debug: console.debug }
@@ -395,6 +412,12 @@ test('J79 拒绝越权字段和端点注入，敏感信息不进入响应、日�
         { ...task, maxTokens: 0 },
         { ...task, messages: [{ role: 'user', content: '正文', path: '/secret/key' }] },
         { ...task, operation: '../secret' },
+        { ...task, episodeDraft: 'true' },
+        { ...task, episodeDraft: 1 },
+        { ...task, episodeDraft: { type: 'function', name: 'draft_episode' } },
+        { ...task, episodeDraft: true, tools: [{}] },
+        { ...task, episodeDraft: true, tool_choice: 'required' },
+        { ...task, episodeDraft: true, functions: [] },
       ]) {
         assert.equal((await send({ headers: auth(credentialA), path: '/v1/write', body })).status, 400)
       }
@@ -603,6 +626,8 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
   const receipt = value => `event: receipt\ndata: ${JSON.stringify(value)}\n\n`
   const validReceipt = { status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2',
     usage: { input: 5, output: 2 } }
+  const proposedReceipt = { status: 'proposed', slot: 'primary', requested: 'writer', reported: 'writer-v2',
+    usage: { input: 5, output: 2 }, proposal: { episode: 1, destination: 'sample' } }
   const scripts = new Map([
     ['only-status', receipt({ status: 'written' })],
     ['written-without-text', receipt(validReceipt)],
@@ -611,6 +636,18 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
     ['whitespace-text', delta('   ') + receipt(validReceipt)],
     ['extra-field', delta('字') + receipt({ ...validReceipt, text: '秘密原文' })],
     ['valid', delta('字') + receipt(validReceipt)],
+    ['proposed-valid', receipt(proposedReceipt)],
+    ['proposed-with-text', delta('聊') + receipt(proposedReceipt)],
+    ['proposed-unrequested', receipt(proposedReceipt)],
+    ['proposed-disabled', receipt(proposedReceipt)],
+    ['proposed-no-proposal', receipt({ status: 'proposed', slot: 'primary', requested: 'writer',
+      reported: 'writer-v2', usage: { input: 5, output: 2 } })],
+    ['proposed-no-usage', receipt({ ...proposedReceipt, usage: null })],
+    ['proposed-extra-property', receipt({ ...proposedReceipt, proposal: { episode: 1, destination: 'sample', season: 1 } })],
+    ['proposed-extra-field', receipt({ ...proposedReceipt, text: '秘密原文' })],
+    ['written-with-proposal', delta('字') + receipt({ ...validReceipt, proposal: { episode: 1, destination: 'sample' } })],
+    ['incomplete-with-proposal', receipt({ status: 'incomplete', slot: 'primary', requested: 'writer',
+      reported: 'writer-v2', usage: null, proposal: { episode: 1, destination: 'sample' } })],
   ])
   await withLoopback(async (req, res) => {
     const body = await requestJsonBody(req)
@@ -619,7 +656,7 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
     res.end(scripts.get(body.operation))
   }, async origin => {
     const client = openGatewayClient({ origin, credential, timeouts: { request: 200, write: 200 } })
-    for (const [operation, expected] of [
+    for (const [operation, expected, draft] of [
       ['only-status', 'interrupted'],
       ['written-without-text', 'interrupted'],
       ['missing-usage', 'interrupted'],
@@ -627,20 +664,166 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
       ['whitespace-text', 'interrupted'],
       ['extra-field', 'interrupted'],
       ['valid', 'written'],
+      ['proposed-valid', 'proposed', true],
+      ['proposed-with-text', 'proposed', true],
+      ['proposed-unrequested', 'interrupted'],
+      ['proposed-disabled', 'interrupted', false],
+      ['proposed-no-proposal', 'interrupted', true],
+      ['proposed-no-usage', 'interrupted', true],
+      ['proposed-extra-property', 'interrupted', true],
+      ['proposed-extra-field', 'interrupted', true],
+      ['written-with-proposal', 'interrupted'],
+      ['incomplete-with-proposal', 'interrupted'],
     ]) {
       let text = ''
-      const result = await client.write({ ...task, operation }, chunk => { text += chunk })
+      const result = await client.write({ ...task, operation, ...(draft === undefined ? {} : { episodeDraft: draft }) },
+        chunk => { text += chunk })
       assert.equal(result.status, expected, operation)
       if (operation === 'valid') {
         assert.equal(text, '字')
         assert.deepEqual(result, validReceipt)
+      }
+      if (operation === 'proposed-valid') {
+        assert.equal(text, '')
+        assert.deepEqual(result, proposedReceipt)
+      }
+      if (operation === 'proposed-with-text') {
+        assert.equal(text, '聊')
+        assert.deepEqual(result, proposedReceipt)
+      }
+      if (operation === 'proposed-unrequested' || operation === 'proposed-disabled') {
+        assert.equal(text, '')
+        assert.equal(Object.hasOwn(result, 'proposal'), false)
       }
     }
   })
   assert.deepEqual(writeHits, [
     'only-status', 'written-without-text', 'missing-usage', 'bad-usage',
     'whitespace-text', 'extra-field', 'valid',
+    'proposed-valid', 'proposed-with-text', 'proposed-unrequested', 'proposed-disabled',
+    'proposed-no-proposal', 'proposed-no-usage', 'proposed-extra-property', 'proposed-extra-field',
+    'written-with-proposal', 'incomplete-with-proposal',
   ])
+})
+
+test('J127 单集工具提议经回环 HTTP 与客户端交回独立状态和一次真实用量，重复操作不重发不多扣', async () => {
+  await withGateway(async ({ ledger, gateway, control, credentialA, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    const args = JSON.stringify({ episode: 1, destination: 'paper' })
+    const request = { ...task, operation: 'proposal-1', task: 'task-proposal', episodeDraft: true }
+    const deltas = []
+    const writing = clientA.write(request, text => deltas.push(text))
+    const call = await control.waitCall(0)
+    const [tool] = call.body.tools
+    assert.equal(call.body.tools.length, 1)
+    assert.equal(tool.type, 'function')
+    assert.equal(tool.function.name, 'draft_episode')
+    assert.equal(tool.function.parameters.additionalProperties, false)
+    assert.deepEqual(tool.function.parameters.required, ['episode', 'destination'])
+    assert.deepEqual(tool.function.parameters.properties.destination.enum, ['sample', 'paper'])
+    assert.equal(Object.hasOwn(call.body, 'tool_choice'), false)
+    pushToolCall(call, [args.slice(0, 10), args.slice(10)])
+    const usage = { prompt_tokens: 467, completion_tokens: 57, total_tokens: 524 }
+    call.usage(usage)
+    call.usage(usage)
+    call.stop('tool_calls')
+    const result = await writing
+    assert.deepEqual(deltas, [])
+    assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: 'writer',
+      reported: 'writer-v2', usage: { input: 467, output: 57 },
+      proposal: { episode: 1, destination: 'paper' } })
+    const after = await clientA.balance()
+    assert.equal(after.balance, 200_000_000 - 524)
+    assert.equal(after.pending, undefined)
+    assert.equal(after.last[0].state, 'settled')
+    assert.equal(after.last[0].model, 'writer-v2')
+    assert.deepEqual({ ...await clientA.taskUsage('task-proposal') }, { tokens: 524, paid: 524, pending: 0 })
+    const duplicate = await clientA.write(request, () => assert.fail('重复操作不得再次输出'))
+    assert.deepEqual(duplicate, { status: 'locked', notSent: true })
+    const reconnected = openGatewayClient({ origin: gateway.origin, credential: credentialA })
+    assert.deepEqual(await reconnected.write(request, () => assert.fail('重连不得重发旧操作')),
+      { status: 'locked', notSent: true })
+    assert.equal(control.calls.length, 1)
+    assert.equal((await clientA.balance()).balance, 200_000_000 - 524)
+  })
+})
+
+test('J127 普通请求不声明工具，文字与工具同在时文字仍是聊天增量且不冒充成稿', async () => {
+  await withGateway(async ({ ledger, control, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    const plainText = []
+    const plain = clientA.write({ ...task, operation: 'plain-1', task: 'task-plain' }, text => plainText.push(text))
+    const plainCall = await control.waitCall(0)
+    assert.deepEqual(Object.keys(plainCall.body),
+      ['model', 'messages', 'max_tokens', 'stream', 'stream_options', 'thinking'])
+    assert.equal(Object.hasOwn(plainCall.body, 'tools'), false)
+    plainCall.push('普通聊天')
+    plainCall.usage({ prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 })
+    plainCall.stop()
+    const plainResult = await plain
+    assert.equal(plainResult.status, 'written')
+    assert.equal(Object.hasOwn(plainResult, 'proposal'), false)
+    assert.deepEqual(plainText, ['普通聊天'])
+    assert.equal((await clientA.balance()).balance, 200_000_000 - 15)
+
+    const mixedText = []
+    const mixed = clientA.write({ ...task, operation: 'mixed-1', task: 'task-mixed', episodeDraft: true },
+      text => mixedText.push(text))
+    const call = await control.waitCall(1)
+    call.push('先聊两句')
+    pushToolCall(call, JSON.stringify({ episode: 2, destination: 'sample' }))
+    call.push('再聊一句')
+    call.usage({ prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 })
+    call.stop('tool_calls')
+    const result = await mixed
+    assert.deepEqual(mixedText, ['先聊两句', '再聊一句'])
+    assert.equal(result.status, 'proposed')
+    assert.deepEqual(result.proposal, { episode: 2, destination: 'sample' })
+    assert.equal(result.usage.input, 100)
+    assert.equal(JSON.stringify(result).includes('先聊两句'), false)
+    assert.equal((await clientA.balance()).balance, 200_000_000 - 15 - 120)
+    assert.equal(control.calls.length, 2)
+  })
+})
+
+test('J127 坏工具不交提议仍结算后续真实用量，缺用量仍记待核且不重发', async () => {
+  await withGateway(async ({ ledger, control, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    const usage524 = { prompt_tokens: 467, completion_tokens: 57, total_tokens: 524 }
+    const args = JSON.stringify({ episode: 1, destination: 'paper' })
+
+    const bad = clientA.write({ ...task, operation: 'bad-tool-1', task: 'task-bad-tool', episodeDraft: true },
+      () => assert.fail('工具参数不得成为正文'))
+    const first = await control.waitCall(0)
+    pushToolCall(first, [12, args])
+    first.usage(usage524)
+    first.stop('tool_calls')
+    const badResult = await bad
+    assert.deepEqual(badResult, { status: 'incomplete', slot: 'primary', requested: 'writer',
+      reported: 'writer-v2', usage: { input: 467, output: 57 } })
+    assert.equal((await clientA.balance()).balance, 200_000_000 - 524)
+
+    const missingRequest = { ...task, operation: 'no-usage-1', task: 'task-no-usage', episodeDraft: true }
+    const missing = clientA.write(missingRequest, () => assert.fail('工具参数不得成为正文'))
+    const second = await control.waitCall(1)
+    pushToolCall(second, args)
+    second.stop('tool_calls')
+    const missingResult = await missing
+    assert.deepEqual(missingResult, { status: 'incomplete', slot: 'primary', requested: 'writer',
+      reported: 'writer-v2', usage: null })
+    const status = await clientA.balance()
+    assert.equal(status.balance, 200_000_000 - 524)
+    assert.equal(status.pending, 'unknown')
+    assert.equal(status.last[0].state, 'unknown')
+    assert.deepEqual({ ...await clientA.taskUsage('task-bad-tool') }, { tokens: 524, paid: 524, pending: 0 })
+    assert.deepEqual({ ...await clientA.taskUsage('task-no-usage') }, { tokens: 0, paid: 0, pending: 1 })
+    assert.deepEqual(await clientA.write(missingRequest, () => assert.fail('重复操作不得重发')),
+      { status: 'locked', notSent: true })
+    assert.deepEqual(await clientA.write({ ...missingRequest, operation: 'after-unknown-1' }, () =>
+      assert.fail('未知账期间不得再发调用')), { status: 'locked', notSent: true })
+    assert.equal(control.calls.length, 2)
+    assert.equal((await clientA.balance()).balance, 200_000_000 - 524)
+  })
 })
 
 test('J79 调用端对无响应有限等待并可停止，不自动重试', async () => {

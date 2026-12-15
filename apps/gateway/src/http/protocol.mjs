@@ -30,8 +30,12 @@ export function ownerFromAuthorization(value) {
   return match ? createHash('sha256').update(Buffer.from(match[1], 'hex')).digest('hex') : null
 }
 
+export function isPublicBusinessMessage(message) {
+  return businessErrors.has(message)
+}
+
 export function publicErrorMessage(error) {
-  return error instanceof RangeError && businessErrors.has(error.message) ? error.message : null
+  return error instanceof RangeError && isPublicBusinessMessage(error.message) ? error.message : null
 }
 
 export function parseCredits(value) {

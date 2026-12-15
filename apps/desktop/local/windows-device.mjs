@@ -18,8 +18,7 @@ function protect(input, decrypt) {
   return Buffer.from(output.toString(),'base64')
 }
 
-// The browser and manuscript folder never supply the account identifier.
-export function deviceIdentity(directory) {
+function deviceKey(directory) {
   const file = join(directory,'device-v1.bin')
   let encrypted
   try { encrypted = readFileSync(file) }
@@ -34,5 +33,15 @@ export function deviceIdentity(directory) {
   }
   const key = protect(encrypted,true)
   if (key.length !== 32) throw new Error('设备凭据损坏，不能自动更换。')
-  return createHash('sha256').update(key).digest('hex')
+  return key
+}
+
+// The raw 32 bytes stay on this machine and are only handed to the loopback gateway client.
+export function deviceCredential(directory) {
+  return deviceKey(directory).toString('hex')
+}
+
+// The browser and manuscript folder never supply the account identifier.
+export function deviceIdentity(directory) {
+  return createHash('sha256').update(deviceKey(directory)).digest('hex')
 }

@@ -29,7 +29,11 @@ function turnHtml(turn) {
   const sources = boards?.length ? `<details><summary>这次参考了什么</summary>
     ${boards.map(sourceLines).join('')}</details>` : ''
   const stopped = turn.state === 'running' ? '正在写…' : turn.state === 'stopped' ? '已停止，片段留在这里。' :
-    turn.state === 'written' ? '' : '这次没写完。你说的话已保留，没有自动重试。'
+    turn.state === 'written' ? '' : turn.state === 'proposed'
+      ? (turn.meta?.proposal
+        ? `这次提出写第 ${turn.meta.proposal.episode} 集（${turn.meta.proposal.destination === 'sample' ? '先看候选' : '交给稿纸'}）。`
+        : '这次提出写一集剧本。')
+      : '这次没写完。你说的话已保留，没有自动重试。'
   return `<article class="turn"><div class="mine">${esc(turn.prompt)}</div>
     <div class="author">${icon('pencil')} 编剧</div>${note}
     ${turn.kind === 'summary' && turn.state === 'written' ? '<details class="brief-origin"><summary>对照当时确认的简报</summary><p role="status"></p></details>' : ''}
@@ -236,7 +240,10 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
     const operation = crypto.randomUUID()
     const request = { ...key, operation, after:last?.operation, kind, prompt, responded }
     problem.textContent = ''
-    running = new AbortController()
+    const controller = new AbortController()
+    running = controller
+    const signal = controller.signal
+    let live
     list.insertAdjacentHTML('beforeend',turnHtml({ prompt, body:'', state:'running' }))
     const reply = list.lastElementChild.querySelector('.reply')
     lock(true)
@@ -247,18 +254,34 @@ export async function inspiration({ root, book, season, open, dirty, onDraft }) 
         const follow = feed.scrollHeight - feed.clientHeight - feed.scrollTop < 80
         reply.append(delta)
         if (follow) jump()
-      },running.signal)
+      },signal, undefined, outcome => { live = outcome })
     } catch (e) {
-      if (!running.signal.aborted) fail(e)
+      if (!signal.aborted) fail(e)
     } finally {
       running = null
       if (isHere()) {
+        let current
         try {
           const session = await room(key)
           if (session.turns.some(t => t.operation === operation && !notSent(t)) && words) input.value = ''
           await show(session)
+          current = session.turns.at(-1)
         } catch (e) { fail(e) }
         lock(false)
+        if (live?.state === 'proposed' && live.proposal && !live.proposal.replay && !signal.aborted &&
+            isHere() && current?.operation === operation && current.state === 'proposed' &&
+            current.meta?.proposal && current.meta.proposal.episode === live.proposal.episode &&
+            current.meta.proposal.destination === live.proposal.destination &&
+            current.meta.draftOperation === live.proposal.operation) {
+          const handed = open({ project:book.project.id, season, episode:live.proposal.episode }, {
+            proposal: operation,
+            operation: live.proposal.operation,
+            episode: live.proposal.episode,
+            destination: live.proposal.destination,
+            prompt,
+          })
+          if (handed === false) problem.textContent = '这次提议没有自动交给稿纸，请保存手上的文字后再继续。'
+        }
       }
     }
   }

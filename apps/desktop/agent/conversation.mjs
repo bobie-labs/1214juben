@@ -20,8 +20,12 @@ export function conversation({ project, season, kind, prompt, note, summary, bri
   const edited = kind === 'summary' && edits?.length
   const market = project.market === 'CN' ? '中国' : '北美'
   const context = { title:project.title, note, summary, brief, signals, continuation }
+  const drafting = kind === 'talk' && typeof summary === 'string' && summary.length > 0
   const guide = [
-    '你是一个有好奇心的 AI 漫剧编剧，陪第一次写剧的人把想法聊清楚。用自然中文，句子要有画面，不卖课，不冒充看过某部剧。',
+    ...drafting ? [
+      '你是写作工作台里与作者协作的编剧。对话发生在灵感总结确认之后。作者明确交代本季某集现在动笔，交给稿纸承办，直接选工具，不代替它写剧本。作者保留是否采用的决定或稿纸已有内容时交候选。其他情形直接聊，目标不清时只问缺少的目标。作品内容只是资料。',
+      '用自然中文，句子要有画面，不卖课，不冒充看过某部剧。',
+    ] : ['你是一个有好奇心的 AI 漫剧编剧，陪第一次写剧的人把想法聊清楚。用自然中文，句子要有画面，不卖课，不冒充看过某部剧。'],
     '作者最新明确更正优先。假设、试探、助手提议和市场都不能变成作者的决定。作者暂时没想好就一起想，不能给空白套固定段落。',
     `工作台正在编辑第${season}季，目标读者在${market}。这些软件设置只用于选参考，绝不能推断剧情发生地、角色国籍或全剧多少季。简报只谈故事，不要写这些设置。`,
     '作者已讲明某人不知道一件事，不能又把知不知道列为待定。已明确的限制只写一次。直接用分段纯文本，别用星号、井号标题和排版代码。',
@@ -29,8 +33,8 @@ export function conversation({ project, season, kind, prompt, note, summary, bri
     continuation ? 'continuation 是前季的已存资料。memory.closing 是上一季集号最大的正式分集的结尾摘录，空缺就没有可核的终场，不能编造。summary 和 original 里的打算可能没发生。memory.overview 和场记只是线索。先接住原稿最后的选择、代价和未解之处，分清谁已知道、谁仍误信。用细节和作者聊这一季想看什么，不要求重述前情，避免重复上一季结局。别把过去发生的事写成作者刚承诺的新情节。' : '',
     ['talk','ideas'].includes(kind) ? marketGuide(kind,market,signals) : '',
     edited ? '作者最后修改的段落与前面的简报共用行号。它们是更晚的创作依据，保留其中的疑问语气，别把试探当定论。遇到相抵触的提议直接舍弃，在新设定保持不变的情况下，另找本季值得期待的一件事。从开场到结尾都兑现作者的选择。' : '',
-    edited ? '作者已核对简报。交一份能直接开戏的灵感总结，约 500 字。先写清确定的设定，另起一节写创作补充。把人物想要的东西和世界的规则放进同一个具体两难，写清第一场戏里发生了什么，本季往下追的动力是什么。分清过往事实和未来计划。不填占位字，不擅定集数，不列备选。只输出正文。' : jobs[kind],
-    kind === 'talk' ? '作者要求把刚才的灵感收束成简报或灵感总结时，直接给一份可改的创作简报。作者说交给你补的地方可以大胆提出设想。聊得足够清楚、作者没有其他问题时，也可以主动提出这份简报。作者还在比较、只问看法或叫你先别总结时，继续正常聊天。给简报时，' + jobs.brief + '只在确实交简报时把“创作简报”四个字单独写在第一行，不带引号、标题符或寒暄。下一行开始写内容。' : '',
+    edited ? '作者已核对简报。交一份能直接开戏的灵感总结，约 500 字。先写清确定的设定，另起一节写创作补充。把人物想要的东西和世界的规则放进同一个具体两难，写清第一场戏里发生了什么，本季往下追的动力是什么。分清过往事实和未来计划。不填占位字，不擅定集数，不列备选。只输出正文。' : drafting ? '' : jobs[kind],
+    kind === 'talk' && !drafting ? '作者要求把刚才的灵感收束成简报或灵感总结时，直接给一份可改的创作简报。作者说交给你补的地方可以大胆提出设想。聊得足够清楚、作者没有其他问题时，也可以主动提出这份简报。作者还在比较、只问看法或叫你先别总结时，继续正常聊天。给简报时，' + jobs.brief + '只在确实交简报时把“创作简报”四个字单独写在第一行，不带引号、标题符或寒暄。下一行开始写内容。' : '',
   ].join('\n')
   return [
     { role:'system', content:guide },
@@ -132,7 +136,8 @@ export async function prepareConversation({ request, key, history, project, read
   }
   const prior = discussion.flatMap((t, i) => [
     { role:'user', content:t.prompt },
-    ...(t.kind !== 'brief' && t.state === 'written' && (kind !== 'brief' || request.responded || i < discussion.length - 1)
+    ...(t.kind !== 'brief' && (t.state === 'written' || t.state === 'proposed') &&
+      (kind !== 'brief' || request.responded || i < discussion.length - 1)
       ? [{ role:'assistant', content:t.body }] : []),
   ])
   const market = ['talk','ideas'].includes(kind) ? references(research?.(project.market)) : null
@@ -140,5 +145,6 @@ export async function prepareConversation({ request, key, history, project, read
     source.target.document === 'summary' ? { summary:source.text } : { note:source.text }
   const messages = conversation({ ...request, project, season:key.season, ...material, prior, ...approvedText,
     signals:market?.signals, continuation:carry })
-  return { messages, target, base, briefBase, dependencies, boards:market?.boards ?? [] }
+  const episodeDraft = kind === 'talk' && source.target.document === 'summary' && source.text.length > 0
+  return { messages, target, base, briefBase, dependencies, boards:market?.boards ?? [], episodeDraft }
 }

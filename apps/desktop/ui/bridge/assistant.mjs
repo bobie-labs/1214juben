@@ -16,13 +16,19 @@ export const remember = async data => (await request('memory',data)).json()
 export const credits = async voucher => (await request('credits',{voucher})).json()
 export const accept = async data => (await request('accept',data)).json()
 
-export async function stream(input, onText, signal, send = request) {
+const episodeUuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
+const episodeProposal = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value) &&
+  Object.keys(value).length === 2 && Object.hasOwn(value, 'episode') && Object.hasOwn(value, 'destination') &&
+  Number.isInteger(value.episode) && value.episode >= 1 && value.episode <= 4294967295 &&
+  (value.destination === 'sample' || value.destination === 'paper')
+
+export async function stream(input, onText, signal, send = request, onResult) {
   const response = await send('write',input,signal)
   let pending = ''
   let alternative=0
   let state = 'waiting'
   let expected = 1
-  let result
+  let result, proposal
   const check = valid => {
     if (!valid) throw new Error('这段文字没有收全，正在核对本机记录。')
   }
@@ -52,16 +58,29 @@ export async function stream(input, onText, signal, send = request) {
           break
         case 'TEXT_MESSAGE_END': check(matches && state === 'writing'); state = 'ended'; break
         case 'RUN_ERROR': check(state !== 'waiting'); result = 'unfinished'; break
-        case 'RUN_FINISHED':
+        case 'RUN_FINISHED': {
+          const offered = Object.hasOwn(event,'proposal') || Object.hasOwn(event,'draftOperation') || Object.hasOwn(event,'replay')
+          if (offered) {
+            check(input.kind === 'talk' && run && (state === 'ended' || state === 'active'))
+            check(event.proposal && episodeProposal(event.proposal) &&
+              typeof event.draftOperation === 'string' && episodeUuid.test(event.draftOperation))
+            check(event.replay === undefined || typeof event.replay === 'boolean')
+            proposal = { episode:event.proposal.episode, destination:event.proposal.destination,
+              operation:event.draftOperation, replay:event.replay === true }
+            result = 'proposed'
+            break
+          }
           check(input.kind!=='compare' || alternative===1)
           check(run && (state === 'ended' ||
             (state === 'active' && input.kind === 'review' && event.result?.changed === false)))
           result = 'written'
           break
+        }
         default: check(false)
       }
     }
   }
   check(result && !pending.trim())
+  onResult?.(result === 'proposed' ? { state:result, proposal } : { state:result })
   return result
 }

@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import { prepareConversation } from './conversation.mjs'
 import { inspectScene } from './review.mjs'
-import { prepareWriting, manuscript, recordedDependencies, sameTarget } from './writing.mjs'
+import { prepareWriting, manuscript, recordedDependencies, sameTarget, currentBasis } from './writing.mjs'
 import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
 
@@ -22,6 +23,22 @@ function operation(id) {
 function authorText(text) {
   requireThat(typeof text === 'string' && text.trim() && text.length <= 48_000)
   return text
+}
+
+function readEpisodeProposal(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const keys = Object.keys(value)
+  if (keys.length !== 2 || !Object.hasOwn(value, 'episode') || !Object.hasOwn(value, 'destination')) return null
+  const { episode, destination } = value
+  if (!Number.isInteger(episode) || episode < 1 || episode > 4294967295) return null
+  if (destination !== 'sample' && destination !== 'paper') return null
+  return { episode, destination }
+}
+
+function validUsage(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value) &&
+    Number.isSafeInteger(value.input) && value.input >= 0 &&
+    Number.isSafeInteger(value.output) && value.output >= 0
 }
 
 const writing = ['compose','preview','discuss','review','retake']
@@ -55,12 +72,42 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       ? { ...t, state:'interrupted' } : t) }
   }
 
+  async function resolveEpisode(intent, key) {
+    const found = journal.find(intent.proposal)
+    requireThat(found && found.turn.kind === 'talk' && found.turn.state === 'proposed')
+    const turn = found.turn
+    requireThat(turn.target?.project === key.project && turn.target?.season === key.season &&
+      turn.target?.document === 'inspiration')
+    const proposal = readEpisodeProposal(turn.meta?.proposal)
+    requireThat(proposal && turn.meta?.draftOperation === intent.operation)
+    requireThat(typeof turn.prompt === 'string' && turn.prompt.trim() && turn.prompt.length <= 48_000)
+    const basis = recordedDependencies(key, turn.dependencies)
+    requireThat(Array.isArray(basis) && basis.some(dep => dep?.target?.document === 'summary' &&
+      dep.target.project === key.project && dep.target.season === key.season &&
+      Number.isSafeInteger(dep.revision?.number) && dep.revision.number > 0))
+    const page = await read({ action:'read', target:{ project:key.project, season:key.season, episode:proposal.episode } })
+    requireThat(Number.isSafeInteger(page?.revision?.number) && page.revision.number >= 0)
+    const after = journal.last(key, proposal.episode)?.operation ?? null
+    const kind = proposal.destination === 'paper' && !page.text ? 'compose' : 'preview'
+    return { basis, request:{ ...key, operation:intent.operation, kind, prompt:turn.prompt,
+      after, part:proposal.episode, revision:page.revision.number } }
+  }
+
   async function run(input, send, signal, task) {
     const key = scope(input)
-    const { kind } = input
-    requireThat(['talk','ideas','brief','summary','compare',...writing].includes(kind))
-    const request = { ...key, operation:operation(input.operation), kind, prompt:authorText(input.prompt),
-      after:input.after == null ? null : operation(input.after) }
+    const { kind: inputKind } = input
+    requireThat(['talk','ideas','brief','summary','compare',...writing,'episode'].includes(inputKind))
+    const isEpisode = inputKind === 'episode'
+    let request
+    if (isEpisode) {
+      request = { project:key.project, season:key.season, operation:operation(input.operation),
+        kind:'episode', proposal:operation(input.proposal) }
+    } else {
+      request = { ...key, operation:operation(input.operation), kind:inputKind, prompt:authorText(input.prompt),
+        after:input.after == null ? null : operation(input.after) }
+    }
+    const identity = isEpisode ? JSON.stringify(request) : null
+    let kind = inputKind
     if (kind==='compare') {
       const channel=running(key)
       requireThat(input.part>0 && Number.isSafeInteger(input.revision) && !active.has(channel))
@@ -70,53 +117,66 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         return await trials.draft(key,{...request,part,revision,method:{id:method?.id,version:method?.version}},send,signal)
       } finally { active.delete(channel) }
     }
-    const isWriting = writing.includes(kind)
-    if (kind === 'brief' && input.responded === true) request.responded = true
-    if (input.method!==undefined) {
-      const {id,version}=input.method ?? {}
-      requireThat(kind==='preview' && Number.isSafeInteger(input.part) && typeof id==='string' && Number.isSafeInteger(version))
-      request.method={id,version}
-    }
-    if (kind==='retake') {
-      const {start,end}=input.cut ?? {}
-      requireThat(Number.isSafeInteger(input.part) && Number.isSafeInteger(start) && Number.isSafeInteger(end) &&
-        start>=0 && start<end && end<=48_000)
-      request.cut={start,end}
-    }
-    if (kind==='review') {
-      request.reviewRoute = input.reviewRoute ?? 'primary'
-      requireThat(['primary','backup'].includes(request.reviewRoute))
-    }
-    if (isWriting) {
-      requireThat(input.part != null && Number.isSafeInteger(input.revision))
-      request.part = input.part
-      request.revision = input.revision
+    let isWriting = writing.includes(kind)
+    if (!isEpisode) {
+      if (kind === 'brief' && input.responded === true) request.responded = true
+      if (input.method!==undefined) {
+        const {id,version}=input.method ?? {}
+        requireThat(kind==='preview' && Number.isSafeInteger(input.part) && typeof id==='string' && Number.isSafeInteger(version))
+        request.method={id,version}
+      }
+      if (kind==='retake') {
+        const {start,end}=input.cut ?? {}
+        requireThat(Number.isSafeInteger(input.part) && Number.isSafeInteger(start) && Number.isSafeInteger(end) &&
+          start>=0 && start<end && end<=48_000)
+        request.cut={start,end}
+      }
+      if (kind==='review') {
+        request.reviewRoute = input.reviewRoute ?? 'primary'
+        requireThat(['primary','backup'].includes(request.reviewRoute))
+      }
+      if (isWriting) {
+        requireThat(input.part != null && Number.isSafeInteger(input.revision))
+        request.part = input.part
+        request.revision = input.revision
+      }
     }
     const events = eventsFor(request, send)
     const previous = journal.find(request.operation)
     if (previous) {
-      requireThat(previous.input === JSON.stringify(request))
+      requireThat(previous.input === (identity ?? JSON.stringify(request)))
       events.start()
       events.append(previous.turn.meta?.fragment ?? previous.turn.body)
-      events.end(previous.turn.state)
+      if (previous.turn.state === 'proposed')
+        events.end('proposed', { proposal:previous.turn.meta?.proposal,
+          draftOperation:previous.turn.meta?.draftOperation, replay:true })
+      else events.end(previous.turn.state)
       return
     }
     const channel = running(key)
     requireThat(write && !active.has(channel))
     active.add(channel)
     try {
+      let episode
+      if (isEpisode) {
+        episode = await resolveEpisode(request, key)
+        request = episode.request
+        kind = request.kind
+        isWriting = true
+      }
       const history = journal.page(key,request.part)
       const last = history.at(-1)
       requireThat((last?.operation ?? null) === request.after)
       const project = (await read({ action:'list' })).find(p => p.id === key.project)
       requireThat(project)
       const prepare = isWriting ? prepareWriting : prepareConversation
-      const { target, base, briefBase, dependencies, context, messages, assemble, boards = [], references = [], discussion = [] } =
+      const { target, base, briefBase, dependencies, context, messages, assemble, boards = [], references = [], discussion = [], episodeDraft = false } =
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory,
           idea:task?.idea, range:task?.range, fragment:task?.fragment })
+      if (episode) requireThat(await currentBasis(episode.basis, dependencies, read, { pages:new Map(), ends:null }, key.project))
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
       const exists = journal.begin({ ...request, target, base, dependencies,
-        prompt:task ? task.title : request.prompt, input:JSON.stringify(request) })
+        prompt:task ? task.title : request.prompt, input: identity ?? JSON.stringify(request) })
       requireThat(!exists)
       events.start()
       let body = ''
@@ -127,7 +187,8 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         signal?.throwIfAborted()
         // A paused Goal discards late text but drains this one billed request for its receipt.
         const settings = { operation:request.operation, task:task?.id, messages, direct:true,
-          maxTokens:isWriting || kind === 'summary' ? 4500 : 1600, signal:task ? undefined : signal }
+          maxTokens:isWriting || kind === 'summary' ? 4500 : 1600, signal:task ? undefined : signal,
+          ...(episodeDraft === true ? { episodeDraft:true } : {}) }
         const deliver = delta => {
           if (signal?.aborted) return
           body += delta
@@ -144,6 +205,14 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         throw error
       }
       let state = signal?.aborted ? 'stopped' : result.status
+      let proposal, draftOperation
+      if (state === 'proposed') {
+        const readable = kind === 'talk' && episodeDraft === true ? readEpisodeProposal(result.proposal) : null
+        if (readable && validUsage(result.usage) && !signal?.aborted) {
+          proposal = readable
+          draftOperation = randomUUID()
+        } else state = 'incomplete'
+      }
       let fragment
       if (assemble && state==='written') {
         const page=assemble(body)
@@ -151,13 +220,14 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         else state='unverified'
       }
       journal.record(request.operation,state,body,{
+        ...(state === 'proposed' ? { proposal, draftOperation } : {}),
         ...(state === 'written' && briefBase ? { briefBase, offer:/^\s*创作简报[ \t]*\r?\n\s*\S/u.test(body) } : {}),
         ...(state === 'written' && kind === 'compose' && target.episode !== undefined && !task && input.typed === true ? { typed: true } : {}),
         ...(state === 'written' && kind === 'discuss' ? { discussion } : {}),
         boards, references, fragment, edits:result.edits, notSent:result.notSent, usage:result.usage,
         route:result.slot, requested:result.requested, model:result.reported, elapsed:Date.now()-began,
       })
-      events.end(state)
+      events.end(state, state === 'proposed' ? { proposal, draftOperation } : undefined)
     } finally {
       active.delete(channel)
     }

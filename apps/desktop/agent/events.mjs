@@ -21,10 +21,22 @@ export function eventsFor({ operation, project, season, kind }, send) {
       opened=false
       messageId=operation+'/2'
     },
-    end(state) {
+    end(state, outcome = {}) {
       if (opened) emit('TEXT_MESSAGE_END', { messageId })
-      if (state === 'written') emit('RUN_FINISHED',
-        kind === 'review' && !opened ? { ...run, result:{ changed:false } } : run)
+      if (state === 'written' || state === 'proposed') {
+        if (state === 'proposed') {
+          if (!outcome.proposal || !outcome.draftOperation) {
+            emit('RUN_ERROR', { code:'incomplete', message:'本次没有完整写完，请回看已保存的片段。' })
+            return
+          }
+          emit('RUN_FINISHED', { ...run, proposal:{ episode:outcome.proposal.episode,
+            destination:outcome.proposal.destination }, draftOperation:outcome.draftOperation,
+          ...(outcome.replay === true ? { replay:true } : {}) })
+          return
+        }
+        emit('RUN_FINISHED',
+          kind === 'review' && !opened ? { ...run, result:{ changed:false } } : run)
+      }
       else emit('RUN_ERROR', { code:state, message:'本次没有完整写完，请回看已保存的片段。' })
     },
   }

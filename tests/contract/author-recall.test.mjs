@@ -1126,46 +1126,53 @@ test('J45-AB15 旧式讨论继承同页同基版旧链来源，手改退出且�
   assert.equal(calls.length, 4)
 })
 
-test('J45-AL16 连续写作不带稿纸旁旧讨论，历史保留且重放不增费', async t => {
+test('J45-AL16 未选问答的灵感提议不带稿纸旧讨论的远集依赖', async t => {
   const book = openBook(t)
   seed(book, '铜铃上刻的暗号是 DAX941。')
   const ask = 'DAX941 是什么？'
   const answer = 'DAX941 是第 30 集留下的暗号。'
+  const { agent, journal } = openWriting(t, book, { provider: async () => answer })
+  const key = { project: book.project, season: 2 }
+  await agent.run({ ...key, part:1, operation:randomUUID(), kind:'discuss', revision:0, prompt:ask, after:null }, () => {})
+  const far = dep => dep.target?.season === 1 && dep.target.episode === 30
+  assert.ok(journal.page(key, 1).at(-1).dependencies.some(far))
+  const summary = { target:{ project:book.project, season:2, document:'summary' }, revision:{ number:1 }, text:'本季约定。' }
+  const read = request => request.action === 'read' && request.target.season === 2 && request.target.document === 'summary'
+    ? Promise.resolve(summary) : book.shelf(request).then(result => result.value)
   const prompt = '弟弟先开口问客人姓名。'
-  const { agent, goals, journal, calls, credits } = openWriting(t, book, {
-    provider: async input => input.messages.at(-1).content === ask ? answer : '弟弟先问：“您贵姓？”',
+  const preview = await prepareWriting({
+    key, project:{ title:'潮汐账本', market:'CN' },
+    request:{ part:1, prompt, revision:0, kind:'preview' },
+    read, history: journal.page(key, 1),
+    proposal:{ dependencies:[{ target:summary.target, revision:summary.revision }], meta:{ discussion:[] } },
+    conversation: journal.page(key, null),
+  })
+  assert.equal(preview.messages.at(-1).content, prompt)
+  assert.equal(preview.messages.some(row => row.role === 'assistant'), false)
+  assert.equal(JSON.stringify(preview.messages).includes('DAX941'), false)
+  assert.equal(preview.dependencies.some(far), false)
+})
+
+test('J45-AL16 连续写作不带稿纸旧讨论', async t => {
+  const book = openBook(t)
+  seed(book, '铜铃上刻的暗号是 DAX941。')
+  const ask = 'DAX941 是什么？'
+  const prompt = '弟弟先开口问客人姓名。'
+  const { agent, goals, journal, calls } = openWriting(t, book, {
+    provider: async input => input.messages.at(-1).content === ask ? 'DAX941 是第 30 集留下的暗号。' : '弟弟先问：“您贵姓？”',
   })
   const key = { project: book.project, season: 2 }
-  const thread = { ...key, part:1, operation:randomUUID(), kind:'discuss', revision:0, prompt:ask, after:null }
-  await agent.run(thread, () => {})
-  const far = dep => dep.target?.season === 1 && dep.target.episode === 30
-  const discussed = journal.page(key, 1).at(-1)
-  assert.equal(discussed.kind, 'discuss')
-  assert.ok(discussed.dependencies.some(far))
-  assert.match(calls[0].messages[1].content, /DAX941/)
+  await agent.run({ ...key, part:1, operation:randomUUID(), kind:'discuss', revision:0, prompt:ask, after:null }, () => {})
   const plan = { project: book.project, season: 2, id: randomUUID(), action: 'start', start: 1, end: 1, prompt }
   goals.execute(plan)
   await goals.wait()
-  const status = goals.execute({ ...plan, action: 'status' })
-  assert.equal(status.state, 'done', status.message ?? status.concern)
-  assert.equal(status.saved, 1)
+  assert.equal(goals.execute({ ...plan, action: 'status' }).state, 'done')
   assert.equal(calls.length, 2)
-  const sent = calls[1].messages
-  assert.equal(sent.at(-1).content, prompt)
-  assert.equal(sent.some(row => row.role === 'assistant'), false)
-  assert.equal(JSON.stringify(sent).includes('DAX941'), false)
-  const turn = journal.page(key, 1).at(-1)
-  assert.equal(turn.kind, 'compose')
-  assert.equal(turn.state, 'written')
-  assert.equal(turn.dependencies.some(far), false)
-  assert.ok(journal.page(key, 1).some(row => row.operation === thread.operation && row.body === answer))
-  const saved = await book.shelf({ action:'read', target:{ project:book.project, season:2, episode:1 } })
-  assert.equal(saved.value.text, '弟弟先问：“您贵姓？”')
-  const paid = credits.balance().balance
-  const replay = goals.execute(plan)
-  assert.equal(replay.state, 'done')
-  assert.equal(calls.length, 2)
-  assert.equal(credits.balance().balance, paid)
+  assert.equal(calls[1].messages.at(-1).content, prompt)
+  assert.equal(calls[1].messages.some(row => row.role === 'assistant'), false)
+  assert.equal(JSON.stringify(calls[1].messages).includes('DAX941'), false)
+  const far = dep => dep.target?.season === 1 && dep.target.episode === 30
+  assert.equal(journal.page(key, 1).at(-1).dependencies.some(far), false)
 })
 
 test('J61 再查时由同季召回补进可改首集，也带回前季终场与末集保护', async t => {

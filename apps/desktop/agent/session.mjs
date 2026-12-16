@@ -258,7 +258,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         ...(state === 'written' && briefBase ? { briefBase, offer:/^\s*创作简报[ \t]*\r?\n\s*\S/u.test(body) } : {}),
         ...(state === 'written' && kind === 'compose' && target.episode !== undefined && !task && (input.typed === true || source) ? { typed: true } : {}),
         ...(state === 'written' && kind === 'discuss' ? { discussion } : {}),
-        boards, references, fragment, edits:result.edits, notSent:result.notSent, usage:result.usage,
+        boards, references, fragment, edits:result.edits, findings:result.findings, reviewPlan:result.reviewPlan, notSent:result.notSent, usage:result.usage,
         route:result.slot, requested:result.requested, model:result.reported, elapsed:Date.now()-began,
       })
       events.end(state, state === 'proposed' ? { proposal, draftOperation } : undefined)

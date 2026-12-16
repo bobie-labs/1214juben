@@ -80,3 +80,10 @@ dialog:has(.retake) {width:min(480px,93vw);background:radial-gradient(ellipse at
 @media(max-width:610px) {
   .preview { inset:92px 0 0;padding:12px 18px }
 }
+
+.plan-basis {margin-top:8px;padding:8px 10px;border-radius:10px;background:#f3efe8;color:#4c463e;font-size:13px}
+.finding-compare {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.finding-compare small {color:#6b6259}
+.finding-compare blockquote {margin:4px 0 0}
+.finding-state {margin-top:6px;font-size:12px;color:#5b5348}
+@media (max-width:610px) {.finding-compare {grid-template-columns:1fr}}

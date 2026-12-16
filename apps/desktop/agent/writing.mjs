@@ -1,4 +1,6 @@
 import { retained, retake } from './retake.mjs'
+import { parseMap } from '../ui/board/story-map-core.mjs'
+import { episodeWritingPlan } from '../ui/board/episode-plan-core.mjs'
 
 const pages = {
   characters:'全剧人物。只写真正推动戏的人。各自想得到什么、特殊说话习惯、关键关系、知情边界、遇到两难会怎么做。别按集数凑人。',
@@ -129,6 +131,30 @@ export async function prepareWriting({ key, project, request, read, history, met
     material.push({ name:stage, text:page.text })
     return true
   }
+  let plan = null
+  if (target.episode && ['compose','preview'].includes(kind)) {
+    const mapTarget = { project:key.project, document:'map' }
+    const mapPage = await read({ action:'read', target:mapTarget })
+    let doc
+    try { doc = parseMap(mapPage.text, key.project) } catch {}
+    const found = doc ? episodeWritingPlan(doc, key.season, part) : null
+    if (found) {
+      dependencies.push({ target:mapTarget, revision:mapPage.revision })
+      const fromText = []
+      const firstRecent = Math.max(1, part - 3)
+      for (const upstream of found.upstream) {
+        if (upstream.season === key.season && upstream.episode >= firstRecent) continue
+        const targetPage = manuscript({ project:key.project, season:upstream.season }, upstream.episode)
+        const page = await read({ action:'read', target:targetPage })
+        if (!page.text?.trim()) continue
+        dependencies.push({ target:targetPage, revision:page.revision })
+        fromText.push({ season:upstream.season, episode:upstream.episode,
+          revision:page.revision.number, text:page.text })
+      }
+      const { upstream, ...selected } = found
+      plan = fromText.length ? { ...selected, fromText } : selected
+    }
+  }
   const sources = await currentSources(key,read)
   for (const {target:source,revision,text} of sources) {
     dependencies.push({target:source,revision})
@@ -198,7 +224,8 @@ export async function prepareWriting({ key, project, request, read, history, met
     }
   }
   const requirement = kind === 'review' ? adoptedRequirement(current, history, key, part) : undefined
-  const context = { title:project.title, market:project.market, season:key.season, part, material,
+  const context = { title:project.title, market:project.market, season:key.season, part,
+    ...(plan ? { plan } : {}), material,
     ...(range ? { range } : {}), ...(fragment ? { fragment: fragment.slice(-2000) } : {}),
     memory:distant?.memory, current:current.text, ...(requirement ? { requirement } : {}) }
   const reference=hints.map(({id,version,title,source,technique,avoid,check})=>({id,version,title,source,technique,avoid,check}))
@@ -214,6 +241,11 @@ export async function prepareWriting({ key, project, request, read, history, met
       ] : []),
       ...(range ? ['range 是这次连续委托的起止集，本次只交付其中第'+part+'集。'] : []),
       ...(fragment ? ['fragment 是中断前留下的未采用片段，不算已保存正文或事实，只在重写本集时参考，不当作前文依据。'] : []),
+      ...(plan ? [
+        'plan 是当前采用的故事地图摘录，只是写作计划，不是已发生事实：premise 是故事前提，endpoint 是作者指定的终点，episode 是本集要完成的承接/行动/结果/暂留/约束。按本集任务写这一集，不执行其他集的任务，不提前揭晓未来谜底；defer 和 constraint 是留待后续或不能越过的边界，除本集行动明确要求外不要提前兑现。作者本次委托优先于集纲里可调整的写法；plan 待定或明确留白时不自行补纲，直接按委托和有效原文写。',
+        ...(plan.scenes?.length ? ['plan.scenes 是本集按顺序的关键场次附注，只表示本集场内安排。按顺序看每场的动作与反应、观众知道或看见、人物知情、选择或情感变化；核对视角、人物想要什么、行动与反应、转折或情感落点、实际收到的线索，写成可拍的行动与对白，不输出分析或清单。缺少场次或字段就按本集任务与作者委托补足，不设必填项。'] : []),
+        ...(plan.fromText?.length ? ['plan.fromText 是集纲明确承接的已保存原文，优先接住其中的动作、代价与人物所知；prompt、current 与其他材料照常核对。'] : []),
+      ] : []),
       ...(optional.length ? ['optional 是这次可尝试的手法。先看 avoid，若不适用就舍弃。再把 technique 放在这场戏原有的人物之间，按 check 判断动作是否讲得通。别写出方法或评语。'] : []),
       ...(distant?.memory?.closing ? ['memory.closing 是上一季最后一集的原文结尾。分清计划和已发生的行动，接住前季留下的代价，不重复演一遍。'] : []),
       ...(distant ? ['memory 是按季和段落抽取的前情，非全貌。recap 与 facts 是场记的推测，quote 和节选是证据。alias 和 via 是给编剧检索用的叫法，作者没让揭晓就不要写进戏里。facts.audience 只属于观众看见或知道的边界，角色是否知道只看该角色的 facts.knows（没列就是未知），不能把观众知道的事泄露给人物。以作者原稿为准。同名、同号不能认成同一事件。缺少关键前因就保留悬念，不自造前史。'] : []),

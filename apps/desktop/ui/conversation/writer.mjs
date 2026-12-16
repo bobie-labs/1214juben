@@ -1,4 +1,5 @@
 import { room, stream, accept } from '../bridge/assistant.mjs'
+import { shelf } from '../bridge/api.mjs'
 import { icon, motif } from '../shell/graphics.mjs'
 import { esc, labels, modal, notice } from '../shell/common.mjs'
 import { tryTechnique, howWritten } from './techniques.mjs'
@@ -6,6 +7,8 @@ import { compareDrafts } from './comparison.mjs'
 import { anotherTake } from './retake.mjs'
 import { paperRange, markedRange } from '../board/selection.mjs'
 import { highlight } from '../board/difference.mjs'
+import { EPISODE_FIELDS, BEAT_FIELDS, episodeWritingPlan } from '../board/episode-plan-core.mjs'
+import { parseMap } from '../board/story-map-core.mjs'
 import { creditNotice, notSent } from '../settings/credits.mjs'
 
 function summaryLinks(book, season) {
@@ -99,6 +102,35 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
 
   const $ = s => panel.querySelector(s)
   const feed = $('.dialogue')
+  const basis = document.createElement('details')
+  basis.className = 'episode-basis'
+  basis.hidden = true
+  feed.before(basis)
+  async function showBasis() {
+    if (!Number.isSafeInteger(Number(target.episode))) return
+    try {
+      const page = await shelf('read',{ target:{ project:target.project, document:'map' } })
+      if (!root.isConnected || !basis.isConnected) return
+      const doc = parseMap(page.text, target.project)
+      const plan = episodeWritingPlan(doc, season, Number(target.episode))
+      if (!plan || plan.status === 'none') return
+      if (plan.status === 'blank') {
+        basis.innerHTML = `<summary>本集集纲 · 第 ${esc(String(target.episode))} 集</summary>
+          <p class="basis-empty">作者标为明确留白；仍可直接按你的要求写。</p>`
+        basis.hidden = false
+        return
+      }
+      const fields = EPISODE_FIELDS.filter(def => plan.episode?.[def.key]).map(def =>
+        `<div><dt>${esc(def.label)}</dt><dd>${esc(plan.episode[def.key])}</dd></div>`).join('')
+      const scenes = plan.scenes?.length ? `<h3>本集关键场次</h3><ol class="basis-scenes">${plan.scenes.map(scene =>
+        `<li>${BEAT_FIELDS.filter(def => scene[def.key]).map(def =>
+          `<p><strong>${esc(def.label)}</strong>${esc(scene[def.key])}</p>`).join('')}</li>`).join('')}</ol>` : ''
+      basis.innerHTML = `<summary>本集集纲 · 第 ${esc(String(target.episode))} 集${plan.scenes?.length ? ` · ${plan.scenes.length} 场` : ''}</summary>
+        <dl class="basis-fields">${fields}</dl>${scenes}`
+      basis.hidden = false
+      basis.open = true
+    } catch {}
+  }
   const input = $('textarea')
   input.value = keptInput
   const show = $('[data-show]')
@@ -274,6 +306,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   approve.onclick = use.onclick = () => adopt(last)
   display(session.turns)
   locks()
+  void showBasis()
   if (!session.enabled) $('form').parentElement.replaceChildren('暂时离线，已保留创作记录。')
   if (session.archiveOnly) {
     const history=document.createElement('button')

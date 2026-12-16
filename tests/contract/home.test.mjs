@@ -67,7 +67,7 @@ test('离线预览的首页只读进度返回空列表，其他委托命令被�
   assert.equal(progress.status,200)
   assert.deepEqual(await progress.json(),[])
   assert.deepEqual(shelfCalls,[])
-  for (const action of ['status','start','stop','resume','end','restore','correction','compare','unknown']) {
+  for (const action of ['status','start','stop','resume','end','restore','compare','unknown']) {
     const response = await post('/api/goal', { action })
     assert.equal(response.status,409,action)
     assert.match((await response.json()).message,/暂未连接编剧/)
@@ -127,7 +127,8 @@ test('首页继续创作按作品 ID 和季显示各季进行中委托，同名�
   assert.equal(progressTitle(plan('a',2,{state:'interrupted'})),'已中断')
   assert.equal(progressTitle(plan('d',1,{state:'done'})),'已交稿')
   assert.equal(progressTitle(plan('c',1,{state:'ended'})),'已结束')
-  assert.equal(progressTitle(plan('a',2,{state:'running',phase:'sketch'})),'正在构思铺垫和落点')
+  assert.equal(progressTitle(plan('a',2,{state:'running',phase:'outline',onlyPolish:true,level:'deep'})),'正在打磨')
+  assert.equal(progressTitle(plan('a',2,{state:'running',phase:'sketch'})),'正在写第 1 集')
 })
 
 test('五个新稿件不被旧交卷挤掉，同一作品的各季进行中委托先占位置', () => {

@@ -164,7 +164,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       const { target, base, briefBase, dependencies, handoffDependencies = dependencies, chatClosing,
         context, messages, assemble, boards = [], references = [], discussion = [], episodeDraft = false } =
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory,
-          entries, idea:task?.idea, range:task?.range, fragment:task?.fragment,
+          entries, range:task?.range, fragment:task?.fragment,
           ...(source ? { proposal:source, conversation } : {}) })
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
       const exists = journal.begin({ ...request, target, base, dependencies:handoffDependencies,

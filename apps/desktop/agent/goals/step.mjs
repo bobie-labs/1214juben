@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { attempt } from './store.mjs'
 import { balanceOf } from './section.mjs'
 
@@ -12,7 +11,7 @@ const blocked = {
 
 export function afterWriting(plan) {
   if (plan.cursor<=plan.end) return {phase:'write'}
-  return plan.level ? {phase:'prepare'} : {state:'done',phase:'write',finished:Date.now()}
+  return {state:'done',phase:'write',finished:Date.now()}
 }
 
 export async function step({plan,store,journal,agent,read,stream,signal,credits}) {
@@ -23,10 +22,7 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
   const next = (saved) => {
     const updated = { cursor:part+1, saved:plan.saved+Number(saved),skipped:plan.skipped+Number(!saved),
       pending:null, last:part, message:null }
-    if ((plan.level || plan.continuity) && saved) updated.written=[...(plan.written ?? []),plan.pending.operation]
-    const fresh=updated.saved-(plan.checked ?? 0)
-    if (plan.continuity && fresh && (fresh>=3 || part===plan.end)) updated.phase='scan'
-    else Object.assign(updated,afterWriting({...plan,...updated}))
+    Object.assign(updated,afterWriting({...plan,...updated}))
     store.save(plan,updated)
   }
 
@@ -60,16 +56,12 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
     await agent.run({ ...key,operation:token.operation,kind:'compose',revision:0,after,prompt },
       event=>{if (event.type==='TEXT_MESSAGE_CONTENT') stream(event.delta)},signal,
       {id:plan.id,title:'连续写作 · 第 '+part+' 集\n'+plan.prompt,
-        idea:plan.arc && {text:plan.arc,basis:store.get(plan.id,'arc-basis')},
         range:{start:plan.start,end:plan.end},fragment:turn?.body})
     turn = journal.find(token.operation)?.turn
   }
   if (signal.aborted) return
   if (turn?.state!=='written') return pause(blocked[turn?.state] ?? '这次没有写完。可以回看已收到的片段。')
-  const digest = createHash('sha256').update(turn.body).digest('hex')
-  const heads = await read({action:'episodes',project})
-  if (signal.aborted) return
-  if (!turn.body.trim() || heads.some(r=>r.sha256===digest)) {
+  if (!turn.body.trim()) {
     store.save(plan,{pending:null})
     return pause('这集没有新正文，已保留回复。请看过后再决定要不要重写本集。')
   }

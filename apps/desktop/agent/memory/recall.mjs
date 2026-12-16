@@ -73,7 +73,8 @@ function rank(pages, query) {
   for (const page of pages) {
     const text = normalize(page.body)
     const aliases = (page.note?.facts ?? []).flatMap(fact=>
-      [fact.about,fact.alias].filter(Boolean).map(name=>({fact,key:normalize(name).trim(),name})))
+      [fact.about,fact.alias,fact.with,...(fact.knows ?? []).map(k=>k.who)]
+        .filter(Boolean).map(name=>({fact,key:normalize(name).trim(),name})))
     const found = new Map()
     scan(text,shape,i=>{ if (!found.has(i)) found.set(i,{i}) })
     for (const via of aliases) scan(via.key,shape,i=>{ if (!found.has(i)) found.set(i,{i,via}) })

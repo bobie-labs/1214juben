@@ -216,7 +216,7 @@ export async function prepareWriting({ key, project, request, read, history, met
       ...(fragment ? ['fragment 是中断前留下的未采用片段，不算已保存正文或事实，只在重写本集时参考，不当作前文依据。'] : []),
       ...(optional.length ? ['optional 是这次可尝试的手法。先看 avoid，若不适用就舍弃。再把 technique 放在这场戏原有的人物之间，按 check 判断动作是否讲得通。别写出方法或评语。'] : []),
       ...(distant?.memory?.closing ? ['memory.closing 是上一季最后一集的原文结尾。分清计划和已发生的行动，接住前季留下的代价，不重复演一遍。'] : []),
-      ...(distant ? ['memory 是按季和段落抽取的前情，非全貌。recap 与 facts 是场记的推测，quote 和节选是证据。alias 和 via 是给编剧检索用的叫法，作者没让揭晓就不要写进戏里。以作者原稿为准。同名、同号不能认成同一事件，不把观众知道的事泄露给人物。缺少关键前因就保留悬念，不自造前史。'] : []),
+      ...(distant ? ['memory 是按季和段落抽取的前情，非全貌。recap 与 facts 是场记的推测，quote 和节选是证据。alias 和 via 是给编剧检索用的叫法，作者没让揭晓就不要写进戏里。facts.audience 只属于观众看见或知道的边界，角色是否知道只看该角色的 facts.knows（没列就是未知），不能把观众知道的事泄露给人物。以作者原稿为准。同名、同号不能认成同一事件。缺少关键前因就保留悬念，不自造前史。'] : []),
       '目标是本作第'+key.season+'季，'+ (target.episode ? '第'+part+'集。' : '') + pages[purpose],
       kind==='discuss' ? '只回答作者问题，给具体依据和选择，不声称已修改。' :
         '按本次指令写出目标整页，已有稿只改委托范围。直接输出完整纯文本，不加集号标题、Markdown、说明、待办或分析。别把任务要求写进正文，不足处可合理补充。',

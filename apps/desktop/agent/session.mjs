@@ -291,8 +291,11 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   }
   async function remember(input,signal) {
     if (!memory) throw new RangeError('当前没有连接前文索引。')
-    const {project} = scope(input)
+    const {project,season} = scope(input)
+    if (input.action === 'correct') return memory.correct(project,{...input,season})
+    if (input.action === 'rebuild') return memory.rebuild(project)
     const options = {project,query:input.query}
+    if (input.through !== undefined) options.through = input.through
     if (input.operations !== undefined) {
       options.operation = operation(input.operation)
       options.operations = input.operations

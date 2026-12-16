@@ -122,7 +122,7 @@ export async function arcJourney(page, shelf, shot, deviceDir) {
     await page.locator('.map-tab[data-map-tab="arc"]').click()
     await page.locator('#arc-add').waitFor()
     await shot(page, 'arc-empty')
-    await page.locator('#arc-notices').getByText(/留空：所属阶段「失去住处」第 1 季第 1–25 集还没有篇章安排/).waitFor()
+    await page.locator('#arc-notices').getByText(/留空：所属阶段「失去住处」第 1 季第 1 集至第 1 季第 25 集还没有篇章安排/).waitFor()
 
     await page.locator('#arc-add').click()
     card = page.locator('[data-arc-card]').last()

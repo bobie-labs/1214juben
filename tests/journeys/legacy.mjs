@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+
+export async function legacyJourney(page, shelf, shot, origin) {
+  const call = async request => {
+    const result = await shelf(request)
+    assert.ok(result.ok, JSON.stringify(result.value))
+    return result.value
+  }
+  const read = target => call({ action:'read', target })
+  const save = async (target, text) => {
+    const before = await read(target)
+    const saved = await call({
+      action:'save', target, operation:randomUUID(), base:before.revision, text, dependencies:[],
+    })
+    assert.equal(saved.revision.number, before.revision.number + 1)
+    return saved
+  }
+  const waitFor = async (probe, message) => {
+    let last
+    for (let index = 0; index < 80; index++) {
+      last = await probe()
+      if (last) return last
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    throw new Error(message)
+  }
+  const selectText = async (text) => {
+    await page.locator('[data-legacy-text]').evaluate((node, needle) => {
+      const start = node.value.indexOf(needle)
+      if (start < 0) throw new Error('原文中找不到要选的段落')
+      node.focus()
+      node.setSelectionRange(start, start + needle.length)
+      node.dispatchEvent(new Event('select', { bubbles:true }))
+    }, text)
+  }
+  const selectOptionByText = async (selector, text) => {
+    const value = await page.locator(selector).evaluate((node, needle) => {
+      const option = [...node.options].find(item => item.textContent.includes(needle))
+      return option?.value ?? ''
+    }, text)
+    assert.ok(value, '找不到选项：' + text)
+    await page.locator(selector).selectOption(value)
+  }
+  const mapTarget = project => ({ project, document:'map' })
+  const mapText = async project => (await read(mapTarget(project))).text
+
+  const title = '旧稿欠条'
+  const first = '第一段：第 1 集交出欠条。'
+  const second = '第二段：第 3 集债主上门。'
+  const third = '第三段：第 4 集翻开账本。'
+  const fourth = '第四段：第 5 集写下新欠条。'
+  const seasonOneOutline = [first, second, third, fourth].join('\n')
+  const seasonTwoOutline = '第二季旧纲：新账房起风。'
+  const shortIdea = '一个靠欠条找回家人的短构思。'
+  const epOne = '旧稿第 1 集：她把欠条按在桌上。'
+  const epThree = '旧稿第 3 集：债主在雨里敲门。'
+
+  const project = await call({ action:'create', title, market:'CN' })
+  const seed = [
+    [{ project:project.id, document:'map' }, null],
+    [{ project:project.id, season:1, document:'outline' }, seasonOneOutline],
+    [{ project:project.id, season:1, document:'summary' }, '旧总结：欠条还没有被烧掉。'],
+    [{ project:project.id, season:1, document:'inspiration' }, shortIdea],
+    [{ project:project.id, season:2, document:'outline' }, seasonTwoOutline],
+    [{ project:project.id, season:1, episode:1 }, epOne],
+    [{ project:project.id, season:1, episode:3 }, epThree],
+  ]
+  for (const [target, text] of seed) {
+    if (text !== null) await save(target, text)
+  }
+  const oldEpOne = await read({ project:project.id, season:1, episode:1 })
+  const oldEpThree = await read({ project:project.id, season:1, episode:3 })
+  const oldOutline = await read({ project:project.id, season:1, document:'outline' })
+  const oldOutlineHistory = await call({
+    action:'history', target:{ project:project.id, season:1, document:'outline' },
+  })
+
+  const backup = await call({ action:'backup', project:project.id })
+  await call({ action:'inspect_backup', backup })
+  const imported = await call({ action:'import_copy', backup, title })
+  assert.notEqual(imported.id, project.id)
+  assert.equal(imported.title, title)
+  const sameName = (await call({ action:'catalog' })).filter(book => book.project.title === title)
+  assert.equal(sameName.length, 2, '同名作品应各自存在')
+  const copyId = imported.id
+  for (const [target, text] of [
+    [{ project:copyId, season:1, document:'outline' }, seasonOneOutline],
+    [{ project:copyId, season:1, document:'summary' }, '旧总结：欠条还没有被烧掉。'],
+    [{ project:copyId, season:1, document:'inspiration' }, shortIdea],
+    [{ project:copyId, season:2, document:'outline' }, seasonTwoOutline],
+    [{ project:copyId, season:1, episode:1 }, epOne],
+    [{ project:copyId, season:1, episode:3 }, epThree],
+  ]) {
+    const restored = await read(target)
+    assert.equal(restored.text, text)
+    assert.equal(restored.revision.number, 1)
+  }
+  assert.equal((await read({ project:copyId, season:1, episode:2 })).status, 'empty')
+  const copyEpOneBefore = await read({ project:copyId, season:1, episode:1 })
+  const copyEpThreeBefore = await read({ project:copyId, season:1, episode:3 })
+  const copyOutlineBefore = await read({ project:copyId, season:1, document:'outline' })
+  const copyEpOneHistory = await call({ action:'history', target:{ project:copyId, season:1, episode:1 } })
+  const copyEpThreeHistory = await call({ action:'history', target:{ project:copyId, season:1, episode:3 } })
+
+  await page.goto(origin)
+  await page.locator(`.cover[data-project="${copyId}"]`).click()
+  await page.locator('button[data-move="map"], button[data-doc="map"]').first().click()
+  await page.locator('.map-tab[data-map-tab="legacy"]').click()
+  await page.locator('[data-legacy-text]').waitFor()
+  assert.match(await page.locator('[data-legacy-text]').inputValue(), new RegExp(first))
+  assert.match(await page.locator('[data-legacy-doc]').innerText(), /故事大纲/)
+  assert.match(await page.locator('[data-legacy-doc]').innerText(), /本季灵感总结/)
+  assert.equal(await page.locator('[data-legacy-doc] option').count(), 3)
+  await shot(page, 'legacy-old-sources')
+
+  // 选第一段，预览来源和目标后采用到一句话前提，再保存
+  await page.locator('[data-legacy-type]').selectOption('premise')
+  await page.locator('[data-legacy-premise-kind]').selectOption('core')
+  await selectText(first)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('[data-legacy-preview-quote]').waitFor()
+  assert.equal(await page.locator('[data-legacy-preview-quote]').innerText(), first)
+  assert.match(await page.locator('.legacy-preview-card').innerText(), /故事大纲 · 第 1 季 · 第 1 版/)
+  assert.match(await page.locator('.legacy-preview-card').innerText(), /一句话前提/)
+  assert.equal(await page.locator('[data-legacy-adopt]').isEnabled(), true)
+  await page.locator('[data-legacy-adopt]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'已采用到地图草稿' }).waitFor()
+  await page.locator('#save').click()
+  await waitFor(async () => (await mapText(copyId)).includes(first), '旧稿片段保存进地图')
+  const savedMap = JSON.parse(await mapText(copyId))
+  const adopted = savedMap.entries.find(entry => entry.kind === 'core')
+  assert.equal(adopted.body, first)
+  assert.deepEqual(adopted.source, {
+    kind:'legacy', document:'outline', documentLabel:'故事大纲', season:1,
+    revision:1, operation:copyOutlineBefore.receipt.operation, quote:first,
+  })
+  assert.equal((await read({ project:copyId, season:1, document:'outline' })).text, seasonOneOutline)
+  assert.equal((await call({ action:'history', target:{ project:copyId, season:1, document:'outline' } })).length, oldOutlineHistory.length)
+  assert.equal((await read({ project:copyId, season:1, episode:1 })).text, epOne)
+  assert.equal((await read({ project:copyId, season:1, episode:3 })).text, epThree)
+  assert.equal((await read({ project:copyId, season:1, episode:2 })).status, 'empty')
+
+  // 重复同一段不写入，也不替换现有内容
+  await selectText(first)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('.legacy-preview-card').getByText(/未重复写入/).waitFor()
+  assert.equal(await page.locator('[data-legacy-adopt]').isDisabled(), true)
+
+  // 目标已有内容时必须明确追加或替换；取消预览不改地图
+  await selectText(second)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('.legacy-preview-card').getByText(/请明确选择追加/).waitFor()
+  assert.equal(await page.locator('[data-legacy-adopt]').isDisabled(), true)
+  await page.locator('input[name="legacy-mode"][value="append"]').check()
+  await waitFor(async () => await page.locator('[data-legacy-adopt]').isEnabled(), '选择追加后可采用')
+  await page.locator('[data-legacy-cancel]').click()
+  assert.match(await page.locator('[data-legacy-status]').innerText(), /已取消预览/)
+  assert.equal(JSON.parse(await mapText(copyId)).entries.find(entry => entry.kind === 'core').body, first)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('.legacy-preview-card').getByText(/请明确选择追加/).waitFor()
+  await page.locator('input[name="legacy-mode"][value="append"]').check()
+  await waitFor(async () => await page.locator('[data-legacy-adopt]').isEnabled(), '追加可再次采用')
+  await page.locator('[data-legacy-adopt]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'已采用到地图草稿' }).waitFor()
+  await page.locator('#save').click()
+  await waitFor(async () => (await mapText(copyId)).includes(second), '追加保存到地图')
+  assert.equal(JSON.parse(await mapText(copyId)).entries.find(entry => entry.kind === 'core').body, first + '\n' + second)
+
+  // 原文改过（版次变化）后采用要停住并刷新来源，地图不被改动
+  await page.locator('[data-legacy-type]').selectOption('premise')
+  await page.locator('[data-legacy-premise-kind]').selectOption('world')
+  await selectText(third)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('[data-legacy-preview-quote]').waitFor()
+  const beforeOutlineChange = await mapText(copyId)
+  const changedOutline = seasonOneOutline + '\n补记：旧稿后来多写了一句。'
+  await save({ project:copyId, season:1, document:'outline' }, changedOutline)
+  await page.locator('[data-legacy-adopt]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'旧稿原文或版本已有变化' }).waitFor()
+  assert.equal(await mapText(copyId), beforeOutlineChange)
+  assert.match(await page.locator('[data-legacy-text]').inputValue(), /补记/)
+  assert.match(await page.locator('[data-legacy-meta]').innerText(), /第 2 版/)
+
+  // 第 1 集已有正式稿，旧大纲不能转入覆盖；空闲第 2 集可转入
+  await page.locator('[data-legacy-type]').selectOption('episode')
+  await page.locator('[data-legacy-ep-season]').fill('1')
+  await page.locator('[data-legacy-episode]').fill('1')
+  await selectText(third)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('.legacy-preview-card').getByText(/已有正式稿/).waitFor()
+  assert.equal(await page.locator('[data-legacy-adopt]').isDisabled(), true)
+  await page.locator('[data-legacy-episode]').fill('2')
+  await selectText(third)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('[data-legacy-preview-quote]').waitFor()
+  await page.locator('[data-legacy-adopt]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'已采用到地图草稿' }).waitFor()
+  await page.locator('#save').click()
+  await waitFor(async () => (await mapText(copyId)).includes(third), '第 2 集集纲转入保存')
+  const withEpisode = JSON.parse(await mapText(copyId))
+  const episodeEntry = withEpisode.entries.find(entry => entry.kind === 'episode' && entry.position?.episode === 2)
+  assert.equal(JSON.parse(episodeEntry.body).action, third)
+  assert.equal(episodeEntry.source.revision, 2)
+  assert.equal((await read({ project:copyId, season:1, episode:1 })).text, epOne)
+  assert.equal((await read({ project:copyId, season:1, episode:3 })).text, epThree)
+
+  // 新阶段可接收另一段旧稿，并在地图里回看原始版本；旧稿历史独立保留
+  await page.locator('[data-legacy-type]').selectOption('stage')
+  await page.locator('[data-legacy-name]').fill('旧账第一阶段')
+  await selectText(fourth)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('[data-legacy-preview-quote]').waitFor()
+  assert.match(await page.locator('.legacy-preview-card').innerText(), /阶段「旧账第一阶段」/)
+  await page.locator('[data-legacy-adopt]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'已采用到地图草稿' }).waitFor()
+  await page.locator('#save').click()
+  await waitFor(async () => (await mapText(copyId)).includes(fourth), '阶段转入保存')
+  const record = page.locator('.legacy-record').filter({ hasText:'阶段「旧账第一阶段」' })
+  await record.waitFor()
+  assert.match(await record.innerText(), /第 1 季 · 第 2 版/)
+  await record.locator('[data-legacy-lookup]').click()
+  await page.locator('#dismiss').waitFor()
+  assert.equal(await page.locator('.version-text').innerText(), changedOutline)
+  assert.match(await page.locator('dialog').innerText(), /历史版本里独立恢复/)
+  await page.locator('#dismiss').click()
+
+  // 旧作原稿、旧备份本体、未写集和既有历史仍保持原样；恢复副本没有自动调用模型
+  assert.equal((await read({ project:project.id, season:1, document:'outline' })).text, seasonOneOutline)
+  assert.equal((await read({ project:project.id, season:1, episode:1 })).text, oldEpOne.text)
+  assert.equal((await read({ project:project.id, season:1, episode:3 })).text, oldEpThree.text)
+  const copyEpOneAfter = await read({ project:copyId, season:1, episode:1 })
+  const copyEpThreeAfter = await read({ project:copyId, season:1, episode:3 })
+  assert.equal(copyEpOneAfter.receipt.operation, copyEpOneBefore.receipt.operation)
+  assert.equal(copyEpThreeAfter.receipt.operation, copyEpThreeBefore.receipt.operation)
+  assert.deepEqual(await call({ action:'history', target:{ project:copyId, season:1, episode:1 } }), copyEpOneHistory)
+  assert.deepEqual(await call({ action:'history', target:{ project:copyId, season:1, episode:3 } }), copyEpThreeHistory)
+  assert.equal(oldOutline.text, seasonOneOutline)
+  assert.equal(oldOutlineHistory.length, 1)
+  await shot(page, 'legacy-transferred')
+  console.log('Journey verified: old backup restore, optional snippet transfer, preview guards, source lookup and untouched old drafts')
+}

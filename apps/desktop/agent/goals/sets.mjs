@@ -25,8 +25,14 @@ function rows(plan,store) {
 export async function publish(plan,store,read,signal) {
   const {pages,inputs,selected,retained}=rows(plan,store)
   const restoring=plan.phase==='restoring'
-  if (selected.length) {
-    const edits=selected.map(({proposal,old})=>{
+  const one=restoring && plan.restoringEpisode!=null ? plan.restoringEpisode : null
+  const restored=new Set(plan.restored ?? [])
+  const targets=restoring
+    ? selected.filter(({old})=>one!=null ? old.episode===one : !restored.has(old.episode))
+    : selected
+  if (one!=null && targets.length!==1) throw new RangeError('没有找到这一集的本次改动。')
+  if (targets.length) {
+    const edits=targets.map(({proposal,old})=>{
       const {target,revision}=inputs.get(old.episode)
       const base=restoring ? {...revision,number:revision.number+1} : revision
       return restoring ? {target,base,operation:proposal.back,replacement:{restore:revision.number}} :
@@ -39,11 +45,21 @@ export async function publish(plan,store,read,signal) {
     if (receipts.length!==edits.length || receipts.some((r,n)=>r.operation!==edits[n].operation))
       throw new Error('改稿保存结果待核实。')
   }
-  const message=restoring?'已恢复到本次打磨前。打磨稿仍在历史版本中。':
-    retained.length ? (selected.length?'已保存通过复核的改稿。其他段落仍用原稿。':'这次改法没有通过复核，已保留原稿。') :
-    selected.length?'已按清单打磨一遍。原稿和新版都能打开。':'已完成这次检查，保留原稿，没有另存重复版本。'
-  store.save(plan,{state:'done',phase:restoring?'restored':'complete',finished:Date.now(),message,retained:restoring?undefined:retained[0],
-    modified:selected.map(r=>r.old.episode),last:selected.at(-1)?.old.episode ?? plan.last})
+  const all=selected.map(({old})=>old.episode)
+  let restoredList=plan.restored ?? []
+  let phase='complete'
+  if (restoring) {
+    restoredList=[...new Set([...restoredList,...targets.map(({old})=>old.episode)])]
+    if (all.every(episode=>restoredList.includes(episode))) phase='restored'
+  }
+  const message=restoring
+    ? one!=null ? `已恢复第 ${one} 集；打磨版仍在历史版本中。` : '已恢复到本次打磨前。打磨稿仍在历史版本中。'
+    : retained.length ? (targets.length?'已保存通过复核的改稿。其他段落仍用原稿。':'这次改法没有通过复核，已保留原稿。') :
+    targets.length?'已按清单打磨一遍。原稿和新版都能打开。':'已完成这次检查，保留原稿，没有另存重复版本。'
+  store.save(plan,{state:'done',phase:restoring?phase:'complete',finished:Date.now(),message,
+    retained:restoring?undefined:retained[0],
+    modified:restoring?all:targets.map(({old})=>old.episode),last:targets.at(-1)?.old.episode ?? plan.last,
+    ...(restoring?{restored:restoredList,restoringEpisode:null}:{})})
 }
 
 export async function compareVersion(plan,store,read,episode) {

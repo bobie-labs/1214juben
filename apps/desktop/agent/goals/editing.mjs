@@ -1,7 +1,7 @@
 const focus = new Map([
-  ['light','稍微打磨。只动最值得精简的动作和对白。保留场次和走向，去掉解释镜头的空话。'],
-  ['standard','打磨。关注冲突动机、动作衔接、台词口吻和情绪兑现。以一处具体选择带动局面，能删的说教就删。'],
-  ['deep','精细打磨。回查人物在各场所知、伏笔与兑现、叙事节拍、前后因果。可以在授权的几集间配合调整铺垫和回收，保持作者决定，避免重复的爽点。'],
+  ['light','稍微打磨。侧重台词和动作。只动最值得精简的动作和对白。保留场次和走向，去掉解释镜头的空话。'],
+  ['standard','打磨。侧重冲突动机、动作衔接、台词口吻和情绪兑现。可以重排关键场次，以一处具体选择带动局面，能删的说教就删。'],
+  ['deep','精细打磨。可跨集看弧光、伏笔与兑现。回查人物在各场所知、叙事节拍、前后因果。可以在授权的几集间配合调整铺垫和回收，保持作者决定，避免重复的爽点。'],
 ])
 
 export function requireLevel(level) {
@@ -19,7 +19,8 @@ export function direction(plan,section,material) {
   const proposed = stage==='audit' ? applyExcerpts(edits,material.本次范围) : undefined
   return [
     {role:'system',content:[stage==='audit'?'核实修订稿。':focus.get(plan.level),guard,guides[stage]].join('\n')},
-    {role:'user',content:JSON.stringify({作者要求:plan.prompt,第几季:plan.season,...material,场记:stage==='edit'?section.notes:undefined,清单:proposed ? undefined : items,拟改:proposed})},
+    {role:'user',content:JSON.stringify({作者要求:plan.prompt,第几季:plan.season,档位:plan.level,
+      委托范围:{起:plan.start,止:plan.end},...material,场记:stage==='edit'?section.notes:undefined,清单:proposed ? undefined : items,拟改:proposed})},
   ]
 }
 

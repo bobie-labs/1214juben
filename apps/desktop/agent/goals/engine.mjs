@@ -70,6 +70,14 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
         ? 'interrupted' : plan.state,
     }))
   }
+  function present(plan) {
+    if (!plan) return {state:'idle'}
+    const { pid, pending, written, corrections, arc, arcNotice, concern, ...view } = plan
+    const text=plan.id===live?.plan.id ? live.text:''
+    const usage=credits?.taskUsage?.(plan.id)
+    const shape=tally=>({...view, usage:tally, text})
+    return usage && typeof usage.then==='function' ? usage.then(shape) : shape(usage)
+  }
   function execute(input) {
     const { project,season,start,end,prompt,id,action,level } = input ?? {}
     if (action==='progress') {
@@ -77,8 +85,18 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
       return progress()
     }
     requirePlan(!closed && identifier(project) && number(season),'需要有效的作品和季。')
+    if (action==='polishStatus' || action==='writingStatus') {
+      let plan=store.latestBy(project,season,action==='polishStatus')
+      if (plan && ['running','stopping'].includes(plan.state) && live?.plan.id!==plan.id && !alive(plan.pid))
+        store.save(plan,{state:'paused',message:'上次运行中断，继续前会核对稿件和用量。'})
+      return present(plan)
+    }
     let plan = store.current(input)
-    const onlyPolish = input.onlyPolish===true
+    if (input?.id && ['compare','restore','restoreOne','stop','resume','end'].includes(action)) {
+      const stored=store.byId(input.id)
+      if (stored && stored.project===project && stored.season===season) plan=stored
+    }
+    const onlyPolish = input?.onlyPolish===true
     if (action==='compare') {
       requirePlan(plan?.state==='done' && id===plan.id && plan.modified?.includes(input.episode),'请重新查看本次改稿。')
       return compareVersion(plan,store,read,input.episode)
@@ -92,18 +110,33 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
       requirePlan(identifier(id) && number(start) && number(end) && start<=end &&
         typeof prompt==='string' && prompt.trim() && prompt.length<=8000,'请填清起止集数和写作要求。')
       if (onlyPolish) requireLevel(level)
-      plan = store.create({project,season,start,end,prompt,requestId:id,level:onlyPolish ? level : undefined,onlyPolish})
+      const standalone=input?.standalone===true
+      const confirmed=input?.confirmed
+      if (standalone) requirePlan(onlyPolish && Array.isArray(confirmed) && confirmed.length>0 &&
+        confirmed.every(row=>number(row?.episode) && identifier(row?.operation) &&
+          typeof row?.sha256==='string' && /^[a-f0-9]{64}$/i.test(row.sha256)),
+        '请先确认整部原稿的范围和版本。')
+      plan = store.create({project,season,start,end,prompt,requestId:id,level:onlyPolish ? level : undefined,
+        onlyPolish,confirmed,standalone})
       launch(plan)
     } else if (action==='start') {
       requirePlan(plan.start===start && plan.end===end && plan.prompt===prompt &&
-        plan.level===(onlyPolish ? level : undefined) && !!plan.onlyPolish===onlyPolish,
+        plan.level===(onlyPolish ? level : undefined) && !!plan.onlyPolish===onlyPolish &&
+        JSON.stringify(input?.confirmed ?? null)===JSON.stringify(plan.confirmed ?? null) &&
+        (input?.standalone===true)===(plan.standalone===true),
         '这份委托已登记，要求变更请先核对原计划。')
     } else if (action!=='status') {
       requirePlan(plan && plan.id===id,'请先查看最新委托。')
       if (action==='restore') {
         requirePlan(!live && plan.state==='done' && plan.modified?.length && plan.phase==='complete' &&
           plan.version===input.version,'请先查看最新版本。')
-        store.save(plan,{state:'running',phase:'restoring',pid:process.pid,message:null})
+        store.save(plan,{state:'running',phase:'restoring',restoringEpisode:null,pid:process.pid,message:null})
+        launch(plan)
+      } else if (action==='restoreOne') {
+        requirePlan(!live && plan.state==='done' && plan.modified?.includes(input.episode) &&
+          !plan.restored?.includes(input.episode) && plan.phase==='complete' && plan.version===input.version,
+          '请先查看最新版本。')
+        store.save(plan,{state:'running',phase:'restoring',restoringEpisode:input.episode,pid:process.pid,message:null})
         launch(plan)
       } else if (action==='stop') {
         if (plan.state==='running') {
@@ -123,12 +156,7 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
         else throw new RangeError('未知的委托操作。')
       }
     }
-    if (!plan) return {state:'idle'}
-    const { pid, pending, written, corrections, arc, arcNotice, concern, ...view } = plan
-    const text=plan.id===live?.plan.id ? live.text:''
-    const usage=credits?.taskUsage?.(plan.id)
-    const shape=tally=>({...view, usage:tally, text})
-    return usage && typeof usage.then==='function' ? usage.then(shape) : shape(usage)
+    return present(plan)
   }
   return {
     execute,

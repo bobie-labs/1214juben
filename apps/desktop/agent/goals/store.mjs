@@ -30,6 +30,8 @@ export function planStore(file) {
   }
   const put=db.prepare('INSERT OR REPLACE INTO sections VALUES(?,?,?)')
   const part=db.prepare('SELECT body FROM sections WHERE plan=? AND name=?')
+  const byIdentity=db.prepare('SELECT body FROM plans WHERE id=?')
+  const historyBySeason=db.prepare('SELECT body FROM plans WHERE project=? AND season=? ORDER BY rowid DESC')
   const latestPlans=db.prepare(`SELECT body FROM plans WHERE rowid IN (
     SELECT MAX(rowid) FROM plans GROUP BY project, season)`)
   const states=new Set(['running','stopping','paused','done','ended'])
@@ -77,12 +79,26 @@ export function planStore(file) {
     const row=part.get(id,name)
     return row && JSON.parse(row.body)
   }
-  function create({project,season,start,end,prompt,requestId,level,onlyPolish}) {
+  function create({project,season,start,end,prompt,requestId,level,onlyPolish,confirmed,standalone}) {
     const plan = {id:requestId, project,season,start,end,prompt,cursor:start,
       level,onlyPolish,phase:onlyPolish?'prepare':'write',
+      ...(confirmed ? {confirmed} : {}), ...(standalone ? {standalone:true} : {}),
       version:0, state:'running', pid:process.pid, saved:0, skipped:0, began:Date.now() }
     requirePlan(add.run(plan.id,project,season,0,JSON.stringify(plan)).changes,'这项委托已经收到，请查看当前进度。')
     return plan
+  }
+  function byId(id) {
+    const row=byIdentity.get(id)
+    if (!row) return
+    try { return JSON.parse(row.body) } catch { return }
+  }
+  function latestBy(project,season,onlyPolish) {
+    for (const row of historyBySeason.all(project,season)) {
+      try {
+        const plan=JSON.parse(row.body)
+        if (plan && (plan.onlyPolish===true)===onlyPolish) return plan
+      } catch {}
+    }
   }
   function save(plan, patch, attachment) {
     const next = {...plan,...patch,version:plan.version+1}
@@ -99,7 +115,7 @@ export function planStore(file) {
     }
     Object.assign(plan,next)
   }
-  return { current, create, save, get, summaries, close:()=>db.close() }
+  return { current, byId, latestBy, create, save, get, summaries, close:()=>db.close() }
 }
 
 export function attempt(plan, after) {

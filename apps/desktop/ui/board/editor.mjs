@@ -8,6 +8,7 @@ import { inspiration } from '../conversation/inspiration.mjs'
 import { writer } from '../conversation/writer.mjs'
 import { findScenes } from './memory.mjs'
 import { goalPanel } from './goal.mjs'
+import { polishPanel } from './polish.mjs'
 import { linkedEdit } from './linked.mjs'
 import { deliver } from './delivery.mjs'
 import { storyMap } from './story-map.mjs'
@@ -202,6 +203,15 @@ export async function edit(book, start, home, resumeGoal = false) {
     }
   }
 
+  function openPolish(level = null) {
+    polishPanel({project:id,season},{
+      blocked:()=>busy || dirty() || !!pending || $('#text')?.readOnly,
+      open:n=>go(at(n),true),
+      deliver:()=>deliver(book.project,season),
+      initialLevel:level,
+    })
+  }
+
   function openGoal() {
     const last = book.entries.reduce((n,t)=>t.season===season ? Math.max(n,t.episode ?? 0) : n,0)
     const next = target.episode && page.status!=='saved' ? target.episode : last+1
@@ -209,6 +219,7 @@ export async function edit(book, start, home, resumeGoal = false) {
     goalPanel({project:id,season},next,input?.value ?? '',{
       blocked:()=>busy || dirty() || !!pending || input?.readOnly,
       exportSeason:()=>deliver(book.project,season),
+      openPolish,
       start(text) {
         if (input && input.value===text) {input.value='';chatDraft=false}
       },
@@ -292,6 +303,7 @@ export async function edit(book, start, home, resumeGoal = false) {
         deliver(book.project,season,target.episode)
       }
       if (action === 'goal') openGoal()
+      if (action === 'polish') openPolish()
       if (action === 'menu') room.classList.toggle('expanded')
       if (action === 'next') {
         const last = book.entries.reduce((n,t)=>t.season === season ? Math.max(n,t.episode ?? 0) : n,0)
@@ -305,5 +317,6 @@ export async function edit(book, start, home, resumeGoal = false) {
     window.scrollTo(0,0)
   }
   render()
-  if (resumeGoal) openGoal()
+  if (resumeGoal === 'polish') openPolish()
+  else if (resumeGoal) openGoal()
 }

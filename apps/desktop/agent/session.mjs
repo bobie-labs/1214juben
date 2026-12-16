@@ -91,10 +91,28 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   async function run(input, send, signal, task) {
     const key = scope(input)
     const { kind } = input
-    requireThat(['talk','ideas','brief','summary','premise','compare',...writing].includes(kind))
+    requireThat(['talk','ideas','brief','summary','premise','episode-plan','compare',...writing].includes(kind))
     const request = { ...key, operation:operation(input.operation), kind, prompt:authorText(input.prompt),
       after:input.after == null ? null : operation(input.after) }
     if (kind === 'premise') request.part = 'map'
+    if (kind === 'episode-plan') {
+      request.part = 'map'
+      if (input.scene != null) {
+        const scene = input.scene
+        requireThat(typeof scene === 'object' && !Array.isArray(scene))
+        requireThat(Number.isSafeInteger(scene.episode) && scene.episode > 0 && scene.episode <= 4294967295)
+        requireThat(scene.beatId == null || (typeof scene.beatId === 'string' && scene.beatId.trim()))
+        requireThat(scene.content == null || typeof scene.content === 'string')
+        requireThat(input.episodes === undefined && input.annotate === undefined)
+        request.scene = { episode:scene.episode, beatId:scene.beatId ?? null, content:scene.content ?? '' }
+      } else {
+        requireThat(Array.isArray(input.episodes) && input.episodes.length >= 1 && input.episodes.length <= 12)
+        requireThat(input.episodes.every(n => Number.isSafeInteger(n) && n > 0 && n <= 4294967295))
+        requireThat(input.annotate === undefined || typeof input.annotate === 'boolean')
+        request.episodes = [...new Set(input.episodes)].sort((a, b) => a - b)
+        if (input.annotate !== undefined) request.annotate = input.annotate
+      }
+    }
     if (kind==='compare') {
       const channel=running(key)
       requireThat(input.part>0 && Number.isSafeInteger(input.revision) && !active.has(channel))
@@ -183,7 +201,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         signal?.throwIfAborted()
         // A paused Goal discards late text but drains this one billed request for its receipt.
         const settings = { operation:request.operation, task:task?.id, messages, direct:true,
-          maxTokens:isWriting || kind === 'summary' || kind === 'premise' ? 4500 : 1600, signal:task ? undefined : signal,
+          maxTokens:isWriting || ['summary','premise','episode-plan'].includes(kind) ? 4500 : 1600, signal:task ? undefined : signal,
           ...(episodeDraft === true ? { episodeDraft:true } : {}) }
         const deliver = delta => {
           if (signal?.aborted) return
@@ -248,12 +266,13 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
     const asBrief = input.asBrief === true
     requireThat(turn.state === 'written' && (asBrief ? turn.kind === 'talk' && turn.meta?.briefBase :
-      ['brief','summary','premise','compose','preview','review','retake'].includes(turn.kind)))
+      ['brief','summary','premise','episode-plan','compose','preview','review','retake'].includes(turn.kind)))
     const { operation:id } = turn
     const target = asBrief ? { ...key, document:'brief' } : turn.target
     const base = asBrief ? turn.meta.briefBase : turn.base
     const text = authorText(input.text)
-    if (turn.kind==='premise') requireThat(target?.project===key.project && target?.document==='map' && parseMap(text,key.project))
+    if (turn.kind==='premise' || turn.kind==='episode-plan')
+      requireThat(target?.project===key.project && target?.document==='map' && parseMap(text,key.project))
     if (turn.kind==='review') requireThat(!!turn.meta?.edits?.length && text===turn.body)
     if (turn.kind==='retake') requireThat(text===turn.body)
     const dependencies = recordedDependencies(key, turn.dependencies)

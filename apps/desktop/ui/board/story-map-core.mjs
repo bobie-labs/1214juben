@@ -25,10 +25,11 @@ function normalizePosition(position) {
 
 function normalizeDependency(dep, project) {
   if (!isObject(dep) || !isObject(dep.target) || dep.target.project !== project ||
+      (dep.target.entry !== undefined && (typeof dep.target.entry !== 'string' || !dep.target.entry.trim())) ||
       !isObject(dep.revision) || !Number.isSafeInteger(dep.revision.number) || dep.revision.number < 0)
     fail('依赖')
   const target = { project:dep.target.project }
-  for (const key of ['season','episode','document']) if (dep.target[key] !== undefined) target[key] = dep.target[key]
+  for (const key of ['season','episode','document','entry']) if (dep.target[key] !== undefined) target[key] = dep.target[key]
   return { target, revision:{ ...dep.revision } }
 }
 

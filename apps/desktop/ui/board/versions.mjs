@@ -1,9 +1,10 @@
 import { dialog, esc, modal, targetLabel } from '../shell/common.mjs'
 import { shelf } from '../bridge/api.mjs'
-import { mapHistoryText } from './story-map-core.mjs'
+import { mapHistoryText, parseMap } from './story-map-core.mjs'
 import { mapDisplayText } from './episode-plan-core.mjs'
+import { analyzeImpact } from './impact-core.mjs'
 
-export async function versions(target, revision, apply, focus) {
+export async function versions(target, revision, apply, focus, currentText) {
   const history = await shelf('history', { target })
   if (!history.length) throw new Error('第一次保存后，这里会留下可恢复的版本。')
   const list = [...history].reverse()
@@ -25,6 +26,7 @@ export async function versions(target, revision, apply, focus) {
     ).join('')}</select></label>
     <p class="muted" data-current>当前打开的是第 ${revision.number} 版。</p>
     ${newer}
+    ${target.document === 'map' ? '<p class="muted" data-restore-impact>正在核对恢复这一版会影响哪些明确引用…</p>' : ''}
     <pre class="version-text"></pre>
     <p class="muted">${note}</p>
     <p role="alert"></p>
@@ -48,6 +50,31 @@ export async function versions(target, revision, apply, focus) {
       output.textContent = target.document === 'map'
         ? (mapDisplayText(page.text, target.project) || mapHistoryText(page.text, target.project))
         : page.text
+      if (target.document === 'map') {
+        const impactNode = form.querySelector('[data-restore-impact]')
+        try {
+          const afterDoc = parseMap(page.text, target.project)
+          const [manuscripts, episodes] = await Promise.all([
+            shelf('manuscripts', { project:target.project }).catch(() => []),
+            shelf('episodes', { project:target.project }).catch(() => []),
+          ])
+          const report = analyzeImpact({
+            project:target.project, season:target.season ?? 1,
+            beforeText:typeof currentText === 'string' ? currentText : '',
+            afterDoc,
+            manuscripts:[...episodes, ...manuscripts].filter(one => one.project_version != null).map(one => ({
+              target:one.target, operation:one.operation, revision:one.base + 1,
+              references:one.references ?? [],
+            })),
+          })
+          if (request !== id || !form.isConnected) return
+          impactNode.textContent = report.counts.changed || report.counts.affected
+            ? `恢复这一版会影响 ${report.counts.affected} 项依赖计划（改动 ${report.counts.changed} 项条目），涉及 ${report.counts.manuscripts} 份正式稿；有 ${report.counts.stale} 条依据版本差异待处理。旧稿和其他篇章不会自动改写。`
+            : '恢复这一版没有触发已登记的明确引用或依赖计划。恢复会新存一个版本，当前稿仍可找回。'
+        } catch (error) {
+          if (request === id) impactNode.textContent = '暂时没能核对这一版的明确引用影响；仍可恢复，原稿会保留。'
+        }
+      }
       confirm.disabled = page.revision.number === revision.number
     } catch (e) {
       if (request !== id || !form.isConnected) return

@@ -76,6 +76,42 @@ function normalizeEntry(entry, project) {
   }
 }
 
+export function entryMeaning(entry) {
+  if (!entry) return ''
+  let body = entry.body.trim()
+  try {
+    const parsed = JSON.parse(body)
+    if (isObject(parsed)) {
+      const copy = { ...parsed }
+      delete copy.name
+      delete copy.title
+      body = JSON.stringify(copy)
+    }
+  } catch {}
+  return JSON.stringify({
+    layer:entry.layer, kind:entry.kind, parent:entry.parent,
+    position:entry.position ?? null, range:entry.range ?? null,
+    dependencies:entry.dependencies.map(dep => ({
+      target:dep.target, number:dep.revision?.number ?? null,
+    })),
+    body,
+  })
+}
+
+export function setEntryDependencies(doc, entryId, dependencies) {
+  const checked = parseMap(JSON.stringify(doc), doc.project)
+  if (!checked.entries.some(entry => entry.id === entryId)) throw new RangeError('没有这个条目')
+  const next = dependencies.map(dep => normalizeDependency(dep, doc.project))
+  return {
+    ...checked,
+    entries:checked.entries.map(entry => {
+      if (entry.id !== entryId) return entry
+      if (JSON.stringify(entry.dependencies) === JSON.stringify(next)) return entry
+      return { ...entry, revision:entry.revision + 1, dependencies:next }
+    }),
+  }
+}
+
 export function emptyMap(project) {
   return { format:MAP_FORMAT, project, entries:[] }
 }

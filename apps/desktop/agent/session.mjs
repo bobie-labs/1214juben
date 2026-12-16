@@ -187,12 +187,14 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       const conversation = source ? journal.page(key, null) : []
       const prepare = isWriting ? prepareWriting : prepareConversation
       const { target, base, briefBase, dependencies, handoffDependencies = dependencies, chatClosing,
+        planReferences = [],
         context, messages, assemble, boards = [], references = [], discussion = [], episodeDraft = false } =
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory,
           entries, range:task?.range, fragment:task?.fragment,
           ...(source ? { proposal:source, conversation } : {}) })
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
       const exists = journal.begin({ ...request, target, base, dependencies:handoffDependencies,
+        ...(Array.isArray(planReferences) && planReferences.length ? { planReferences } : {}),
         ...(chatClosing ? { chatClosing } : {}),
         prompt:task ? task.title : request.prompt, input:JSON.stringify(request) })
       requireThat(!exists)
@@ -288,7 +290,9 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         dependencies.push({ target:summary, revision:{ ...page.revision, number:0 } })
       }
     }
-    const result = await shelf({ action:'save', target, operation:id, base, text, dependencies })
+    const planReferences = Array.isArray(turn.planReferences) ? turn.planReferences : []
+    const result = await shelf({ action:'save', target, operation:id, base, text, dependencies,
+      ...(planReferences.length ? { references:planReferences } : {}) })
     if (!result.ok) return result
     const saved = await read({ action:'read', target })
     requireThat(saved.status === 'saved' && saved.receipt.operation === id && saved.text === text)

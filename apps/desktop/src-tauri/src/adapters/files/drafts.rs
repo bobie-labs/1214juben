@@ -88,6 +88,7 @@ impl Shelf {
                 restored_from: None,
                 sha256: digest(text.as_bytes()),
                 project_version: Some(index as u64 + 1),
+                references: vec![],
             });
             texts.push(text);
         }

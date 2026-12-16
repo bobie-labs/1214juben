@@ -71,7 +71,7 @@ export async function planReviewJourney(page, shelf, shot, deviceDir) {
     },
   })
   await save(mapTarget, serializeMap(doc, project))
-  await save({ project, season:1, document:'characters' }, '妹妹的设定：隔着门只听得到铃声，听不清屋里说话，也不知道欠条真假。')
+  await save({ project, document:'characters' }, '妹妹的设定：隔着门只听得到铃声，听不清屋里说话，也不知道欠条真假。')
   const beforeText = '妹妹把火柴举到欠条上方，又停住了。\n妹妹听清门外只有铃响，却点头说她知道欠条是假的。'
   const afterText = '妹妹把欠条点着，欠条烧成灰。\n妹妹听清门外只有铃响，却点头说她知道欠条是假的。'
   await save({ project, season:1, episode:6 }, beforeText)

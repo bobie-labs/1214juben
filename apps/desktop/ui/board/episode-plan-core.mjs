@@ -1,4 +1,5 @@
 import { FIELD_DEFS, fieldEntry, parseMap } from './story-map-core.mjs'
+import { stageLookup } from './structure-core.mjs'
 
 export const EPISODE_FIELDS = [
   { key:'from', label:'承接' },
@@ -148,12 +149,24 @@ export function episodeWritingPlan(doc, season, episode) {
   }
   if (!entry && !premise.length && !endpoint) return null
   const status = !entry ? 'none' : fields.blank ? 'blank' : 'planned'
+  const stages = stageLookup(doc, pos.season, pos.episode).matches.flatMap(match => {
+    const values = match.fields
+    if (!values) return []
+    const stage = {
+      ...(values.name.trim() ? { name:values.name.trim() } : {}),
+      ...(values.goal.trim() ? { goal:values.goal } : {}),
+      boundary:{ start:match.entry.range.start, end:match.entry.range.end },
+    }
+    if (match.atEnd && values.completion.trim()) stage.completion = values.completion
+    return [stage]
+  })
   return {
     status, season:pos.season, episode:pos.episode,
     ...(entry ? { entryRevision:entry.revision } : {}),
     premise, endpoint,
     episode: status === 'planned' ? compactFields(fields, EPISODE_FIELDS) : null,
     scenes, upstream,
+    ...(stages.length ? { stages } : {}),
   }
 }
 

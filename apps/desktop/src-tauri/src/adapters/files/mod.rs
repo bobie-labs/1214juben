@@ -7,7 +7,7 @@ pub use batch::Edit;
 pub use drafts::EpisodeDraft;
 
 use crate::work::history::{Change, History, Market, Project};
-use crate::work::{Conflict, Draft, Revision, Target};
+use crate::work::{Conflict, Draft, Reference, Revision, Target};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -364,8 +364,9 @@ impl Shelf {
         operation: Uuid,
         draft: Draft,
         dependencies: &[Dependency],
+        references: &[Reference],
     ) -> Result<Page> {
-        self.commit(target, operation, draft, None, dependencies)
+        self.commit(target, operation, draft, None, dependencies, references)
     }
 
     pub fn restore(
@@ -377,6 +378,12 @@ impl Shelf {
     ) -> Result<Page> {
         let book = self.manifest(target.project())?;
         let old = book.source(&self.dir(target.project()), target, from)?;
+        let references = book
+            .history
+            .published(target)
+            .find(|change| change.base + 1 == from)
+            .map(|change| change.references.clone())
+            .unwrap_or_default();
         self.commit(
             target,
             operation,
@@ -386,6 +393,7 @@ impl Shelf {
             },
             Some(from),
             &[],
+            &references,
         )
     }
 
@@ -396,6 +404,7 @@ impl Shelf {
         draft: Draft,
         from: Option<u64>,
         dependencies: &[Dependency],
+        references: &[Reference],
     ) -> Result<Page> {
         if draft.text.trim().is_empty() {
             return Err(Error::new("empty", "空白内容未覆盖原稿"));
@@ -410,6 +419,7 @@ impl Shelf {
             &draft,
             from,
             digest(draft.text.as_bytes()),
+            references.to_vec(),
         )?;
 
         if book.history.by_operation(operation).is_none() {

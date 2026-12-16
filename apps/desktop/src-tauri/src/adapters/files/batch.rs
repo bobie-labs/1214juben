@@ -85,7 +85,15 @@ impl Shelf {
             }
             let sha = digest(text.as_bytes());
             let draft = Draft { base, text };
-            let record = book.history.prepare(target, operation, &draft, from, sha)?;
+            let references = book
+                .history
+                .published(target)
+                .next_back()
+                .map(|change| change.references.clone())
+                .unwrap_or_default();
+            let record = book
+                .history
+                .prepare(target, operation, &draft, from, sha, references)?;
             if record.project_version.is_none() {
                 return Err(Error::new("stale_inputs", "其中一页已有改动，整组均未覆盖"));
             }

@@ -1,4 +1,4 @@
-use super::{Conflict, Draft, Revision, Target};
+use super::{Conflict, Draft, Reference, Revision, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -19,7 +19,7 @@ pub struct Project {
 
 // A candidate has no project version. It can be retrieved by operation ID,
 // but cannot become the source for the next episode or for a restore.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Change {
     pub operation: Uuid,
@@ -28,6 +28,8 @@ pub struct Change {
     pub restored_from: Option<u64>,
     pub sha256: String,
     pub project_version: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<Reference>,
 }
 
 impl Change {
@@ -61,6 +63,10 @@ impl History {
         for change in &self.changes {
             if change.target.project() != expected
                 || !operations.insert(change.operation)
+                || change
+                    .references
+                    .iter()
+                    .any(|r| r.target.project != expected)
                 || change.sha256.len() != 64
                 || !change.sha256.bytes().all(|b| b.is_ascii_hexdigit())
             {
@@ -112,6 +118,7 @@ impl History {
         draft: &Draft,
         restored_from: Option<u64>,
         sha256: String,
+        references: Vec<Reference>,
     ) -> Result<Change, Conflict> {
         let current = self
             .published(target)
@@ -128,6 +135,7 @@ impl History {
             restored_from,
             sha256,
             project_version: None,
+            references,
         };
         if let Some(previous) = self.by_operation(operation) {
             change.project_version = previous.project_version;
@@ -174,6 +182,17 @@ impl History {
                 Target::Episode { project, .. }
                 | Target::Season { project, .. }
                 | Target::Series { project, .. } => *project = self.project.id,
+            }
+            for reference in &mut change.references {
+                reference.target.project = self.project.id;
+                if let Some(object) = reference.revision.as_object_mut() {
+                    if object.contains_key("project") {
+                        object.insert(
+                            "project".into(),
+                            serde_json::Value::String(self.project.id.to_string()),
+                        );
+                    }
+                }
             }
         }
         self

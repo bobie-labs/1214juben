@@ -269,7 +269,7 @@ export async function edit(book, start, home, resumeGoal = false) {
       if (action === 'map') go(pointer(id, season, 'map'))
       if (action === 'versions') {
         if (dirty()) return notice('请先保存手里的修改，再恢复旧稿。')
-        perform(() => versions(target,page.revision,commit))
+        perform(() => versions(target,page.revision,commit,null,field.value))
       }
       if (action === 'season' || action === 'episode') jump(action)
       if (action === 'memory') findScenes(id,season,go,target.episode ?? null)

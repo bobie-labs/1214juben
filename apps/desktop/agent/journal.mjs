@@ -31,6 +31,7 @@ export function openJournal(file) {
     } : kind === 'arc' ? { stageId:payload.stageId } : {}
     return { operation, kind, prompt, base, target,
       dependencies: chatClosing && state !== 'proposed' ? [chatClosing, ...(dependencies ?? [])] : dependencies,
+      ...(Array.isArray(payload.planReferences) && payload.planReferences.length ? { planReferences:payload.planReferences } : {}),
       responded, state, body, meta:JSON.parse(meta), created, ...source, ...plan }
   }
   return {

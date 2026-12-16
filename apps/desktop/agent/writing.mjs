@@ -1,6 +1,7 @@
 import { retained, retake } from './retake.mjs'
 import { parseMap } from '../ui/board/story-map-core.mjs'
 import { episodeWritingPlan } from '../ui/board/episode-plan-core.mjs'
+import { planReferences as planEntryReferences } from '../ui/board/impact-core.mjs'
 
 const pages = {
   characters:'全剧人物。只写真正推动戏的人。各自想得到什么、特殊说话习惯、关键关系、知情边界、遇到两难会怎么做。别按集数凑人。',
@@ -132,6 +133,7 @@ export async function prepareWriting({ key, project, request, read, history, met
     return true
   }
   let plan = null
+  let planReferences = []
   if (target.episode && ['compose','preview'].includes(kind)) {
     const mapTarget = { project:key.project, document:'map' }
     const mapPage = await read({ action:'read', target:mapTarget })
@@ -140,6 +142,7 @@ export async function prepareWriting({ key, project, request, read, history, met
     const found = doc ? episodeWritingPlan(doc, key.season, part) : null
     if (found) {
       dependencies.push({ target:mapTarget, revision:mapPage.revision })
+      planReferences = planEntryReferences(doc, key.season, part)
       const fromText = []
       const firstRecent = Math.max(1, part - 3)
       for (const upstream of found.upstream) {
@@ -194,7 +197,7 @@ export async function prepareWriting({ key, project, request, read, history, met
     const distant=await memory?.context({ ...key, episode:target.episode, prompt,
       recent:'', current:kept, quotesOnly:true })
     if (distant) dependencies.push(...distant.dependencies)
-    return {target,base:current.revision,dependencies,
+    return {target,base:current.revision,dependencies,planReferences,
       ...retake(sides,material,project,target,prompt,distant?.memory)}
   }
   const distant = await memory?.context({ ...key, episode:target.episode, prompt,
@@ -263,6 +266,6 @@ export async function prepareWriting({ key, project, request, read, history, met
     ]
   }
   const messages=draft(context.optional)
-  return { target,base:current.revision,dependencies,context,discussion:discussion.map(t=>t.operation),
+  return { target,base:current.revision,dependencies,planReferences,context,discussion:discussion.map(t=>t.operation),
     references:reference,messages,withoutMethod:()=>draft([]) }
 }

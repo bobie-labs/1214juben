@@ -74,7 +74,8 @@ async function setup(t) {
       if (stale) return { ok:false, value:{ code:'stale_inputs' } }
       const page = {
         revision:{ ...request.base, number:request.base.number + 1 },
-        status:'saved', text:request.text, receipt:{ operation:request.operation, target },
+        status:'saved', text:request.text,
+        receipt:{ operation:request.operation, target, references:request.references ?? [] },
       }
       pages.set(keyOf(target), page)
       return { ok:true, value:page }
@@ -629,4 +630,50 @@ test('有篇无篇单集写作请求分开取料：明确归属才带篇章边�
   })
   await s.agent.run({ project:p, season:1, part:12, kind:'compose', revision:0, operation:randomUUID(), prompt:'写第12集。' }, () => {})
   assert.equal(s.agent.room({ project:p, season:1, part:12 }).turns.at(-1).body, '第12集正文：按债务篇中段写。')
+})
+
+test('写作生成记录明确条目引用，采用时随正式稿保存，重开仍可按版本核对', async t => {
+  const s = await setup(t)
+  const p = s.project
+  s.put(summaryOf(p), '本季约定：欠条决定住处。')
+  let doc = emptyMap(p)
+  doc = setField(doc, 'core', '欠条决定一家人的住处。')
+  doc = setEpisodePlan(doc, { season:1, episode:1, fields:{
+    from:'开场。', action:'第1集烧欠条。', result:'债主失去凭据。', defer:'', constraint:'',
+  } })
+  doc = setEpisodePlan(doc, { season:1, episode:7, fields:{
+    from:'第1集烧欠条的结果。', action:'第7集债主上门。', result:'凭据说不清。', defer:'', constraint:'',
+  }, dependencies:resolveEpisodeDependencies(doc, 1, [1], 7) })
+  const mapText = serializeMap(doc, p)
+  s.put(mapOf(p), mapText)
+  s.put(episode(p, 1), '第1集正文：欠条烧了。')
+  s.setReply(async (input, output) => {
+    output('第7集正文：债主拿不出欠条。')
+    return { status:'written', usage:{ input:30, output:10 }, reported:'fixture' }
+  })
+  const base = { project:p, season:1 }
+  const op = randomUUID()
+  await s.agent.run({ ...base, part:7, kind:'compose', revision:0, operation:op, prompt:'按集纲写第7集。' }, () => {})
+  const turn = s.agent.room({ ...base, part:7 }).turns.at(-1)
+  const ep1 = episodeEntryAt(doc, 1, 1)
+  const ep7 = episodeEntryAt(doc, 1, 7)
+  assert.ok(Array.isArray(turn.planReferences) && turn.planReferences.length >= 2)
+  const ref1 = turn.planReferences.find(ref => ref.target.entry === ep1.id)
+  const ref7 = turn.planReferences.find(ref => ref.target.entry === ep7.id)
+  assert.ok(ref1 && ref7)
+  assert.equal(ref1.target.project, p)
+  assert.equal(ref1.target.season, 1)
+  assert.equal(ref1.target.document, 'map')
+  assert.equal(ref1.revision.number, ep1.revision)
+  assert.equal(typeof ref1.revision.meaning, 'string')
+  assert.equal(ref1.revision.meaning.length > 0, true)
+  assert.equal(turn.dependencies.some(dep => dep.target?.entry), false,
+    '条目引用单列，不能混入正式稿目标依赖')
+  assert.equal((await s.agent.accept({ ...base, part:7, operation:op, text:turn.body })).ok, true)
+  const saved = s.pageOf(episode(p, 7))
+  assert.deepEqual(saved.receipt.references, turn.planReferences)
+  const reopened = s.reopen()
+  const reread = reopened.room({ ...base, part:7 }).turns.find(one => one.operation === op)
+  assert.deepEqual(reread.planReferences, turn.planReferences)
+  assert.deepEqual(s.pageOf(episode(p, 7)).receipt.references, turn.planReferences)
 })

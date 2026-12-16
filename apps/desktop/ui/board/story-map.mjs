@@ -8,6 +8,7 @@ import {
 import { episodePlan } from './episode-plan.mjs'
 import { structureView } from './structure.mjs'
 import { arcView } from './arc.mjs'
+import { impactView } from './impact.mjs'
 
 let activeView = 'premise'
 let viewProject = null
@@ -131,6 +132,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
       <button type="button" class="map-tab" data-map-tab="structure" role="tab">全剧结构</button>
       <button type="button" class="map-tab" data-map-tab="arc" role="tab">篇章</button>
       <button type="button" class="map-tab" data-map-tab="plan" role="tab">分集集纲</button>
+      <button type="button" class="map-tab" data-map-tab="impact" role="tab">改纲影响</button>
     </div>
     <div id="map-premise-panel">
     <p class="map-lead">先放下一句前提、世界限制、一个具体场面或一个终点。只写一句也能留稿，没填的先标待定。</p>
@@ -155,6 +157,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     <div id="map-structure-panel" hidden></div>
     <div id="map-arc-panel" hidden></div>
     <div id="map-plan-panel" hidden></div>
+    <div id="map-impact-panel" hidden></div>
     <footer><span id="map-length"></span><span>Ctrl / ⌘ + S 保存</span></footer>`
 
   function visibleFields() {
@@ -213,6 +216,18 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
       update,
     })
   }
+  function mountImpact() {
+    const panel = area.querySelector('#map-impact-panel')
+    if (!panel) return
+    panel.replaceChildren()
+    const host = document.createElement('div')
+    panel.append(host)
+    impactView({
+      host, book, season, page,
+      getDoc: () => doc,
+      setDoc: next => { doc = next; writeField() },
+    })
+  }
   function setView(view, initial = false) {
     if ((view === 'plan' || view === 'arc') && draftTurn) {
       showProblem('先采用或取消手里的候选，再去排集纲或篇章。')
@@ -223,10 +238,12 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     const structure = area.querySelector('#map-structure-panel')
     const arc = area.querySelector('#map-arc-panel')
     const plan = area.querySelector('#map-plan-panel')
+    const impact = area.querySelector('#map-impact-panel')
     if (premise) premise.hidden = view !== 'premise'
     if (structure) structure.hidden = view !== 'structure'
     if (arc) arc.hidden = view !== 'arc'
     if (plan) plan.hidden = view !== 'plan'
+    if (impact) impact.hidden = view !== 'impact'
     for (const tab of area.querySelectorAll('[data-map-tab]')) {
       const on = tab.dataset.mapTab === view
       tab.classList.toggle('active', on)
@@ -235,6 +252,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     if (view === 'plan') mountPlan()
     else if (view === 'structure') mountStructure()
     else if (view === 'arc') mountArc()
+    else if (view === 'impact') mountImpact()
     else if (!initial) renderFields()
   }
 

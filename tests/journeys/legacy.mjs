@@ -99,6 +99,7 @@ export async function legacyJourney(page, shelf, shot, origin) {
   assert.equal((await read({ project:copyId, season:1, episode:2 })).status, 'empty')
   const copyEpOneBefore = await read({ project:copyId, season:1, episode:1 })
   const copyEpThreeBefore = await read({ project:copyId, season:1, episode:3 })
+  const copyOutlineBefore = await read({ project:copyId, season:1, document:'outline' })
   const copyEpOneHistory = await call({ action:'history', target:{ project:copyId, season:1, episode:1 } })
   const copyEpThreeHistory = await call({ action:'history', target:{ project:copyId, season:1, episode:3 } })
 
@@ -132,7 +133,7 @@ export async function legacyJourney(page, shelf, shot, origin) {
   assert.equal(adopted.body, first)
   assert.deepEqual(adopted.source, {
     kind:'legacy', document:'outline', documentLabel:'故事大纲', season:1,
-    revision:1, operation:oldOutline.receipt.operation, quote:first,
+    revision:1, operation:copyOutlineBefore.receipt.operation, quote:first,
   })
   assert.equal((await read({ project:copyId, season:1, document:'outline' })).text, seasonOneOutline)
   assert.equal((await call({ action:'history', target:{ project:copyId, season:1, document:'outline' } })).length, oldOutlineHistory.length)

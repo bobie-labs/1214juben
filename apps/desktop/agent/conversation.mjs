@@ -1,5 +1,7 @@
 import { closingText } from './shots.mjs'
 import { currentSources, currentBasis, recordedDependencies, citesSource, sameTarget } from './writing.mjs'
+import { parseMap } from '../ui/board/story-map-core.mjs'
+import { beatFields, episodeFields } from '../ui/board/episode-plan-core.mjs'
 
 const jobs = {
   talk: '和作者聊故事。先接住刚说的具体细节，给一个可想象的动作。只追问当下最有启发的一件事。作者问你问题就先回答，别发调查表。没想法时给两三种真正不同的走向供选，也可以都不选。',
@@ -138,9 +140,96 @@ async function preparePremise({ request, key, read }) {
   }
 }
 
+function planMaterial(mapPage, key, request) {
+  let doc
+  try { doc = parseMap(mapPage.text, key.project) }
+  catch { return { mapError:'已保存的故事地图格式无法核对，本次没有把它作为材料。', entries:[] } }
+  const scene = request.scene
+  const selected = request.episodes ?? (scene ? [scene.episode] : [])
+  const maxEpisode = selected.length ? Math.max(...selected) : 0
+  const episodeOf = entry => doc.entries.find(item => item.id === entry.parent)
+  const entries = doc.entries.filter(entry => {
+    if (entry.layer === 'premise' || entry.layer === 'structure') return true
+    if (entry.layer === 'episode' && entry.kind === 'episode') {
+      if (entry.position?.season !== key.season) return false
+      return scene ? entry.position.episode === scene.episode : entry.position.episode <= maxEpisode
+    }
+    if (entry.layer === 'beat' && entry.kind === 'beat') {
+      if (scene) {
+        const episode = episodeOf(entry)
+        return entry.id === scene.beatId && episode?.position?.season === key.season &&
+          episode.position.episode === scene.episode
+      }
+      const episode = episodeOf(entry)
+      return episode?.position?.season === key.season && episode.position.episode <= maxEpisode
+    }
+    if ((entry.layer === 'arc' || entry.layer === 'episode') && entry.position?.season === key.season)
+      return entry.position.episode <= maxEpisode
+    return false
+  }).map(entry => {
+    if (entry.layer === 'episode' && entry.kind === 'episode') {
+      const fields = episodeFields(entry)
+      return { id:entry.id, revision:entry.revision, layer:'episode', season:entry.position.season,
+        episode:entry.position.episode, ...(fields ?? { raw:entry.body }) }
+    }
+    if (entry.layer === 'beat' && entry.kind === 'beat') {
+      const fields = beatFields(entry)
+      const episode = episodeOf(entry)
+      return { id:entry.id, revision:entry.revision, layer:'beat', season:episode?.position?.season,
+        episode:episode?.position?.episode, ...(fields ?? { raw:entry.body }) }
+    }
+    return { layer:entry.layer, kind:entry.kind, position:entry.position, body:entry.body,
+      revision:entry.revision, id:entry.id }
+  })
+  return { entries }
+}
+
+async function prepareEpisodePlan({ request, key, read, project }) {
+  const summaryTarget = { project:key.project, season:key.season, document:'summary' }
+  const mapTarget = { project:key.project, document:'map' }
+  const [summaryPage, mapPage] = await Promise.all([
+    read({ action:'read', target:summaryTarget }),
+    read({ action:'read', target:mapTarget }),
+  ])
+  const summary = summaryPage.status === 'saved' && summaryPage.text.trim() ? summaryPage.text : null
+  const material = planMaterial(mapPage, key, request)
+  const scene = request.scene
+  const episodes = request.episodes ?? (scene ? [scene.episode] : [])
+  const label = episodes.length === 1 ? `第 ${episodes[0]} 集` : `第 ${episodes[0]}–${episodes[episodes.length - 1]} 集`
+  const guide = (scene ? [
+    '你在帮助作者只补写某一集里选中的一场关键场次。只使用提供的故事地图条目、本季已保存的灵感总结和作者这次的补充；不要重写本集其他场或其他集，也不要假装读过未提供的正文。',
+    '这一场可以没有对白（无对白场），也可以只靠声音收尾。写清动作与反应，并按需要写观众知道或看见什么、人物知道什么、人物做出的选择或情感变化；没有把握的项留空字符串，不设必填项。不要写正文，不推进或编造正式集号，也不要把计划写成已经发生的事实。场内变化只按这一场写，不要拔高成全剧转折或篇章转折。',
+    '只输出一个 JSON 对象，不要 Markdown 代码块、注释或额外解释。格式：{"episode":' + scene.episode + ',"scene":{"content":"...","audience":"...","known":"...","choice":"..."}}',
+  ] : [
+    '你在帮助作者为一部漫剧排分集集纲。只使用提供的已保存故事地图条目、本季已保存的灵感总结和作者这次的补充；不要假装读过未提供的正文、其他季或别处材料。',
+    `只为选中的${label}排集纲，工作季是第 ${key.season} 季。每集写 from（承接）、action（本集行动）、result（可观察结果）、defer（暂留事项）、constraint（后续约束）；没有把握的字段留空字符串，不写“待定”占位。不要写正文，不推进或编造正式集号，不把计划写成已经发生的事实。缺少阶段、篇章或上级就让它待定，不擅自补纲或均分。场内变化与全剧转折、篇章转折分开想：关键场次只写本集的动作、反应和场内变化，不要把每集都拔高成全剧或篇章转折。`,
+    'dependsOn 只填本集明确承接、且材料里已有的集号；其他读过的材料不算剧情依赖，没有就留空数组。',
+    request.annotate ? '可附 scenes 有序数组，表示关键场次附注；每场可写 content（动作与反应）、audience（观众知道或看见）、known（人物知情）、choice（人物的选择或情感变化）。写关键场次时提醒自己观众在期待什么、得到什么回报，以及人物在选择或情感上有什么变化；这些不设必填项，不需要的字段留空字符串，可以写无对白场和只靠声音收尾的场。' :
+      '这次不输出 scenes 附注，只写上述五项。落笔时仍请核对本集观众在期待什么、得到什么回报，以及关键场面中人物的选择或情感变化，但这些不设必填项，不要输出分析表或额外字段。',
+    '只输出一个 JSON 对象，不要 Markdown 代码块、注释或额外解释。格式：{"episodes":[{"episode":' + episodes[0] + ',"from":"...","action":"...","result":"...","defer":"...","constraint":"...","dependsOn":[]' +
+      (request.annotate ? ',"scenes":[{"content":"...","audience":"...","known":"...","choice":"..."}]' : '') + '}]}',
+  ]).join('\n')
+  const user = {
+    作品:project.title, 季:key.season, 选中集:episodes, 作者补充:request.prompt, 本季灵感总结:summary,
+    故事地图:material,
+    ...(scene ? { 选中场次:{ episode:scene.episode, beatId:scene.beatId, content:scene.content } } : {}),
+  }
+  const messages = [
+    { role:'system', content:guide },
+    { role:'user', content:'故事资料（JSON）\n'+JSON.stringify(user) },
+  ]
+  return {
+    messages, target:mapTarget, base:mapPage.revision,
+    dependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
+    handoffDependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
+    briefBase:undefined, boards:[], references:[], discussion:[], episodeDraft:false,
+  }
+}
+
 export async function prepareConversation({ request, key, history, project, read, research, memory, entries }) {
   const { kind } = request
   if (kind === 'premise') return preparePremise({ request, key, read })
+  if (kind === 'episode-plan') return prepareEpisodePlan({ request, key, read, project })
   const last = history.at(-1)
   const entry = document => ({ ...key, document })
   const page = document => read({ action:'read', target:entry(document) })

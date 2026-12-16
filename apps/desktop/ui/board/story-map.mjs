@@ -5,6 +5,10 @@ import {
   FIELD_DEFS, applyDirection, candidateStatus, emptyMap, fieldEntry, fieldValue, parseMap,
   parsePremiseCandidate, serializeMap, setField, summaryDependency,
 } from './story-map-core.mjs'
+import { episodePlan } from './episode-plan.mjs'
+
+let activeView = 'premise'
+let viewProject = null
 
 const PLACEHOLDERS = {
   core:'谁想要什么，为什么现在非做不可？只写一句也能留稿。',
@@ -103,6 +107,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
   const area = root.querySelector('#story-map-root')
   if (!area) return
   const project = book.project.id
+  if (viewProject !== project) { viewProject = project; activeView = 'premise' }
   const summaryTarget = { project, season, document:'summary' }
   const mapTarget = { project, document:'map' }
   let doc
@@ -119,7 +124,12 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
   let liveText = ''
   const dismissed = new Set()
 
-  area.innerHTML = `<p class="map-lead">先放下一句前提、世界限制、一个具体场面或一个终点。只写一句也能留稿，没填的先标待定。</p>
+  area.innerHTML = `<div class="map-tabs" role="tablist">
+      <button type="button" class="map-tab" data-map-tab="premise" role="tab">故事前提</button>
+      <button type="button" class="map-tab" data-map-tab="plan" role="tab">分集集纲</button>
+    </div>
+    <div id="map-premise-panel">
+    <p class="map-lead">先放下一句前提、世界限制、一个具体场面或一个终点。只写一句也能留稿，没填的先标待定。</p>
     <div id="map-draft" class="map-draft" hidden></div>
     <form id="map-form" class="map-form">${FIELD_DEFS.map(def => fieldHtml(def, doc, false)).join('')}</form>
     <section class="map-ai">
@@ -137,6 +147,8 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
       <div id="map-live" class="map-live" hidden></div>
       <div id="map-candidates" class="map-candidates"><p class="muted">正在读取候选…</p></div>
     </section>
+    </div>
+    <div id="map-plan-panel" hidden></div>
     <footer><span id="map-length"></span><span>Ctrl / ⌘ + S 保存</span></footer>`
 
   function visibleFields() {
@@ -156,6 +168,38 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
       ? doc.entries.length+' 项 · '+doc.entries.reduce((sum, entry) => sum + entry.body.replace(/\s/g,'').length, 0).toLocaleString('zh-CN')+' 字'
       : '尚无内容'
   }
+  function mountPlan() {
+    const panel = area.querySelector('#map-plan-panel')
+    if (!panel) return
+    panel.replaceChildren()
+    const host = document.createElement('div')
+    panel.append(host)
+    episodePlan({
+      host, book, season, page, dirty,
+      getDoc: () => doc,
+      setDoc: next => { doc = next; writeField() },
+      update,
+    })
+  }
+  function setView(view, initial = false) {
+    if (view === 'plan' && draftTurn) {
+      showProblem('先采用或取消手里的候选，再去排集纲。')
+      view = 'premise'
+    }
+    activeView = view
+    const premise = area.querySelector('#map-premise-panel')
+    const plan = area.querySelector('#map-plan-panel')
+    if (premise) premise.hidden = view !== 'premise'
+    if (plan) plan.hidden = view !== 'plan'
+    for (const tab of area.querySelectorAll('[data-map-tab]')) {
+      const on = tab.dataset.mapTab === view
+      tab.classList.toggle('active', on)
+      tab.setAttribute('aria-selected', on ? 'true' : 'false')
+    }
+    if (view === 'plan') mountPlan()
+    else if (!initial) renderFields()
+  }
+
   function renderFields() {
     for (const textarea of visibleFields()) {
       const kind = textarea.dataset.mapKind
@@ -358,6 +402,10 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
   area.addEventListener('click', event => {
     const button = event.target.closest('button')
     if (!button || button.disabled) return
+    if (button.dataset.mapTab) {
+      setView(button.dataset.mapTab)
+      return
+    }
     if (button.id === 'map-stop') {
       running?.abort()
       const live = area.querySelector('#map-live')
@@ -396,6 +444,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
   }
 
   writeField()
+  setView(activeView, true)
   await refreshRemote()
   if (root.isConnected && turns.length && summaryPage) renderCandidates()
 }

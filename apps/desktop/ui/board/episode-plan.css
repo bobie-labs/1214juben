@@ -1,0 +1,50 @@
+.map-tabs {display:flex;gap:8px;margin-bottom:14px}
+.map-tab {border:1px solid var(--line);background:#fff;color:#454b52;border-radius:999px;padding:6px 14px;cursor:pointer;font:inherit;font-size:14px}
+.map-tab.active {background:#17181a;border-color:#17181a;color:#fff}
+.plan-board {display:grid;gap:16px}
+.plan-tools {display:grid;gap:10px;border:1px solid var(--line);border-radius:16px;padding:12px 14px;background:#fff}
+.plan-range {display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.plan-range input[type="number"] {width:68px;border:1px solid var(--line);border-radius:8px;padding:4px 6px;background:#fff;color:#17181a}
+.plan-range small {color:var(--muted);line-height:1.5}
+.plan-generate label {font-size:13px;color:#454b52}
+.plan-generate textarea {width:100%;border:1px solid var(--line);border-radius:12px;padding:8px 10px;resize:vertical;
+  line-height:1.65;font-size:15px;color:#17181a;background:#fff;margin-top:4px}
+.plan-check {display:flex;align-items:center;gap:6px;margin-top:6px}
+.plan-generate-actions {display:flex;align-items:center;gap:10px;margin-top:8px}
+.plan-generate-actions button[hidden] {display:none}
+.plan-tools #plan-problem {min-height:1.2em;margin:0;color:#a2352a;font-size:13px}
+.plan-episode {border:1px solid var(--line);border-radius:16px;background:#fff;padding:12px 14px;margin-bottom:12px}
+.plan-episode>header {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.plan-episode>header h3 {margin:0;font-size:17px}
+.plan-episode>header .map-chip {margin-left:0}
+.plan-fields {display:grid;gap:8px}
+.plan-fields label,.plan-beat-fields label,.plan-beat-add label {display:grid;gap:3px;font-size:13px;color:#454b52}
+.plan-fields textarea,.plan-beat-fields textarea,.plan-beat-add textarea {width:100%;border:1px solid var(--line);
+  border-radius:10px;padding:7px 9px;resize:vertical;min-height:44px;line-height:1.6;font-size:14px;color:#17181a;background:#fff}
+.plan-blank {color:var(--muted);background:#f4f5f5;border-radius:10px;padding:10px 12px;margin:0 0 8px;font-size:14px;line-height:1.6}
+.plan-meta-row {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted)}
+.plan-meta-row input {border:1px solid var(--line);border-radius:8px;padding:4px 6px;width:130px;margin-left:4px;background:#fff;color:#17181a}
+.plan-beats {margin-top:12px;border-top:1px dashed var(--line);padding-top:10px;display:grid;gap:8px}
+.plan-beats h4 {margin:0;font-size:14px;color:#454b52}
+.plan-beat {border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:#fafafa}
+.plan-beat>summary {cursor:pointer;font-weight:bold;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.plan-beat-fields {display:grid;gap:6px;margin-top:8px}
+.plan-beat-actions {display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.plan-beat-add {border:1px dashed var(--line);border-radius:12px;padding:10px;display:grid;gap:6px;margin-top:6px}
+.plan-episode-actions {display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.plan-candidates {border-top:1px solid var(--line);padding-top:16px;display:grid;gap:8px}
+.plan-candidates>header {display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.plan-candidates h3 {margin:0;font-size:17px}
+.plan-candidates small {color:var(--muted);line-height:1.6}
+.plan-candidate-episode {border-top:1px dashed var(--line);padding-top:10px;margin-top:10px}
+.plan-candidate-episode dl {display:grid;gap:6px;margin:8px 0}
+.plan-candidate-episode dl>div {display:grid;grid-template-columns:8em minmax(0,1fr);gap:8px;font-size:14px;line-height:1.65}
+.plan-candidate-episode dt {color:var(--muted)}
+.plan-candidate-episode dd {margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.plan-pick {display:flex;align-items:center;gap:6px;font-size:14px}
+.plan-candidate-scenes {margin-top:8px;font-size:13px;line-height:1.65}
+.plan-candidate-scene {border-left:2px solid var(--line);padding-left:10px;margin-top:6px}
+@media (max-width:610px) {
+  .plan-candidate-episode dl>div {grid-template-columns:1fr;gap:0}
+  .plan-episode,.plan-tools {padding:10px 11px}
+}

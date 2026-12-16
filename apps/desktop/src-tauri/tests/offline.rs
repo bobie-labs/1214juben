@@ -140,6 +140,34 @@ fn story_map_saves_restores_and_travels_in_backup() {
 }
 
 #[test]
+fn episode_plan_map_saves_restores_and_keeps_out_of_manuscripts() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let map = json!({"project":id,"document":"map"});
+    let plan_text = r#"{"format":1,"project":"p","entries":[{"layer":"episode","kind":"episode","body":"{\"from\":\"第4集\",\"action\":\"姐姐交欠条\",\"result\":\"房东收下\",\"defer\":\"\",\"constraint\":\"\"}","position":{"season":1,"episode":5}},{"layer":"beat","kind":"beat","parent":"ep-6","body":"{\"content\":\"妹妹举起火柴，暂不烧毁\",\"audience\":\"观众看见欠条完好\",\"known\":\"妹妹只听铃\",\"choice\":\"妹妹选择先不烧\"}","position":{"season":1,"episode":6}}]}"#;
+    let changed_text = r#"{"format":1,"project":"p","entries":[{"layer":"episode","kind":"episode","body":"{\"action\":\"作者改口\"}","position":{"season":1,"episode":6}}]}"#;
+    let saved = shelf.run(shelf.edit(&map, plan_text));
+    assert_eq!(saved["text"], plan_text);
+    assert!(shelf.run(json!({"action":"manuscripts","project":id}))
+        .as_array().unwrap().is_empty());
+    shelf.run(shelf.edit(&map, changed_text));
+    assert_eq!(shelf.run(json!({"action":"history","target":map}))
+        .as_array().unwrap().len(), 2);
+    let restored = shelf.run(json!({"action":"restore","target":map,"from":1,
+        "operation":Uuid::new_v4(),"base":shelf.read(&map)["revision"]}));
+    assert_eq!(restored["text"], plan_text);
+    assert_eq!(restored["receipt"]["restored_from"], 1);
+    assert!(shelf.run(json!({"action":"manuscripts","project":id}))
+        .as_array().unwrap().is_empty());
+    let backup = shelf.run(json!({"action":"backup","project":id}));
+    let copy = shelf.run(json!({"action":"import_copy","backup":backup,"title":"集纲副本"}));
+    let mut copied = map.clone();
+    copied["project"] = copy["id"].clone();
+    assert_eq!(shelf.read(&copied)["text"], plan_text);
+}
+
+#[test]
 fn independent_book_copy_keeps_seasons_history_and_not_the_conflict() {
     let shelf = Shelf::new();
     let first = shelf.create();

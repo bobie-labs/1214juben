@@ -12,6 +12,7 @@ function summaryLinks(book, season) {
   const last = book.entries.reduce((n,t) => t.season === season ? Math.max(n,t.episode ?? 0) : n,0)
   return `<p>先想人，还是直接开场？随时都可以回来改。</p>
     <button class="next-sheet" data-jump="inspiration">${icon('chat')} 回到灵感对话 ${icon('arrow')}</button>
+    <button class="next-sheet" data-jump="map">${icon('outline')} 搭故事骨架 ${icon('arrow')}</button>
     <button class="next-sheet" data-jump="characters">${icon('people')} 全剧人物 ${icon('arrow')}</button>
     <button class="next-sheet" data-jump="outline">${icon('books')} 故事大纲 ${icon('arrow')}</button>
     <button class="next-sheet" data-jump="${last+1}">${icon('film')} 第 ${last+1} 集稿纸 ${icon('arrow')}</button>`

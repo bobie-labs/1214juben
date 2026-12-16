@@ -1,9 +1,11 @@
 export const docs = ['inspiration','brief','summary','outline']
 
+export const seriesDocs = ['world','characters','map']
+
 export function pointer(id, season, part) {
   if (typeof part === 'number') return { project:id, season, episode:part }
   if (docs.includes(part)) return { project:id, season, document:part }
-  if (part === 'world' || part === 'characters') return { project:id, document:part }
+  if (seriesDocs.includes(part)) return { project:id, document:part }
   throw new Error('没有找到要打开的稿件。')
 }
 

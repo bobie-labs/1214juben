@@ -3,7 +3,12 @@ async function request(path, data, signal) {
     method:'POST', headers:{ 'Content-Type':'application/json', 'X-Studio-Request':'desktop' },
     body:JSON.stringify(data), signal,
   })
-  if (!response.ok) throw new Error((await response.json()).message || '操作未完成。')
+  if (!response.ok) {
+    const result = await response.json()
+    const error = new Error(result.message || '操作未完成。')
+    if (result.code) error.code = result.code
+    throw error
+  }
   return response
 }
 

@@ -10,6 +10,7 @@ import { findScenes } from './memory.mjs'
 import { goalPanel } from './goal.mjs'
 import { linkedEdit } from './linked.mjs'
 import { deliver } from './delivery.mjs'
+import { storyMap } from './story-map.mjs'
 
 const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document
 
@@ -86,7 +87,9 @@ export async function edit(book, start, home, resumeGoal = false) {
       const request = $('.writer form textarea')?.value
       if (!pending) {
         const data = { target, operation:crypto.randomUUID(), base:page.revision }
-        pending = from ? ['restore', { ...data, from }] : ['save', { ...data, text:field.value }]
+        const dependencies = field.dataset.dependencies ? JSON.parse(field.dataset.dependencies) : undefined
+        pending = from ? ['restore', { ...data, from }] :
+          ['save', { ...data, text:field.value, ...(dependencies ? { dependencies } : {}) }]
       }
       let saved
       try {
@@ -227,6 +230,17 @@ export async function edit(book, start, home, resumeGoal = false) {
       }).catch(() => {
         if (room.isConnected) notice('暂时没能打开对话。可以先把灵感记在这里。')
       })
+    } else if (target.document === 'map') {
+      storyMap({ root:room, book, season, target, page, field, dirty:()=>dirty() || busy || !!pending,
+        open:to=>go(to),
+        update(saved,keep) {
+          page = saved
+          book.entries = [target, ...book.entries.filter(t => !same(t,target))]
+          render(keep)
+        }
+      }).catch(() => {
+        if (room.isConnected) notice('暂时没能连接编剧。故事地图仍可手写保存。')
+      })
     } else {
       writer({ root:room, book, season, target, page, keptInput, dirty:()=>dirty() || busy || !!pending,
         handoff,
@@ -252,6 +266,7 @@ export async function edit(book, start, home, resumeGoal = false) {
         home()
       })
       if (action === 'board') go(book.entries.find(t => t.season === season && t.episode) ?? at(1))
+      if (action === 'map') go(pointer(id, season, 'map'))
       if (action === 'versions') {
         if (dirty()) return notice('请先保存手里的修改，再恢复旧稿。')
         perform(() => versions(target,page.revision,commit))

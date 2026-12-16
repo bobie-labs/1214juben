@@ -4,6 +4,7 @@ import { inspectScene } from './review.mjs'
 import { prepareWriting, manuscript, recordedDependencies, sameTarget } from './writing.mjs'
 import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
+import { parseMap } from '../ui/board/story-map-core.mjs'
 
 function requireThat(valid) {
   if (!valid) throw new RangeError('操作与当前作品不一致')
@@ -55,7 +56,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
 
   function room(input) {
     const key = scope(input)
-    requireThat(input.part==null || Number.isInteger(input.part) || ['world','characters','outline','summary','brief'].includes(input.part))
+    requireThat(input.part==null || Number.isInteger(input.part) || ['world','characters','outline','summary','brief','map'].includes(input.part))
     const view = () => {
       const turns = journal.page(key,input.part)
       const techniques=Number.isInteger(input.part) && input.market && methods ?
@@ -90,9 +91,10 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   async function run(input, send, signal, task) {
     const key = scope(input)
     const { kind } = input
-    requireThat(['talk','ideas','brief','summary','compare',...writing].includes(kind))
+    requireThat(['talk','ideas','brief','summary','premise','compare',...writing].includes(kind))
     const request = { ...key, operation:operation(input.operation), kind, prompt:authorText(input.prompt),
       after:input.after == null ? null : operation(input.after) }
+    if (kind === 'premise') request.part = 'map'
     if (kind==='compare') {
       const channel=running(key)
       requireThat(input.part>0 && Number.isSafeInteger(input.revision) && !active.has(channel))
@@ -181,7 +183,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         signal?.throwIfAborted()
         // A paused Goal discards late text but drains this one billed request for its receipt.
         const settings = { operation:request.operation, task:task?.id, messages, direct:true,
-          maxTokens:isWriting || kind === 'summary' ? 4500 : 1600, signal:task ? undefined : signal,
+          maxTokens:isWriting || kind === 'summary' || kind === 'premise' ? 4500 : 1600, signal:task ? undefined : signal,
           ...(episodeDraft === true ? { episodeDraft:true } : {}) }
         const deliver = delta => {
           if (signal?.aborted) return
@@ -246,11 +248,12 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
     const asBrief = input.asBrief === true
     requireThat(turn.state === 'written' && (asBrief ? turn.kind === 'talk' && turn.meta?.briefBase :
-      ['brief','summary','compose','preview','review','retake'].includes(turn.kind)))
+      ['brief','summary','premise','compose','preview','review','retake'].includes(turn.kind)))
     const { operation:id } = turn
     const target = asBrief ? { ...key, document:'brief' } : turn.target
     const base = asBrief ? turn.meta.briefBase : turn.base
     const text = authorText(input.text)
+    if (turn.kind==='premise') requireThat(target?.project===key.project && target?.document==='map' && parseMap(text,key.project))
     if (turn.kind==='review') requireThat(!!turn.meta?.edits?.length && text===turn.body)
     if (turn.kind==='retake') requireThat(text===turn.body)
     const dependencies = recordedDependencies(key, turn.dependencies)

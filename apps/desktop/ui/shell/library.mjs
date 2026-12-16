@@ -33,11 +33,12 @@ function goalCard(book, plan, index) {
   const total = plan.onlyPolish ? (plan.total ?? plan.end-plan.start+1) : plan.end-plan.start+1
   const count = plan.onlyPolish ? (plan.finishedItems ?? 0) : plan.saved+plan.skipped
   const step = progressTitle(plan)
-  const action = ['paused','interrupted'].includes(plan.state) ? '继续写作'
-    : plan.state==='done' ? '查看交稿' : '看写作进度'
+  const action = plan.onlyPolish
+    ? (['paused','interrupted'].includes(plan.state) ? '继续打磨' : plan.state==='done' ? '查看打磨' : '看打磨进度')
+    : (['paused','interrupted'].includes(plan.state) ? '继续写作' : plan.state==='done' ? '查看交稿' : '看写作进度')
   return `<article><span class="task-icon ${index>1?'simple':''}">${icon('film')}</span>
     <div><h3>${projectTitle(book)}</h3><p><strong>${step}</strong><br>第 ${plan.season} 季 · 本次 ${count} / ${total} 集</p>
-    <button class="mini" data-goal="${book.project.id}" data-season="${plan.season}"
+    <button class="mini" data-goal="${book.project.id}" data-season="${plan.season}" data-kind="${plan.onlyPolish?'polish':'write'}"
       aria-label="${action} · ${projectTitle(book)} 第 ${plan.season} 季">${action}</button></div>
     </article>`
 }
@@ -156,7 +157,7 @@ export function library(books, filters, open, create, plans = []) {
     const season = Number(button.dataset.season)
     if (!book || !season) return
     const target = book.entries.find(t => t.season === season) ?? pointer(book.project.id, season, 'inspiration')
-    open(book, target, true)
+    open(book, target, true, button.dataset.kind ?? 'write')
   })
   draw()
 }

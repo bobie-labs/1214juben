@@ -12,6 +12,7 @@ import { impactJourney } from './impact.mjs'
 import { continuousJourney } from './continuous.mjs'
 import { legacyJourney } from './legacy.mjs'
 import { planReviewJourney } from './plan-review.mjs'
+import { polishJourney } from './polish.mjs'
 import { gatewayJourney } from './gateway.mjs'
 import { openJourney } from './window.mjs'
 import { exportJourney } from './export.mjs'
@@ -187,6 +188,7 @@ try {
   await continuousJourney(page,shelf,shot,server.origin)
   await legacyJourney(page,shelf,shot,server.origin)
   await planReviewJourney(page,shelf,shot,dir)
+  await polishJourney(page,shelf,shot)
   await gatewayJourney(page,dir)
   await openJourney(page,dir)
   await longStoryJourney(join(dir,'studio-local.exe'))

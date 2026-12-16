@@ -27,11 +27,11 @@ async function home() {
     app.removeAttribute('aria-busy')
   }
 }
-async function open(book, target, resumeGoal = false) {
+async function open(book, target, resumeGoal = false, resumeKind = 'write') {
   if (app.inert) return
   app.inert = true
   try {
-    await edit(book, target, home, resumeGoal)
+    await edit(book, target, home, resumeGoal ? (resumeKind==='polish' ? 'polish' : true) : false)
   } catch (e) {
     notice(e.message)
   } finally {

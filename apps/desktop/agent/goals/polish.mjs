@@ -13,7 +13,8 @@ async function snapshot(plan,read) {
   const selected=new Set(list.map(c=>c.operation))
   return {
     pages:await basics(plan,read),
-    list:current.map(c=>({episode:c.target.episode,operation:c.operation,selected:selected.has(c.operation)})),
+    list:current.map(c=>({episode:c.target.episode,operation:c.operation,sha256:c.sha256,
+      selected:selected.has(c.operation)})),
     count:list.length,
   }
 }
@@ -32,6 +33,14 @@ export async function finishStep({plan,store,credits,read,signal}) {
     const freeze=await snapshot(plan,read)
     if (signal.aborted) return
     if (!freeze.count) return pause('所选范围没有可打磨的稿件。已保存的集数需要单独授权打磨。')
+    if (plan.confirmed) {
+      const current=freeze.list.filter(row=>row.selected)
+        .map(({episode,operation,sha256})=>({episode,operation,sha256}))
+      const same=plan.confirmed.length===current.length && plan.confirmed.every((row,index)=>
+        row?.episode===current[index].episode && row?.operation===current[index].operation &&
+        row?.sha256===current[index].sha256)
+      if (!same) return pause('确认后原稿已有变化，请重新确认当前范围和版本，再开始这样一次打磨。')
+    }
     return store.save(plan,{phase:'outline',section:0,groups:Math.ceil(freeze.count/batchSize),
       total:freeze.count,finishedItems:0},{key:'snapshot',data:freeze})
   }

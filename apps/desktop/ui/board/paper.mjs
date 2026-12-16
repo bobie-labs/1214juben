@@ -35,6 +35,7 @@ export function paper(book, target, season) {
     <button data-move="memory">${icon('search')}查前文</button>
     <button data-move="linked">${icon('pencil')}联动改稿</button>
     <button data-move="goal">${icon('film')}连续写作</button>
+    <button data-move="polish">${icon('pencil')}打磨</button>
     <button data-move="deliver">${icon('export')}导出剧本</button>
     <button data-move="season" class="season">第 ${season} 季 <span>切换季</span></button>
     ${docs.map((key,i)=>link(key,['chat','idea','books','outline'][i])).join('')}

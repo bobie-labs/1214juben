@@ -112,6 +112,34 @@ fn story_revision_protects_the_original_conversation_and_new_pages() {
 }
 
 #[test]
+fn story_map_saves_restores_and_travels_in_backup() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let map = json!({"project":id,"document":"map"});
+    let empty = shelf.read(&map);
+    assert_eq!(empty["status"], "empty");
+    let first_text = "{\"format\":1,\"project\":\"旧\",\"entries\":[]}";
+    let second_text = "{\"format\":1,\"project\":\"旧\",\"entries\":[{\"kind\":\"endpoint\"}]}";
+    let saved = shelf.run(shelf.edit(&map, first_text));
+    assert_eq!(saved["text"], first_text);
+    shelf.run(shelf.edit(&map, second_text));
+    let history = shelf.run(json!({"action":"history","target":map}));
+    assert_eq!(history.as_array().unwrap().len(), 2);
+    assert!(shelf.run(json!({"action":"manuscripts","project":id}))
+        .as_array().unwrap().is_empty());
+    let restored = shelf.run(json!({"action":"restore","target":map,"from":1,
+        "operation":Uuid::new_v4(),"base":shelf.read(&map)["revision"]}));
+    assert_eq!(restored["text"], first_text);
+    assert_eq!(restored["receipt"]["restored_from"], 1);
+    let backup = shelf.run(json!({"action":"backup","project":id}));
+    let copy = shelf.run(json!({"action":"import_copy","backup":backup,"title":"副本"}));
+    let mut copied = map.clone();
+    copied["project"] = copy["id"].clone();
+    assert_eq!(shelf.read(&copied)["text"], first_text);
+}
+
+#[test]
 fn independent_book_copy_keeps_seasons_history_and_not_the_conflict() {
     let shelf = Shelf::new();
     let first = shelf.create();

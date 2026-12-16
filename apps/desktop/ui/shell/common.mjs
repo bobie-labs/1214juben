@@ -22,7 +22,7 @@ export function modal(title, body) {
 }
 
 export const market = code => code === 'CN' ? '中国' : '北美'
-export const labels = { inspiration:'灵感', brief:'创作简报', summary:'灵感总结', outline:'故事大纲', characters:'全剧人物', world:'世界观' }
+export const labels = { inspiration:'灵感', brief:'创作简报', summary:'灵感总结', outline:'故事大纲', characters:'全剧人物', world:'世界观', map:'故事地图' }
 export function targetLabel(t) {
   if (!t) return '还没动笔'
   return (t.season ? '第 ' + t.season + ' 季 · ' : '') + (t.episode ? '第 ' + t.episode + ' 集' : labels[t.document])

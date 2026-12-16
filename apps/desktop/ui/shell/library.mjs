@@ -4,7 +4,7 @@ import { brand, dots, icon, motif } from './graphics.mjs'
 
 const sections = [
   ['home','home','作品首页'],['all','books','全部作品'],['inspiration','chat','创作灵感'],
-  ['characters','people','全剧人物'],['world','world','世界观'],['outline','outline','故事大纲'],['episodes','film','分集剧本'],
+  ['characters','people','全剧人物'],['world','world','世界观'],['map','outline','故事地图'],['outline','outline','故事大纲'],['episodes','film','分集剧本'],
 ]
 const date = ms => new Intl.DateTimeFormat('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(ms)
 const projectTitle = book => esc(book.project.title)

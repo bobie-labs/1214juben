@@ -1,5 +1,6 @@
 import { dialog, esc, modal, targetLabel } from '../shell/common.mjs'
 import { shelf } from '../bridge/api.mjs'
+import { mapHistoryText } from './story-map-core.mjs'
 
 export async function versions(target, revision, apply, focus) {
   const history = await shelf('history', { target })
@@ -43,7 +44,7 @@ export async function versions(target, revision, apply, focus) {
     try {
       const page = await shelf('lookup', { target, operation:entry.operation })
       if (request !== id || !form.isConnected) return
-      output.textContent = page.text
+      output.textContent = target.document === 'map' ? mapHistoryText(page.text, target.project) : page.text
       confirm.disabled = page.revision.number === revision.number
     } catch (e) {
       if (request !== id || !form.isConnected) return

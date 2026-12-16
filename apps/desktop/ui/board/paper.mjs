@@ -12,7 +12,7 @@ export function paper(book, target, season) {
   const status = '<p role="alert" id="problem"></p>'
   const titleTag = `<strong class="book-name" title="${esc(title)}">${esc(title)}</strong>`
   if (idea) return `<div class="idea-room">
-    <header>${back}${titleTag}<button class="mini" data-move="board">进入稿纸 ${icon('arrow')}</button></header>
+    <header>${back}${titleTag}<button class="mini" data-move="map">搭故事骨架 ${icon('arrow')}</button><button class="mini" data-move="board">进入稿纸 ${icon('arrow')}</button></header>
     <div class="idea-body">
       <div class="spark tint-0">${motif(4)}</div>
       <div class="eyebrow">${market(region)}市场　·　第 ${season} 季</div>
@@ -31,7 +31,7 @@ export function paper(book, target, season) {
   if (!episodes.length) episodes.push(1)
   const nav = `<nav id="directory">
     ${brand}${back}<h2>${esc(title)}</h2><p class="eyebrow">${market(region)}市场</p>
-    ${link('world','world')}${link('characters','people')}
+    ${link('world','world')}${link('characters','people')}${link('map','outline')}
     <button data-move="memory">${icon('search')}查前文</button>
     <button data-move="linked">${icon('pencil')}联动改稿</button>
     <button data-move="goal">${icon('film')}连续写作</button>
@@ -42,14 +42,18 @@ export function paper(book, target, season) {
     <div class="episodes">${episodes.sort((a,b)=>a-b).map(num=>`<button data-ep="${num}" aria-pressed="${active(num)}">
     ${icon('film')}第 ${num} 集</button>`).join('')}</div>
     <button data-move="next">${icon('add')}写下一集</button></nav>`
+  const mapPage = target.document === 'map'
   return `<div class="book-room">${nav}<section class="paper sheet">
     <header><button class="circle menu-open" data-move="menu" aria-label="展开作品目录" aria-controls="directory">${icon('menu')}</button>
       ${titleTag}<span class="info">${info}</span>
       <button id="save" class="button">${icon('save')}保存</button></header>
     ${status}
-    <div class="writing"><div class="eyebrow">${target.episode?'分集剧本':target.season?'本季资料':'全剧资料'}</div>
+    ${mapPage ? `<div class="writing map-writing"><div class="eyebrow">全剧资料</div>
+      <h1>${targetLabel(target)}</h1><div id="story-map-root"></div>
+      <textarea id="text" aria-label="${targetLabel(target)}" hidden></textarea></div>` :
+    `<div class="writing"><div class="eyebrow">${target.episode?'分集剧本':target.season?'本季资料':'全剧资料'}</div>
       <h1>${targetLabel(target)}</h1>
       <textarea id="text" aria-label="${targetLabel(target)}" placeholder="从这里开始写…"></textarea>
-      <footer><span id="length"></span><span>Ctrl / ⌘ + S 保存</span></footer>
-    </div></section></div>`
+      <footer><span id="length"></span><span>Ctrl / ⌘ + S 保存</span></footer></div>`}
+    </section></div>`
 }

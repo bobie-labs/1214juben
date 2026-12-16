@@ -37,6 +37,7 @@ pub enum SeasonDocument {
 pub enum SeriesDocument {
     World,
     Characters,
+    Map,
 }
 
 impl Target {
@@ -53,6 +54,9 @@ impl Target {
             self,
             Self::Season {
                 document: SeasonDocument::Inspiration | SeasonDocument::Brief,
+                ..
+            } | Self::Series {
+                document: SeriesDocument::Map,
                 ..
             }
         )
@@ -78,6 +82,7 @@ impl Target {
                 let name = match document {
                     SeriesDocument::World => "world",
                     SeriesDocument::Characters => "characters",
+                    SeriesDocument::Map => "map",
                 };
                 ("series".to_owned(), name.to_owned())
             }

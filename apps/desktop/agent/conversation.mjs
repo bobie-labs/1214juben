@@ -112,8 +112,35 @@ async function currentClosing(key, entries, read) {
   }
 }
 
+async function preparePremise({ request, key, read }) {
+  const summaryTarget = { project:key.project, season:key.season, document:'summary' }
+  const mapTarget = { project:key.project, document:'map' }
+  const [summaryPage, mapPage] = await Promise.all([
+    read({ action:'read', target:summaryTarget }),
+    read({ action:'read', target:mapTarget }),
+  ])
+  const summary = summaryPage.status === 'saved' && summaryPage.text.trim() ? summaryPage.text : null
+  const guide = [
+    '你在帮助作者整理这部漫剧的故事前提候选。只使用本季已保存的灵感总结和作者这次的补充；没有提供的聊天、人物、大纲、前文和其他作品一概不知道，不要声称读过。',
+    '每个方向都要让作者看见：具体人物在具体处境下会做出什么选择，以及这个选择为什么能让故事继续。给 1 到 3 个有实质差异的方向，不要只换措辞。',
+    '每个方向写清 choice（具体人物选择，一句话）、premise（一句话前提）、world（世界限制）、characters（人物目标与关系起点）、conflict（核心冲突）。没有把握的字段就留空字符串，不要写“待定”占位，不要擅自定集数、分期或篇章。',
+    '只输出一个 JSON 对象，不要 Markdown 代码块、注释或额外解释。格式：{"directions":[{"choice":"...","premise":"...","world":"...","characters":"...","conflict":"..."}]}',
+  ].join('\n')
+  const messages = [
+    { role:'system', content:guide },
+    { role:'user', content:'故事资料（JSON）\n'+JSON.stringify({ 灵感总结:summary, 作者补充:request.prompt }) },
+  ]
+  return {
+    messages, target:mapTarget, base:mapPage.revision,
+    dependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
+    handoffDependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
+    briefBase:undefined, boards:[], references:[], discussion:[], episodeDraft:false,
+  }
+}
+
 export async function prepareConversation({ request, key, history, project, read, research, memory, entries }) {
   const { kind } = request
+  if (kind === 'premise') return preparePremise({ request, key, read })
   const last = history.at(-1)
   const entry = document => ({ ...key, document })
   const page = document => read({ action:'read', target:entry(document) })

@@ -1,5 +1,7 @@
 import { attempt } from './store.mjs'
 import { balanceOf } from './section.mjs'
+import { parseMap } from '../../ui/board/story-map-core.mjs'
+import { episodePlanGap, reviewRequired, seasonUsesPlan } from '../../ui/board/continuous-core.mjs'
 
 const blocked = {
   exhausted:'积分已用完。兑换后可以继续。',
@@ -18,6 +20,7 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
   const {project,season,cursor:part} = plan
   const key = {project,season,part}
   const target = {project,season,episode:part}
+  const mapTarget = {project,document:'map'}
   const pause = message => store.save(plan,{state:'paused',message})
   const next = (saved) => {
     const updated = { cursor:part+1, saved:plan.saved+Number(saved),skipped:plan.skipped+Number(!saved),
@@ -25,12 +28,39 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
     Object.assign(updated,afterWriting({...plan,...updated}))
     store.save(plan,updated)
   }
+  async function inspectMap() {
+    const mapPage = await read({action:'read',target:mapTarget})
+    let doc
+    try { doc = parseMap(mapPage.text, project) } catch { return {error:true} }
+    if (!seasonUsesPlan(doc, season)) return {doc, governed:false}
+    const heads = await read({action:'episodes',project})
+    const review = reviewRequired(doc, season, heads, {start:plan.start,end:plan.end})
+    if (JSON.stringify(plan.review ?? null) !== JSON.stringify(review)) store.save(plan,{review})
+    return {doc, governed:true, review}
+  }
 
   const page = await read({action:'read',target})
+  if (signal.aborted) return
+  const map = await inspectMap()
   if (signal.aborted) return
   if (page.status==='saved') {
     next(page.receipt.operation===plan.pending?.operation)
     return
+  }
+  if (map.error) {
+    store.save(plan,{pending:null})
+    return pause('故事地图暂时无法读取，已保留已写内容。请先核对故事地图，再继续。')
+  }
+  if (map.governed) {
+    const gap = episodePlanGap(map.doc, season, part)
+    if (gap.gap) {
+      const last = plan.last ? `已写到第 ${plan.last} 集，` : ''
+      const message = gap.reason==='invalid'
+        ? `${last}第 ${part} 集集纲无法核对，请先到故事地图修正后再继续。`
+        : `${last}第 ${part} 集缺安排：请先手写第 ${part} 集，或在故事地图补上本集集纲后继续。`
+      store.save(plan,{pending:null})
+      return pause(message)
+    }
   }
   let token = plan.pending
   let turn = token && journal.find(token.operation)?.turn
@@ -67,7 +97,12 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
   }
   const result = await agent.accept({ ...key,operation:token.operation,text:turn.body })
   if (!result.ok) {
-    if (result.value.code==='stale_inputs') store.save(plan,{pending:null})
+    if (result.value.code==='stale_inputs') {
+      const fresh = await inspectMap()
+      if (!fresh.error && fresh.governed) store.save(plan,{pending:null,review:fresh.review})
+      else store.save(plan,{pending:null})
+      return pause('计划或稿件已有修改，已暂停并保留已写内容。请核对需重看的安排后再继续。')
+    }
     return pause(result.value.message ?? '请核实当前稿件，草稿已保留。')
   }
   next(true)

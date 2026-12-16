@@ -11,6 +11,8 @@ import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { fixture } from './goal-book.mjs'
+import { emptyMap, setField, serializeMap } from '../../apps/desktop/ui/board/story-map-core.mjs'
+import { setEpisodePlan } from '../../apps/desktop/ui/board/episode-plan-core.mjs'
 
 const author = '让她念出铜铃刻字。'
 const answer = '听潮'
@@ -30,10 +32,21 @@ function openBook(t) {
     pages.set(name, { receipt, revision, text, status: 'saved' })
     return operation
   }
+  function setMap(text) {
+    const target = { project, document:'map' }
+    const key = 'map:' + project
+    const operation = randomUUID()
+    const number = (pages.get(key)?.revision.number ?? 0) + 1
+    const revision = { project, season:'series', entry:'map', number }
+    pages.set(key, { receipt:{ operation, target, sha256:digest(text) }, revision, text, status:'saved' })
+    return operation
+  }
   const shelf = async request => {
     const rows = [...pages.values()].filter(page => page.receipt.target.project === request.project)
     if (request.action === 'list') return { ok: true, value: [{ id: project, title: '潮汐账本', market: 'CN' }] }
-    if (request.action === 'episodes') return { ok: true, value: rows.map(page => ({ ...page.receipt, sha256: digest(page.text) })) }
+    if (request.action === 'episodes') return { ok: true, value: rows
+      .filter(page => page.receipt.target.episode !== undefined)
+      .map(page => ({ ...page.receipt, sha256: digest(page.text) })) }
     if (request.action === 'sources') {
       assert.ok(request.operations.length <= 32)
       reads.push(request.operations.length)
@@ -54,20 +67,22 @@ function openBook(t) {
           return { ok: false, value: { code: 'stale_inputs' } }
       }
       const number = base.number + 1
-      const receipt = { operation, target, sha256: digest(text) }
+      const receipt = { operation, target, sha256: digest(text), references:request.references ?? [] }
       const revision = { project: target.project, season: 's' + target.season, entry: 'ep' + target.episode, number }
       pages.set(name, { receipt, revision, text, status: 'saved' })
       return { ok: true, value: { status: 'saved', text, revision, receipt } }
     }
     assert.equal(request.action, 'read')
     const { target } = request
+    if (target.document === 'map') return { ok: true, value: pages.get('map:' + target.project) ||
+      { status: 'empty', text: '', revision: { project: target.project, season: 'series', entry: 'map', number: 0 } } }
     const name = target.episode === undefined ? null : JSON.stringify({ project: target.project, season: target.season, episode: target.episode })
     return { ok: true, value: name && pages.get(name) ||
       { status: 'empty', text: '', revision: { project: target.project, season: 's' + target.season, number: 0 } } }
   }
   const index = openIndex(':memory:', shelf)
   t.after(() => index.close())
-  return { project, add, shelf, index, reads, digest }
+  return { project, add, setMap, shelf, index, reads, digest }
 }
 
 function seed(book, episode30 = `铜铃上刻的两个字是「${answer}」。`) {
@@ -1055,4 +1070,83 @@ test('J45-AL16 连续写作不带稿纸旧讨论', async t => {
   assert.equal(JSON.stringify(calls[1].messages).includes('DAX941'), false)
   const far = dep => dep.target?.season === 1 && dep.target.episode === 30
   assert.equal(journal.page(key, 1).at(-1).dependencies.some(far), false)
+})
+
+test('P10 连续两集核对证据、作者纠正、未知知情和失效旧版', async t => {
+  const book = openBook(t)
+  let doc = emptyMap(book.project)
+  doc = setField(doc, 'core', '一张欠条牵出旧账。')
+  doc = setEpisodePlan(doc, { season: 1, episode: 5, fields: { action: '第5集追查欠条去向。', result: '找到旧账本。' } })
+  doc = setEpisodePlan(doc, { season: 1, episode: 6, fields: { action: '第6集核对账本。', result: '确认欠条已烧。' } })
+  book.setMap(serializeMap(doc, book.project))
+  book.add(1, '妹妹只听见门外铃响。屋内人烧掉欠条。')
+  book.add(2, '旧版欠条线索：票号17。')
+  const { goals, journal, calls, memory } = openWriting(t, book, {
+    provider: async request => {
+      const context = parseContext(request.messages)
+      return context.part === 5
+        ? '第5集正文：妹妹只听见门外铃响，没看见欠条烧毁。'
+        : '第6集正文：姐姐把账本锁进柜子，妹妹仍不知情。'
+    },
+  })
+  const page1 = (await book.index.pages(book.project)).find(page => page.season === 1 && page.episode === 1)
+  await memory.remember(book.project, [{
+    operation: page1.operation, recap: '妹妹只听见铃声',
+    facts: [{
+      about: '欠条', with: '妹妹', matter: '去向', change: '妹妹不知道欠条去向',
+      knowledge: '妹妹只听见门外铃响。', audience: '屋内人烧掉欠条。',
+      knows: [{ who: '妹妹', state: 'unknown', via: '只听见门外铃响' }],
+      quote: '妹妹只听见门外铃响。',
+    }],
+  }])
+  const first = (await memory.lookup({ project: book.project, query: '欠条去向' })).facts
+    .find(fact => fact.season === 1 && fact.episode === 1)
+  await memory.correct(book.project, {
+    season: 1, episode: 1, revision: 1, sourceKey: first.id, decision: 'corrected',
+    fields: {
+      about: '欠条去向', with: '妹妹', matter: '去向', change: '作者核实：妹妹仍不知道欠条去向',
+      knowledge: '作者核实：妹妹只听见门外铃响，不知欠条去向。',
+      audience: '屋内人看见欠条烧毁。',
+      knows: [{ who: '妹妹', state: 'unknown', via: '只听见门外铃响' }, { who: '屋内人', state: 'knows', via: '亲眼看见' }],
+    },
+    basis: '对照第1集原句核实',
+  })
+  const page2 = (await book.index.pages(book.project)).find(page => page.season === 1 && page.episode === 2)
+  await memory.remember(book.project, [{
+    operation: page2.operation, recap: '旧版票号 17',
+    facts: [{ about: '旧版欠条', matter: '票号', change: '旧版票号 17', knowledge: '旧版欠条线索：票号17。', quote: '旧版欠条线索：票号17。' }],
+  }])
+  book.add(2, '新版欠条线索：票号71。')
+
+  const request = {
+    project: book.project, season: 1, id: randomUUID(), action: 'start', start: 5, end: 6,
+    prompt: '按故事地图写第5到6集，妹妹到底知不知道欠条去向？',
+  }
+  goals.execute(request)
+  await goals.wait()
+  assert.equal(goals.execute({ ...request, action: 'status' }).state, 'done')
+  assert.equal(calls.length, 2)
+  for (const call of calls) {
+    const context = parseContext(call.messages)
+    assert.ok(context.memory?.sources?.some(row => row.facts?.some(fact =>
+      fact.about === '欠条去向' && fact.status === 'corrected' &&
+      fact.basis === '对照第1集原句核实' &&
+      fact.knows?.some(know => know.who === '妹妹' && know.state === 'unknown'))),
+    'missing corrected unknown fact: ' + JSON.stringify(context.memory))
+    const memoryText = JSON.stringify(context.memory)
+    assert.equal(memoryText.includes('旧版欠条线索'), false)
+    assert.equal(memoryText.includes('旧版欠条'), false)
+    assert.equal(memoryText.includes('票号17'), false)
+    assert.equal(call.messages.at(-1).content, request.prompt)
+  }
+  const at5 = parseContext(calls[0].messages)
+  const at6 = parseContext(calls[1].messages)
+  assert.equal(at5.part, 5)
+  assert.equal(at6.part, 6)
+  assert.equal(at6.material.find(row => row.name === 5).text, '第5集正文：妹妹只听见门外铃响，没看见欠条烧毁。')
+  const turn6 = journal.page({ project: book.project, season: 1 }, 6).at(-1)
+  assert.ok(turn6.dependencies.some(dep => dep.target?.season === 1 && dep.target.episode === 5 && dep.revision?.number === 1))
+  const ep5 = await book.shelf({ action: 'read', target: { project: book.project, season: 1, episode: 5 } })
+  assert.match(ep5.value.text, /第5集正文/)
+  assert.ok(Array.isArray(ep5.value.receipt.references))
 })

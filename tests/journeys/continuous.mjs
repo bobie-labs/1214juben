@@ -67,7 +67,7 @@ export async function continuousJourney(page, shelf, shot, origin) {
   agent.goals = openGoals({ file:':memory:', journal, agent, shelf, credits, memory })
   const host = await startPreview({ shelf, agent, credits })
   try {
-    await page.goto(origin)
+    await page.goto(host.origin)
     const first = await readShelf({ action:'create', title, market:'CN' })
     const project = first.id
     let doc = emptyMap(project)

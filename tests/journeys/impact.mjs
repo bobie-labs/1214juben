@@ -52,11 +52,8 @@ export async function impactJourney(page, shelf, shot, origin) {
 
   try {
     await page.goto(origin)
-    await click('新建作品')
-    await page.getByLabel('作品名称').fill('改纲影响')
-    await page.getByLabel('中国', { exact:true }).check()
-    await click('开始创作')
-    await page.getByLabel('说说你的想法').waitFor()
+    await readShelf({ action:'create', title:'改纲影响', market:'CN' })
+    await page.reload()
     const project = await waitFor(async () => {
       const found = (await readShelf({ action:'list' })).find(item => item.title === '改纲影响')
       return found ?? null

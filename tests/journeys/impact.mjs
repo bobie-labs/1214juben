@@ -76,7 +76,7 @@ export async function impactJourney(page, shelf, shot, origin) {
       dependencies:[entryRef(p, 1, ep6)],
     })
     const beat7 = entry(p, 'beat-7-1', 'beat', 'beat', {
-      parent:ep7.id,
+      parent:ep7.id, position:{ season:1, episode:7 },
       body:JSON.stringify({ content:'第 7 集场次：债主翻账本。', audience:'看见债主心虚。', known:'债主知道欠条没了。', choice:'先保住住处。' }),
     })
     const ep5 = entry(p, 'ep-5', 'episode', 'episode', {

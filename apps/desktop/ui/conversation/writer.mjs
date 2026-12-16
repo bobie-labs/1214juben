@@ -43,9 +43,40 @@ function composer(label, saved, episode, methods) {
     </div>`
 }
 
-function evidence(turn,current,enabled) {
-  if (!turn.meta?.edits?.length) return ''
-  return turn.meta.edits.map(({season,part,line,before,reason,source},i)=>{
+function planBasis(turn) {
+  if (turn.kind !== 'review' || !turn.meta?.reviewPlan) return ''
+  const plan = turn.meta.reviewPlan
+  if (plan.status === 'blank') return '<p class="plan-basis">对照计划：本集已明确留白，不按集纲追欠账；仍按前文和原稿核对穿帮。</p>'
+  if (plan.status !== 'planned') return '<p class="plan-basis">对照计划：本集还没有采用版集纲，只按前文和原稿核对照。</p>'
+  const items = [
+    plan.from ? '本集承接：' + plan.from : '',
+    plan.action ? '本集行动：' + plan.action : '',
+    plan.result ? '可观察结果：' + plan.result : '',
+    plan.defer ? '暂留事项：' + plan.defer : '',
+    plan.constraint ? '后续约束：' + plan.constraint : '',
+    plan.scenes ? '关键场次 ' + plan.scenes + ' 场' : '',
+  ].filter(Boolean)
+  return `<p class="plan-basis">对照计划：${esc(items.join('；') || '已采用但尚无具体任务')}</p>`
+}
+
+function evidence(turn,current,enabled,open) {
+  const findings = (turn.meta?.findings ?? []).map((finding, i) => {
+    const where = finding.source && !Number.isInteger(finding.part)
+      ? (labels[finding.part] || finding.part) : '第 ' + finding.season + ' 季第 ' + finding.part + ' 集'
+    return `<details class="review-note finding" open data-finding="${i}">
+      <summary>${esc(finding.type)} · 对照计划与原稿</summary>
+      <div class="finding-compare">
+        <div><small>计划</small><blockquote>${esc(finding.plan)}</blockquote></div>
+        <div><small>${finding.line ? '本集第 ' + finding.line + ' 行原句' : '本集原句'}</small><blockquote>${finding.quote ? esc(finding.quote) : '正文没有对应原句'}</blockquote></div>
+      </div>
+      <p>${esc(finding.reason)}</p>
+      ${finding.source ? `<blockquote>${esc(where)}　「${esc(finding.source)}」</blockquote>` : ''}
+      <p class="finding-state" data-finding-state="${i}"></p>
+      <div class="choices"><button class="mini" type="button" data-keep-finding="${i}">保留原稿</button>${open ? `<button class="mini" type="button" data-change-plan="${i}">去故事地图改计划</button>` : ''}</div>
+    </details>`
+  }).join('')
+  if (!turn.meta?.edits?.length) return findings
+  return findings + turn.meta.edits.map(({season,part,line,before,reason,source},i)=>{
     const where = Number.isInteger(part) ? '第 '+season+' 季第 '+part+' 集' : labels[part] || part
     return `<details class="review-note" open>
       <summary>本集第 ${line} 行 · 核对依据</summary>
@@ -56,11 +87,13 @@ function evidence(turn,current,enabled) {
   }).join('')
 }
 
-function turnView(t, saved, current, enabled) {
+function turnView(t, saved, current, enabled, open) {
   const applied = t.operation === saved
+  const findingCount = t.meta?.findings?.length ?? 0
   const tail = t.state==='unverified'?'建议没有对上原文，保留原稿':
     t.kind==='review' && t.state==='truncated'?'审稿回复被截断，保留原稿':
-    t.state==='written' && t.kind==='review' && !t.body ? '这次没有可核实的改动建议' :
+    t.state==='written' && t.kind==='review' && !t.body
+      ? (findingCount ? '已对照计划与原稿，有 '+findingCount+' 处待你看' : '这次没有可核实的改动建议') :
     t.state === 'written' ? applied ? '已保存' : t.kind === 'discuss' ? '讨论' : '候选稿' :
     t.state === 'stopped' ? '已停止 · 保留片段' : t.state === 'running' ? '正在写' : '未写完 · 未替换原稿'
   const timing = t.meta?.elapsed ? ' · '+Math.ceil(t.meta.elapsed/1000)+' 秒' : ''
@@ -69,7 +102,7 @@ function turnView(t, saved, current, enabled) {
   const body = t.kind === 'discuss' ? `<p>${esc(t.body)}</p>` :
     t.body ? `<details><summary>回看这次的文字</summary><p>${esc(t.body)}</p></details>` : ''
   return `<section class="exchange">
-    <div class="instruction">${esc(t.prompt)}</div>${evidence(t,current,enabled)}${body}${howWritten(t)}
+    <div class="instruction">${esc(t.prompt)}</div>${planBasis(t)}${evidence(t,current,enabled,open)}${body}${howWritten(t)}
     <small>${t.kind==='review' && t.meta?.route ? (t.meta.route==='backup'?'备用复核 · ':'主力复核 · '):''}${creditNotice(t) ?? tail+timing+charge}</small></section>`
 }
 
@@ -188,7 +221,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   function display(turns) {
     last = turns.at(-1)
     feed.innerHTML = turns.length ? turns.map(t=>turnView(t,page.receipt?.operation,
-      last===t && t.kind==='review' && t.base.number===page.revision.number,session.enabled)).join('') :
+      last===t && t.kind==='review' && t.base.number===page.revision.number,session.enabled,open)).join('') :
       `<div class="first"><h3>${page.text?'想听听我的看法？':'我们从哪里起笔？'}</h3>
         <p>${page.text?'可以找前后不一致的地方，也可以把这场戏换一种写法。':'你来定方向。我会先读这部作品已经写好的内容。'}</p></div>`
     feed.scrollTop = feed.scrollHeight
@@ -302,6 +335,15 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   }
   if ($('[data-retake]')) $('[data-retake]').onclick = () => rewrite(paperRange(root.querySelector('#text'),page.text))
   feed.onclick=e=>{
+    const keep=e.target.closest('[data-keep-finding]')
+    if (keep) {
+      const note=keep.closest('.review-note')
+      const state=note?.querySelector('[data-finding-state]')
+      if (state) state.textContent='已保留原稿；查稿意见不会改计划或正文，可照常保存交稿。'
+      return
+    }
+    const changePlan=e.target.closest('[data-change-plan]')
+    if (changePlan) { open('map'); return }
     const b=e.target.closest('[data-rewrite],[data-locate]')
     if (!b || b.disabled) return
     if (dirty()) return notice('请先保存手上的修改，再按新稿核对。')

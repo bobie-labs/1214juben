@@ -134,7 +134,7 @@ export async function prepareWriting({ key, project, request, read, history, met
   }
   let plan = null
   let planReferences = []
-  if (target.episode && ['compose','preview'].includes(kind)) {
+  if (target.episode && ['compose','preview','review'].includes(kind)) {
     const mapTarget = { project:key.project, document:'map' }
     const mapPage = await read({ action:'read', target:mapTarget })
     let doc

@@ -141,6 +141,7 @@ export async function planReviewJourney(page, shelf, shot, deviceDir) {
     assert.equal(await page.locator('.finding').count(), 2, '修改依据后旧意见仍能回看')
     assert.equal(await page.locator('.finding').first().locator('summary').innerText(), '未兑现 · 对照计划与原稿')
     assert.match(await page.locator('.plan-basis').first().innerText(), /本集行动：第6集烧毁欠条/, '旧意见保留旧计划摘要')
+    phase = 'blank'
     await page.getByLabel('审稿线路').selectOption('backup')
     await prompt.fill('这一集先不烧，再对照看看。')
     await click('查本集穿帮 · 另计积分')

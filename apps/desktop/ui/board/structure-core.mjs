@@ -100,8 +100,9 @@ export function stageEntries(doc) {
   return (doc?.entries ?? []).filter(entry => entry.layer === 'structure' && entry.kind === 'stage')
 }
 
-export function stageName(fields, fallback = '未命名阶段') {
-  return fields?.name?.trim() || fallback
+export function stageName(stage, fallback = '未命名阶段') {
+  const name = typeof stage?.name === 'string' ? stage.name : stage?.fields?.name
+  return name?.trim() || fallback
 }
 
 export function setStage(doc, { id, range, name = '', fields = {}, progress = 'pending', milestones = [],

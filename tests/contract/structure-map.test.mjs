@@ -5,7 +5,7 @@ import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../ap
 import { setEpisodePlan, episodeWritingPlan } from '../../apps/desktop/ui/board/episode-plan-core.mjs'
 import {
   applyStageSelection, parseStageBody, parseStageCandidate, removeStage, setStage, stageCandidateStatus,
-  stageCoverage, stageEntries, stageLookup,
+  stageCoverage, stageEntries, stageLookup, stageName,
 } from '../../apps/desktop/ui/board/structure-core.mjs'
 import { prepareConversation } from '../../apps/desktop/agent/conversation.mjs'
 
@@ -242,6 +242,7 @@ test('阶段候选格式可核对，异常保留原文，采用只加勾选阶�
   const parsed = parseStageCandidate('```json\n' + candidateBody + '\n```')
   assert.equal(parsed.ok, true)
   assert.equal(parsed.stages.length, 5)
+  assert.equal(stageName(parsed.stages[0], '未命名阶段'), '第一篇')
   assert.equal(parsed.stages[0].milestones[0].event, '交欠条')
   assert.equal(parsed.stages[0].milestones[0].actual, 'pending')
   for (const bad of ['{不是 JSON', JSON.stringify({ stages:[] }),

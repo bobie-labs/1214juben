@@ -335,10 +335,32 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.getByRole('heading',{name:'第 1 季 · 灵感总结'}).waitFor()
     assert.equal(calls.length,3)
     console.log('Journey verified: visible delta, pause, brief edit, summary, saved reopen and no replay')
+    const project=(await readShelf({action:'list'})).find(entry=>entry.title==='车票上的海')
+    const mapTarget={project:project.id,document:'map'}
+    const baseMap=(await readShelf({action:'read',target:mapTarget})).revision
+    const mapDoc={format:1,project:project.id,entries:[
+      {id:'ep-1',project:project.id,layer:'episode',kind:'episode',
+        body:JSON.stringify({from:'妹妹在票箱里发现蓝漆票。',action:'第1集交欠条：妹妹把欠条压在票箱下。',
+          result:'姐姐看见欠条一角。',defer:'父亲下落先不说。',constraint:'第2集再揭开欠条另一半。'}),
+        parent:null,position:{season:1,episode:1},status:'adopted',source:{kind:'author'},revision:1,dependencies:[]},
+      {id:'beat-1',project:project.id,layer:'beat',kind:'beat',
+        body:JSON.stringify({content:'妹妹把欠条压在票箱下。',audience:'观众看见欠条上的日期。',
+          known:'姐姐不知道欠条内容。',choice:'妹妹决定留下欠条。'}),
+        parent:'ep-1',position:{season:1,episode:1},status:'adopted',source:{kind:'author'},revision:1,dependencies:[]},
+      {id:'ep-2',project:project.id,layer:'episode',kind:'episode',
+        body:JSON.stringify({from:'第1集欠条已压在票箱下。',action:'第2集烧掉车票并揭晓父亲还活着。',
+          result:'妹妹烧掉车票。',defer:'',constraint:''}),
+        parent:null,position:{season:1,episode:2},status:'adopted',source:{kind:'author'},revision:1,dependencies:[]},
+    ]}
+    const savedMap=await readShelf({action:'save',target:mapTarget,operation:crypto.randomUUID(),base:baseMap,
+      text:JSON.stringify(mapDoc),dependencies:[]})
+    assert.equal(savedMap.status,'saved')
     await page.locator('[data-jump="1"]').click()
+    await page.locator('.episode-basis').filter({hasText:'第1集交欠条'}).waitFor()
+    assert.match(await page.locator('.episode-basis').innerText(),/本集关键场次/)
+    assert.doesNotMatch(await page.locator('.episode-basis').innerText(),/烧掉车票/)
     await click('写第 1 集')
     await page.getByText('已保存 · 第 1 版',{exact:true}).waitFor()
-    const project=(await readShelf({action:'list'})).find(entry=>entry.title==='车票上的海')
     const savedTurn=async episode=>{
       const saved=await readShelf({action:'read',target:{project:project.id,season:1,episode}})
       const found=journal.find(saved.receipt.operation)
@@ -348,6 +370,10 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     const firstTurn=await savedTurn(1)
     assert.ok(!Object.hasOwn(firstTurn.meta,'typed'))
     assert.ok(calls[3].some(m=>m.content.includes('票面有一滴蓝漆')))
+    const firstPayload=JSON.parse(calls[3][1].content.split('\n').slice(1).join('\n'))
+    assert.equal(firstPayload.plan.episode.action,'第1集交欠条：妹妹把欠条压在票箱下。')
+    assert.equal(firstPayload.plan.scenes[0].content,'妹妹把欠条压在票箱下。')
+    assert.equal(JSON.stringify(firstPayload.plan).includes('烧掉车票'),false)
     const field = page.locator('#text')
     assert.match(await field.inputValue(),/17 号/)
     const prompt = page.getByLabel('告诉编剧')
@@ -356,6 +382,9 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('.preview ins').waitFor()
     assert.equal(await page.locator('.preview del').textContent(),'17')
     assert.equal(await page.locator('.preview ins').textContent(),'18')
+    const previewPayload=JSON.parse(calls[4][1].content.split('\n').slice(1).join('\n'))
+    assert.equal(previewPayload.plan.episode.action,'第1集交欠条：妹妹把欠条压在票箱下。')
+    assert.equal(previewPayload.plan.scenes[0].content,'妹妹把欠条压在票箱下。')
     await shot(page,'compare')
     await click('回到原稿')
     assert.match(await field.inputValue(),/17 号/)
@@ -380,6 +409,10 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     const secondTurn=await savedTurn(2)
     assert.equal(secondTurn.meta.typed,true)
     assert.equal(secondTurn.prompt,direction)
+    const secondPayload=JSON.parse(calls[6][1].content.split('\n').slice(1).join('\n'))
+    assert.equal(secondPayload.plan.episode.action,'第2集烧掉车票并揭晓父亲还活着。')
+    assert.ok(secondPayload.material.find(row=>row.name===1).text.includes('71 号'))
+    assert.equal(JSON.stringify(secondPayload.plan).includes('第3集'),false)
     console.log('Journey verified: saved episode 1 compose records no typed flag, saved episode 2 records typed:true with prompt equal to the author direction')
     assert.match(await field.inputValue(),/71 号/)
     assert.ok(calls.at(-1).some(m=>m.content.includes(mine)))

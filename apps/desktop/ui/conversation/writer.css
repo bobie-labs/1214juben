@@ -9,6 +9,18 @@
 .writer h2 { font-size:18px }
 .writer small,.writer>p { color:var(--muted) }
 .writer>p { line-height:1.8;margin-bottom:18px }
+.episode-basis { flex:none;max-height:32vh;overflow:auto;margin-bottom:12px;padding:10px 14px;border-radius:16px;
+  background:#f1ede2;font-size:13px;line-height:1.65 }
+.episode-basis summary { cursor:pointer;font-weight:600 }
+.episode-basis h3 { margin:8px 0 2px;font-size:13px }
+.episode-basis p { margin:2px 0;color:#4c463b }
+.basis-fields { margin:8px 0 0 }
+.basis-fields div { display:grid;grid-template-columns:5em minmax(0,1fr);gap:6px }
+.basis-fields dt { color:var(--muted) }
+.basis-fields dd { margin:0;overflow-wrap:anywhere }
+.basis-scenes { margin:0;padding-left:18px }
+.basis-scenes li { margin:4px 0 }
+.basis-scenes strong { margin-right:6px;font-weight:600 }
 .next-sheet { display:flex;gap:10px;align-items:center;padding:16px 4px;border-top:1px solid var(--line) }
 .next-sheet:hover { background:white }
 .next-sheet svg:last-child { margin-left:auto }

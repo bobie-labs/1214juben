@@ -1,4 +1,4 @@
-import { FIELD_DEFS, parseMap } from './story-map-core.mjs'
+import { FIELD_DEFS, fieldEntry, parseMap } from './story-map-core.mjs'
 
 export const EPISODE_FIELDS = [
   { key:'from', label:'承接' },
@@ -100,6 +100,61 @@ export function beatEntries(doc, episodeId) {
 
 export function beatFields(entry) {
   return entry ? parseBeatBody(entry.body) : null
+}
+
+function compactFields(fields, defs) {
+  return Object.fromEntries(defs.flatMap(def => {
+    const value = fields?.[def.key]?.trim()
+    return value ? [[def.key, fields[def.key]]] : []
+  }))
+}
+
+// One focused view of the adopted map for writing: premise, endpoint, this episode's
+// task and ordered scenes only. Other episodes, arcs and candidates stay out.
+export function episodeWritingPlan(doc, season, episode) {
+  if (!doc?.entries?.length) return null
+  const pos = position(season, episode)
+  const entry = episodeEntryAt(doc, pos.season, pos.episode)
+  const fields = entry ? episodeFields(entry) : null
+  if (entry && !fields) return null
+  const premise = FIELD_DEFS
+    .filter(def => def.layer === 'premise')
+    .flatMap(def => {
+      const value = fieldEntry(doc, def.kind)?.body
+      return value?.trim() ? [{ label:def.label, text:value }] : []
+    })
+  const endpointEntry = fieldEntry(doc, 'endpoint')
+  const endpoint = endpointEntry?.body?.trim() ? {
+    label:'指定终点', text:endpointEntry.body,
+    ...(endpointEntry.position ? { position:endpointEntry.position } : {}),
+  } : null
+  const scenes = entry && fields && !fields.blank
+    ? beatEntries(doc, entry.id).flatMap((beat, index) => {
+        const values = beatFields(beat)
+        if (!values) return []
+        const picked = compactFields(values, BEAT_FIELDS)
+        return Object.keys(picked).length ? [{ order:index + 1, ...picked }] : []
+      })
+    : []
+  const upstream = []
+  if (entry && fields && !fields.blank) {
+    for (const dep of entry.dependencies) {
+      const target = dep?.target
+      if (!target || target.project !== doc.project || !positive(target.season) || !positive(target.episode)) continue
+      if (target.season > pos.season || target.season === pos.season && target.episode >= pos.episode) continue
+      if (!upstream.some(item => item.season === target.season && item.episode === target.episode))
+        upstream.push({ season:target.season, episode:target.episode })
+    }
+  }
+  if (!entry && !premise.length && !endpoint) return null
+  const status = !entry ? 'none' : fields.blank ? 'blank' : 'planned'
+  return {
+    status, season:pos.season, episode:pos.episode,
+    ...(entry ? { entryRevision:entry.revision } : {}),
+    premise, endpoint,
+    episode: status === 'planned' ? compactFields(fields, EPISODE_FIELDS) : null,
+    scenes, upstream,
+  }
 }
 
 function sourceOf(existing, options) {

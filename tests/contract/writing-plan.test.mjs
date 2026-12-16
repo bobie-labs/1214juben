@@ -1,0 +1,474 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { studioAgent } from '../../apps/desktop/agent/session.mjs'
+import { emptyMap, setField, serializeMap } from '../../apps/desktop/ui/board/story-map-core.mjs'
+import {
+  addBeat, episodeEntryAt, resolveEpisodeDependencies, setEpisodePlan,
+} from '../../apps/desktop/ui/board/episode-plan-core.mjs'
+
+const reply = (body, usage = { input:20, output:6 }, extra = {}) =>
+  async (input, output) => {
+    if (body) output(body)
+    return { status:'written', usage, reported:'fixture', ...extra }
+  }
+
+async function setup(t) {
+  const project = randomUUID()
+  const pages = new Map()
+  const actions = []
+  const calls = []
+  const directory = await mkdtemp(join(tmpdir(), 'juben-writing-plan-'))
+  let journal = openJournal(join(directory, 'conversation.sqlite'))
+  let current = reply('第一版正文。')
+  const keyOf = target => target.episode !== undefined
+    ? `episode:${target.project}:${target.season ?? 1}:${target.episode}`
+    : target.document === 'map'
+      ? `map:${target.project}`
+      : `document:${target.project}:${target.season ?? 0}:${target.document}`
+  const blank = target => ({
+    revision: target.document === 'map'
+      ? { project:target.project, season:'series', entry:'map', number:0 }
+      : target.episode !== undefined
+        ? { project:target.project, season:'s'+(target.season ?? 1), entry:'ep'+target.episode, number:0 }
+        : { project:target.project, season:'s'+(target.season ?? 1), entry:target.document, number:0 },
+    status:'empty', text:'',
+  })
+  const pageOf = target => pages.get(keyOf(target)) ?? blank(target)
+  function put(target, text) {
+    const previous = pageOf(target)
+    const page = {
+      revision:{ ...previous.revision, number:previous.revision.number + 1 },
+      status:'saved', text, receipt:{ operation:randomUUID(), target },
+    }
+    pages.set(keyOf(target), page)
+    return page
+  }
+  async function shelf(request) {
+    const { action, target } = request
+    actions.push(action)
+    if (action === 'list') return { ok:true, value:[{ id:project, title:'末班车', market:'CN' }] }
+    if (action === 'read') return { ok:true, value:pageOf(target) }
+    if (action === 'episodes') {
+      return { ok:true, value:[...pages.values()].flatMap(page =>
+        page.receipt?.target?.episode !== undefined ? [page.receipt] : []) }
+    }
+    if (action === 'catalog') {
+      return { ok:true, value:[{
+        project:{ id:project, title:'末班车', market:'CN' }, updated_ms:0,
+        entries:[...pages.values()].flatMap(page => page.receipt ? [page.receipt.target] : []),
+      }] }
+    }
+    if (action === 'save') {
+      const existing = pageOf(target)
+      if (request.base?.number !== existing.revision.number) return { ok:false, value:{ code:'edited' } }
+      const stale = (request.dependencies ?? []).some(dep => !dep?.target ||
+        dep.target.project !== project ||
+        JSON.stringify(pageOf(dep.target).revision) !== JSON.stringify(dep.revision))
+      if (stale) return { ok:false, value:{ code:'stale_inputs' } }
+      const page = {
+        revision:{ ...request.base, number:request.base.number + 1 },
+        status:'saved', text:request.text, receipt:{ operation:request.operation, target },
+      }
+      pages.set(keyOf(target), page)
+      return { ok:true, value:page }
+    }
+    throw new Error('unexpected shelf action ' + action)
+  }
+  const write = async (input, output) => {
+    calls.push(input)
+    return await current(input, output)
+  }
+  const make = () => studioAgent({ shelf, journal, write })
+  const state = { project, shelf, pageOf, put, actions, calls, agent:make(),
+    setReply(fn) { current = fn },
+    reopen() {
+      journal.close()
+      journal = openJournal(join(directory, 'conversation.sqlite'))
+      state.agent = make()
+      return state.agent
+    } }
+  t.after(async () => {
+    try { journal.close() } catch {}
+    await rm(directory, { recursive: true, force:true })
+  })
+  return state
+}
+
+const payloadOf = input => JSON.parse(input.messages[1].content.split('\n').slice(1).join('\n'))
+const mapOf = project => ({ project, document:'map' })
+const summaryOf = project => ({ project, season:1, document:'summary' })
+const episode = (project, part) => ({ project, season:1, episode:part })
+
+test('同一份第5集集纲从对话、稿纸和预览进入请求，只带本集与已采用的前提终点', async t => {
+  const s = await setup(t)
+  const p = s.project
+  s.put(summaryOf(p), '本季约定：妹妹替姐姐藏起蓝漆车票。')
+  let doc = emptyMap(p)
+  doc = setField(doc, 'core', '妹妹要在末班车上找回父亲的票根。')
+  doc = setField(doc, 'endpoint', '姐妹在终点站下车。', { position:{ season:1, episode:8 } })
+  doc = setEpisodePlan(doc, {
+    season:1, episode:5,
+    fields:{
+      from:'上一集妹妹把蓝漆票藏进袖口。',
+      action:'第5集任务：妹妹把欠条交给调度员。',
+      result:'姐姐看见欠条上的日期。',
+      defer:'车票留到下一集再处理。',
+      constraint:'本集不要说出父亲下落。',
+    },
+  })
+  const fifth = episodeEntryAt(doc, 1, 5)
+  doc = addBeat(doc, fifth.id, {
+    content:'妹妹把欠条拍在桌上。',
+    audience:'观众看见欠条日期。',
+    known:'姐姐不知道欠条金额。',
+    choice:'妹妹决定不再替姐姐隐瞒。',
+  }).doc
+  doc = setEpisodePlan(doc, {
+    season:1, episode:6,
+    fields:{
+      from:'第5集欠条已交。',
+      action:'第6集才烧掉车票。',
+      result:'父亲其实还活着的谜底揭开。',
+      defer:'', constraint:'',
+    },
+  })
+  const sixth = episodeEntryAt(doc, 1, 6)
+  doc = addBeat(doc, sixth.id, {
+    content:'第6集烧掉车票并说父亲其实还活着。',
+    audience:'观众得知父亲其实还活着。', known:'', choice:'',
+  }).doc
+  s.put(mapOf(p), serializeMap(doc, p))
+
+  const authorWords = '照第一种写第5集。'
+  const options = '第一种让妹妹把欠条交给调度员；第二种让姐姐先下车。'
+  const proposalReply = '我让稿纸交办第5集。'
+  const authorPromptForPaper = '稿纸旧讨论：让妹妹哭出来。'
+  const oldPaperReply = '旧稿纸讨论回答。'
+  s.setReply(async (input, output) => {
+    const last = input.messages.at(-1).content
+    if (input.episodeDraft === true) {
+      if (last === '给两个开场办法。') {
+        output(options)
+        return { status:'written', usage:{ input:10, output:4 }, reported:'fixture' }
+      }
+      assert.equal(last, authorWords)
+      output(proposalReply)
+      return { status:'proposed', proposal:{ episode:5, destination:'paper' },
+        usage:{ input:30, output:5 }, reported:'fixture' }
+    }
+    if (last === authorPromptForPaper) {
+      output(oldPaperReply)
+      return { status:'written', usage:{ input:11, output:3 }, reported:'fixture' }
+    }
+    if (last === authorWords) {
+      const data = payloadOf(input)
+      assert.equal(data.plan.status, 'planned')
+      assert.equal(data.plan.entryRevision, 1)
+      assert.equal(data.plan.episode.action, '第5集任务：妹妹把欠条交给调度员。')
+      assert.equal(data.plan.episode.from, '上一集妹妹把蓝漆票藏进袖口。')
+      assert.equal(data.plan.episode.defer, '车票留到下一集再处理。')
+      assert.equal(data.plan.episode.constraint, '本集不要说出父亲下落。')
+      assert.equal(data.plan.scenes.length, 1)
+      assert.equal(data.plan.scenes[0].content, '妹妹把欠条拍在桌上。')
+      assert.equal(data.plan.scenes[0].audience, '观众看见欠条日期。')
+      assert.equal(data.plan.scenes[0].known, '姐姐不知道欠条金额。')
+      assert.equal(data.plan.scenes[0].choice, '妹妹决定不再替姐姐隐瞒。')
+      assert.ok(data.plan.premise.some(item => item.text.includes('找回父亲的票根')))
+      assert.ok(data.plan.endpoint.text.includes('终点站'))
+      const text = JSON.stringify(input.messages)
+      assert.equal(text.includes('第6集才烧掉车票'), false)
+      assert.equal(text.includes('父亲其实还活着'), false)
+      assert.equal(text.includes('第6集烧掉车票'), false)
+      output('第5集正文：妹妹交出欠条。')
+      return { status:'written', usage:{ input:20, output:6 }, reported:'fixture' }
+    }
+    if (last === '先看第6集。' || last === '直接写第6集。') {
+      const data = payloadOf(input)
+      assert.equal(data.plan.status, 'planned')
+      assert.equal(data.plan.episode.action, '第6集才烧掉车票。')
+      assert.equal(data.plan.episode.result, '父亲其实还活着的谜底揭开。')
+      assert.ok(data.plan.scenes.some(scene => scene.content.includes('烧掉车票')))
+      assert.equal(data.material.find(row => row.name === 5).text, '第5集正文：妹妹交出欠条。')
+      assert.ok(input.messages[0].content.includes('plan'))
+      output('第6集候选：她把车票放回口袋。')
+      return { status:'written', usage:{ input:21, output:7 }, reported:'fixture' }
+    }
+    if (last === '先看第5集另一版。') {
+      const data = payloadOf(input)
+      assert.equal(data.plan.episode.action, '第5集任务：妹妹把欠条交给调度员。')
+      output('第5集预览候选：妹妹把欠条折好。')
+      return { status:'written', usage:{ input:22, output:8 }, reported:'fixture' }
+    }
+    throw new Error('未预期的请求：' + last)
+  })
+
+  const base = { project:p, season:1 }
+  const talk = (prompt, after) => ({ ...base, operation:randomUUID(), kind:'talk',
+    prompt, after:after ?? null })
+  const firstTalk = talk('给两个开场办法。')
+  await s.agent.run(firstTalk, () => {})
+  const firstTurn = s.agent.room(base).turns.at(-1)
+  const proposalReq = talk(authorWords, firstTalk.operation)
+  await s.agent.run(proposalReq, () => {})
+  const proposalTurn = s.agent.room(base).turns.at(-1)
+  assert.equal(proposalTurn.state, 'proposed')
+  assert.deepEqual(proposalTurn.meta.proposal, { episode:5, destination:'paper' })
+  assert.deepEqual(proposalTurn.meta.discussion, [firstTurn.operation])
+  const draftOperation = proposalTurn.meta.draftOperation
+
+  const oldPaper = { ...base, part:5, operation:randomUUID(), kind:'discuss',
+    revision:0, prompt:authorPromptForPaper, after:null }
+  await s.agent.run(oldPaper, () => {})
+
+  const handoffPrompt = authorWords
+  const handoff = { ...base, part:5, operation:draftOperation, kind:'compose', revision:0,
+    prompt:handoffPrompt, after:oldPaper.operation, proposal:proposalReq.operation }
+  await s.agent.run(handoff, () => {})
+  const handoffInput = s.calls.at(-1)
+  const handoffText = JSON.stringify(handoffInput.messages)
+  assert.ok(handoffText.includes(options))
+  assert.ok(handoffText.includes(authorWords))
+  assert.equal(handoffText.includes(proposalReply), false)
+  assert.equal(handoffText.includes(authorPromptForPaper), false)
+  assert.equal(handoffText.includes(oldPaperReply), false)
+  const handoffTurn = s.agent.room({ ...base, part:5 }).turns.at(-1)
+  assert.equal(handoffTurn.state, 'written')
+  assert.deepEqual(handoffTurn.meta.usage, { input:20, output:6 })
+  assert.ok(handoffTurn.dependencies.some(dep => dep.target.document === 'map' &&
+    dep.target.project === p && dep.revision.number === 1))
+  const savedFifth = await s.agent.accept({ ...base, part:5, operation:draftOperation,
+    text:handoffTurn.body })
+  assert.equal(savedFifth.ok, true)
+  assert.equal(s.pageOf(episode(p, 5)).text, '第5集正文：妹妹交出欠条。')
+
+  const reopened = s.reopen()
+  const readBack = await reopened.room({ ...base, part:5 })
+  assert.ok(readBack.turns.some(turn => turn.operation === draftOperation &&
+    turn.body === '第5集正文：妹妹交出欠条。' && turn.meta.usage.input === 20))
+
+  const previewSixth = { ...base, part:6, operation:randomUUID(), kind:'preview',
+    revision:0, prompt:'先看第6集。', after:null }
+  await s.agent.run(previewSixth, () => {})
+  const previewSixthTurn = s.agent.room({ ...base, part:6 }).turns.at(-1)
+  assert.ok(previewSixthTurn.dependencies.some(dep => dep.target.document === 'map' && dep.revision.number === 1))
+  assert.ok(previewSixthTurn.dependencies.some(dep => dep.target.episode === 5 && dep.revision.number === 1))
+  assert.equal(s.pageOf(episode(p, 6)).status, 'empty')
+  assert.equal(s.pageOf(episode(p, 6)).text, '')
+
+  const directSixth = { ...base, part:6, operation:randomUUID(), kind:'compose',
+    revision:0, prompt:'直接写第6集。', after:previewSixth.operation }
+  await s.agent.run(directSixth, () => {})
+  const directTurn = s.agent.room({ ...base, part:6 }).turns.at(-1)
+  assert.equal(directTurn.state, 'written')
+  assert.ok(directTurn.dependencies.some(dep => dep.target.document === 'map' && dep.revision.number === 1))
+  assert.ok(directTurn.dependencies.some(dep => dep.target.episode === 5 && dep.revision.number === 1))
+  const savedSixth = await s.agent.accept({ ...base, part:6, operation:directSixth.operation,
+    text:directTurn.body })
+  assert.equal(savedSixth.ok, true)
+  assert.equal(s.pageOf(episode(p, 6)).text, '第6集候选：她把车票放回口袋。')
+
+  const previewFifth = { ...base, part:5, operation:randomUUID(), kind:'preview',
+    revision:1, prompt:'先看第5集另一版。', after:draftOperation }
+  await s.agent.run(previewFifth, () => {})
+  const previewFifthTurn = s.agent.room({ ...base, part:5 }).turns.at(-1)
+  assert.ok(previewFifthTurn.dependencies.some(dep => dep.target.document === 'map' && dep.revision.number === 1))
+  assert.equal(s.pageOf(episode(p, 5)).text, '第5集正文：妹妹交出欠条。')
+  assert.equal(s.pageOf(episode(p, 5)).revision.number, 1)
+  assert.equal(s.pageOf(episode(p, 5)).text.includes('预览候选'), false)
+  assert.ok(s.calls.length === 7)
+})
+
+test('没有集纲时明确单写、预览和手写照常，不暗中生成计划', async t => {
+  const s = await setup(t)
+  const p = s.project
+  s.put(summaryOf(p), '本季约定：姐妹在末班车上相遇。')
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.equal(Object.hasOwn(data, 'plan'), false)
+    output('单写正文。')
+    return { status:'written', usage:{ input:12, output:4 }, reported:'fixture' }
+  })
+  const base = { project:p, season:1 }
+  const compose = { ...base, part:1, operation:randomUUID(), kind:'compose',
+    revision:0, prompt:'直接写第一集。', after:null }
+  await s.agent.run(compose, () => {})
+  const turn = s.agent.room({ ...base, part:1 }).turns.at(-1)
+  assert.equal((await s.agent.accept({ ...base, part:1, operation:compose.operation,
+    text:turn.body })).ok, true)
+  assert.equal(s.pageOf(episode(p, 1)).text, '单写正文。')
+
+  const preview = { ...base, part:2, operation:randomUUID(), kind:'preview',
+    revision:0, prompt:'先看第二集。', after:null }
+  await s.agent.run(preview, () => {})
+  assert.equal(s.pageOf(episode(p, 2)).status, 'empty')
+  assert.equal(s.pageOf(mapOf(p)).status, 'empty')
+  assert.equal(s.pageOf(mapOf(p)).revision.number, 0)
+  assert.equal(s.pageOf(mapOf(p)).text, '')
+  const manual = await s.shelf({ action:'save', target:episode(p, 3), operation:randomUUID(),
+    base:s.pageOf(episode(p, 3)).revision, text:'作者手写第三集。', dependencies:[] })
+  assert.equal(manual.ok, true)
+  assert.equal(s.pageOf(episode(p, 3)).text, '作者手写第三集。')
+  assert.equal(s.calls.length, 2)
+  assert.equal(s.pageOf(mapOf(p)).status, 'empty')
+})
+
+test('明确承接的旧原文带版本入请求，写作期间改前情保住两版与用量', async t => {
+  const s = await setup(t)
+  const p = s.project
+  s.put(summaryOf(p), '本季约定：票号前后要一致。')
+  let doc = emptyMap(p)
+  doc = setEpisodePlan(doc, { season:1, episode:1, fields:{
+    from:'开场。', action:'第1集发现旧票。', result:'票号出现。', defer:'', constraint:'',
+  } })
+  doc = setEpisodePlan(doc, { season:1, episode:5, fields:{
+    from:'第1集的旧票。', action:'第5集交欠条。', result:'欠条交到调度员手里。', defer:'', constraint:'',
+  }, dependencies:resolveEpisodeDependencies(doc, 1, [1], 5) })
+  s.put(mapOf(p), serializeMap(doc, p))
+  s.put(episode(p, 1), '第1集旧正文：票号是 17 号。')
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.equal(data.plan.fromText[0].season, 1)
+    assert.equal(data.plan.fromText[0].episode, 1)
+    assert.equal(data.plan.fromText[0].text, '第1集旧正文：票号是 17 号。')
+    output('第5集候选一。')
+    return { status:'written', usage:{ input:40, output:9 }, reported:'fixture' }
+  })
+  const base = { project:p, season:1 }
+  const first = { ...base, part:5, operation:randomUUID(), kind:'compose',
+    revision:0, prompt:'写第五集。', after:null }
+  await s.agent.run(first, () => {})
+  const firstTurn = s.agent.room({ ...base, part:5 }).turns.at(-1)
+  assert.ok(firstTurn.dependencies.some(dep => dep.target.episode === 1 && dep.revision.number === 1))
+  assert.ok(firstTurn.dependencies.some(dep => dep.target.document === 'map' && dep.revision.number === 1))
+  assert.equal(s.pageOf(episode(p, 5)).status, 'empty')
+
+  s.put(episode(p, 1), '第1集新正文：票号是 71 号。')
+  const stale = await s.agent.accept({ ...base, part:5, operation:first.operation, text:firstTurn.body })
+  assert.equal(stale.ok, false)
+  assert.equal(stale.value.code, 'stale_inputs')
+  assert.equal(s.pageOf(episode(p, 5)).status, 'empty')
+  assert.equal(s.pageOf(episode(p, 1)).text, '第1集新正文：票号是 71 号。')
+  const kept = s.agent.room({ ...base, part:5 }).turns.find(turn => turn.operation === first.operation)
+  assert.equal(kept.body, '第5集候选一。')
+  assert.deepEqual(kept.meta.usage, { input:40, output:9 })
+
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.equal(data.plan.fromText[0].text, '第1集新正文：票号是 71 号。')
+    output('第5集候选二。')
+    return { status:'written', usage:{ input:41, output:10 }, reported:'fixture' }
+  })
+  const second = { ...base, part:5, operation:randomUUID(), kind:'compose',
+    revision:0, prompt:'按改好的第一集写第五集。', after:first.operation }
+  await s.agent.run(second, () => {})
+  const secondTurn = s.agent.room({ ...base, part:5 }).turns.at(-1)
+  assert.ok(secondTurn.dependencies.some(dep => dep.target.episode === 1 && dep.revision.number === 2))
+  assert.equal((await s.agent.accept({ ...base, part:5, operation:second.operation,
+    text:secondTurn.body })).ok, true)
+  assert.equal(s.pageOf(episode(p, 5)).text, '第5集候选二。')
+  assert.equal(s.agent.room({ ...base, part:5 }).turns.some(turn =>
+    turn.operation === first.operation && turn.body === '第5集候选一。'), true)
+})
+
+test('写作期间改纲保住新纲、旧候选与本笔用量，再按新纲写', async t => {
+  const s = await setup(t)
+  const p = s.project
+  s.put(summaryOf(p), '本季约定：按集纲写。')
+  let doc = emptyMap(p)
+  doc = setEpisodePlan(doc, { season:1, episode:5, fields:{
+    from:'开场。', action:'第5集旧纲：交出旧欠条。', result:'旧结果。', defer:'', constraint:'',
+  } })
+  s.put(mapOf(p), serializeMap(doc, p))
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.ok(data.plan.episode.action.includes('旧纲'))
+    output('旧纲候选。')
+    return { status:'written', usage:{ input:50, output:12 }, reported:'fixture' }
+  })
+  const base = { project:p, season:1 }
+  const staleTurn = s.agent.room({ ...base, part:5 })
+  assert.equal(staleTurn.turns.length, 0)
+  const oldDraft = { ...base, part:5, operation:randomUUID(), kind:'compose',
+    revision:0, prompt:'先按旧纲写。', after:null }
+  await s.agent.run(oldDraft, () => {})
+  const candidate = s.agent.room({ ...base, part:5 }).turns.at(-1)
+  assert.equal(candidate.body, '旧纲候选。')
+  assert.ok(candidate.dependencies.some(dep => dep.target.document === 'map' && dep.revision.number === 1))
+
+  let changed = emptyMap(p)
+  changed = setEpisodePlan(changed, { season:1, episode:5, fields:{
+    from:'开场。', action:'第5集新纲一：重写欠条。', result:'新结果一。', defer:'', constraint:'',
+  } })
+  s.put(mapOf(p), serializeMap(changed, p))
+  const stale = await s.agent.accept({ ...base, part:5, operation:oldDraft.operation, text:candidate.body })
+  assert.equal(stale.ok, false)
+  assert.equal(stale.value.code, 'stale_inputs')
+  assert.equal(s.pageOf(episode(p, 5)).status, 'empty')
+  assert.ok(s.pageOf(mapOf(p)).text.includes('第5集新纲一'))
+  const kept = s.agent.room({ ...base, part:5 }).turns.find(turn => turn.operation === oldDraft.operation)
+  assert.equal(kept.body, '旧纲候选。')
+  assert.deepEqual(kept.meta.usage, { input:50, output:12 })
+
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.ok(data.plan.episode.action.includes('新纲一'))
+    output('新纲一候选。')
+    return { status:'written', usage:{ input:51, output:11 }, reported:'fixture' }
+  })
+  const secondDraft = { ...base, part:5, operation:randomUUID(), kind:'compose',
+    revision:0, prompt:'按新纲一写。', after:oldDraft.operation }
+  await s.agent.run(secondDraft, () => {})
+  const secondTurn = s.agent.room({ ...base, part:5 }).turns.at(-1)
+  assert.ok(secondTurn.dependencies.some(dep => dep.target.document === 'map' && dep.revision.number === 2))
+  assert.equal((await s.agent.accept({ ...base, part:5, operation:secondDraft.operation,
+    text:secondTurn.body })).ok, true)
+  assert.equal(s.pageOf(episode(p, 5)).text, '新纲一候选。')
+
+  const thirdDraft = { ...base, part:5, operation:randomUUID(), kind:'compose',
+    revision:1, prompt:'按改后的新纲二再改一版。', after:secondDraft.operation }
+  // Change the adopted map while this write is in flight.
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.ok(data.plan.episode.action.includes('新纲一'))
+    output('新纲二候选。')
+    return { status:'written', usage:{ input:54, output:15 }, reported:'fixture' }
+  })
+  await s.agent.run(thirdDraft, () => {})
+  const thirdTurn = s.agent.room({ ...base, part:5 }).turns.at(-1)
+  assert.ok(thirdTurn.dependencies.some(dep => dep.target.document === 'map' && dep.revision.number === 2))
+  changed = emptyMap(p)
+  changed = setEpisodePlan(changed, { season:1, episode:5, fields:{
+    from:'开场。', action:'第5集新纲二：再改一次欠条。', result:'新结果二。', defer:'', constraint:'',
+  } })
+  s.put(mapOf(p), serializeMap(changed, p))
+  const staleMap = await s.agent.accept({ ...base, part:5, operation:thirdDraft.operation, text:thirdTurn.body })
+  assert.equal(staleMap.ok, false)
+  assert.equal(staleMap.value.code, 'stale_inputs')
+  assert.equal(s.pageOf(episode(p, 5)).text, '新纲一候选。')
+  assert.ok(s.pageOf(mapOf(p)).text.includes('第5集新纲二'))
+  const keptThird = s.agent.room({ ...base, part:5 }).turns.find(turn => turn.operation === thirdDraft.operation)
+  assert.equal(keptThird.body, '新纲二候选。')
+  assert.deepEqual(keptThird.meta.usage, { input:54, output:15 })
+
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.ok(data.plan.episode.action.includes('新纲二'))
+    output('重开后的新纲二正文。')
+    return { status:'written', usage:{ input:55, output:16 }, reported:'fixture' }
+  })
+  const fourthDraft = { ...base, part:5, operation:randomUUID(), kind:'compose',
+    revision:1, prompt:'按新纲二写。', after:thirdDraft.operation }
+  await s.agent.run(fourthDraft, () => {})
+  const fourthTurn = s.agent.room({ ...base, part:5 }).turns.at(-1)
+  assert.ok(fourthTurn.dependencies.some(dep => dep.target.document === 'map' && dep.revision.number === 3))
+  assert.equal((await s.agent.accept({ ...base, part:5, operation:fourthDraft.operation,
+    text:fourthTurn.body })).ok, true)
+  assert.equal(s.pageOf(episode(p, 5)).text, '重开后的新纲二正文。')
+  assert.equal(s.agent.room({ ...base, part:5 }).turns.some(turn =>
+    turn.operation === thirdDraft.operation && turn.body === '新纲二候选。'), true)
+})

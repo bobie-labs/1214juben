@@ -44,6 +44,7 @@ export async function structureJourney(page, shelf, shot, deviceDir) {
     return { status:'written', usage:{ input:40 + calls.length, output:10 }, reported:'fixture' }
   }
   const credits = bindDevice(ledger, owner, reply)
+  await credits.redeem(ledger.issue())
   const agent = studioAgent({ shelf, journal, write:credits.write })
   const host = await startPreview({ shelf, agent, credits })
   const click = name => page.getByRole('button', { name, exact:true }).click()

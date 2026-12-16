@@ -1,10 +1,19 @@
 import { modal, dialog, esc } from '../shell/common.mjs'
 import { progressTitle } from '../shell/catalog.mjs'
 import { goal } from '../bridge/assistant.mjs'
+import { shelf } from '../bridge/api.mjs'
+import { parseMap } from './story-map-core.mjs'
+import { mapRangeHint, reviewRequired, seasonUsesPlan } from './continuous-core.mjs'
 import { options, stageView, aftercare, connectChanges } from './polish.mjs'
 import { amount } from '../settings/credits.mjs'
 
 const number = n=>n.toLocaleString('zh-CN')
+const reviewBody = review => {
+  if (!Array.isArray(review) || !review.length) return ''
+  return `<strong>需要重看的安排</strong>
+    <ul>${review.map(item=>`<li>${esc(item.label)}：引用的 ${esc(item.entries.join('、'))} 已改，需要重看。</li>`).join('')}</ul>
+    <p>已写正文和旧依据都保留，不会自动改写；可到故事地图「改纲影响」逐项核对。</p>`
+}
 const progress = plan => {
   const {state,start,end,saved,skipped,last,message,usage} = plan
   const title = progressTitle(plan)
@@ -17,6 +26,7 @@ const progress = plan => {
     <p>${esc(message ?? (state==='running'?'关掉此面板仍会继续。请保持电脑和本机服务运行。':
       state==='stopping'?'不再写入新内容，正在等这次的用量回执。':
       state==='done'?'每一集都已从本机读回。打开看看，随时可以修改。':''))}</p>
+    <div class="goal-review" data-goal-review>${reviewBody(plan.review)}</div>
     <details><summary>第 ${start} 至 ${end} 集 · 查看委托</summary><p>${esc(plan.prompt)}</p></details>
     ${stageView(plan)}
     <section class="excerpt" tabindex="0"></section>
@@ -38,13 +48,30 @@ export function goalPanel(key,next,idea,{open,start:onStart,blocked,exportSeason
   const here = ()=>root.isConnected && dialog.open
   let timer
   let sequence = 0
+  let settingsSequence = 0
   let showing
+  let shownId
   let request
   dialog.addEventListener('close',()=>clearTimeout(timer),{once:true})
+  async function refreshMapReview(plan) {
+    if (plan.onlyPolish || !['paused','interrupted','done','ended'].includes(plan.state)) return
+    try {
+      const mapPage = await shelf('read', { target:{ project:key.project, document:'map' } })
+      let doc
+      try { doc = parseMap(mapPage.text, key.project) } catch { return }
+      if (!seasonUsesPlan(doc, key.season)) return
+      const heads = await shelf('episodes', { project:key.project })
+      const review = reviewRequired(doc, key.season, heads, { start:plan.start, end:plan.end })
+      const slot = area.querySelector('[data-goal-review]')
+      if (slot && here() && shownId===plan.id) slot.innerHTML = reviewBody(review)
+    } catch {}
+  }
   function settings(start) {
+    const version = ++settingsSequence
     area.innerHTML = `<form>
       <div class="range"><label>从第几集开始<input type="number" min="1" step="1" value="${start}" required name="start"></label>
         <label>写到第几集<input type="number" min="${start}" step="1" required name="end" placeholder="例如 200"></label></div>
+      <p class="map-hint" data-goal-map-hint>正在读取本季已采用集纲…</p>
       <label>告诉编剧你的打算<textarea name="prompt" rows="4" maxlength="8000" required
         placeholder="比如，写到这季结束。让姐妹逐渐发现父亲留下的秘密。">${esc(idea)}</textarea></label>
       <label class="existing"><input type="checkbox" name="only">只打磨这个范围内的原稿，包括手改稿</label>
@@ -52,6 +79,14 @@ export function goalPanel(key,next,idea,{open,start:onStart,blocked,exportSeason
       <p>已写的集数会保留。新稿逐集保存，按用量扣积分。可随时暂停，已发出的这一次仍会计费。</p>
       <button class="button">开始连续写作</button></form>`
     const form = area.querySelector('form')
+    const hint = form.querySelector('[data-goal-map-hint]')
+    shelf('read', { target:{ project:key.project, document:'map' } }).then(mapPage=>{
+      if (version!==settingsSequence || !hint.isConnected || !here()) return
+      try { hint.textContent = mapRangeHint(parseMap(mapPage.text, key.project), key.season) }
+      catch { hint.textContent = '故事地图暂时无法读取；已有稿和单集手写不受影响。' }
+    }).catch(()=>{
+      if (version===settingsSequence && hint.isConnected) hint.textContent = '故事地图暂时读取失败；已有稿和单集手写不受影响。'
+    })
     const levels = form.querySelector('.finish-level')
     const radios = [...form.querySelectorAll('input[name=level]')]
     const setOnly = () => {
@@ -103,7 +138,9 @@ export function goalPanel(key,next,idea,{open,start:onStart,blocked,exportSeason
       const stamp = [plan.id,plan.version,plan.usage?.pending,plan.usage?.paid].join('/')
       if (showing!==stamp || command) {
         showing=stamp
+        shownId=plan.id
         area.innerHTML = progress(plan)
+        refreshMapReview(plan)
         for (const b of area.querySelectorAll('[data-action]'))
           b.onclick = ()=>run({action:b.dataset.action,id:plan.id,version:plan.version})
         connectChanges(area,plan,key,level=>{

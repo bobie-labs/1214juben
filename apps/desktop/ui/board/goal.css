@@ -40,3 +40,8 @@ dialog:has(.goal) {width:min(550px,94vw)}
 .goal [data-writing][hidden] {display:none}
 .goal .kept-scene {white-space:pre-wrap;line-height:1.9}
 .goal .existing input {width:auto;margin:0;accent-color:#202121}
+.goal .map-hint {font-size:13px;line-height:1.65;color:#535553;margin:0 0 14px}
+.goal .goal-review:not(:empty) {margin:12px 0;padding:12px 14px;border:1px solid #e3d8b8;border-radius:14px;background:#fbf8ee;font-size:13px;line-height:1.65}
+.goal .goal-review strong {display:block;margin-bottom:4px}
+.goal .goal-review ul {margin:4px 0;padding-left:20px}
+.goal .goal-review p {margin:4px 0 0}

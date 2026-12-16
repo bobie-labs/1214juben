@@ -109,8 +109,10 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
     const key = keyOf(cmd.target)
     if (cmd.action==='save') {
       if (refuseFirst) { refuseFirst=false; return {ok:false,value:{code:'verify',message:'未能确认保存'}} }
+      if (inputsStale(cmd.dependencies)) return {ok:false,value:{code:'stale_inputs'}}
       assert.equal(pages.has(key),false)
-      pages.set(key,{text:cmd.text,status:'saved',revision:{number:1},receipt:{operation:cmd.operation,target:cmd.target}})
+      pages.set(key,{text:cmd.text,status:'saved',revision:{number:1},
+        receipt:{operation:cmd.operation,target:cmd.target,references:cmd.references ?? []}})
       versions.set(cmd.operation,pages.get(key))
     }
     return {ok:true,value:pages.get(key) ?? {status:'empty',revision:{number:0},text:''}}

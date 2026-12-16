@@ -12,7 +12,7 @@ function entry(project, id, layer, kind, overrides = {}) {
   }
 }
 
-export async function impactJourney(page, shelf, shot) {
+export async function impactJourney(page, shelf, shot, origin) {
   const click = name => page.getByRole('button', { name, exact:true }).click()
   const readShelf = async request => {
     const { ok, value } = await shelf(request)
@@ -51,7 +51,7 @@ export async function impactJourney(page, shelf, shot) {
   }
 
   try {
-    await page.goto(new URL(page.url()).origin)
+    await page.goto(origin)
     await click('新建作品')
     await page.getByLabel('作品名称').fill('改纲影响')
     await page.getByLabel('中国', { exact:true }).check()

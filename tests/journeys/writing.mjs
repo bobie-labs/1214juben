@@ -180,7 +180,7 @@ try {
   await inspirationJourney(page,shelf,shot,dir)
   await structureJourney(page,shelf,shot,dir)
   await arcJourney(page,shelf,shot,dir)
-  await impactJourney(page,shelf,shot)
+  await impactJourney(page,shelf,shot,server.origin)
   await gatewayJourney(page,dir)
   await openJourney(page,dir)
   await longStoryJourney(join(dir,'studio-local.exe'))

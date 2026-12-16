@@ -108,7 +108,7 @@ export async function planReviewJourney(page, shelf, shot, deviceDir) {
     assert.match(knowledgeText, /只听得到铃声/)
     assert.match(knowledgeText, /尚无被告知/)
     assert.equal(await page.locator('#text').inputValue(), beforeText, '查稿不自动改正文')
-    assert.match(await page.locator('.exchange small').first().innerText(), /65 Token/)
+    assert.match(await page.locator('.exchange > small').first().innerText(), /65 Token/)
     assert.equal(credits.balance().balance, startBalance - 65)
     assert.equal((await read({ project, document:'map' })).text, mapBefore.text, '诊断不改计划')
     assert.equal((await read({ project, season:1, episode:6 })).text, beforeText)

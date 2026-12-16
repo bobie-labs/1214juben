@@ -226,8 +226,52 @@ async function prepareEpisodePlan({ request, key, read, project }) {
   }
 }
 
+async function prepareStructure({ request, key, read, project }) {
+  const summaryTarget = { project:key.project, season:key.season, document:'summary' }
+  const mapTarget = { project:key.project, document:'map' }
+  const [summaryPage, mapPage] = await Promise.all([
+    read({ action:'read', target:summaryTarget }),
+    read({ action:'read', target:mapTarget }),
+  ])
+  const summary = summaryPage.status === 'saved' && summaryPage.text.trim() ? summaryPage.text : null
+  let entries = []
+  let mapError
+  try {
+    const doc = parseMap(mapPage.text, key.project)
+    entries = doc.entries.filter(entry => entry.layer === 'premise' ||
+      (entry.layer === 'structure' && ['endpoint', 'stage'].includes(entry.kind))).map(entry => ({
+        id:entry.id, revision:entry.revision, layer:entry.layer, kind:entry.kind,
+        ...(entry.position ? { position:entry.position } : {}),
+        ...(entry.range ? { range:entry.range } : {}),
+        body:entry.body,
+      }))
+  } catch {
+    mapError = '已保存的故事地图格式无法核对，本次没有把它作为材料。'
+  }
+  const guide = [
+    '你在帮助作者为一部漫剧安排全剧结构的阶段候选。只使用提供的故事前提、指定终点、已有阶段、本季已保存的灵感总结和作者这次的补充；不要假装读过正文、人物卡、其他季或未提供材料。',
+    '每个阶段写 name（阶段名）、start 和 end（各含 season、episode，区间含两端）、goal（阶段目标）、turns（关键转折）、completion（完成标志）、promise（长线承诺）、unfinished（未竟事项，可留空）、next（后续承接，可留空）；milestones 是可选数组，每项写 event（主要事件）、character（人物计划变化）、emotion（预期情感），at 可留空或写 {season,episode}。没有把握的字段留空字符串，不写“待定”占位。',
+    '阶段数量按故事需要，可以是四段、五段或自定不等长；不要机械等分，不要擅自改期或移动作者的指定终点，不要写正文、分集集纲或逐集清单，不推进正式集号，也不要把计划写成已经发生的事实。',
+    '只输出一个 JSON 对象，不要 Markdown 代码块、注释或额外解释。格式：{"stages":[{"name":"...","start":{"season":1,"episode":1},"end":{"season":1,"episode":200},"goal":"...","turns":"...","completion":"...","promise":"...","unfinished":"","next":"","milestones":[{"event":"...","character":"...","emotion":"...","at":null}]}]}',
+  ].join('\n')
+  const messages = [
+    { role:'system', content:guide },
+    { role:'user', content:'故事资料（JSON）\n'+JSON.stringify({
+      作品:project.title, 季:key.season, 作者补充:request.prompt, 本季灵感总结:summary,
+      故事地图:{ ...(mapError ? { error:mapError } : {}), entries },
+    }) },
+  ]
+  return {
+    messages, target:mapTarget, base:mapPage.revision,
+    dependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
+    handoffDependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
+    briefBase:undefined, boards:[], references:[], discussion:[], episodeDraft:false,
+  }
+}
+
 export async function prepareConversation({ request, key, history, project, read, research, memory, entries }) {
   const { kind } = request
+  if (kind === 'structure') return prepareStructure({ request, key, read, project })
   if (kind === 'premise') return preparePremise({ request, key, read })
   if (kind === 'episode-plan') return prepareEpisodePlan({ request, key, read, project })
   const last = history.at(-1)

@@ -125,8 +125,12 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       const scenes = plan.scenes?.length ? `<h3>本集关键场次</h3><ol class="basis-scenes">${plan.scenes.map(scene =>
         `<li>${BEAT_FIELDS.filter(def => scene[def.key]).map(def =>
           `<p><strong>${esc(def.label)}</strong>${esc(scene[def.key])}</p>`).join('')}</li>`).join('')}</ol>` : ''
+      const stages = plan.stages?.length ? `<h3>当前阶段边界</h3><div class="basis-stages">${plan.stages.map(stage => {
+        const range = `第 ${stage.boundary.start.season} 季第 ${stage.boundary.start.episode} 集至第 ${stage.boundary.end.season} 季第 ${stage.boundary.end.episode} 集`
+        return `<p><strong>${esc(stage.name || '未命名阶段')}</strong>${stage.goal ? esc(stage.goal) : '阶段目标待定'} · ${range}${stage.completion ? ` · 末集完成标志：${esc(stage.completion)}` : ''}</p>`
+      }).join('')}</div>` : ''
       basis.innerHTML = `<summary>本集集纲 · 第 ${esc(String(target.episode))} 集${plan.scenes?.length ? ` · ${plan.scenes.length} 场` : ''}</summary>
-        <dl class="basis-fields">${fields}</dl>${scenes}`
+        <dl class="basis-fields">${fields}</dl>${stages}${scenes}`
       basis.hidden = false
       basis.open = true
     } catch {}

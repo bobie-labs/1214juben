@@ -23,6 +23,16 @@ function normalizePosition(position) {
   return { season:position.season, episode:position.episode }
 }
 
+function normalizeRange(range) {
+  if (range == null) return null
+  if (!isObject(range) || Object.keys(range).some(key => !['start','end'].includes(key))) fail('阶段区间')
+  const start = normalizePosition(range.start)
+  const end = normalizePosition(range.end)
+  if (!start || !end || start.season > end.season ||
+      (start.season === end.season && start.episode > end.episode)) fail('阶段区间')
+  return { start, end }
+}
+
 function normalizeDependency(dep, project) {
   if (!isObject(dep) || !isObject(dep.target) || dep.target.project !== project ||
       (dep.target.entry !== undefined && (typeof dep.target.entry !== 'string' || !dep.target.entry.trim())) ||
@@ -49,6 +59,7 @@ function normalizeEntry(entry, project) {
   if (!STATUS.includes(entry.status)) fail('条目状态')
   if (!Number.isSafeInteger(entry.revision) || entry.revision <= 0) fail('条目修订')
   if (!Array.isArray(entry.dependencies)) fail('条目依赖')
+  const range = normalizeRange(entry.range)
   return {
     id:entry.id,
     project:entry.project,
@@ -56,6 +67,7 @@ function normalizeEntry(entry, project) {
     kind:entry.kind,
     body:entry.body,
     parent:entry.parent ?? null,
+    ...(range ? { range } : {}),
     position:normalizePosition(entry.position),
     status:entry.status,
     source:normalizeSource(entry.source),
@@ -216,8 +228,11 @@ export function mapHistoryText(value, project) {
     const doc = parseMap(value, project)
     if (!doc.entries.length) return '（尚无内容）'
     return doc.entries.map(entry => {
-      const label = FIELD_DEFS.find(def => def.layer === entry.layer && def.kind === entry.kind)?.label ?? entry.kind
-      const pos = entry.position ? `（第 ${entry.position.season} 季第 ${entry.position.episode} 集）` : ''
+      const label = FIELD_DEFS.find(def => def.layer === entry.layer && def.kind === entry.kind)?.label ??
+        (entry.layer === 'structure' && entry.kind === 'stage' ? '阶段' : entry.kind)
+      const pos = entry.range
+        ? `（第 ${entry.range.start.season} 季第 ${entry.range.start.episode} 集至第 ${entry.range.end.season} 季第 ${entry.range.end.episode} 集）`
+        : entry.position ? `（第 ${entry.position.season} 季第 ${entry.position.episode} 集）` : ''
       return `【${label}】${pos}\n${entry.body}`
     }).join('\n\n')
   } catch { return value }

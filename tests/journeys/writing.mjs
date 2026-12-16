@@ -6,6 +6,7 @@ import { openShelf } from '../../ops/preview/shelf.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { controlledPreviewDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 import { inspirationJourney } from './inspiration.mjs'
+import { structureJourney } from './structure.mjs'
 import { gatewayJourney } from './gateway.mjs'
 import { openJourney } from './window.mjs'
 import { exportJourney } from './export.mjs'
@@ -175,6 +176,7 @@ try {
   page.on('pageerror', e => errors.push(e.message))
   await journey(page,shelf,server.origin)
   await inspirationJourney(page,shelf,shot,dir)
+  await structureJourney(page,shelf,shot,dir)
   await gatewayJourney(page,dir)
   await openJourney(page,dir)
   await longStoryJourney(join(dir,'studio-local.exe'))

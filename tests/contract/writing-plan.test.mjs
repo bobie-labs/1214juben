@@ -10,6 +10,7 @@ import { emptyMap, setField, serializeMap } from '../../apps/desktop/ui/board/st
 import {
   addBeat, episodeEntryAt, resolveEpisodeDependencies, setEpisodePlan,
 } from '../../apps/desktop/ui/board/episode-plan-core.mjs'
+import { setStage } from '../../apps/desktop/ui/board/structure-core.mjs'
 
 const reply = (body, usage = { input:20, output:6 }, extra = {}) =>
   async (input, output) => {
@@ -471,4 +472,73 @@ test('写作期间改纲保住新纲、旧候选与本笔用量，再按新纲�
   assert.equal(s.pageOf(episode(p, 5)).text, '重开后的新纲二正文。')
   assert.equal(s.agent.room({ ...base, part:5 }).turns.some(turn =>
     turn.operation === thirdDraft.operation && turn.body === '新纲二候选。'), true)
+})
+test('第200集单集路径带当前阶段边界与完成标志，不带后续阶段答案，保存后可读回', async t => {
+  const s = await setup(t)
+  const p = s.project
+  s.put(summaryOf(p), '本季约定：欠条必须烧掉。')
+  let doc = emptyMap(p)
+  doc = setField(doc, 'core', '妹妹要在末班车上烧掉欠条。')
+  doc = setField(doc, 'endpoint', '第300集拿回住处。', { position:{ season:1, episode:300 } })
+  doc = setStage(doc, { range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:200 } }, name:'失去住处', fields:{
+    goal:'第一阶段目标：先拿到新租约。', turns:'第5集交出欠条。', completion:'第一阶段完成标志：租约到手。',
+    promise:'父亲还活着。', unfinished:'未竟事项不外泄。', next:'后续承接不外泄。',
+  } })
+  doc = setStage(doc, { range:{ start:{ season:1, episode:201 }, end:{ season:1, episode:300 } }, name:'寻找父亲', fields:{
+    goal:'第二阶段目标：查清父亲下落。', completion:'第二阶段完成标志：与父亲重逢。',
+  } })
+  doc = setEpisodePlan(doc, { season:1, episode:200, fields:{
+    from:'接199集欠条到手。', action:'第200集任务：拿新租约。', result:'租约到手。', defer:'', constraint:'',
+  } })
+  s.put(mapOf(p), serializeMap(doc, p))
+  const base = { project:p, season:1, part:200, kind:'compose', revision:0, prompt:'按集纲写第200集。' }
+  const operation = randomUUID()
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.equal(data.plan.stages.length, 1)
+    assert.equal(data.plan.stages[0].name, '失去住处')
+    assert.equal(data.plan.stages[0].goal, '第一阶段目标：先拿到新租约。')
+    assert.equal(data.plan.stages[0].completion, '第一阶段完成标志：租约到手。')
+    const wire = JSON.stringify(data)
+    assert.equal(wire.includes('第二阶段'), false)
+    assert.equal(wire.includes('未竟事项'), false)
+    assert.equal(wire.includes('后续承接'), false)
+    assert.equal(wire.includes('第5集交出欠条'), false)
+    assert.match(input.messages[0].content, /阶段末集/)
+    assert.match(input.messages[0].content, /不是已发生事实/)
+    output('第200集正文：妹妹把租约放进铁盒。')
+    return { status:'written', usage:{ input:66, output:18 }, reported:'fixture' }
+  })
+  await s.agent.run({ ...base, operation }, () => {})
+  const turn = s.agent.room({ ...base, part:200 }).turns.at(-1)
+  assert.ok(turn.dependencies.some(dep => dep.target.document === 'map' && dep.revision.number === 1))
+  assert.deepEqual(turn.meta.usage, { input:66, output:18 })
+  const accepted = await s.agent.accept({ ...base, part:200, operation, text:turn.body })
+  assert.equal(accepted.ok, true)
+  assert.equal(s.pageOf(episode(p, 200)).text, '第200集正文：妹妹把租约放进铁盒。')
+  assert.equal(s.calls.length, 1)
+})
+
+test('无阶段旧稿同一单集路径不出现阶段字段，仍按原集纲写作', async t => {
+  const s = await setup(t)
+  const p = s.project
+  s.put(summaryOf(p), '旧稿约定。')
+  let doc = emptyMap(p)
+  doc = setField(doc, 'core', '旧稿前提。')
+  doc = setField(doc, 'endpoint', '旧稿终点。', { position:{ season:1, episode:9 } })
+  doc = setEpisodePlan(doc, { season:1, episode:5, fields:{
+    from:'旧稿开头。', action:'第5集旧稿任务。', result:'旧稿结果。', defer:'', constraint:'',
+  } })
+  s.put(mapOf(p), serializeMap(doc, p))
+  const base = { project:p, season:1, part:5, kind:'compose', revision:0, prompt:'照旧集纲写。' }
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.equal('stages' in data.plan, false)
+    assert.equal(data.plan.episode.action, '第5集旧稿任务。')
+    assert.equal(JSON.stringify(data).includes('阶段'), false)
+    output('旧稿第5集正文。')
+    return { status:'written', usage:{ input:30, output:8 }, reported:'fixture' }
+  })
+  await s.agent.run({ ...base, operation:randomUUID() }, () => {})
+  assert.equal(s.agent.room({ ...base, part:5 }).turns.at(-1).body, '旧稿第5集正文。')
 })

@@ -65,6 +65,7 @@ export async function arcJourney(page, shelf, shot, deviceDir) {
     return value
   }
   const waitRevision = async (target, revision) => {
+    await page.getByText('已保存 · 第 ' + revision + ' 版', { exact:true }).waitFor()
     for (let attempt = 0; attempt < 50; attempt++) {
       const pageValue = await readShelf({ action:'read', target })
       if (pageValue.revision?.number === revision) return pageValue

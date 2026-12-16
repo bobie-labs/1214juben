@@ -63,3 +63,14 @@
   .map-direction dl>div {grid-template-columns:1fr;gap:0}
   .map-field,.map-candidate {padding:10px 11px}
 }
+.legacy-panel {display:grid;gap:14px}
+.legacy-panel textarea {width:100%;font:inherit;line-height:1.7}
+.legacy-source,.legacy-target,.legacy-preview-card,.legacy-record {display:grid;gap:8px;padding:12px;border:1px solid var(--line,#d8d5cc);border-radius:10px;background:var(--paper,#fffdf7)}
+.legacy-target label,.legacy-source label {display:grid;gap:5px}
+.legacy-range {display:flex;flex-wrap:wrap;gap:12px}
+.legacy-range label {display:flex;align-items:center;gap:6px}
+.legacy-range input {width:72px}
+.legacy-preview blockquote,.legacy-record blockquote {margin:0;padding:8px 10px;border-left:3px solid #b08a4a;white-space:pre-wrap}
+.legacy-next {white-space:pre-wrap;padding:8px 10px;background:#f5f1e8;border-radius:6px}
+.legacy-records {display:grid;gap:10px}
+.legacy-records h4 {margin:0}

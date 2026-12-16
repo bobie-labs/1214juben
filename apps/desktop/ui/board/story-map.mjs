@@ -9,6 +9,7 @@ import { episodePlan } from './episode-plan.mjs'
 import { structureView } from './structure.mjs'
 import { arcView } from './arc.mjs'
 import { impactView } from './impact.mjs'
+import { legacyView } from './legacy.mjs'
 
 let activeView = 'premise'
 let viewProject = null
@@ -133,6 +134,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
       <button type="button" class="map-tab" data-map-tab="arc" role="tab">篇章</button>
       <button type="button" class="map-tab" data-map-tab="plan" role="tab">分集集纲</button>
       <button type="button" class="map-tab" data-map-tab="impact" role="tab">改纲影响</button>
+      <button type="button" class="map-tab" data-map-tab="legacy" role="tab">旧作转入</button>
     </div>
     <div id="map-premise-panel">
     <p class="map-lead">先放下一句前提、世界限制、一个具体场面或一个终点。只写一句也能留稿，没填的先标待定。</p>
@@ -158,6 +160,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     <div id="map-arc-panel" hidden></div>
     <div id="map-plan-panel" hidden></div>
     <div id="map-impact-panel" hidden></div>
+    <div id="map-legacy-panel" hidden></div>
     <footer><span id="map-length"></span><span>Ctrl / ⌘ + S 保存</span></footer>`
 
   function visibleFields() {
@@ -228,8 +231,20 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
       setDoc: next => { doc = next; writeField() },
     })
   }
+  function mountLegacy() {
+    const panel = area.querySelector('#map-legacy-panel')
+    if (!panel) return
+    panel.replaceChildren()
+    const host = document.createElement('div')
+    panel.append(host)
+    legacyView({
+      host, book, season,
+      getDoc: () => doc,
+      setDoc: next => { doc = next; writeField() },
+    })
+  }
   function setView(view, initial = false) {
-    if ((view === 'plan' || view === 'arc') && draftTurn) {
+    if ((view === 'plan' || view === 'arc' || view === 'legacy') && draftTurn) {
       showProblem('先采用或取消手里的候选，再去排集纲或篇章。')
       view = 'premise'
     }
@@ -239,11 +254,13 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     const arc = area.querySelector('#map-arc-panel')
     const plan = area.querySelector('#map-plan-panel')
     const impact = area.querySelector('#map-impact-panel')
+    const legacy = area.querySelector('#map-legacy-panel')
     if (premise) premise.hidden = view !== 'premise'
     if (structure) structure.hidden = view !== 'structure'
     if (arc) arc.hidden = view !== 'arc'
     if (plan) plan.hidden = view !== 'plan'
     if (impact) impact.hidden = view !== 'impact'
+    if (legacy) legacy.hidden = view !== 'legacy'
     for (const tab of area.querySelectorAll('[data-map-tab]')) {
       const on = tab.dataset.mapTab === view
       tab.classList.toggle('active', on)
@@ -253,6 +270,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     else if (view === 'structure') mountStructure()
     else if (view === 'arc') mountArc()
     else if (view === 'impact') mountImpact()
+    else if (view === 'legacy') mountLegacy()
     else if (!initial) renderFields()
   }
 

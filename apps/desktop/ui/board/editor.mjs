@@ -272,7 +272,7 @@ export async function edit(book, start, home, resumeGoal = false) {
         perform(() => versions(target,page.revision,commit))
       }
       if (action === 'season' || action === 'episode') jump(action)
-      if (action === 'memory') findScenes(id,season,go)
+      if (action === 'memory') findScenes(id,season,go,target.episode ?? null)
       if (action === 'linked') {
         const input = $('.writer form textarea')
         if (pending || dirty() || input?.readOnly) return notice('请先保存手里的修改，等这次写作结束。')

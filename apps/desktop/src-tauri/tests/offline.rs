@@ -592,6 +592,21 @@ fn memory_reads_only_current_published_episodes_in_the_same_project() {
     }
     let pages = shelf.run(read(&latest["receipt"]["operation"]));
     assert_eq!(pages[0], latest);
+    let second_season = json!({"project":a["project"],"season":2,"episode":1});
+    let season_two = shelf.run(shelf.edit(&second_season, "第二季同号集。"));
+    let restored = shelf.run(json!({"action":"restore","target":a,"operation":Uuid::new_v4(),
+                                    "base":latest["revision"],"from":1}));
+    assert_eq!(restored["text"], "票号 17。");
+    assert_eq!(restored["revision"]["number"], 3);
+    let heads = shelf.run(json!({"action":"episodes","project":a["project"]}));
+    assert_eq!(heads.as_array().unwrap().len(), 2);
+    assert!(heads.as_array().unwrap().contains(&restored["receipt"]));
+    assert!(heads.as_array().unwrap().contains(&season_two["receipt"]));
+    assert_eq!(shelf.call(read(&latest["receipt"]["operation"]), false)["code"], "stale_inputs");
+    let restored_page = shelf.run(read(&restored["receipt"]["operation"]));
+    assert_eq!(restored_page[0], restored);
+    let other_season = shelf.run(read(&season_two["receipt"]["operation"]));
+    assert_eq!(other_season[0], season_two);
 }
 
 impl Drop for Shelf {

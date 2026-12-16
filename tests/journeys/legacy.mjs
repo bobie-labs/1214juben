@@ -8,11 +8,12 @@ export async function legacyJourney(page, shelf, shot, origin) {
     return result.value
   }
   const read = target => call({ action:'read', target })
-  const save = async (target, text, base = 0) => {
+  const save = async (target, text) => {
+    const before = await read(target)
     const saved = await call({
-      action:'save', target, operation:randomUUID(), base:{ number:base }, text, dependencies:[],
+      action:'save', target, operation:randomUUID(), base:before.revision, text, dependencies:[],
     })
-    assert.equal(saved.revision.number, base + 1)
+    assert.equal(saved.revision.number, before.revision.number + 1)
     return saved
   }
   const waitFor = async (probe, message) => {
@@ -173,7 +174,7 @@ export async function legacyJourney(page, shelf, shot, origin) {
   await page.locator('[data-legacy-preview-quote]').waitFor()
   const beforeOutlineChange = await mapText(copyId)
   const changedOutline = seasonOneOutline + '\n补记：旧稿后来多写了一句。'
-  await save({ project:copyId, season:1, document:'outline' }, changedOutline, 1)
+  await save({ project:copyId, season:1, document:'outline' }, changedOutline)
   await page.locator('[data-legacy-adopt]').click()
   await page.locator('[data-legacy-status]').filter({ hasText:'旧稿原文或版本已有变化' }).waitFor()
   assert.equal(await mapText(copyId), beforeOutlineChange)

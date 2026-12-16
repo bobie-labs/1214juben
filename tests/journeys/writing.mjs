@@ -7,6 +7,7 @@ import { startPreview } from '../../ops/preview/host.mjs'
 import { controlledPreviewDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 import { inspirationJourney } from './inspiration.mjs'
 import { structureJourney } from './structure.mjs'
+import { arcJourney } from './arc.mjs'
 import { gatewayJourney } from './gateway.mjs'
 import { openJourney } from './window.mjs'
 import { exportJourney } from './export.mjs'
@@ -177,6 +178,7 @@ try {
   await journey(page,shelf,server.origin)
   await inspirationJourney(page,shelf,shot,dir)
   await structureJourney(page,shelf,shot,dir)
+  await arcJourney(page,shelf,shot,dir)
   await gatewayJourney(page,dir)
   await openJourney(page,dir)
   await longStoryJourney(join(dir,'studio-local.exe'))

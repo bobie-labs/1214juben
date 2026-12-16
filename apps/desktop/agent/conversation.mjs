@@ -1,7 +1,9 @@
 import { closingText } from './shots.mjs'
 import { currentSources, currentBasis, recordedDependencies, citesSource, sameTarget } from './writing.mjs'
-import { parseMap } from '../ui/board/story-map-core.mjs'
+import { FIELD_DEFS, fieldEntry, parseMap } from '../ui/board/story-map-core.mjs'
 import { beatFields, episodeFields } from '../ui/board/episode-plan-core.mjs'
+import { parseStageBody, stageEntries, stageRangeText } from '../ui/board/structure-core.mjs'
+import { arcChildren, parseArcBody } from '../ui/board/arc-core.mjs'
 
 const jobs = {
   talk: '和作者聊故事。先接住刚说的具体细节，给一个可想象的动作。只追问当下最有启发的一件事。作者问你问题就先回答，别发调查表。没想法时给两三种真正不同的走向供选，也可以都不选。',
@@ -269,8 +271,76 @@ async function prepareStructure({ request, key, read, project }) {
   }
 }
 
+async function prepareArc({ request, key, read, project }) {
+  const summaryTarget = { project:key.project, season:key.season, document:'summary' }
+  const mapTarget = { project:key.project, document:'map' }
+  const [summaryPage, mapPage] = await Promise.all([
+    read({ action:'read', target:summaryTarget }),
+    read({ action:'read', target:mapTarget }),
+  ])
+  const summary = summaryPage.status === 'saved' && summaryPage.text.trim() ? summaryPage.text : null
+  let doc = null
+  let mapError
+  try { doc = parseMap(mapPage.text, key.project) }
+  catch { mapError = '已保存的故事地图格式无法核对，本次没有把它作为材料。' }
+  let selectedStage = null
+  let existingArcs = []
+  let premise = []
+  let endpoint = null
+  if (doc) {
+    const stage = stageEntries(doc).find(entry => entry.id === request.stageId)
+    if (!stage) throw new RangeError('选中的阶段已经改动，请重新选择阶段。')
+    const values = parseStageBody(stage.body)
+    selectedStage = {
+      id:stage.id, revision:stage.revision,
+      ...(stage.range ? { range:stage.range } : {}),
+      ...(values ?? { raw:stage.body }),
+      ...(stage.range ? { rangeText:stageRangeText(stage.range) } : {}),
+      ...(values ? { name:values.name } : {}),
+    }
+    existingArcs = arcChildren(doc, stage.id).map(entry => {
+      const fields = parseArcBody(entry.body)
+      return {
+        id:entry.id, revision:entry.revision,
+        ...(entry.range ? { range:entry.range } : {}),
+        ...(fields ?? { raw:entry.body }),
+      }
+    })
+    premise = FIELD_DEFS.filter(def => def.layer === 'premise').flatMap(def => {
+      const body = fieldEntry(doc, def.kind)?.body
+      return body?.trim() ? [{ label:def.label, text:body }] : []
+    })
+    const endpointEntry = fieldEntry(doc, 'endpoint')
+    endpoint = endpointEntry?.body?.trim() ? {
+      body:endpointEntry.body, ...(endpointEntry.position ? { position:endpointEntry.position } : {}),
+    } : null
+  }
+  const guide = [
+    '你在帮助作者为选中阶段展开篇章候选。只使用提供的作品前提、指定终点、选中阶段、该阶段已有篇章、本季已保存的灵感总结和作者这次的补充；不要读取或改写其他阶段，不要为其他阶段生成篇章全文，也不要假装读过正文、人物卡、其他季或未提供材料。',
+    '每篇写 name（篇章名）、start 和 end（各含 season、episode，区间含两端，落在选中阶段内或按作者补充调整）、goal（局部目标或难题）、turn（转折）、result（结果）、cost（代价）、promise（兑现或延续的承诺）、reveal（当前揭露的部分）、later（留待后续的答案）、impact（对后篇的影响）、character（人物或关系变化）、emotion（独立情感价值）；没有把握的字段留空字符串，不写“待定”占位。',
+    '每篇要能让作者看出给观众的独立回报或关系变化：既可以是局部难题、转折、结果与代价，也可以靠独立情感价值成立（例如平静吃饭深化离别），不强迫每篇以胜果变麻烦收尾，不机械重复同一种回报。可不等长、拆分、合并或按故事需要定篇数；不要机械均分，不写正文、分集集纲或逐集清单，不推进正式集号，也不要把计划写成已经发生的事实。',
+    '承诺要标明兑现或延续；长线悬念跨篇延续时，把当前揭露的部分写进 reveal，留待后续的答案写进 later，两者分开，不把后续答案当成当前已揭露。',
+    '只输出一个 JSON 对象，不要 Markdown 代码块、注释或额外解释。格式：{"arcs":[{"name":"...","start":{"season":1,"episode":1},"end":{"season":1,"episode":10},"goal":"...","turn":"...","result":"...","cost":"...","promise":"...","reveal":"...","later":"...","impact":"...","character":"...","emotion":"..."}]}',
+  ].join('\n')
+  const messages = [
+    { role:'system', content:guide },
+    { role:'user', content:'故事资料（JSON）\n'+JSON.stringify({
+      作品:project.title, 季:key.season, 作者补充:request.prompt, 本季灵感总结:summary,
+      ...(mapError ? { 故事地图错误:mapError } : {}),
+      故事前提:premise, 指定终点:endpoint, 选中阶段:selectedStage, 阶段内已有篇章:existingArcs,
+    }) },
+  ]
+  return {
+    messages, target:mapTarget, base:mapPage.revision,
+    dependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
+    handoffDependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
+    briefBase:undefined, boards:[], references:[], discussion:[], episodeDraft:false,
+  }
+}
+
 export async function prepareConversation({ request, key, history, project, read, research, memory, entries }) {
   const { kind } = request
+  if (kind === 'arc') return prepareArc({ request, key, read, project })
   if (kind === 'structure') return prepareStructure({ request, key, read, project })
   if (kind === 'premise') return preparePremise({ request, key, read })
   if (kind === 'episode-plan') return prepareEpisodePlan({ request, key, read, project })

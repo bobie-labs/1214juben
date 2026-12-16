@@ -28,7 +28,7 @@ export function openJournal(file) {
       ...(payload.scene ? { scene:payload.scene } : {}),
       ...(Array.isArray(payload.episodes) ? { episodes:payload.episodes } : {}),
       ...(payload.annotate !== undefined ? { annotate:payload.annotate } : {}),
-    } : {}
+    } : kind === 'arc' ? { stageId:payload.stageId } : {}
     return { operation, kind, prompt, base, target,
       dependencies: chatClosing && state !== 'proposed' ? [chatClosing, ...(dependencies ?? [])] : dependencies,
       responded, state, body, meta:JSON.parse(meta), created, ...source, ...plan }

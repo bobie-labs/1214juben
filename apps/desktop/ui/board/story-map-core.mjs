@@ -229,7 +229,8 @@ export function mapHistoryText(value, project) {
     if (!doc.entries.length) return '（尚无内容）'
     return doc.entries.map(entry => {
       const label = FIELD_DEFS.find(def => def.layer === entry.layer && def.kind === entry.kind)?.label ??
-        (entry.layer === 'structure' && entry.kind === 'stage' ? '阶段' : entry.kind)
+        (entry.layer === 'structure' && entry.kind === 'stage' ? '阶段' :
+          entry.layer === 'arc' && entry.kind === 'arc' ? '篇章' : entry.kind)
       const pos = entry.range
         ? `（第 ${entry.range.start.season} 季第 ${entry.range.start.episode} 集至第 ${entry.range.end.season} 季第 ${entry.range.end.episode} 集）`
         : entry.position ? `（第 ${entry.position.season} 季第 ${entry.position.episode} 集）` : ''

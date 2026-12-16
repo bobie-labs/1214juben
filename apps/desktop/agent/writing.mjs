@@ -96,12 +96,6 @@ export async function currentBasis(basis,dependencies,read,cache,project) {
   return true
 }
 
-async function suggestion(idea,dependencies,read,cache,project) {
-  if (!idea?.basis) return
-  if (!await currentBasis(idea.basis,dependencies,read,cache,project)) return
-  return idea.text
-}
-
 // Only an author-delegated single-episode compose turn (typed on the paper or handed from a verified dialogue proposal)
 // adopted verbatim for this revision can supply its requirement.
 function adoptedRequirement(current, history, key, part) {
@@ -116,7 +110,7 @@ function adoptedRequirement(current, history, key, part) {
   return typeof turn.prompt === 'string' && turn.prompt.trim() ? turn.prompt : undefined
 }
 
-export async function prepareWriting({ key, project, request, read, history, methods, memory, idea, range, fragment, proposal, conversation = [] }) {
+export async function prepareWriting({ key, project, request, read, history, methods, memory, range, fragment, proposal, conversation = [] }) {
   const { part, prompt, kind, revision } = request
   const target = manuscript(key, part)
   const purpose = target.document ?? 'episode'
@@ -182,7 +176,6 @@ export async function prepareWriting({ key, project, request, read, history, met
     ...(kind==='review' ? {completeQuotes:true} : {}) })
   if (distant) dependencies.push(...distant.dependencies)
   const hints = techniques(methods,project.market,purpose,request)
-  const possible = await suggestion(idea,dependencies,read,cache,key.project)
   // Who started the turn decides its one discussion source: an inspiration proposal carries only
   // its selected exchange, a continuous commission carries none, and only a paper-initiated turn
   // inherits this page's recent exchanges and their dependencies. Reviews build their own evidence.
@@ -207,7 +200,7 @@ export async function prepareWriting({ key, project, request, read, history, met
   const requirement = kind === 'review' ? adoptedRequirement(current, history, key, part) : undefined
   const context = { title:project.title, market:project.market, season:key.season, part, material,
     ...(range ? { range } : {}), ...(fragment ? { fragment: fragment.slice(-2000) } : {}),
-    memory:distant?.memory, current:current.text, possible, ...(requirement ? { requirement } : {}) }
+    memory:distant?.memory, current:current.text, ...(requirement ? { requirement } : {}) }
   const reference=hints.map(({id,version,title,source,technique,avoid,check})=>({id,version,title,source,technique,avoid,check}))
   context.optional=hints.map(({technique,avoid,check})=>({technique,avoid,check}))
   function draft(optional) {
@@ -216,7 +209,6 @@ export async function prepareWriting({ key, project, request, read, history, met
       '故事里的角色只能知道自己见过、被告知或能推断的事。分清缺席、死亡、回忆和误传。核实姓名、数字、道具和前因。市场是目标观众，不自动改变故事所在地。',
       '像在现场给演员排戏。按作者给的两端摆好距离和障碍，够不到就不能接东西。物件移位要有来路，不重复交接。先写能传到角色那里的线索，再写他合乎分寸的反应。能觉察异常，不代表能定位来处或断定真相。检查每句判断，凭据不足就把猜测留给观众，别凭空加一段前史替人物作证。只输出委托内容。',
       ...(target.episode && ['compose','preview'].includes(kind) ? [
-        ...(possible ? ['possible 是对整段走向的设想，不能当成已经发生的事。只推进本集该到的那一步，按作者要求和前文校正。对照上一场最后的时间、物件和知情人，不重做已经完成的动作，不提前揭开留到后面的答案。'] : []),
         '按作者最后的委托锁住人物关系、代词所指、各自要保住的东西与明确禁区。让两个人都有自己的道理。每次转折发生在刚才的行动之后，也要因它而起。用具体动作或对方的回应让人看懂，不靠写一句旁人震惊替观众感受。',
         '从场内第一个动作或一句对白起笔。不写标题、需求说明、镜头清单或加粗标记。',
       ] : []),

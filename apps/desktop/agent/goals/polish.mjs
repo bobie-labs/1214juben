@@ -9,10 +9,7 @@ const batchSize=8
 async function snapshot(plan,read) {
   const heads=await read({action:'episodes',project:plan.project})
   const current=heads.filter(c=>c.target.season===plan.season).sort((a,b)=>a.target.episode-b.target.episode)
-  const owned=new Set(plan.written)
-  const list=current.filter(c=>c.target.episode>=plan.start && c.target.episode<=plan.end &&
-    (plan.onlyPolish || owned.has(c.operation)))
-  if (!plan.onlyPolish && list.length!==owned.size) return null
+  const list=current.filter(c=>c.target.episode>=plan.start && c.target.episode<=plan.end)
   const selected=new Set(list.map(c=>c.operation))
   return {
     pages:await basics(plan,read),
@@ -34,10 +31,9 @@ export async function finishStep({plan,store,credits,read,signal}) {
   if (phase==='prepare') {
     const freeze=await snapshot(plan,read)
     if (signal.aborted) return
-    if (!freeze) return pause('委托内已有手改，已保留。请结束本次委托，再按新稿打磨。')
     if (!freeze.count) return pause('所选范围没有可打磨的稿件。已保存的集数需要单独授权打磨。')
     return store.save(plan,{phase:'outline',section:0,groups:Math.ceil(freeze.count/batchSize),
-      total:freeze.count,finishedItems:0,written:null},{key:'snapshot',data:freeze})
+      total:freeze.count,finishedItems:0},{key:'snapshot',data:freeze})
   }
   if (phase==='publish' || phase==='restoring') return publish(plan,store,read,signal)
   const block=await unableToCall(plan,credits,signal)

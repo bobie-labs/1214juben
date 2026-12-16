@@ -199,15 +199,6 @@ export async function edit(book, start, home, resumeGoal = false) {
     }
   }
 
-  function recoverOriginal(to, focus) {
-    if (busy) return
-    dialog.close()
-    leave(() => perform(async () => {
-      const fresh=await loadPage(to,true,'')
-      await versions(to,fresh.revision,commit,focus)
-    }))
-  }
-
   function openGoal() {
     const last = book.entries.reduce((n,t)=>t.season===season ? Math.max(n,t.episode ?? 0) : n,0)
     const next = target.episode && page.status!=='saved' ? target.episode : last+1
@@ -219,7 +210,6 @@ export async function edit(book, start, home, resumeGoal = false) {
         if (input && input.value===text) {input.value='';chatDraft=false}
       },
       open:n=>go(at(n),true),
-      recover:recoverOriginal,
     })
   }
 

@@ -95,14 +95,6 @@ function savePage(book, season, episode, text, { revision = 1, operation = rando
   return operation
 }
 
-function withClosingMemory(t, run) {
-  const book = fixture(t, run)
-  const index = openIndex(':memory:', book.shelf)
-  t.after(() => index.close())
-  Object.assign(book.memory, storyMemory(index, book.credits.write))
-  book.request.continuity = true
-  return book
-}
 
 const closingOld = '青瓷碗倒扣在堂鼓上，就连演三夜。'
 const closingRule = '青瓷碗倒扣在堂鼓上，就取消今晚的演出。只有报幕人知道这个约定。'
@@ -123,10 +115,6 @@ function seedClosing(book) {
   for (const [episode, text] of closingRows) book.add(episode, text)
 }
 
-function saveClosing(b) {
-  for (const [episode, text] of closingRows)
-    savePage(b, 1, episode, text, episode === 30 && text === closingRule ? { revision: 2 } : {})
-}
 
 const card = (query, expected = author) => [{
   id: 'T1', version: 1, title: '测试手法', source: '本机测试',
@@ -283,66 +271,54 @@ test('J45-AA15 起止集与未采用片段只随任务进入写作材料，不�
   assert.equal(context.optional[0].technique, '作者原话手法')
 })
 
-test('J45-AA15 连写三集交给编剧的作者原话逐字一致，起止集与构思单列，末集不追加收束', async t => {
+test('J45-AA15 连写三集交给编剧的作者原话逐字一致，起止集单列，末集不追加收束', async t => {
   const prompt = '第150集必须在本集把录音笔放回抽屉；第151集才决定公布；第152集把交不交原件留给下一季。再让她念出铜铃刻字。'
-  const sketch = '录音笔要到最后一集才被再次打开。她先压住想公布的念头。'
-  for (const planAhead of [false, true]) {
-    await t.test(planAhead ? '有可选构思' : '无构思', async t => {
-      const book = openBook(t)
-      seed(book)
-      const expected = prompt
-      const { goals, journal, calls, queries, contextQueries, credits } = openWriting(t, book, {
-        expected,
-        provider: (_req, n) => planAhead && n === 1 ? sketch : '第' + (150 + n - (planAhead ? 2 : 1)) + '集正文。',
-      })
-      const request = { project: book.project, season: 1, id: randomUUID(), action: 'start', start: 150, end: 152, prompt, planAhead }
-      goals.execute(request)
-      await goals.wait()
-      const status = goals.execute({ ...request, action: 'status' })
-      assert.equal(status.state, 'done')
-      assert.equal(status.saved, 3)
-      assert.equal(status.skipped, 0)
-      const writes = planAhead ? calls.slice(1) : calls
-      assert.equal(calls.length, planAhead ? 4 : 3)
-      assert.equal(status.usage.paid, (planAhead ? 4 : 3) * 30)
-      assert.equal(status.arc, planAhead ? sketch : undefined)
-      assert.equal(writes.length, 3)
-      assert.equal(contextQueries.length, planAhead ? 4 : 3)
-      assert.equal(queries.length, 3)
-      for (const [index, call] of writes.entries()) {
-        assert.equal(call.messages.at(-1).content, prompt)
-        assert.doesNotMatch(JSON.stringify(call.messages),
-          /用人物选择改变局面|这是本次委托的最后一集|最后一集要用看得见的行动兑现作者要求|根据总篇幅分配节奏|中断前未完成的片段，仅供重写本集时参考/)
-        const context = parseContext(call.messages)
-        assert.equal(context.part, 150 + index)
-        assert.deepEqual(context.range, { start: 150, end: 152 })
-        assert.equal(context.fragment, undefined)
-        assert.equal(context.possible, planAhead ? sketch : undefined)
-        assert.equal(JSON.stringify(context.material).includes(sketch), false)
-        assert.equal(JSON.stringify(context.memory ?? {}).includes(sketch), false)
-        assert.equal(context.optional[0].technique, '作者原话手法')
-        const evidence = context.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
-        assert.ok(evidence, 'episode ' + context.part + ' must carry S1E30: ' + JSON.stringify(context.memory?.sources))
-        assert.match(evidence.text, /听潮/)
-        assert.equal((await book.shelf({ action: 'read', target: { project: book.project, season: 1, episode: 150 + index } })).value.text,
-          '第' + (150 + index) + '集正文。')
-      }
-      for (const call of contextQueries) {
-        assert.equal(call.prompt, prompt)
-        assert.equal(call.prompt.includes(sketch), false)
-      }
-      for (const call of queries) assert.equal(call.query, prompt)
-      for (const part of [150, 151, 152]) {
-        const [turn] = journal.page({ project: book.project, season: 1 }, part)
-        assert.equal(turn.prompt, '连续写作 · 第 ' + part + ' 集\n' + prompt)
-        assert.equal(JSON.parse(journal.find(turn.operation).input).prompt, prompt)
-      }
-      const replay = goals.execute(request)
-      assert.equal(replay.state, 'done')
-      assert.equal(calls.length, planAhead ? 4 : 3)
-      assert.equal(credits.balance().balance, 200_000_000 - (planAhead ? 4 : 3) * 30)
-    })
+  const book = openBook(t)
+  seed(book)
+  const expected = prompt
+  const { goals, journal, calls, queries, contextQueries, credits } = openWriting(t, book, {
+    expected,
+    provider: (_req, n) => '第' + (149 + n) + '集正文。',
+  })
+  const request = { project: book.project, season: 1, id: randomUUID(), action: 'start', start: 150, end: 152, prompt }
+  goals.execute(request)
+  await goals.wait()
+  const status = goals.execute({ ...request, action: 'status' })
+  assert.equal(status.state, 'done')
+  assert.equal(status.saved, 3)
+  assert.equal(status.skipped, 0)
+  assert.equal(calls.length, 3)
+  assert.equal(status.usage.paid, 3 * 30)
+  assert.equal(status.arc, undefined)
+  assert.equal(contextQueries.length, 3)
+  assert.equal(queries.length, 3)
+  for (const [index, call] of calls.entries()) {
+    assert.equal(call.messages.at(-1).content, prompt)
+    assert.doesNotMatch(JSON.stringify(call.messages),
+      /用人物选择改变局面|这是本次委托的最后一集|最后一集要用看得见的行动兑现作者要求|根据总篇幅分配节奏|中断前未完成的片段，仅供重写本集时参考/)
+    const context = parseContext(call.messages)
+    assert.equal(context.part, 150 + index)
+    assert.deepEqual(context.range, { start: 150, end: 152 })
+    assert.equal(context.fragment, undefined)
+    assert.equal(context.possible, undefined)
+    assert.equal(context.optional[0].technique, '作者原话手法')
+    const evidence = context.memory?.sources?.find(row => row.season === 1 && row.episode === 30)
+    assert.ok(evidence, 'episode ' + context.part + ' must carry S1E30: ' + JSON.stringify(context.memory?.sources))
+    assert.match(evidence.text, /听潮/)
+    assert.equal((await book.shelf({ action: 'read', target: { project: book.project, season: 1, episode: 150 + index } })).value.text,
+      '第' + (150 + index) + '集正文。')
   }
+  for (const call of contextQueries) assert.equal(call.prompt, prompt)
+  for (const call of queries) assert.equal(call.query, prompt)
+  for (const part of [150, 151, 152]) {
+    const [turn] = journal.page({ project: book.project, season: 1 }, part)
+    assert.equal(turn.prompt, '连续写作 · 第 ' + part + ' 集\n' + prompt)
+    assert.equal(JSON.parse(journal.find(turn.operation).input).prompt, prompt)
+  }
+  const replay = goals.execute(request)
+  assert.equal(replay.state, 'done')
+  assert.equal(calls.length, 3)
+  assert.equal(credits.balance().balance, 200_000_000 - 3 * 30)
 })
 
 test('J45-AA15 中断续写只把未采用片段按参考交给写作入口，不改写作者原话也不混进检索', async t => {
@@ -855,108 +831,6 @@ test('J61 续季首集另写仍只按本次要求和两端取证，不借上一�
   assert.ok(!turn.dependencies.some(dep => dep.target?.season === 1 && [30, 200].includes(dep.target.episode)))
 })
 
-test('J61 续季短委托自动场记用近况窗口查回约定，并覆盖长结尾、过期与上限', async t => {
-  const wrong = '他走出侧幕，向台下报了第一个节目。'
-  const fixed = '他走出侧幕，看见倒扣的青瓷碗，向台下宣布今晚停演。'
-  const short = '接着写下一场。', explicit = '接着写青瓷碗倒扣在堂鼓上的下一场。'
-  async function run(t, { prompt = short, mutate } = {}) {
-    let scan, review, commit
-    const b = withClosingMemory(t, (req, n) => {
-      if (n === 1) return wrong
-      const data = JSON.parse(req.messages[1].content)
-      if (n === 2) {
-        scan = data
-        const ref = data.跨季参照?.find(row => row.season === 1 && row.episode === 30)
-        const id = ref?.text.match(/^【([^】]+)】/u)?.[1]
-        if (!id) return '{"edits":[]}'
-        mutate?.(b)
-        return JSON.stringify({ edits: [{ change: '1-1', proof: '【' + id + '】',
-          reason: '第一季第30集约定倒扣青瓷碗就取消今晚演出。', after: fixed }] })
-      }
-      if (n === 3) {
-        review = data
-        return JSON.stringify({ conflict: true, keep: true, reason: '改后本人看见青瓷碗并宣布停演，遵守早先约定。' })
-      }
-      throw new Error('不应再请求模型 ' + n)
-    })
-    b.options.beforeRevise = cmd => { commit = cmd }
-    saveClosing(b)
-    const ask = { ...b.request, season: 2, id: randomUUID(), start: 1, end: 1, prompt, continuity: true }
-    const status = () => b.goals.execute({ ...ask, action: 'status' })
-    b.goals.execute(ask)
-    await b.goals.wait()
-    return { b, ask, scan, review, commit, status }
-  }
-
-  await t.test('短委托、长结尾与来源上限', async t => {
-    const { b, ask, scan, review, commit, status } = await run(t)
-    assert.equal(status().state, 'done', status().message ?? status().concern)
-    assert.ok(scan && review && commit)
-    assert.equal(scan.作者要求, '【委托-1】' + short)
-    assert.equal(scan.本次范围[0].text, '【1-1】' + wrong)
-    const refs = scan.跨季参照 ?? []
-    const early = refs.find(row => row.season === 1 && row.episode === 30)
-    assert.ok(early, JSON.stringify(refs))
-    assert.match(early.text, /^【1-30-1】青瓷碗倒扣在堂鼓上/)
-    assert.match(early.text, /只有报幕人知道这个约定/)
-    assert.ok(!refs.some(row => [35, 101, 40, 200].includes(row.episode)))
-    assert.match(scan.前季终场.text, /青瓷碗倒扣在堂鼓上/)
-    assert.equal(review.作者要求, short)
-    assert.equal(review.前季终场.text, closingBody)
-    assert.ok(review.跨季参照.some(row => row.episode === 30 && row.text === closingRule))
-    assert.ok(review.跨季参照.length <= 4)
-    assert.ok(review.跨季参照.every(row => row.text.length <= 600))
-    assert.ok(review.跨季参照.reduce((sum, row) => sum + row.text.length, 0) <= 1800)
-    assert.deepEqual(review.拟改, [{ episode: 1, text: fixed }])
-    const refs30 = commit.dependencies.filter(dep => dep.target?.season === 1 && dep.target.episode === 30)
-    assert.equal(refs30.length, 1)
-    assert.equal(refs30[0].revision.number, 2)
-    assert.equal(refs30[0].season_end, undefined)
-    const ends = commit.dependencies.filter(dep => dep.target?.season === 1 && dep.target.episode === 200)
-    assert.equal(ends.length, 1)
-    assert.equal(ends[0].revision.number, 1)
-    assert.equal(ends[0].season_end, true)
-    assert.equal(b.pages.get('2:1').text, fixed)
-    assert.equal(b.pages.get('2:1').revision.number, 2)
-    assert.deepEqual(status().corrections, [{ episode: 1 }])
-    assert.equal(b.calls.length, 3)
-    assert.equal(status().usage.paid, 90)
-    const replay = b.goals.execute(ask)
-    assert.equal(replay.state, 'done')
-    assert.equal(b.calls.length, 3)
-    assert.equal(status().usage.paid, 90)
-  })
-
-  await t.test('明确委托', async t => {
-    const { b, scan, status } = await run(t, { prompt: explicit })
-    assert.equal(status().state, 'done', status().message ?? status().concern)
-    assert.ok(scan.跨季参照?.some(row => row.episode === 30))
-    assert.equal(scan.作者要求, '【委托-1】' + explicit)
-    assert.equal(b.pages.get('2:1').text, fixed)
-  })
-
-  await t.test('扫描中手改旧约定或新增末集后旧提案不写回且重放不增费', async t => {
-    const mutations = [
-      b => savePage(b, 1, 30, '青瓷碗倒扣在堂鼓上，就改演日场。只有舞台监督记得。', { revision: 3 }),
-      b => savePage(b, 1, 201, '新加终场：她把青瓷碗放回架上。'),
-    ]
-    for (const mutate of mutations) {
-      const { b, ask, scan, status } = await run(t, { mutate })
-      assert.ok(scan.跨季参照?.some(row => row.season === 1 && row.episode === 30))
-      assert.equal(status().state, 'done', status().message ?? status().concern)
-      assert.match(status().concern ?? '', /新修改/)
-      assert.equal(b.pages.get('2:1').text, wrong)
-      assert.equal(b.pages.get('2:1').revision.number, 1)
-      assert.equal(status().corrections, undefined)
-      assert.equal(b.calls.length, 2)
-      assert.equal(status().usage.paid, 60)
-      const replay = b.goals.execute(ask)
-      assert.equal(replay.state, 'done')
-      assert.equal(b.calls.length, 2)
-      assert.equal(status().usage.paid, 60)
-    }
-  })
-})
 
 test('J45-AB15 有效讨论随续写保留保存依赖，未再命中的远集复查一次且待采用时手改不落稿', async t => {
   const book = openBook(t)
@@ -1181,48 +1055,4 @@ test('J45-AL16 连续写作不带稿纸旧讨论', async t => {
   assert.equal(JSON.stringify(calls[1].messages).includes('DAX941'), false)
   const far = dep => dep.target?.season === 1 && dep.target.episode === 30
   assert.equal(journal.page(key, 1).at(-1).dependencies.some(far), false)
-})
-
-test('J61 再查时由同季召回补进可改首集，也带回前季终场与末集保护', async t => {
-  const prompt = '值班员的橘色手环后来怎么了。'
-  const wrong = '值班员从右腕解下橘色手环，挂在门把手上。'
-  const fixed = '值班员从左腕解下橘色手环，挂在门把手上。'
-  const finale = '开门前，唯一那只橘色手环还套在值班员的左腕上。'
-  let first, second, commit
-  const b = withClosingMemory(t, (req, n) => {
-    if (n === 1) return wrong
-    if (n === 2) return '值班员在值班室擦桌子。'
-    if (n === 3) return '值班员把登记簿合上。'
-    if (n === 4) { first = JSON.parse(req.messages[1].content); return '{"edits":[]}' }
-    if (n === 5) return '值班员伸手要摘门把手上的橘色手环。'
-    if (n === 6) {
-      second = JSON.parse(req.messages[1].content)
-      const proof = second.前季终场?.text.match(/^【([^】]+)】/u)?.[1]
-      const change = second.本次范围.find(row => row.episode === 1)?.text.match(/^【([^】]+)】/u)?.[1]
-      if (!proof || !change) return '{"edits":[]}'
-      return JSON.stringify({ edits: [{ change, proof,
-        reason: '前季终场写明唯一那只手环套在左腕，改掉从右腕解下的写法。', after: fixed }] })
-    }
-    if (n === 7) return JSON.stringify({ conflict: true, keep: true, reason: '改后从左腕解下手环挂在门把手上，左右手与终场一致。' })
-    throw new Error('不应再请求模型 ' + n)
-  })
-  b.options.beforeRevise = cmd => { commit = cmd }
-  savePage(b, 1, 200, finale)
-  const ask = { ...b.request, season: 2, start: 1, end: 4, prompt, continuity: true }
-  const status = () => b.goals.execute({ ...ask, action: 'status' })
-  b.goals.execute(ask)
-  await b.goals.wait()
-  assert.equal(status().state, 'done', status().message ?? status().concern)
-  assert.ok(first && second)
-  assert.deepEqual(first.本次范围.map(row => row.episode), [1, 2, 3])
-  assert.match(first.前季终场?.text ?? '', /^【1-200-1】开门前，唯一那只橘色手环还套在值班员的左腕上。$/u)
-  assert.deepEqual(second.本次范围.map(row => row.episode), [1, 2, 3, 4])
-  assert.equal(second.前季终场?.text, first.前季终场.text)
-  assert.ok(commit)
-  const ends = commit.dependencies.filter(dep => dep.target?.season === 1 && dep.target.episode === 200)
-  assert.equal(ends.length, 1)
-  assert.equal(ends[0].season_end, true)
-  assert.equal(b.pages.get('2:1').text, fixed)
-  assert.equal(b.pages.get('2:1').revision.number, 2)
-  assert.equal(b.calls.length, 7)
 })

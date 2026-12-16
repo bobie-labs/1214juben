@@ -39,10 +39,8 @@ export function progressTitle(plan) {
   const {state,cursor,phase='write',level} = plan
   return state==='done'?'已交稿':state==='ended'?'已结束':state==='paused'?'已暂停':
     state==='interrupted'?'已中断':state==='stopping'?'正在停止…':
-    phase==='sketch'?'正在构思铺垫和落点':
-    phase==='scan'?'正在核对前文':phase==='judge'?'正在复核改法':phase==='repair'?'正在保存纠偏稿':
     phase==='restoring'?'正在恢复':
-    level && phase!=='write'?'正在打磨':'正在写第 '+cursor+' 集'
+    plan.onlyPolish && level && phase!=='write'?'正在打磨':'正在写第 '+cursor+' 集'
 }
 
 // Ended plans fall back to the last saved page instead of pretending to run.

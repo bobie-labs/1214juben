@@ -267,7 +267,7 @@ export async function arcJourney(page, shelf, shot, deviceDir) {
     assert.deepEqual(attachedEpisode.position, episodeBeforeSnapshot.position)
     assert.equal(attachedEpisode.parent, debtArc.id)
     assert.equal(attachedEpisode.revision, episodeBeforeSnapshot.revision + 1)
-    await page.locator('#arc-lookup-result').getByText(/第 12 集集纲/).waitFor()
+    await page.locator('#arc-list-body').getByText(/第 12 集集纲/).waitFor()
 
     await page.locator('[data-arc-detach="1:12"]').click()
     await page.locator('#save').click()

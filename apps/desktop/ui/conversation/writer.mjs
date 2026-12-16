@@ -129,8 +129,17 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
         const range = `第 ${stage.boundary.start.season} 季第 ${stage.boundary.start.episode} 集至第 ${stage.boundary.end.season} 季第 ${stage.boundary.end.episode} 集`
         return `<p><strong>${esc(stage.name || '未命名阶段')}</strong>${stage.goal ? esc(stage.goal) : '阶段目标待定'} · ${range}${stage.completion ? ` · 末集完成标志：${esc(stage.completion)}` : ''}</p>`
       }).join('')}</div>` : ''
+      const arc = plan.arc ? (() => {
+        const range = `第 ${plan.arc.boundary.start.season} 季第 ${plan.arc.boundary.start.episode} 集至第 ${plan.arc.boundary.end.season} 季第 ${plan.arc.boundary.end.episode} 集`
+        const fields = [
+          ['局部目标或难题', plan.arc.goal], ['转折', plan.arc.turn], ['结果', plan.arc.result],
+          ['代价', plan.arc.cost], ['兑现或延续的承诺', plan.arc.promise], ['当前揭露的部分', plan.arc.reveal],
+          ['人物或关系变化', plan.arc.character], ['对后篇的影响', plan.arc.impact], ['独立情感价值', plan.arc.emotion],
+        ].filter(([, value]) => value).map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')
+        return `<h3>当前篇章边界</h3><div class="basis-arcs"><p><strong>${esc(plan.arc.name || '未命名篇章')}</strong>${range}</p>${fields ? `<dl class="basis-fields">${fields}</dl>` : ''}</div>`
+      })() : ''
       basis.innerHTML = `<summary>本集集纲 · 第 ${esc(String(target.episode))} 集${plan.scenes?.length ? ` · ${plan.scenes.length} 场` : ''}</summary>
-        <dl class="basis-fields">${fields}</dl>${stages}${scenes}`
+        <dl class="basis-fields">${fields}</dl>${stages}${arc}${scenes}`
       basis.hidden = false
       basis.open = true
     } catch {}

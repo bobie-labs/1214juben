@@ -11,6 +11,7 @@ import {
   addBeat, episodeEntryAt, resolveEpisodeDependencies, setEpisodePlan,
 } from '../../apps/desktop/ui/board/episode-plan-core.mjs'
 import { setStage } from '../../apps/desktop/ui/board/structure-core.mjs'
+import { setArc, setEpisodeArc } from '../../apps/desktop/ui/board/arc-core.mjs'
 
 const reply = (body, usage = { input:20, output:6 }, extra = {}) =>
   async (input, output) => {
@@ -541,4 +542,91 @@ test('无阶段旧稿同一单集路径不出现阶段字段，仍按原集纲�
   })
   await s.agent.run({ ...base, operation:randomUUID() }, () => {})
   assert.equal(s.agent.room({ ...base, part:5 }).turns.at(-1).body, '旧稿第5集正文。')
+})
+
+test('有篇无篇单集写作请求分开取料：明确归属才带篇章边界，非末集不泄结果，末集带当前揭露不带后续答案', async t => {
+  const s = await setup(t)
+  const p = s.project
+  s.put(summaryOf(p), '本季约定：欠条必须有个去处。')
+  let doc = emptyMap(p)
+  doc = setField(doc, 'core', '妹妹要在月底前保住住处。')
+  doc = setField(doc, 'endpoint', '第15集拿到新租约。', { position:{ season:1, episode:15 } })
+  doc = setStage(doc, { range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:15 } }, name:'失去住处', fields:{
+    goal:'第一阶段目标：先拿到新租约。', completion:'第一阶段完成标志：租约到手。',
+  } })
+  doc = setArc(doc, { stageId:doc.entries.find(entry => entry.kind === 'stage').id,
+    range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:10 } }, name:'住处篇', fields:{
+      goal:'先解决今晚住处。', turn:'房东掏出欠条。', result:'拿到能过夜的钥匙。', cost:'欠条转到姐妹名下。',
+      promise:'欠条会兑现。', reveal:'房东只是经手人。', later:'父亲把欠条交给谁。',
+      impact:'妹妹背着债务。', character:'妹妹从躲事转为交底。', emotion:'紧张里带一点解脱。',
+    } })
+  const stageId = doc.entries.find(entry => entry.kind === 'stage').id
+  doc = setArc(doc, { stageId, range:{ start:{ season:1, episode:11 }, end:{ season:1, episode:15 } }, name:'债务篇', fields:{
+    goal:'撑过月底的催债。', result:'债务暂时缓住。', later:'债主背后是谁。',
+  } })
+  const [homeArc, debtArc] = doc.entries.filter(entry => entry.layer === 'arc')
+  doc = setEpisodePlan(doc, { season:1, episode:5, fields:{ action:'第5集独立手写找住处。', result:'先问房东。' } })
+  doc = setEpisodePlan(doc, { season:1, episode:10, fields:{ action:'第10集拿钥匙。', result:'钥匙到手。' } })
+  doc = setEpisodePlan(doc, { season:1, episode:12, fields:{ action:'第12集被催债。', result:'暂时脱身。' } })
+  doc = setEpisodeArc(doc, 1, 10, homeArc.id)
+  doc = setEpisodeArc(doc, 1, 12, debtArc.id)
+  s.put(mapOf(p), serializeMap(doc, p))
+
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.equal('arc' in data.plan, false)
+    assert.equal(data.plan.stages.length, 1)
+    assert.equal(data.plan.episode.action, '第5集独立手写找住处。')
+    const wire = JSON.stringify(data)
+    assert.equal(wire.includes('住处篇'), false)
+    assert.equal(wire.includes('拿到能过夜的钥匙'), false)
+    assert.equal(wire.includes('父亲把欠条交给谁'), false)
+    assert.equal(wire.includes('plan.arc'), false)
+    output('第5集正文：按独立集纲写。')
+    return { status:'written', usage:{ input:60, output:20 }, reported:'fixture' }
+  })
+  const op5 = randomUUID()
+  await s.agent.run({ project:p, season:1, part:5, kind:'compose', revision:0, operation:op5, prompt:'写第5集。' }, () => {})
+  assert.equal((await s.agent.accept({ project:p, season:1, part:5, kind:'compose', revision:0,
+    operation:op5, text:s.agent.room({ project:p, season:1, part:5 }).turns.at(-1).body })).ok, true)
+
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.equal(data.plan.arc.name, '住处篇')
+    assert.equal(data.plan.arc.goal, '先解决今晚住处。')
+    assert.equal(data.plan.arc.emotion, '紧张里带一点解脱。')
+    assert.equal(data.plan.arc.result, '拿到能过夜的钥匙。')
+    assert.equal(data.plan.arc.cost, '欠条转到姐妹名下。')
+    assert.equal(data.plan.arc.promise, '欠条会兑现。')
+    assert.equal(data.plan.arc.reveal, '房东只是经手人。')
+    assert.equal(data.plan.arc.turn, '房东掏出欠条。')
+    assert.equal(data.plan.arc.impact, '妹妹背着债务。')
+    assert.equal(data.plan.arc.character, '妹妹从躲事转为交底。')
+    const wire = JSON.stringify(data.plan)
+    assert.equal(wire.includes('父亲把欠条交给谁'), false)
+    assert.equal(wire.includes('债务篇'), false)
+    assert.match(input.messages[0].content, /plan\.arc 是本集明确主要归属篇章的必要边界/)
+    assert.match(input.messages[0].content, /不提前揭示留待后续的答案/)
+    assert.match(input.messages[0].content, /没有 plan\.arc 时照常/)
+    output('第10集正文：按住处篇末集收束。')
+    return { status:'written', usage:{ input:61, output:21 }, reported:'fixture' }
+  })
+  const op10 = randomUUID()
+  await s.agent.run({ project:p, season:1, part:10, kind:'compose', revision:0, operation:op10, prompt:'写第10集。' }, () => {})
+  assert.equal((await s.agent.accept({ project:p, season:1, part:10, kind:'compose', revision:0,
+    operation:op10, text:s.agent.room({ project:p, season:1, part:10 }).turns.at(-1).body })).ok, true)
+
+  s.setReply(async (input, output) => {
+    const data = payloadOf(input)
+    assert.equal(data.plan.arc.name, '债务篇')
+    assert.equal(data.plan.arc.goal, '撑过月底的催债。')
+    const wire = JSON.stringify(data.plan)
+    assert.equal(wire.includes('债务暂时缓住'), false)
+    assert.equal(wire.includes('债主背后是谁'), false)
+    assert.equal(wire.includes('住处篇'), false)
+    output('第12集正文：按债务篇中段写。')
+    return { status:'written', usage:{ input:62, output:22 }, reported:'fixture' }
+  })
+  await s.agent.run({ project:p, season:1, part:12, kind:'compose', revision:0, operation:randomUUID(), prompt:'写第12集。' }, () => {})
+  assert.equal(s.agent.room({ project:p, season:1, part:12 }).turns.at(-1).body, '第12集正文：按债务篇中段写。')
 })

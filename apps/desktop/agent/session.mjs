@@ -91,10 +91,15 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   async function run(input, send, signal, task) {
     const key = scope(input)
     const { kind } = input
-    requireThat(['talk','ideas','brief','summary','premise','structure','episode-plan','compare',...writing].includes(kind))
+    requireThat(['talk','ideas','brief','summary','premise','structure','arc','episode-plan','compare',...writing].includes(kind))
     const request = { ...key, operation:operation(input.operation), kind, prompt:authorText(input.prompt),
       after:input.after == null ? null : operation(input.after) }
     if (kind === 'premise' || kind === 'structure') request.part = 'map'
+    if (kind === 'arc') {
+      request.part = 'map'
+      requireThat(typeof input.stageId === 'string' && input.stageId.trim())
+      request.stageId = input.stageId
+    }
     if (kind === 'episode-plan') {
       request.part = 'map'
       if (input.scene != null) {
@@ -201,7 +206,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         signal?.throwIfAborted()
         // A paused Goal discards late text but drains this one billed request for its receipt.
         const settings = { operation:request.operation, task:task?.id, messages, direct:true,
-          maxTokens:isWriting || ['summary','premise','structure','episode-plan'].includes(kind) ? 4500 : 1600, signal:task ? undefined : signal,
+          maxTokens:isWriting || ['summary','premise','structure','arc','episode-plan'].includes(kind) ? 4500 : 1600, signal:task ? undefined : signal,
           ...(episodeDraft === true ? { episodeDraft:true } : {}) }
         const deliver = delta => {
           if (signal?.aborted) return
@@ -266,12 +271,12 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
     const asBrief = input.asBrief === true
     requireThat(turn.state === 'written' && (asBrief ? turn.kind === 'talk' && turn.meta?.briefBase :
-      ['brief','summary','premise','structure','episode-plan','compose','preview','review','retake'].includes(turn.kind)))
+      ['brief','summary','premise','structure','arc','episode-plan','compose','preview','review','retake'].includes(turn.kind)))
     const { operation:id } = turn
     const target = asBrief ? { ...key, document:'brief' } : turn.target
     const base = asBrief ? turn.meta.briefBase : turn.base
     const text = authorText(input.text)
-    if (turn.kind==='premise' || turn.kind==='structure' || turn.kind==='episode-plan')
+    if (turn.kind==='premise' || turn.kind==='structure' || turn.kind==='arc' || turn.kind==='episode-plan')
       requireThat(target?.project===key.project && target?.document==='map' && parseMap(text,key.project))
     if (turn.kind==='review') requireThat(!!turn.meta?.edits?.length && text===turn.body)
     if (turn.kind==='retake') requireThat(text===turn.body)

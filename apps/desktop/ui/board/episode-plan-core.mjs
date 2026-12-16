@@ -1,5 +1,6 @@
 import { FIELD_DEFS, fieldEntry, parseMap } from './story-map-core.mjs'
-import { stageLookup } from './structure-core.mjs'
+import { comparePosition, stageLookup } from './structure-core.mjs'
+import { ARC_FIELDS, arcName, parseArcBody } from './arc-core.mjs'
 
 export const EPISODE_FIELDS = [
   { key:'from', label:'承接' },
@@ -111,7 +112,7 @@ function compactFields(fields, defs) {
 }
 
 // One focused view of the adopted map for writing: premise, endpoint, this episode's
-// task and ordered scenes only. Other episodes, arcs and candidates stay out.
+// task, ordered scenes and only the explicitly attached arc/stage boundaries.
 export function episodeWritingPlan(doc, season, episode) {
   if (!doc?.entries?.length) return null
   const pos = position(season, episode)
@@ -160,6 +161,26 @@ export function episodeWritingPlan(doc, season, episode) {
     if (match.atEnd && values.completion.trim()) stage.completion = values.completion
     return [stage]
   })
+  let arc = null
+  if (entry && fields && !fields.blank && entry.parent) {
+    const arcEntry = doc.entries.find(item => item.id === entry.parent && item.layer === 'arc' && item.kind === 'arc')
+    const values = arcEntry ? parseArcBody(arcEntry.body) : null
+    if (arcEntry && values && arcEntry.range &&
+        comparePosition(pos, arcEntry.range.start) >= 0 && comparePosition(pos, arcEntry.range.end) <= 0) {
+      const atEnd = comparePosition(pos, arcEntry.range.end) === 0
+      const picked = {
+        ...(values.name.trim() ? { name:values.name.trim() } : {}),
+        ...(values.goal.trim() ? { goal:values.goal } : {}),
+        ...(values.emotion.trim() ? { emotion:values.emotion } : {}),
+        boundary:{ start:arcEntry.range.start, end:arcEntry.range.end },
+      }
+      if (atEnd) {
+        for (const key of ['turn', 'result', 'cost', 'promise', 'reveal', 'character', 'impact'])
+          if (values[key].trim()) picked[key] = values[key]
+      }
+      if (Object.keys(picked).length > 1) arc = picked
+    }
+  }
   return {
     status, season:pos.season, episode:pos.episode,
     ...(entry ? { entryRevision:entry.revision } : {}),
@@ -167,6 +188,7 @@ export function episodeWritingPlan(doc, season, episode) {
     episode: status === 'planned' ? compactFields(fields, EPISODE_FIELDS) : null,
     scenes, upstream,
     ...(stages.length ? { stages } : {}),
+    ...(arc ? { arc } : {}),
   }
 }
 
@@ -474,6 +496,15 @@ export function mapDisplayText(value, project) {
         const body = fields ? BEAT_FIELDS.filter(def => nonempty(fields[def.key]))
           .map(def => `${def.label}：${fields[def.key]}`).join('\n') : entry.body
         return `【关键场次】第 ${entry.position.season} 季第 ${entry.position.episode} 集\n${body}`
+      }
+      if (entry.layer === 'arc' && entry.kind === 'arc') {
+        const fields = parseArcBody(entry.body)
+        const span = entry.range
+          ? `（第 ${entry.range.start.season} 季第 ${entry.range.start.episode} 集至第 ${entry.range.end.season} 季第 ${entry.range.end.episode} 集）`
+          : '（区间待定）'
+        const body = fields ? ARC_FIELDS.filter(def => nonempty(fields[def.key]))
+          .map(def => `【${def.label}】${fields[def.key]}`).join('\n') : entry.body
+        return `【篇章】${arcName(fields ?? { name:'' })}${span}\n${body}`
       }
       const label = FIELD_DEFS.find(def => def.layer === entry.layer && def.kind === entry.kind)?.label ?? entry.kind
       const pos = entry.position ? `（第 ${entry.position.season} 季第 ${entry.position.episode} 集）` : ''

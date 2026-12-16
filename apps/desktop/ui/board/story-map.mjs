@@ -7,6 +7,7 @@ import {
 } from './story-map-core.mjs'
 import { episodePlan } from './episode-plan.mjs'
 import { structureView } from './structure.mjs'
+import { arcView } from './arc.mjs'
 
 let activeView = 'premise'
 let viewProject = null
@@ -128,6 +129,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
   area.innerHTML = `<div class="map-tabs" role="tablist">
       <button type="button" class="map-tab" data-map-tab="premise" role="tab">故事前提</button>
       <button type="button" class="map-tab" data-map-tab="structure" role="tab">全剧结构</button>
+      <button type="button" class="map-tab" data-map-tab="arc" role="tab">篇章</button>
       <button type="button" class="map-tab" data-map-tab="plan" role="tab">分集集纲</button>
     </div>
     <div id="map-premise-panel">
@@ -151,6 +153,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     </section>
     </div>
     <div id="map-structure-panel" hidden></div>
+    <div id="map-arc-panel" hidden></div>
     <div id="map-plan-panel" hidden></div>
     <footer><span id="map-length"></span><span>Ctrl / ⌘ + S 保存</span></footer>`
 
@@ -197,17 +200,32 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
       update,
     })
   }
+  function mountArc() {
+    const panel = area.querySelector('#map-arc-panel')
+    if (!panel) return
+    panel.replaceChildren()
+    const host = document.createElement('div')
+    panel.append(host)
+    arcView({
+      host, book, season, page, dirty,
+      getDoc: () => doc,
+      setDoc: next => { doc = next; writeField() },
+      update,
+    })
+  }
   function setView(view, initial = false) {
-    if (view === 'plan' && draftTurn) {
-      showProblem('先采用或取消手里的候选，再去排集纲。')
+    if ((view === 'plan' || view === 'arc') && draftTurn) {
+      showProblem('先采用或取消手里的候选，再去排集纲或篇章。')
       view = 'premise'
     }
     activeView = view
     const premise = area.querySelector('#map-premise-panel')
     const structure = area.querySelector('#map-structure-panel')
+    const arc = area.querySelector('#map-arc-panel')
     const plan = area.querySelector('#map-plan-panel')
     if (premise) premise.hidden = view !== 'premise'
     if (structure) structure.hidden = view !== 'structure'
+    if (arc) arc.hidden = view !== 'arc'
     if (plan) plan.hidden = view !== 'plan'
     for (const tab of area.querySelectorAll('[data-map-tab]')) {
       const on = tab.dataset.mapTab === view
@@ -216,6 +234,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     }
     if (view === 'plan') mountPlan()
     else if (view === 'structure') mountStructure()
+    else if (view === 'arc') mountArc()
     else if (!initial) renderFields()
   }
 

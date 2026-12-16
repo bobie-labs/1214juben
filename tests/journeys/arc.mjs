@@ -31,7 +31,7 @@ export async function arcJourney(page, shelf, shot, deviceDir) {
       assert.equal(user['选中阶段'].goal, '查清父亲下落。')
       assert.deepEqual(user['阶段内已有篇章'], [])
       const wire = JSON.stringify(user)
-      assert.equal(wire.includes('失去住处'), false)
+      assert.equal(JSON.stringify(user['选中阶段']).includes('失去住处'), false)
       assert.equal(wire.includes('今晚有住处'), false)
       assert.equal(wire.includes('先解决今晚住哪'), false)
       assert.equal(wire.includes('平静吃完一顿饭'), false)

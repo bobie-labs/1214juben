@@ -13,6 +13,7 @@ import { legacyView } from './legacy.mjs'
 
 let activeView = 'premise'
 let viewProject = null
+let legacyMount = 0
 
 const PLACEHOLDERS = {
   core:'谁想要什么，为什么现在非做不可？只写一句也能留稿。',
@@ -237,10 +238,12 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     panel.replaceChildren()
     const host = document.createElement('div')
     panel.append(host)
+    const mount = ++legacyMount
     legacyView({
       host, book, season,
       getDoc: () => doc,
       setDoc: next => { doc = next; writeField() },
+      isActive: () => activeView === 'legacy' && mount === legacyMount,
     })
   }
   function setView(view, initial = false) {

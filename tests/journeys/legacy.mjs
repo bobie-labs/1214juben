@@ -312,8 +312,50 @@ export async function legacyJourney(page, shelf, shot, origin) {
   await page.locator('[data-legacy-episode]').fill('7')
   await held.continue()
   await episodesResponse
-  await page.waitForTimeout(100)
-  assert.equal(await page.locator('.legacy-preview-card').count(), 0)
+  // 旧请求返回后为第 7 集重新预览；等新卡出现并核对目标，不用固定等待猜处理时机。
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('.legacy-preview-card').filter({ hasText:'第 7 集' }).waitFor()
+
+  // 在途预览改选段落：旧选段返回后重新预览乙段，以新卡内容和目标作为可观测结果。
+  await page.locator('[data-legacy-episode]').fill('8')
+  await selectText(first)
+  fault.hold = true
+  await page.locator('[data-legacy-preview]').click()
+  await waitFor(() => fault.held !== null, '改选前预览请求已拦截')
+  const selectionHeld = fault.held
+  fault.held = null
+  fault.hold = false
+  const selectionResponse = page.waitForResponse(response =>
+    response.url().endsWith('/api/shelf') && response.request().postDataJSON()?.action === 'episodes')
+  await selectText(second)
+  await selectionHeld.continue()
+  await selectionResponse
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('[data-legacy-preview-quote]').filter({ hasText:second }).waitFor()
+  assert.match(await page.locator('.legacy-preview-card').innerText(), /第 8 集/)
+
+  // 采用期间切出旧作视图再进入：旧采用不写地图草稿，新视图记录和保存状态保持原样。
+  await page.locator('[data-legacy-episode]').fill('9')
+  await selectText(fourth)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('.legacy-preview-card').filter({ hasText:'第 9 集' }).waitFor()
+  fault.hold = true
+  await page.locator('[data-legacy-adopt]').click()
+  await waitFor(() => fault.held !== null, '切出前采用目录请求已拦截')
+  const adoptHeld = fault.held
+  fault.held = null
+  fault.hold = false
+  const adoptResponse = page.waitForResponse(response =>
+    response.url().endsWith('/api/shelf') && response.request().postDataJSON()?.action === 'episodes')
+  await page.locator('.map-tab[data-map-tab="premise"]').click()
+  await adoptHeld.continue()
+  await adoptResponse
+  await page.locator('.map-tab[data-map-tab="legacy"]').click()
+  await page.locator('[data-legacy-text]').waitFor()
+  await page.locator('.legacy-record').filter({ hasText:'阶段「旧账第一阶段」' }).waitFor()
+  assert.equal(await page.locator('.legacy-record').filter({ hasText:'第 9 集' }).count(), 0)
+  assert.equal(await page.locator('#save').isDisabled(), true)
+  assert.match(await page.locator('#state').innerText(), /已保存/)
   await page.unroute('**/api/shelf', shelfFault)
 
   // 旧作原稿、旧备份本体、未写集和既有历史仍保持原样；恢复副本没有自动调用模型

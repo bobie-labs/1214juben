@@ -289,7 +289,17 @@ export function applyLegacyTransfer(doc, checked) {
   throw new RangeError('没有可转入的位置')
 }
 
-export function createLegacyTransferFlow({ getDoc, setDoc }) {
+function targetStateOf(target) {
+  return JSON.stringify([
+    target?.type ?? null, target?.kind ?? null, target?.id ?? null,
+    target?.season ?? null, target?.episode ?? null,
+    target?.parent ?? null, target?.range ?? null,
+    target?.label ?? '', target?.current ?? '', target?.whole ?? '',
+    target?.conflict?.message ?? null,
+  ])
+}
+
+export function createLegacyTransferFlow({ getDoc, setDoc, isActive = () => true }) {
   let preview = null
   let version = 0
   let busy = false
@@ -298,34 +308,65 @@ export function createLegacyTransferFlow({ getDoc, setDoc }) {
     const detail = typeof error?.message === 'string' ? error.message.trim() : ''
     return detail ? `：${detail}` : ''
   }
+  const isCurrent = token => token === version && Boolean(isActive())
   const readHeadsFor = async (target, readHeads, token) => {
     if (target.type !== 'episode') return { heads:undefined }
     try {
       const heads = await readHeads()
-      if (token !== version) return { stale:true }
+      if (!isCurrent(token)) return { stale:true }
       return { heads }
     } catch (error) {
-      if (token !== version) return { stale:true }
+      if (!isCurrent(token)) return { stale:true }
       return {
         error:`未能读取本季分集目录${detailOf(error)}。暂不能转入集纲，地图没有改动；请确认作品库可读后重新预览。`,
       }
     }
   }
+  const readSourceFor = async (current, readSource, token) => {
+    let fresh
+    try {
+      fresh = await readSource({
+        target:{
+          project:current.snapshot.project, season:current.snapshot.season,
+          document:current.snapshot.document,
+        },
+      })
+    } catch (error) {
+      if (!isCurrent(token)) return { stale:true }
+      return {
+        error:`未能核对旧稿原文状态${detailOf(error)}。地图没有改动；请重新打开旧稿核对后再预览。`,
+      }
+    }
+    if (!isCurrent(token)) return { stale:true }
+    let unchanged
+    try {
+      unchanged = sourceUnchanged(sourceSnapshot(current.snapshot, current.quote), fresh)
+    } catch (error) {
+      if (!isCurrent(token)) return { stale:true }
+      return { error:error.message }
+    }
+    if (!unchanged) {
+      const refreshed = legacySource(fresh, current.snapshot.project, current.snapshot.season, current.snapshot.document)
+      return { changed:true, refreshed }
+    }
+    return { ok:true }
+  }
 
   async function start({ source, quote, target, readHeads }) {
     if (busy) return { kind:'busy' }
+    if (!Boolean(isActive())) return { kind:'stale' }
     const token = ++version
     preview = null
     const headResult = await readHeadsFor(target, readHeads, token)
-    if (headResult.stale || token !== version) return { kind:'stale' }
+    if (headResult.stale || !isCurrent(token)) return { kind:'stale' }
     if (headResult.error) return { kind:'error', message:headResult.error }
     try {
       const result = checkLegacyTransfer({ doc:getDoc(), source, quote, target, heads:headResult.heads })
-      if (token !== version) return { kind:'stale' }
-      preview = { snapshot:source, quote, target, mode:null, result }
+      if (!isCurrent(token)) return { kind:'stale' }
+      preview = { snapshot:source, quote, target, mode:null, targetState:targetStateOf(result.target), result }
       return { kind:'preview' }
     } catch (error) {
-      if (token !== version) return { kind:'stale' }
+      if (!isCurrent(token)) return { kind:'stale' }
       preview = null
       return { kind:'error', message:error.message }
     }
@@ -334,10 +375,10 @@ export function createLegacyTransferFlow({ getDoc, setDoc }) {
   async function chooseMode({ mode, readHeads }) {
     if (busy) return { kind:'busy' }
     const current = preview
-    if (!current) return { kind:'stale' }
+    if (!current || !Boolean(isActive())) return { kind:'stale' }
     const token = ++version
     const headResult = await readHeadsFor(current.target, readHeads, token)
-    if (headResult.stale || token !== version || preview !== current) return { kind:'stale' }
+    if (headResult.stale || !isCurrent(token) || preview !== current) return { kind:'stale' }
     if (headResult.error) {
       preview = null
       return { kind:'error', message:headResult.error }
@@ -347,11 +388,15 @@ export function createLegacyTransferFlow({ getDoc, setDoc }) {
         doc:getDoc(), source:current.snapshot, quote:current.quote, target:current.target,
         heads:headResult.heads, mode,
       })
-      if (token !== version || preview !== current) return { kind:'stale' }
+      if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (targetStateOf(result.target) !== current.targetState) {
+        preview = null
+        return { kind:'blocked', message:'目标内容在预览后已有变化，请重新预览后再采用；地图没有被改动。' }
+      }
       preview = { ...current, mode, result }
       return { kind:'preview' }
     } catch (error) {
-      if (token !== version || preview !== current) return { kind:'stale' }
+      if (!isCurrent(token) || preview !== current) return { kind:'stale' }
       preview = null
       return { kind:'error', message:error.message }
     }
@@ -359,67 +404,64 @@ export function createLegacyTransferFlow({ getDoc, setDoc }) {
 
   async function adopt({ readSource, readHeads }) {
     if (busy) return { kind:'busy' }
+    if (!Boolean(isActive())) return { kind:'stale' }
     const current = preview
     if (!current?.result?.ok) return { kind:'ignored' }
     busy = true
     const token = ++version
     try {
-      let fresh
-      try {
-        fresh = await readSource({
-          target:{
-            project:current.snapshot.project, season:current.snapshot.season,
-            document:current.snapshot.document,
-          },
-        })
-      } catch (error) {
-        if (token !== version || preview !== current) return { kind:'stale' }
-        preview = null
-        return {
-          kind:'error',
-          message:`未能核对旧稿原文状态${detailOf(error)}。地图没有改动；请重新打开旧稿核对后再预览。`,
+      // 作品库把旧稿和分集目录作为两个独立读取，没有跨文档事务快照。
+      // 每次同时复核两者；等待期间任一方变化都会在下一轮或本轮被拦下。
+      // 最终只写本地地图草稿，持久化仍由作者显式保存；读取边界止于最后一轮读取返回。
+      const rounds = current.target.type === 'episode' ? 2 : 1
+      let final = null
+      for (let round = 0; round < rounds; round++) {
+        const [sourceResult, headResult] = await Promise.all([
+          readSourceFor(current, readSource, token),
+          readHeadsFor(current.target, readHeads, token),
+        ])
+        if (sourceResult.stale || headResult.stale || !isCurrent(token) || preview !== current)
+          return { kind:'stale' }
+        if (sourceResult.error) {
+          preview = null
+          return { kind:'error', message:sourceResult.error }
         }
-      }
-      if (token !== version || preview !== current) return { kind:'stale' }
-      let unchanged
-      try {
-        unchanged = sourceUnchanged(sourceSnapshot(current.snapshot, current.quote), fresh)
-      } catch (error) {
-        if (token !== version || preview !== current) return { kind:'stale' }
-        preview = null
-        return { kind:'error', message:error.message }
-      }
-      if (!unchanged) {
-        const refreshed = legacySource(fresh, current.snapshot.project, current.snapshot.season, current.snapshot.document)
-        preview = null
-        return { kind:'source_changed', source:current.snapshot, refreshed }
-      }
-      const headResult = await readHeadsFor(current.target, readHeads, token)
-      if (headResult.stale || token !== version || preview !== current) return { kind:'stale' }
-      if (headResult.error) {
-        preview = null
-        return { kind:'error', message:headResult.error }
-      }
-      let checked
-      try {
-        checked = checkLegacyTransfer({
-          doc:getDoc(), source:current.snapshot, quote:current.quote, target:current.target,
-          heads:headResult.heads, mode:current.mode,
-        })
-      } catch (error) {
-        if (token !== version || preview !== current) return { kind:'stale' }
-        preview = null
-        return { kind:'error', message:error.message }
-      }
-      if (token !== version || preview !== current) return { kind:'stale' }
-      if (!checked.ok) {
-        preview = { ...current, result:checked }
-        return { kind:'blocked', message:checked.message }
+        if (sourceResult.changed) {
+          preview = null
+          return { kind:'source_changed', source:current.snapshot, refreshed:sourceResult.refreshed }
+        }
+        if (headResult.error) {
+          preview = null
+          return { kind:'error', message:headResult.error }
+        }
+        const doc = getDoc()
+        let checked
+        try {
+          checked = checkLegacyTransfer({
+            doc, source:current.snapshot, quote:current.quote, target:current.target,
+            heads:headResult.heads, mode:current.mode,
+          })
+        } catch (error) {
+          if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+          preview = null
+          return { kind:'error', message:error.message }
+        }
+        if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+        if (targetStateOf(checked.target) !== current.targetState) {
+          preview = null
+          return { kind:'blocked', message:'目标内容在预览后已有变化，请重新预览后再采用；地图没有被改动。' }
+        }
+        if (!checked.ok) {
+          preview = { ...current, result:checked }
+          return { kind:'blocked', message:checked.message }
+        }
+        final = { doc, checked }
       }
       try {
-        setDoc(applyLegacyTransfer(getDoc(), checked))
+        if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+        setDoc(applyLegacyTransfer(final.doc, final.checked))
       } catch (error) {
-        if (token !== version || preview !== current) return { kind:'stale' }
+        if (!isCurrent(token) || preview !== current) return { kind:'stale' }
         preview = null
         return { kind:'error', message:error.message }
       }

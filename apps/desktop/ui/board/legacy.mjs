@@ -48,14 +48,16 @@ function hasRangeValue(host, prefix) {
   return [...host.querySelectorAll(`[data-legacy-range="${prefix}"]`)].some(input => input.value !== '')
 }
 
-export async function legacyView({ host, book, season, getDoc, setDoc }) {
+export async function legacyView({ host, book, season, getDoc, setDoc, isActive }) {
   const project = book.project.id
   const area = document.createElement('div')
   area.className = 'legacy-panel'
   host.append(area)
   let sources = {}
   let snapshot = null
-  const flow = createLegacyTransferFlow({ getDoc, setDoc })
+  let previewSelection = null
+  const ownsView = () => host.isConnected && (!isActive || Boolean(isActive()))
+  const flow = createLegacyTransferFlow({ getDoc, setDoc, isActive:ownsView })
 
   area.innerHTML = `<p class="map-lead">旧稿、已保存大纲、总结和手记都保持原样。这里不自动迁移、不叫模型、不扣积分；只有你选一段、看过来源和目标并采用，才进入故事地图草稿，保存后才写入作品。旧稿自己的历史版本仍可独立恢复。</p>
     <div class="legacy-sources"></div>
@@ -237,16 +239,20 @@ export async function legacyView({ host, book, season, getDoc, setDoc }) {
   const readHeads = () => shelf('episodes', { project })
   const readSource = ({ target }) => shelf('read', { target })
   function invalidatePreview() {
+    previewSelection = null
     flow.invalidate()
     renderPreview()
   }
+  const sameSelection = (left, right) => Boolean(left && right &&
+    left.start === right.start && left.end === right.end)
 
   async function doPreview() {
     setStatus('')
     if (!snapshot) return
+    const selection = { start:textArea.selectionStart, end:textArea.selectionEnd }
     let quote
     try {
-      quote = pickLegacyQuote(snapshot, textArea.selectionStart, textArea.selectionEnd)
+      quote = pickLegacyQuote(snapshot, selection.start, selection.end)
     } catch (error) {
       invalidatePreview()
       return setStatus(error.message)
@@ -256,25 +262,34 @@ export async function legacyView({ host, book, season, getDoc, setDoc }) {
       invalidatePreview()
       return setStatus(error.message)
     }
+    const previousSelection = previewSelection
+    previewSelection = selection
     const source = snapshot
     const pending = flow.start({ source, quote, target, readHeads })
     renderPreview()
     const outcome = await pending
-    if (!host.isConnected || outcome.kind === 'busy' || outcome.kind === 'stale') return
+    if (outcome.kind === 'busy') {
+      previewSelection = flow.current ? previousSelection : null
+      return
+    }
+    if (!ownsView() || outcome.kind === 'stale') return
+    if (!flow.current) previewSelection = null
     renderPreview()
     if (outcome.kind === 'error') setStatus(outcome.message)
   }
 
   async function chooseMode(mode) {
     const outcome = await flow.chooseMode({ mode, readHeads })
-    if (!host.isConnected || outcome.kind === 'stale' || outcome.kind === 'busy') return
+    if (!ownsView() || outcome.kind === 'stale' || outcome.kind === 'busy') return
+    if (!flow.current) previewSelection = null
     renderPreview()
-    if (outcome.kind === 'error') setStatus(outcome.message)
+    if (outcome.kind === 'error' || outcome.kind === 'blocked') setStatus(outcome.message)
   }
 
   async function adopt() {
     const outcome = await flow.adopt({ readSource, readHeads })
-    if (!host.isConnected || outcome.kind === 'stale' || outcome.kind === 'busy' || outcome.kind === 'ignored') return
+    if (!ownsView() || outcome.kind === 'stale' || outcome.kind === 'busy' || outcome.kind === 'ignored') return
+    if (!flow.current) previewSelection = null
     if (outcome.kind === 'adopted') {
       renderPreview()
       renderRecords()
@@ -368,7 +383,8 @@ export async function legacyView({ host, book, season, getDoc, setDoc }) {
     } else if (button.hasAttribute('data-legacy-lookup')) lookup(button.dataset.legacyLookup)
   })
   textArea.addEventListener('select', () => {
-    if (flow.current) {
+    const selection = { start:textArea.selectionStart, end:textArea.selectionEnd }
+    if ((previewSelection || flow.current) && !sameSelection(previewSelection, selection)) {
       invalidatePreview()
       setStatus('')
     }
@@ -383,7 +399,7 @@ export async function legacyView({ host, book, season, getDoc, setDoc }) {
       if (captured) sources[doc.key] = captured
     } catch {}
   }
-  if (!host.isConnected) return
+  if (!ownsView()) return
   renderSources()
   renderTargetFields()
   renderRecords()

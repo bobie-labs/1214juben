@@ -1,44 +1,239 @@
-name: 新仓轻检
+name: 新仓受信复验
+run-name: "受信复验 PR #${{ inputs.pr }} / 候选 ${{ inputs.commit }} / 规则 ${{ github.sha }}"
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      pr:
+        type: string
+        required: true
+        description: 已核准的本仓开放 PR 编号
+      commit:
+        type: string
+        required: true
+        description: 已核准的 PR 头完整 40 位小写提交号
+      season200:
+        type: boolean
+        default: false
+        description: 显式勾选才在同一产物上加跑从空库连续写到第 200 集与已有 1,000 集散稿续季的长篇复验
 permissions:
   contents: read
   issues: read
+  pull-requests: read
+  actions: read
+env:
+  PREFLIGHT_SCRIPT: |
+    $ErrorActionPreference = 'Stop'
+    # BEGIN PREFLIGHT
+    $repo = $env:REPOSITORY
+    $prNumber = $env:PR_NUMBER
+    $expected = $env:EXPECTED_COMMIT
+    $rules = $env:GITHUB_SHA
+    $workflowRef = $env:GITHUB_WORKFLOW_REF
+    if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
+    if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
+    if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate commit' }
+    if ($rules -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
+    if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Heavy job must run from main' }
+    if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Heavy job must come from trusted workflow' }
+    $api = 'https://api.github.com'
+    if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
+    $headers = @{
+        Authorization = "Bearer $($env:GH_TOKEN)"
+        Accept = 'application/vnd.github+json'
+        'X-GitHub-Api-Version' = '2022-11-28'
+    }
+    try {
+        $pr = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/pulls/$prNumber" -Headers $headers -ErrorAction Stop
+    } catch {
+        throw "Cannot read PR #${prNumber}: $($_.Exception.Message)"
+    }
+    if ($pr.state -cne 'open' -or $null -ne $pr.merged_at) { throw 'PR must be open and unmerged' }
+    if ($pr.draft -eq $true) { throw 'PR must not be a draft' }
+    if ($null -eq $pr.base -or $null -eq $pr.base.repo -or $pr.base.repo.full_name -cne $repo) { throw 'PR target repository mismatch' }
+    if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
+    if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
+    if ($pr.head.sha -cne $expected) { throw 'PR head commit changed before heavy job' }
+    Write-Output "Preflight PR #${prNumber}: candidate=$expected rules=$rules workflow=$workflowRef run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
+    # END PREFLIGHT
+concurrency:
+  group: 1214juben-shared-runner
+  queue: max
+  cancel-in-progress: false
 jobs:
-  check:
-    runs-on: ubuntu-24.04
+  approve:
+    if: github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
     timeout-minutes: 5
+    defaults:
+      run:
+        shell: powershell
     steps:
+      - name: 校验主线规则来源、PR、完整候选提交与原票
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # BEGIN APPROVAL
+          $repo = $env:REPOSITORY
+          $prNumber = $env:PR_NUMBER
+          $expected = $env:EXPECTED_COMMIT
+          $rules = $env:GITHUB_SHA
+          $dispatcher = $env:GITHUB_ACTOR
+          $rerunner = $env:GITHUB_TRIGGERING_ACTOR
+          $workflowRef = $env:GITHUB_WORKFLOW_REF
+          if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
+          if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
+          if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate commit' }
+          if ($rules -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
+          if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Trusted rules must be dispatched from main' }
+          if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Trusted rules must come from check.yml on main' }
+          if ([string]::IsNullOrWhiteSpace($dispatcher)) { throw 'Missing original dispatcher' }
+          if ([string]::IsNullOrWhiteSpace($rerunner)) { throw 'Missing triggering actor' }
+          $api = 'https://api.github.com'
+          if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
+          $headers = @{
+              Authorization = "Bearer $($env:GH_TOKEN)"
+              Accept = 'application/vnd.github+json'
+              'X-GitHub-Api-Version' = '2022-11-28'
+          }
+          try {
+              $pr = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/pulls/$prNumber" -Headers $headers -ErrorAction Stop
+          } catch {
+              throw "Cannot read PR #${prNumber}: $($_.Exception.Message)"
+          }
+          if ($pr.state -cne 'open' -or $null -ne $pr.merged_at) { throw 'PR must be open and unmerged' }
+          if ($pr.draft -eq $true) { throw 'PR must not be a draft' }
+          if ($null -eq $pr.base -or $null -eq $pr.base.repo -or $pr.base.repo.full_name -cne $repo) { throw 'PR target repository mismatch' }
+          if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
+          if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
+          if ($pr.head.sha -cne $expected) { throw 'PR head commit does not match approved commit' }
+          $body = [string]$pr.body
+          $refMatches = [regex]::Matches($body, '(?m)^Refs #([1-9][0-9]*)[ \t]*\r?$')
+          if ($refMatches.Count -ne 1) { throw 'PR body must contain exactly one standalone Refs #<issue> line' }
+          $issueNumber = $refMatches[0].Groups[1].Value
+          try {
+              $issue = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/issues/$issueNumber" -Headers $headers -ErrorAction Stop
+          } catch {
+              throw "Cannot read referenced issue #${issueNumber}: $($_.Exception.Message)"
+          }
+          if ($issue.state -cne 'open') { throw "Referenced issue #$issueNumber is not open" }
+          if ($issue.PSObject.Properties.Name -contains 'pull_request') { throw "Refs #$issueNumber points to a pull request" }
+          Write-Output "Approved PR #${prNumber}: $repo main <- $($pr.head.ref) @ $expected; rules=$rules ref=$env:GITHUB_REF workflow=$workflowRef dispatcher=$dispatcher rerunner=$rerunner run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT; Refs #$issueNumber open"
+          # END APPROVAL
+  check:
+    needs: approve
+    if: github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
+    timeout-minutes: 30
+    env:
+      CANDIDATE_COMMIT: ${{ inputs.commit }}
+      RULES_SHA: ${{ github.sha }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: 执行前重新核对 PR 头与来源
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }
+          & ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ inputs.commit }}
           persist-credentials: false
-      - name: 核对受验提交和原票
+      - name: 核对实际检出
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+          PR_NUMBER: ${{ inputs.pr }}
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
-          echo "Testing $HEAD_SHA"
-          issue=$(jq -er '.pull_request.body | capture("(?m)^Refs #(?<n>[1-9][0-9]*)[ \\t]*\\r?$").n' "$GITHUB_EVENT_PATH")
-          gh api "repos/$GITHUB_REPOSITORY/issues/$issue" | jq -e '.state == "open" and (has("pull_request") | not)'
+          $head = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:EXPECTED_COMMIT) { throw 'Checkout mismatch' }
+          Write-Output "Testing PR #$env:PR_NUMBER candidate=$head rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT on $env:RUNNER_NAME"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
           package-manager-cache: false
       - name: G01/G02 仓库检查
-        run: node ops/verify/repository.mjs
-      - name: 从 HEAD 源码包独立编译、测试与空库核验
-        shell: bash
         run: |
-          set -euo pipefail
-          mkdir -p tmp
-          dir=$(mktemp -d "$PWD/tmp/source-package-XXXXXX")
-          trap 'rm -rf "$dir"' EXIT
-          git archive --format=tar HEAD | tar -xf - -C "$dir"
-          test ! -e "$dir/.git"
-          (cd "$dir" && node ops/verify/source.mjs)
+          node ops/verify/repository.mjs
+          if ($LASTEXITCODE) { throw 'Repository boundary checks failed' }
+      - name: 从 HEAD 源码包独立编译、测试与空库核验
+        run: ./ops/verify/source-check.ps1
+  windows:
+    needs: check
+    if: github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
+    timeout-minutes: 20
+    env:
+      CANDIDATE_COMMIT: ${{ inputs.commit }}
+      RULES_SHA: ${{ github.sha }}
+      PREVIEW_DIR: target/preview-${{ github.run_id }}-${{ github.run_attempt }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: 执行前重新核对 PR 头与来源
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }
+          & ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: 核对实际检出
+        env:
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+          PR_NUMBER: ${{ inputs.pr }}
+        run: |
+          $head = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:EXPECTED_COMMIT) { throw 'Checkout mismatch' }
+          Write-Output "Testing PR #$env:PR_NUMBER candidate=$head rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT on $env:RUNNER_NAME"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 仓库、契约和 Windows 进程读回
+        run: ./ops/verify/windows.ps1
+      - name: 验证离开工具链的作品库，记录受验二进制摘要
+        env:
+          PR_NUMBER: ${{ inputs.pr }}
+        run: |
+          $bin = Join-Path $env:PREVIEW_DIR 'studio-local.exe'
+          node ops/verify/portable.mjs $bin
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone catalog failed' }
+          $digest = (Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash
+          Write-Output "studio-local candidate=$env:CANDIDATE_COMMIT rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT pr=$env:PR_NUMBER sha256=$digest"
+      - name: 独立浏览器从空作品库到跨季重开
+        env:
+          JOURNEY_SEASON_200: ${{ inputs.season200 }}
+        run: ./ops/verify/journeys.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() && env.PREVIEW_OWNER != '' }}
+        with:
+          name: studio-screens-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.PREVIEW_DIR }}/screens/*.png
+          if-no-files-found: warn
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: studio-local-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.PREVIEW_DIR }}/studio-local.exe
+          if-no-files-found: error
+          retention-days: 3
+      - name: 清理本次预览副本
+        if: ${{ always() && env.PREVIEW_OWNER != '' }}
+        run: ./ops/verify/cleanup-preview.ps1

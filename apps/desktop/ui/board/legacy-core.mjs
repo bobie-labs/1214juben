@@ -205,6 +205,79 @@ function manuscriptExists(heads, project, season, episode) {
   })
 }
 
+function revisionMatches(revision, project, season, entry, minimum = 0) {
+  return isObject(revision) && revision.project === project &&
+    revision.season === `s${season}` && revision.entry === entry &&
+    Number.isSafeInteger(revision.number) && revision.number >= minimum
+}
+
+function checkedSourcePage(page, source) {
+  const incomplete = () => new RangeError(
+    '旧稿快照不完整或标识不符，暂不能核对旧稿来源；地图没有改动。请确认作品库可读后重新预览。')
+  if (!isObject(page) || typeof page.text !== 'string' ||
+      !revisionMatches(page.revision, source.project, source.season, source.document)) throw incomplete()
+  if (page.status === 'empty') {
+    if (page.revision.number !== 0 || page.text !== '' || page.receipt != null) throw incomplete()
+    return page
+  }
+  if (page.status !== 'saved' || page.revision.number < 1 ||
+      !isObject(page.receipt) || typeof page.receipt.operation !== 'string' || !page.receipt.operation.trim())
+    throw incomplete()
+  return page
+}
+
+function checkedEpisodeBasis(episode, target) {
+  const incomplete = () => new RangeError(
+    '目标集占用依据不完整或标识不符，暂不能转入集纲；地图没有改动。请确认作品库可读后重新预览。')
+  if (!isObject(episode) || typeof episode.occupied !== 'boolean' ||
+      !revisionMatches(episode.revision, target.project, target.season, `ep${target.episode}`) ||
+      !Object.prototype.hasOwnProperty.call(episode, 'operation')) throw incomplete()
+  if (episode.occupied) {
+    if (episode.revision.number < 1 || typeof episode.operation !== 'string' || !episode.operation.trim())
+      throw incomplete()
+  } else if (episode.revision.number !== 0 || episode.operation !== null) {
+    throw incomplete()
+  }
+  return episode
+}
+
+function checkedLegacySnapshot(snapshot, source, target) {
+  if (source.project !== target.project || source.season !== target.season)
+    throw new RangeError('旧稿来源与目标集不属于同一作品同一季，暂不能转入集纲；地图没有改动。请选择同一季的集纲或换用对应季的旧稿。')
+  if (!isObject(snapshot) || !isObject(snapshot.source) || !isObject(snapshot.episode))
+    throw new RangeError('旧稿与分集目录快照不完整，暂不能转入集纲；地图没有改动。请确认作品库可读后重新预览。')
+  return {
+    page:checkedSourcePage(snapshot.source, source),
+    episode:checkedEpisodeBasis(snapshot.episode, target),
+  }
+}
+
+function headsFromBasis(episode, target) {
+  return episode.occupied
+    ? [{ target:{ project:target.project, season:target.season, episode:target.episode }, operation:episode.operation }]
+    : []
+}
+
+export function legacySaveDependencies({ source, page, episode, target }) {
+  const dependencies = [{
+    target:{ project:source.project, season:source.season, document:source.document },
+    revision:{
+      project:page.revision.project, season:page.revision.season,
+      entry:page.revision.entry, number:page.revision.number,
+    },
+  }]
+  if (target?.type === 'episode') {
+    dependencies.push({
+      target:{ project:source.project, season:target.season, episode:target.episode },
+      revision:{
+        project:episode.revision.project, season:episode.revision.season,
+        entry:episode.revision.entry, number:episode.revision.number,
+      },
+    })
+  }
+  return dependencies
+}
+
 // Preview or validate one author-selected old-outline snippet before it touches the map draft.
 export function checkLegacyTransfer({ doc, source, quote, target, heads, mode }) {
   if (!doc?.entries) throw new RangeError('故事地图无法核对')
@@ -309,28 +382,67 @@ export function createLegacyTransferFlow({ getDoc, setDoc, isActive = () => true
     return detail ? `：${detail}` : ''
   }
   const isCurrent = token => token === version && Boolean(isActive())
-  const readHeadsFor = async (target, readHeads, token) => {
-    if (target.type !== 'episode') return { heads:undefined }
+  const requestOf = current => ({
+    source:{
+      project:current.snapshot.project, season:current.snapshot.season,
+      document:current.snapshot.document,
+    },
+    target:{
+      project:current.snapshot.project, season:current.target.season,
+      episode:current.target.episode,
+    },
+  })
+
+  const readEpisodeFor = async (current, readSnapshot, token) => {
+    const request = requestOf(current)
+    if (request.source.season !== request.target.season)
+      return {
+        error:'旧稿来源与目标集不属于同一作品同一季，暂不能转入集纲；地图没有改动。请选择同一季的集纲或换用对应季的旧稿。',
+      }
+    let snapshot
     try {
-      const heads = await readHeads()
-      if (!isCurrent(token)) return { stale:true }
-      return { heads }
+      if (typeof readSnapshot !== 'function') throw new Error('缺少旧稿与分集目录快照读取')
+      snapshot = await readSnapshot(request)
     } catch (error) {
       if (!isCurrent(token)) return { stale:true }
       return {
-        error:`未能读取本季分集目录${detailOf(error)}。暂不能转入集纲，地图没有改动；请确认作品库可读后重新预览。`,
+        error:`未能核对旧稿与分集目录快照${detailOf(error)}。暂不能转入集纲，地图没有改动；请确认作品库可读后重新预览。`,
       }
     }
+    if (!isCurrent(token)) return { stale:true }
+    let checked
+    try {
+      checked = checkedLegacySnapshot(snapshot, request.source, request.target)
+    } catch (error) {
+      return { error:error.message }
+    }
+    let unchanged
+    try {
+      unchanged = sourceUnchanged(sourceSnapshot(current.snapshot, current.quote), checked.page)
+    } catch (error) {
+      return { error:error.message }
+    }
+    if (!unchanged) {
+      const refreshed = legacySource(
+        checked.page, current.snapshot.project, current.snapshot.season, current.snapshot.document,
+      )
+      return { changed:true, refreshed }
+    }
+    return {
+      ok:true, page:checked.page, episode:checked.episode,
+      heads:headsFromBasis(checked.episode, request.target),
+    }
   }
+
   const readSourceFor = async (current, readSource, token) => {
+    const source = {
+      project:current.snapshot.project, season:current.snapshot.season,
+      document:current.snapshot.document,
+    }
     let fresh
     try {
-      fresh = await readSource({
-        target:{
-          project:current.snapshot.project, season:current.snapshot.season,
-          document:current.snapshot.document,
-        },
-      })
+      if (typeof readSource !== 'function') throw new Error('缺少旧稿来源读取')
+      fresh = await readSource({ target:source })
     } catch (error) {
       if (!isCurrent(token)) return { stale:true }
       return {
@@ -338,30 +450,34 @@ export function createLegacyTransferFlow({ getDoc, setDoc, isActive = () => true
       }
     }
     if (!isCurrent(token)) return { stale:true }
+    try { checkedSourcePage(fresh, source) } catch (error) { return { error:error.message } }
     let unchanged
     try {
       unchanged = sourceUnchanged(sourceSnapshot(current.snapshot, current.quote), fresh)
     } catch (error) {
-      if (!isCurrent(token)) return { stale:true }
       return { error:error.message }
     }
     if (!unchanged) {
       const refreshed = legacySource(fresh, current.snapshot.project, current.snapshot.season, current.snapshot.document)
       return { changed:true, refreshed }
     }
-    return { ok:true }
+    return { ok:true, page:fresh }
   }
 
-  async function start({ source, quote, target, readHeads }) {
+  async function start({ source, quote, target, readSnapshot }) {
     if (busy) return { kind:'busy' }
     if (!Boolean(isActive())) return { kind:'stale' }
     const token = ++version
     preview = null
-    const headResult = await readHeadsFor(target, readHeads, token)
-    if (headResult.stale || !isCurrent(token)) return { kind:'stale' }
-    if (headResult.error) return { kind:'error', message:headResult.error }
+    let basis = { ok:true }
+    if (target?.type === 'episode') {
+      basis = await readEpisodeFor({ snapshot:source, quote, target }, readSnapshot, token)
+      if (basis.stale || !isCurrent(token)) return { kind:'stale' }
+      if (basis.error) { preview = null; return { kind:'error', message:basis.error } }
+      if (basis.changed) { preview = null; return { kind:'source_changed', source, refreshed:basis.refreshed } }
+    }
     try {
-      const result = checkLegacyTransfer({ doc:getDoc(), source, quote, target, heads:headResult.heads })
+      const result = checkLegacyTransfer({ doc:getDoc(), source, quote, target, heads:basis.heads })
       if (!isCurrent(token)) return { kind:'stale' }
       preview = { snapshot:source, quote, target, mode:null, targetState:targetStateOf(result.target), result }
       return { kind:'preview' }
@@ -372,21 +488,22 @@ export function createLegacyTransferFlow({ getDoc, setDoc, isActive = () => true
     }
   }
 
-  async function chooseMode({ mode, readHeads }) {
+  async function chooseMode({ mode, readSnapshot }) {
     if (busy) return { kind:'busy' }
     const current = preview
     if (!current || !Boolean(isActive())) return { kind:'stale' }
     const token = ++version
-    const headResult = await readHeadsFor(current.target, readHeads, token)
-    if (headResult.stale || !isCurrent(token) || preview !== current) return { kind:'stale' }
-    if (headResult.error) {
-      preview = null
-      return { kind:'error', message:headResult.error }
+    let basis = { ok:true }
+    if (current.target.type === 'episode') {
+      basis = await readEpisodeFor(current, readSnapshot, token)
+      if (basis.stale || !isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (basis.error) { preview = null; return { kind:'error', message:basis.error } }
+      if (basis.changed) { preview = null; return { kind:'source_changed', source:current.snapshot, refreshed:basis.refreshed } }
     }
     try {
       const result = checkLegacyTransfer({
         doc:getDoc(), source:current.snapshot, quote:current.quote, target:current.target,
-        heads:headResult.heads, mode,
+        heads:basis.heads, mode,
       })
       if (!isCurrent(token) || preview !== current) return { kind:'stale' }
       if (targetStateOf(result.target) !== current.targetState) {
@@ -402,7 +519,7 @@ export function createLegacyTransferFlow({ getDoc, setDoc, isActive = () => true
     }
   }
 
-  async function adopt({ readSource, readHeads }) {
+  async function adopt({ readSource, readSnapshot }) {
     if (busy) return { kind:'busy' }
     if (!Boolean(isActive())) return { kind:'stale' }
     const current = preview
@@ -410,63 +527,46 @@ export function createLegacyTransferFlow({ getDoc, setDoc, isActive = () => true
     busy = true
     const token = ++version
     try {
-      // 作品库把旧稿和分集目录作为两个独立读取，没有跨文档事务快照。
-      // 每次同时复核两者；等待期间任一方变化都会在下一轮或本轮被拦下。
-      // 最终只写本地地图草稿，持久化仍由作者显式保存；读取边界止于最后一轮读取返回。
-      const rounds = current.target.type === 'episode' ? 2 : 1
-      let final = null
-      for (let round = 0; round < rounds; round++) {
-        const [sourceResult, headResult] = await Promise.all([
-          readSourceFor(current, readSource, token),
-          readHeadsFor(current.target, readHeads, token),
-        ])
-        if (sourceResult.stale || headResult.stale || !isCurrent(token) || preview !== current)
-          return { kind:'stale' }
-        if (sourceResult.error) {
-          preview = null
-          return { kind:'error', message:sourceResult.error }
-        }
-        if (sourceResult.changed) {
-          preview = null
-          return { kind:'source_changed', source:current.snapshot, refreshed:sourceResult.refreshed }
-        }
-        if (headResult.error) {
-          preview = null
-          return { kind:'error', message:headResult.error }
-        }
-        const doc = getDoc()
-        let checked
-        try {
-          checked = checkLegacyTransfer({
-            doc, source:current.snapshot, quote:current.quote, target:current.target,
-            heads:headResult.heads, mode:current.mode,
-          })
-        } catch (error) {
-          if (!isCurrent(token) || preview !== current) return { kind:'stale' }
-          preview = null
-          return { kind:'error', message:error.message }
-        }
+      const basis = current.target.type === 'episode'
+        ? await readEpisodeFor(current, readSnapshot, token)
+        : await readSourceFor(current, readSource, token)
+      if (basis.stale || !isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (basis.error) { preview = null; return { kind:'error', message:basis.error } }
+      if (basis.changed) { preview = null; return { kind:'source_changed', source:current.snapshot, refreshed:basis.refreshed } }
+      const doc = getDoc()
+      let checked
+      try {
+        checked = checkLegacyTransfer({
+          doc, source:current.snapshot, quote:current.quote, target:current.target,
+          heads:basis.heads, mode:current.mode,
+        })
+      } catch (error) {
         if (!isCurrent(token) || preview !== current) return { kind:'stale' }
-        if (targetStateOf(checked.target) !== current.targetState) {
-          preview = null
-          return { kind:'blocked', message:'目标内容在预览后已有变化，请重新预览后再采用；地图没有被改动。' }
-        }
-        if (!checked.ok) {
-          preview = { ...current, result:checked }
-          return { kind:'blocked', message:checked.message }
-        }
-        final = { doc, checked }
+        preview = null
+        return { kind:'error', message:error.message }
       }
+      if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (targetStateOf(checked.target) !== current.targetState) {
+        preview = null
+        return { kind:'blocked', message:'目标内容在预览后已有变化，请重新预览后再采用；地图没有被改动。' }
+      }
+      if (!checked.ok) {
+        preview = { ...current, result:checked }
+        return { kind:'blocked', message:checked.message }
+      }
+      const dependencies = legacySaveDependencies({
+        source:current.snapshot, page:basis.page, episode:basis.episode, target:current.target,
+      })
       try {
         if (!isCurrent(token) || preview !== current) return { kind:'stale' }
-        setDoc(applyLegacyTransfer(final.doc, final.checked))
+        setDoc(applyLegacyTransfer(doc, checked), dependencies)
       } catch (error) {
         if (!isCurrent(token) || preview !== current) return { kind:'stale' }
         preview = null
         return { kind:'error', message:error.message }
       }
       preview = null
-      return { kind:'adopted' }
+      return { kind:'adopted', dependencies }
     } finally { busy = false }
   }
 

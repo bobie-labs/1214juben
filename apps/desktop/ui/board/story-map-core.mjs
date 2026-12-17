@@ -112,6 +112,26 @@ export function setEntryDependencies(doc, entryId, dependencies) {
   }
 }
 
+export function mergeSaveDependencies(current, added) {
+  const merged = []
+  const index = new Map()
+  const keyOf = dep => JSON.stringify([
+    dep?.target?.project ?? null, dep?.target?.season ?? null,
+    dep?.target?.episode ?? null, dep?.target?.document ?? null,
+    dep?.target?.entry ?? null,
+  ])
+  for (const dep of [...(current ?? []), ...(added ?? [])]) {
+    if (!dep?.target?.project) continue
+    const key = keyOf(dep)
+    if (index.has(key)) merged[index.get(key)] = { ...merged[index.get(key)], ...dep }
+    else {
+      index.set(key, merged.length)
+      merged.push(dep)
+    }
+  }
+  return merged
+}
+
 export function emptyMap(project) {
   return { format:MAP_FORMAT, project, entries:[] }
 }

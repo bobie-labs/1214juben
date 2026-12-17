@@ -45,6 +45,10 @@ enum Request {
     Read {
         target: Target,
     },
+    LegacySnapshot {
+        source: Target,
+        target: Target,
+    },
     History {
         target: Target,
     },
@@ -106,6 +110,7 @@ fn run() -> Result<Value, Error> {
             operations,
         } => json!(shelf.sources(project, operations)?),
         Request::Read { target } => json!(shelf.read(target)?),
+        Request::LegacySnapshot { source, target } => json!(shelf.legacy_snapshot(source, target)?),
         Request::History { target } => json!(shelf.history(target)?),
         Request::Lookup { target, operation } => json!(shelf.lookup(target, operation)?),
         Request::Save {

@@ -109,6 +109,12 @@ export async function edit(book, start, home, resumeGoal = false) {
           })
           return
         }
+        if (e.code === 'stale_inputs' && pending?.[1]?.dependencies?.length) {
+          pending = undefined
+          throw Object.assign(new Error(
+            `${e.message} 请重新打开旧作转入或对应来源，核对并重新预览后再保存；草稿仍保留在页面，磁盘地图、历史与正文没有改动。`,
+          ), { code:e.code })
+        }
         if (e.code && e.code !== 'verify') pending = undefined
         throw e
       }

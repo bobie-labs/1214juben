@@ -44,6 +44,8 @@ export async function legacyJourney(page, shelf, shot, origin) {
   }
   const mapTarget = project => ({ project, document:'map' })
   const mapText = async project => (await read(mapTarget(project))).text
+  // 让同一轮响应的事件处理与界面更新先跑完，再断言旧响应没有留下可采用结果。
+  const settle = () => page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)))
 
   const title = '旧稿欠条'
   const first = '第一段：第 1 集交出欠条。'
@@ -225,11 +227,11 @@ export async function legacyJourney(page, shelf, shot, origin) {
   assert.match(await page.locator('dialog').innerText(), /历史版本里独立恢复/)
   await page.locator('#dismiss').click()
 
-  // 分集目录故障、预览后新增正文与迟到预览；失败不改地图，恢复后有效空目录仍可显式保存。
+  // 分集快照故障、预览后新增正文与迟到预览；失败不改地图，恢复后有效空目录仍可显式保存。
   const fault = { fail:false, hold:false, held:null }
   const shelfFault = async route => {
     const body = route.request().postDataJSON()
-    if (body?.action === 'episodes') {
+    if (body?.action === 'legacy_snapshot') {
       if (fault.fail) {
         return route.fulfill({
           status:409, contentType:'application/json',
@@ -307,16 +309,19 @@ export async function legacyJourney(page, shelf, shot, origin) {
   const held = fault.held
   fault.held = null
   fault.hold = false
-  const episodesResponse = page.waitForResponse(response =>
-    response.url().endsWith('/api/shelf') && response.request().postDataJSON()?.action === 'episodes')
+  const snapshotResponse = page.waitForResponse(response =>
+    response.url().endsWith('/api/shelf') && response.request().postDataJSON()?.action === 'legacy_snapshot')
   await page.locator('[data-legacy-episode]').fill('7')
   await held.continue()
-  await episodesResponse
-  // 旧请求返回后为第 7 集重新预览；等新卡出现并核对目标，不用固定等待猜处理时机。
+  await snapshotResponse
+  await settle()
+  // 先证明旧快照响应不能留下可采用预览，再发起新预览；不只看新卡出现。
+  assert.equal(await page.locator('.legacy-preview-card').count(), 0, '旧快照响应返回后不能留下可采用预览')
+  assert.equal(await page.locator('[data-legacy-adopt]').count(), 0)
   await page.locator('[data-legacy-preview]').click()
   await page.locator('.legacy-preview-card').filter({ hasText:'第 7 集' }).waitFor()
 
-  // 在途预览改选段落：旧选段返回后重新预览乙段，以新卡内容和目标作为可观测结果。
+  // 在途预览改选段落：旧选段返回后先确认不可采用，再重新预览乙段，以新卡内容和目标作为可观测结果。
   await page.locator('[data-legacy-episode]').fill('8')
   await selectText(first)
   fault.hold = true
@@ -326,10 +331,12 @@ export async function legacyJourney(page, shelf, shot, origin) {
   fault.held = null
   fault.hold = false
   const selectionResponse = page.waitForResponse(response =>
-    response.url().endsWith('/api/shelf') && response.request().postDataJSON()?.action === 'episodes')
+    response.url().endsWith('/api/shelf') && response.request().postDataJSON()?.action === 'legacy_snapshot')
   await selectText(second)
   await selectionHeld.continue()
   await selectionResponse
+  await settle()
+  assert.equal(await page.locator('.legacy-preview-card').count(), 0, '改选后旧选段快照不能留下可采用预览')
   await page.locator('[data-legacy-preview]').click()
   await page.locator('[data-legacy-preview-quote]').filter({ hasText:second }).waitFor()
   assert.match(await page.locator('.legacy-preview-card').innerText(), /第 8 集/)
@@ -341,15 +348,16 @@ export async function legacyJourney(page, shelf, shot, origin) {
   await page.locator('.legacy-preview-card').filter({ hasText:'第 9 集' }).waitFor()
   fault.hold = true
   await page.locator('[data-legacy-adopt]').click()
-  await waitFor(() => fault.held !== null, '切出前采用目录请求已拦截')
+  await waitFor(() => fault.held !== null, '切出前采用快照请求已拦截')
   const adoptHeld = fault.held
   fault.held = null
   fault.hold = false
   const adoptResponse = page.waitForResponse(response =>
-    response.url().endsWith('/api/shelf') && response.request().postDataJSON()?.action === 'episodes')
+    response.url().endsWith('/api/shelf') && response.request().postDataJSON()?.action === 'legacy_snapshot')
   await page.locator('.map-tab[data-map-tab="premise"]').click()
   await adoptHeld.continue()
   await adoptResponse
+  await settle()
   await page.locator('.map-tab[data-map-tab="legacy"]').click()
   await page.locator('[data-legacy-text]').waitFor()
   await page.locator('.legacy-record').filter({ hasText:'阶段「旧账第一阶段」' }).waitFor()
@@ -357,6 +365,69 @@ export async function legacyJourney(page, shelf, shot, origin) {
   assert.equal(await page.locator('#save').isDisabled(), true)
   assert.match(await page.locator('#state').innerText(), /已保存/)
   await page.unroute('**/api/shelf', shelfFault)
+
+  // 未保存转入的保存依据：采用后来源换版，显式保存被拒绝并保留草稿，磁盘地图、历史与正文不变。
+  const beforeSaveConflictMap = await mapText(copyId)
+  const beforeSaveConflictHistory = await call({ action:'history', target:{ project:copyId, document:'map' } })
+  await page.locator('.map-tab[data-map-tab="legacy"]').click()
+  await page.locator('[data-legacy-text]').waitFor()
+  await page.locator('[data-legacy-type]').selectOption('episode')
+  await page.locator('[data-legacy-ep-season]').fill('1')
+  await page.locator('[data-legacy-episode]').fill('11')
+  await selectText(snippet)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('.legacy-preview-card').filter({ hasText:'第 11 集' }).waitFor()
+  await page.locator('[data-legacy-adopt]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'已采用到地图草稿' }).waitFor()
+  assert.equal(await page.locator('#state').innerText(), '未保存')
+  const outlineV3 = changedOutline + '\n外部又补一句。'
+  await save({ project:copyId, season:1, document:'outline' }, outlineV3)
+  await page.locator('#save').click()
+  await page.locator('#problem').filter({ hasText:/重新预览|来源|依据/ }).waitFor()
+  assert.equal(await page.locator('#state').innerText(), '未保存')
+  assert.equal(await mapText(copyId), beforeSaveConflictMap)
+  assert.deepEqual(await call({ action:'history', target:{ project:copyId, document:'map' } }), beforeSaveConflictHistory)
+  assert.equal((await read({ project:copyId, season:1, document:'outline' })).text, outlineV3)
+
+  // 重开丢掉冲突草稿后，用新版来源重新转入并显式保存；保存成功清理依据，之后再改来源也不锁正常手写。
+  await page.goto(origin)
+  await page.locator(`.cover[data-project="${copyId}"]`).click()
+  await page.locator('button[data-move="map"], button[data-doc="map"]').first().click()
+  await page.locator('.map-tab[data-map-tab="legacy"]').click()
+  await page.locator('[data-legacy-text]').waitFor()
+  const mapRevisionBeforeRecovery = (await call({
+    action:'read', target:{ project:copyId, document:'map' },
+  })).revision.number
+  assert.equal(await page.locator('#state').innerText(), '已保存 · 第 ' + mapRevisionBeforeRecovery + ' 版')
+  await page.locator('[data-legacy-type]').selectOption('episode')
+  await page.locator('[data-legacy-ep-season]').fill('1')
+  await page.locator('[data-legacy-episode]').fill('12')
+  await selectText(snippet)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('.legacy-preview-card').filter({ hasText:'第 12 集' }).waitFor()
+  await page.locator('[data-legacy-adopt]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'已采用到地图草稿' }).waitFor()
+  await page.locator('#save').click()
+  await waitFor(async () => {
+    const text = await mapText(copyId)
+    return text.includes('"episode":12') || text.includes('"episode": 12')
+  }, '第 12 集集纲保存进地图')
+  await page.locator('#state').filter({ hasText:/已保存/ }).waitFor()
+  const outlineV4 = outlineV3 + '\n保存后外部又改一次。'
+  await save({ project:copyId, season:1, document:'outline' }, outlineV4)
+  await page.locator('.map-tab[data-map-tab="premise"]').click()
+  const coreInput = page.locator('[data-map-kind="core"]')
+  await coreInput.waitFor()
+  const coreBefore = await coreInput.inputValue()
+  await coreInput.fill(coreBefore + '（保存后手改）')
+  await page.locator('#save').click()
+  await page.locator('#state').filter({ hasText:/已保存/ }).waitFor()
+  await waitFor(async () => (await mapText(copyId)).includes('（保存后手改）'), '保存成功后再次手改仍能保存')
+  await page.reload()
+  await page.locator(`.cover[data-project="${copyId}"]`).click()
+  await page.locator('button[data-move="map"], button[data-doc="map"]').first().click()
+  await page.locator('[data-map-kind="core"]').waitFor()
+  assert.match(await page.locator('[data-map-kind="core"]').inputValue(), /保存后手改/)
 
   // 旧作原稿、旧备份本体、未写集和既有历史仍保持原样；恢复副本没有自动调用模型
   assert.equal((await read({ project:project.id, season:1, document:'outline' })).text, seasonOneOutline)

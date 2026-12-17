@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { emptyMap, serializeMap, parseMap } from '../../apps/desktop/ui/board/story-map-core.mjs'
+import { emptyMap, serializeMap, parseMap, setField, mergeSaveDependencies } from '../../apps/desktop/ui/board/story-map-core.mjs'
 import {
   legacySource, pickLegacyQuote, sourceUnchanged, checkLegacyTransfer,
   applyLegacyTransfer, createLegacyTransferFlow, legacyRecords, LEGACY_DOCUMENTS,
@@ -18,6 +18,28 @@ const deferred = () => {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no })
   return { promise, resolve, reject }
 }
+const docTarget = (project, season, document) => ({ project, season, document })
+const episodeTarget = (project, season, episode) => ({ project, season, episode })
+const revisionFor = (target, number) => ({
+  project: target.project,
+  season: target.episode !== undefined ? 's'+target.season : target.season === undefined ? 'series' : 's'+target.season,
+  entry: target.episode !== undefined ? 'ep'+target.episode : target.document,
+  number,
+})
+const savedPage = (project, target, text, number = 1, operation = randomUUID()) => ({
+  status:'saved', text, revision:revisionFor(target, number), receipt:{ operation },
+})
+const emptyEpisodeBasis = (project, season, episode) => ({
+  occupied:false, revision:revisionFor(episodeTarget(project, season, episode), 0), operation:null,
+})
+const occupiedEpisodeBasis = (project, season, episode, operation = 'formal-ep') => ({
+  occupied:true, revision:revisionFor(episodeTarget(project, season, episode), 1), operation,
+})
+const sourcePageOf = source => savedPage(
+  source.project, docTarget(source.project, source.season, source.document),
+  source.text, source.revision, source.operation ?? randomUUID(),
+)
+const snapshotOf = (source, episode) => ({ source:sourcePageOf(source), episode })
 
 test('D3/D4 旧大纲只作来源，选段预览采用后保留出处，取消、重复、改原文和已有目标不静默覆盖', () => {
   assert.deepEqual(LEGACY_DOCUMENTS.map(item => item.key), ['outline', 'summary', 'brief', 'inspiration'])
@@ -254,22 +276,26 @@ test('D2 分集目录读取失败、缺失、非法或不完整不能当作空�
 
 test('D2 分集目录故障、目标新增正文、来源换版、旧请求迟到都使预览失效，采用失败不改地图', async () => {
   const project = randomUUID()
-  const outline = legacySource(page('第一季旧纲：第 1 集已有正式稿。\n第 5 集空位。', 1, 'outline-v1'), project, 1, 'outline')
+  const outlineTarget = docTarget(project, 1, 'outline')
+  const outlineText = '第一季旧纲：第 1 集已有正式稿。\n第 5 集空位。'
+  const outline = legacySource(savedPage(project, outlineTarget, outlineText, 1, 'outline-v1'), project, 1, 'outline')
   let doc = emptyMap(project)
   let writes = 0
-  const flow = createLegacyTransferFlow({ getDoc:() => doc, setDoc:next => { doc = next; writes++ } })
+  let savedDependencies = null
+  const flow = createLegacyTransferFlow({
+    getDoc:() => doc,
+    setDoc:(next, dependencies) => { doc = next; writes++; savedDependencies = dependencies },
+  })
   const episode = (episodeNumber, quote = '第一季旧纲：第 1 集已有正式稿。') => ({
     source:outline, quote, target:{ type:'episode', season:1, episode:episodeNumber },
   })
-  const fresh = () => page(outline.text, 1, 'outline-v1')
-  let failHeads = true
-  const readHeads = async () => {
-    if (failHeads) throw new Error('模拟目录权限被拒绝')
-    return []
-  }
+  const freshSnapshot = (episodeNumber = 1, basis) => ({
+    source:savedPage(project, outlineTarget, outlineText, 1, 'outline-v1'),
+    episode:basis ?? emptyEpisodeBasis(project, 1, episodeNumber),
+  })
 
-  // 预览阶段读取失败，不能当成空目录，更不能产生可采用预览。
-  let outcome = await flow.start({ ...episode(1), readHeads })
+  // 预览阶段快照读取失败，不能当成空目录，更不能产生可采用预览。
+  let outcome = await flow.start({ ...episode(1), readSnapshot:async () => { throw new Error('模拟目录权限被拒绝') } })
   assert.equal(outcome.kind, 'error')
   assert.match(outcome.message, /分集目录/)
   assert.match(outcome.message, /模拟目录权限被拒绝/)
@@ -278,28 +304,24 @@ test('D2 分集目录故障、目标新增正文、来源换版、旧请求迟�
   assert.equal(writes, 0)
   assert.equal(serializeMap(doc), serializeMap(emptyMap(project)))
 
-  // 合法空目录可预览；预览成功后目录读取失败必须使可采用状态失效且不改地图。
-  failHeads = false
-  outcome = await flow.start({ ...episode(1), readHeads })
+  // 合法空目录可预览；预览成功后快照读取失败必须使可采用状态失效且不改地图。
+  outcome = await flow.start({ ...episode(1), readSnapshot:async () => freshSnapshot(1) })
   assert.equal(outcome.kind, 'preview')
   assert.equal(flow.current.result.status, 'ready')
   const beforeAdopt = serializeMap(doc)
-  failHeads = true
-  outcome = await flow.adopt({ readSource: async () => fresh(), readHeads })
+  outcome = await flow.adopt({ readSnapshot:async () => { throw new Error('模拟目录权限被拒绝') } })
   assert.equal(outcome.kind, 'error')
   assert.match(outcome.message, /分集目录/)
   assert.equal(flow.current, null)
   assert.equal(writes, 0)
   assert.equal(serializeMap(doc), beforeAdopt)
 
-  // 恢复后重新核实；目标在预览后新增正文，旧预览失效并保留原稿。
-  failHeads = false
-  let heads = []
-  const liveHeads = async () => heads
-  outcome = await flow.start({ ...episode(1), readHeads: liveHeads })
+  // 恢复后重新核实；快照报告目标已有正式稿，旧预览失效并保留原稿。
+  outcome = await flow.start({ ...episode(1), readSnapshot:async () => freshSnapshot(1) })
   assert.equal(outcome.kind, 'preview')
-  heads = [{ target:{ project, season:1, episode:1 }, operation:'formal-ep1' }]
-  outcome = await flow.adopt({ readSource: async () => fresh(), readHeads: liveHeads })
+  outcome = await flow.adopt({
+    readSnapshot:async () => freshSnapshot(1, occupiedEpisodeBasis(project, 1, 1, 'formal-ep1')),
+  })
   assert.equal(outcome.kind, 'blocked')
   assert.match(outcome.message, /已有正式稿/)
   assert.equal(flow.current.result.status, 'occupied')
@@ -307,23 +329,47 @@ test('D2 分集目录故障、目标新增正文、来源换版、旧请求迟�
   assert.equal(writes, 0)
   assert.equal(serializeMap(doc), beforeAdopt)
 
-  // 解析/部分结果不是空目录。
-  outcome = await flow.start({ ...episode(2), readHeads: async () => [
-    { target:{ project, season:1, episode:3 }, operation:'ok-head' },
-    { target:{ project, season:1, episode:2 } },
-  ] })
+  // 部分或标识不符的快照在预览时拒绝，不能当作空目录。
+  const mismatched = {
+    source:savedPage(project, docTarget(project, 1, 'summary'), outlineText, 1, 'outline-v1'),
+    episode:emptyEpisodeBasis(project, 1, 2),
+  }
+  for (const bad of [
+    null,
+    { source:freshSnapshot(2).source },
+    { episode:emptyEpisodeBasis(project, 1, 2) },
+    mismatched,
+    { source:freshSnapshot(2).source, episode:{ ...emptyEpisodeBasis(project, 1, 2), occupied:true } },
+    { source:freshSnapshot(2).source, episode:{ ...emptyEpisodeBasis(project, 1, 2), revision:revisionFor(episodeTarget(project, 1, 3), 0) } },
+    { source:freshSnapshot(2).source, episode:{ occupied:false, revision:revisionFor(episodeTarget(project, 1, 2), 0) } },
+    { source:{ ...freshSnapshot(2).source, receipt:null }, episode:emptyEpisodeBasis(project, 1, 2) },
+  ]) {
+    outcome = await flow.start({ ...episode(2), readSnapshot:async () => bad })
+    assert.equal(outcome.kind, 'error')
+    assert.match(outcome.message, /快照|标识|不完整/)
+    assert.equal(flow.current, null)
+    assert.equal(writes, 0)
+  }
+
+  // 来源季与目标集季不一致时拒绝，不调用快照读取。
+  outcome = await flow.start({
+    source:outline, quote:'第一季旧纲：第 1 集已有正式稿。',
+    target:{ type:'episode', season:2, episode:1 },
+    readSnapshot:async () => { throw new Error('不应调用') },
+  })
   assert.equal(outcome.kind, 'error')
-  assert.match(outcome.message, /分集目录/)
+  assert.match(outcome.message, /同一季/)
   assert.equal(flow.current, null)
   assert.equal(writes, 0)
 
   // 来源换版与来源读取失败都不采用、不改地图。
-  heads = []
-  outcome = await flow.start({ ...episode(5, '第 5 集空位。'), readHeads: liveHeads })
+  outcome = await flow.start({ ...episode(5, '第 5 集空位。'), readSnapshot:async () => freshSnapshot(5) })
   assert.equal(outcome.kind, 'preview')
   outcome = await flow.adopt({
-    readSource: async () => page(outline.text + '\n补记：来源改版。', 2, 'outline-v2'),
-    readHeads: liveHeads,
+    readSnapshot:async () => ({
+      source:savedPage(project, outlineTarget, outlineText + '\n补记：来源改版。', 2, 'outline-v2'),
+      episode:emptyEpisodeBasis(project, 1, 5),
+    }),
   })
   assert.equal(outcome.kind, 'source_changed')
   assert.equal(outcome.refreshed.revision, 2)
@@ -331,12 +377,9 @@ test('D2 分集目录故障、目标新增正文、来源换版、旧请求迟�
   assert.equal(writes, 0)
   assert.equal(serializeMap(doc), beforeAdopt)
 
-  outcome = await flow.start({ ...episode(5, '第 5 集空位。'), readHeads: liveHeads })
+  outcome = await flow.start({ ...episode(5, '第 5 集空位。'), readSnapshot:async () => freshSnapshot(5) })
   assert.equal(outcome.kind, 'preview')
-  outcome = await flow.adopt({
-    readSource: async () => { throw new Error('模拟读旧稿失败') },
-    readHeads: liveHeads,
-  })
+  outcome = await flow.adopt({ readSnapshot:async () => { throw new Error('模拟读旧稿失败') } })
   assert.equal(outcome.kind, 'error')
   assert.match(outcome.message, /地图没有改动/)
   assert.equal(flow.current, null)
@@ -345,22 +388,25 @@ test('D2 分集目录故障、目标新增正文、来源换版、旧请求迟�
 
   // 改选/预览请求迟到：已失效的旧响应不得复活预览。
   const late = deferred()
-  const latePreview = flow.start({ ...episode(6), readHeads: () => late.promise })
+  const latePreview = flow.start({ ...episode(6), readSnapshot:() => late.promise })
   flow.invalidate()
-  late.resolve([])
+  late.resolve(freshSnapshot(6))
   outcome = await latePreview
   assert.equal(outcome.kind, 'stale')
   assert.equal(flow.current, null)
   assert.equal(writes, 0)
 
   const older = deferred()
-  const oldRequest = flow.start({ ...episode(6), readHeads: () => older.promise })
-  const newerRequest = flow.start({ ...episode(7), readHeads: async () => [] })
+  const oldRequest = flow.start({ ...episode(6), readSnapshot:() => older.promise })
+  const newerRequest = flow.start({ ...episode(7), readSnapshot:async () => freshSnapshot(7) })
   outcome = await newerRequest
   assert.equal(outcome.kind, 'preview')
   const current = flow.current
   assert.equal(current.target.episode, 7)
-  older.resolve([{ target:{ project, season:1, episode:6 }, operation:'occupied-6' }])
+  older.resolve({
+    source:freshSnapshot(6).source,
+    episode:occupiedEpisodeBasis(project, 1, 6, 'occupied-6'),
+  })
   outcome = await oldRequest
   assert.equal(outcome.kind, 'stale')
   assert.equal(flow.current, current)
@@ -368,65 +414,90 @@ test('D2 分集目录故障、目标新增正文、来源换版、旧请求迟�
 
   // 采用请求迟到：改选后旧采用不得写入地图。
   const sourceGate = deferred()
-  const adopting = flow.adopt({ readSource: () => sourceGate.promise, readHeads: liveHeads })
+  const adopting = flow.adopt({ readSnapshot:() => sourceGate.promise })
   flow.invalidate()
-  sourceGate.resolve(fresh())
+  sourceGate.resolve(freshSnapshot(7))
   outcome = await adopting
   assert.equal(outcome.kind, 'stale')
   assert.equal(flow.current, null)
   assert.equal(writes, 0)
   assert.equal(serializeMap(doc), beforeAdopt)
+  assert.equal(savedDependencies, null)
 })
 
 test('D2 有效空目录可采用到草稿，非分集不依赖目录；改选失败使可采用状态失效', async () => {
   const project = randomUUID()
-  const outline = legacySource(page('第一季旧纲：第 1 集已有正式稿。\n第 5 集空位。', 1, 'outline-v1'), project, 1, 'outline')
+  const outlineTarget = docTarget(project, 1, 'outline')
+  const outlineText = '第一季旧纲：第 1 集已有正式稿。\n第 5 集空位。'
+  const outline = legacySource(savedPage(project, outlineTarget, outlineText, 1, 'outline-v1'), project, 1, 'outline')
   let doc = emptyMap(project)
   let writes = 0
-  const flow = createLegacyTransferFlow({ getDoc:() => doc, setDoc:next => { doc = next; writes++ } })
-  const fresh = () => page(outline.text, 1, 'outline-v1')
-  let headCalls = 0
-  const forbiddenHeads = async () => { headCalls++; throw new Error('非分集不应读目录') }
+  let lastDependencies = null
+  const flow = createLegacyTransferFlow({
+    getDoc:() => doc,
+    setDoc:(next, dependencies) => { doc = next; writes++; lastDependencies = dependencies },
+  })
+  const freshSource = () => savedPage(project, outlineTarget, outlineText, 1, 'outline-v1')
+  const freshSnapshot = (episode = 5, basis) => ({
+    source:freshSource(),
+    episode:basis ?? emptyEpisodeBasis(project, 1, episode),
+  })
+  const readSnapshot = async request => {
+    assert.deepEqual(request, {
+      source:{ project, season:1, document:'outline' },
+      target:{ project, season:1, episode:5 },
+    }, '旧作快照读取须同时带来源与目标身份')
+    return freshSnapshot(request.target.episode)
+  }
+  let snapshotCalls = 0
+  const forbiddenSnapshot = async () => { snapshotCalls++; throw new Error('非分集不应读分集快照') }
 
-  // 有效空目录：采用只进地图草稿，不落新正文版本，后续显式保存由调用方负责。
+  // 有效空目录：采用只进地图草稿并带出来源修订与目标集空版依据，不落新正文版本。
   let outcome = await flow.start({
     source:outline, quote:'第 5 集空位。', target:{ type:'episode', season:1, episode:5 },
-    readHeads: async () => [],
+    readSnapshot,
   })
   assert.equal(outcome.kind, 'preview')
-  outcome = await flow.adopt({ readSource: async () => fresh(), readHeads: async () => [] })
+  outcome = await flow.adopt({ readSnapshot })
   assert.equal(outcome.kind, 'adopted')
   assert.equal(writes, 1)
   assert.equal(flow.current, null)
+  assert.deepEqual(lastDependencies, [
+    { target:outlineTarget, revision:revisionFor(outlineTarget, 1) },
+    { target:episodeTarget(project, 1, 5), revision:revisionFor(episodeTarget(project, 1, 5), 0) },
+  ])
+  assert.deepEqual(outcome.dependencies, lastDependencies)
   assert.equal(parseEpisodeBody(episodeEntryAt(doc, 1, 5).body).action, '第 5 集空位。')
   assert.equal(episodeEntryAt(doc, 1, 5).source.kind, 'legacy')
+  assert.deepEqual(episodeEntryAt(doc, 1, 5).dependencies, [])
 
-  // 非分集转入不读分集目录，目录不可用也不阻断。
-  headCalls = 0
+  // 非分集转入不读分集快照，目录不可用也不阻断；仍核对来源并带出来源修订依据。
+  snapshotCalls = 0
   outcome = await flow.start({
     source:outline, quote:'第一季旧纲：第 1 集已有正式稿。',
-    target:{ type:'premise', kind:'core' }, readHeads: forbiddenHeads,
+    target:{ type:'premise', kind:'core' }, readSnapshot:forbiddenSnapshot,
   })
   assert.equal(outcome.kind, 'preview')
-  assert.equal(headCalls, 0)
-  outcome = await flow.adopt({ readSource: async () => fresh(), readHeads: forbiddenHeads })
+  assert.equal(snapshotCalls, 0)
+  outcome = await flow.adopt({ readSource:async () => freshSource(), readSnapshot:forbiddenSnapshot })
   assert.equal(outcome.kind, 'adopted')
-  assert.equal(headCalls, 0)
+  assert.equal(snapshotCalls, 0)
   assert.equal(writes, 2)
+  assert.deepEqual(lastDependencies, [{ target:outlineTarget, revision:revisionFor(outlineTarget, 1) }])
   assert.equal(parseMap(serializeMap(doc), project).entries.find(entry => entry.kind === 'core').body,
     '第一季旧纲：第 1 集已有正式稿。')
 
-  // 集纲已有草稿时选择追加：目录读取失败清掉可采用预览，地图保持原样。
+  // 集纲已有草稿时选择追加：快照读取失败清掉可采用预览，地图保持原样。
   outcome = await flow.start({
     source:outline, quote:'第一季旧纲：第 1 集已有正式稿。',
     target:{ type:'episode', season:1, episode:5 },
-    readHeads: async () => [],
+    readSnapshot:async () => freshSnapshot(5),
   })
   assert.equal(outcome.kind, 'preview')
   assert.equal(flow.current.result.status, 'needs_choice')
   const beforeChoice = serializeMap(doc)
   outcome = await flow.chooseMode({
-    mode:'append', readHeads: async () => { throw new Error('模拟目录突然不可读') },
+    mode:'append', readSnapshot:async () => { throw new Error('模拟目录突然不可读') },
   })
   assert.equal(outcome.kind, 'error')
   assert.match(outcome.message, /分集目录/)
@@ -438,16 +509,16 @@ test('D2 有效空目录可采用到草稿，非分集不依赖目录；改选�
   outcome = await flow.start({
     source:outline, quote:'第一季旧纲：第 1 集已有正式稿。',
     target:{ type:'episode', season:1, episode:5 },
-    readHeads: async () => [],
+    readSnapshot:async () => freshSnapshot(5),
   })
   assert.equal(outcome.kind, 'preview')
   const modeGate = deferred()
-  const firstMode = flow.chooseMode({ mode:'append', readHeads: () => modeGate.promise })
-  const secondMode = flow.chooseMode({ mode:'replace', readHeads: async () => [] })
+  const firstMode = flow.chooseMode({ mode:'append', readSnapshot:() => modeGate.promise })
+  const secondMode = flow.chooseMode({ mode:'replace', readSnapshot:async () => freshSnapshot(5) })
   outcome = await secondMode
   assert.equal(outcome.kind, 'preview')
   assert.equal(flow.current.mode, 'replace')
-  modeGate.resolve([])
+  modeGate.resolve(freshSnapshot(5))
   outcome = await firstMode
   assert.equal(outcome.kind, 'stale')
   assert.equal(flow.current.mode, 'replace')
@@ -620,29 +691,34 @@ const flushTurns = async () => {
 }
 const clickFake = element => element.dispatchEvent(new FakeEvent('click', true))
 
-function createLegacyHarness({ project, outlineText, outlineRevision = 1, shared, isActive, episodes }) {
-  const state = shared ?? { doc:emptyMap(project), writes:0 }
+function createLegacyHarness({ project, outlineText, outlineRevision = 1, shared, isActive, snapshot }) {
+  const state = shared ?? { doc:emptyMap(project), writes:0, dependencies:null }
   const host = new FakeNode('div')
   host.isConnected = true
   const calls = []
-  state.episodes ??= episodes ?? (async () => [])
   const outline = { document:'outline', text:outlineText, revision:outlineRevision, operation:'outline-v' + outlineRevision }
-  const previousFetch = globalThis.fetch
   const savedPage = () => ({
-    status:'saved', text:outline.text, revision:{ number:outline.revision }, receipt:{ operation:outline.operation },
+    status:'saved', text:outline.text, revision:{
+      project, season:'s1', entry:'outline', number:outline.revision,
+    }, receipt:{ operation:outline.operation },
   })
+  state.snapshot ??= snapshot ?? (async body => ({
+    source:savedPage(),
+    episode:emptyEpisodeBasis(project, 1, body.target?.episode ?? 1),
+  }))
+  const previousFetch = globalThis.fetch
   globalThis.fetch = async (_url, init) => {
     const body = JSON.parse(init.body)
     calls.push(body)
     if (body.action === 'read') {
       return { ok:true, json:async() => body.target?.document === 'outline'
         ? savedPage()
-        : { status:'empty', text:'', revision:{ number:0 } } }
+        : { status:'empty', text:'', revision:revisionFor(body.target, 0), receipt:null } }
     }
-    if (body.action === 'episodes') {
+    if (body.action === 'legacy_snapshot') {
       try {
-        const heads = await state.episodes(body)
-        return { ok:true, json:async() => heads }
+        const value = await state.snapshot(body)
+        return { ok:true, json:async() => value }
       } catch (error) {
         return { ok:false, status:409, json:async() => ({ code:'storage', message:error.message }) }
       }
@@ -657,7 +733,11 @@ function createLegacyHarness({ project, outlineText, outlineRevision = 1, shared
       await legacyView({
         host, book:{ project:{ id:project } }, season:1,
         getDoc: () => state.doc,
-        setDoc: next => { state.doc = next; state.writes++ },
+        setDoc: (next, dependencies) => {
+          state.doc = next
+          state.writes++
+          state.dependencies = dependencies
+        },
         isActive: isActive ?? (() => true),
       })
       return host
@@ -689,13 +769,20 @@ const adoptButton = host => host.querySelector('[data-legacy-preview-area]')
 const cancelButton = host => host.querySelector('[data-legacy-preview-area]')
   .querySelectorAll('button').find(button => button.hasAttribute('data-legacy-cancel'))
 
+const snapshotFor = (project, outlineText, episode, occupied = false) => ({
+  source:savedPage(project, docTarget(project, 1, 'outline'), outlineText, 1, 'outline-v1'),
+  episode:occupied
+    ? occupiedEpisodeBasis(project, 1, episode, 'formal-ep' + episode)
+    : emptyEpisodeBasis(project, 1, episode),
+})
+
 test('D2 旧作界面事件：改选或清空选区使在途预览失效，同一选区不误取消有效预览', async () => {
   const project = randomUUID()
   const first = '甲段：第 1 集交出欠条。'
   const second = '乙段：第 3 集债主上门。'
   const outlineText = [first, second].join('\n')
   let gate = deferred()
-  const harness = createLegacyHarness({ project, outlineText, episodes: () => gate.promise })
+  const harness = createLegacyHarness({ project, outlineText, snapshot: () => gate.promise })
   try {
     const host = await harness.open()
     chooseEpisodeTarget(host, 1)
@@ -705,12 +792,12 @@ test('D2 旧作界面事件：改选或清空选区使在途预览失效，同�
     clickFake(host.querySelector('[data-legacy-preview]'))
     await flushTurns()
     selectFakeText(host, outlineText, second)
-    gate.resolve([])
+    gate.resolve(snapshotFor(project, outlineText, 1))
     await flushTurns()
     assert.equal(previewArea.innerHTML, '', '改选到乙段后，甲的迟到结果不能生成预览卡')
 
     gate = deferred()
-    harness.state.episodes = () => gate.promise
+    harness.state.snapshot = () => gate.promise
     selectFakeText(host, outlineText, first)
     clickFake(host.querySelector('[data-legacy-preview]'))
     await flushTurns()
@@ -718,11 +805,11 @@ test('D2 旧作界面事件：改选或清空选区使在途预览失效，同�
     textArea.selectionStart = 0
     textArea.selectionEnd = 0
     textArea.dispatchEvent(new FakeEvent('select'))
-    gate.resolve([])
+    gate.resolve(snapshotFor(project, outlineText, 1))
     await flushTurns()
     assert.equal(previewArea.innerHTML, '', '清空选区后，旧请求不能生成预览卡')
 
-    harness.state.episodes = async () => []
+    harness.state.snapshot = async body => snapshotFor(project, outlineText, body.target.episode)
     selectFakeText(host, outlineText, first)
     clickFake(host.querySelector('[data-legacy-preview]'))
     await flushTurns()
@@ -734,13 +821,13 @@ test('D2 旧作界面事件：改选或清空选区使在途预览失效，同�
     assert.equal(adoptButton(host)?.disabled, false, '有效预览仍可采用')
 
     const staleGate = deferred()
-    harness.state.episodes = () => staleGate.promise
+    harness.state.snapshot = () => staleGate.promise
     clickFake(host.querySelector('[data-legacy-preview]'))
     await flushTurns()
-    harness.state.episodes = async () => []
+    harness.state.snapshot = async body => snapshotFor(project, outlineText, body.target.episode)
     clickFake(host.querySelector('[data-legacy-preview]'))
     await flushTurns()
-    staleGate.resolve([])
+    staleGate.resolve(snapshotFor(project, outlineText, 1))
     await flushTurns()
     assert.ok(previewArea.querySelector('.legacy-preview-card'), '重复预览的新结果应保留')
     const duplicateShown = previewArea.innerHTML
@@ -754,7 +841,7 @@ test('D2 旧作界面采用：卸载、切出或取消不写地图，重新进�
   const project = randomUUID()
   const quote = '第五集空位：旧稿里的行动。'
   const outlineText = '前言。\n' + quote
-  const shared = { doc:emptyMap(project), writes:0 }
+  const shared = { doc:emptyMap(project), writes:0, dependencies:null }
 
   const openPreview = async (harness, gate) => {
     const host = await harness.open()
@@ -763,11 +850,12 @@ test('D2 旧作界面采用：卸载、切出或取消不写地图，重新进�
     clickFake(host.querySelector('[data-legacy-preview]'))
     await flushTurns()
     assert.ok(host.querySelector('.legacy-preview-card'), '应先生成有效预览')
-    harness.state.episodes = () => gate.promise
+    harness.state.snapshot = () => gate.promise
+    const before = harness.calls.filter(call => call.action === 'legacy_snapshot').length
     clickFake(adoptButton(host))
-    for (let index = 0; index < 20 && harness.calls.filter(call => call.action === 'episodes').length < 2; index++)
+    for (let index = 0; index < 20 && harness.calls.filter(call => call.action === 'legacy_snapshot').length <= before; index++)
       await flushTurns()
-    assert.equal(harness.calls.filter(call => call.action === 'episodes').length, 2, '采用已开始读取目录')
+    assert.equal(harness.calls.filter(call => call.action === 'legacy_snapshot').length, before + 1, '采用已开始读取同一快照')
     return host
   }
 
@@ -780,19 +868,23 @@ test('D2 旧作界面采用：卸载、切出或取消不写地图，重新进�
   try {
     await openPreview(switched, gate)
     mount = 2
-    shared.episodes = async () => []
+    shared.snapshot = async body => snapshotFor(project, outlineText, body.target.episode)
     const enteredGate = deferred()
     entered = createLegacyHarness({ project, outlineText, shared, isActive: () => mount === 2 })
     const host = await openPreview(entered, enteredGate)
-    gate.resolve([])
+    gate.resolve(snapshotFor(project, outlineText, 5))
     await flushTurns()
     assert.equal(shared.writes, 0, '旧视图迟到不能写入新视图共享的草稿')
     assert.equal(serializeMap(shared.doc), serializeMap(emptyMap(project)))
-    enteredGate.resolve([])
+    enteredGate.resolve(snapshotFor(project, outlineText, 5))
     await flushTurns()
     assert.equal(shared.writes, 1, '重新进入后正常采用只写一次')
     assert.match(host.querySelector('[data-legacy-status]').textContent, /已采用到地图草稿/)
     assert.equal(parseEpisodeBody(episodeEntryAt(shared.doc, 1, 5).body).action, quote)
+    assert.deepEqual(shared.dependencies, [
+      { target:docTarget(project, 1, 'outline'), revision:revisionFor(docTarget(project, 1, 'outline'), 1) },
+      { target:episodeTarget(project, 1, 5), revision:revisionFor(episodeTarget(project, 1, 5), 0) },
+    ])
   } finally {
     entered?.restore()
     switched.restore()
@@ -804,7 +896,7 @@ test('D2 旧作界面采用：卸载、切出或取消不写地图，重新进�
     gate = deferred()
     const host = await openPreview(unmounted, gate)
     host.isConnected = false
-    gate.resolve([])
+    gate.resolve(snapshotFor(project, outlineText, 5))
     await flushTurns()
     assert.equal(unmounted.state.writes, 0)
     assert.equal(serializeMap(unmounted.state.doc), serializeMap(emptyMap(project)))
@@ -817,7 +909,7 @@ test('D2 旧作界面采用：卸载、切出或取消不写地图，重新进�
     const host = await openPreview(cancelled, gate)
     clickFake(cancelButton(host))
     assert.match(host.querySelector('[data-legacy-status]').textContent, /已取消预览/)
-    gate.resolve([])
+    gate.resolve(snapshotFor(project, outlineText, 5))
     await flushTurns()
     assert.equal(cancelled.state.writes, 0)
     assert.equal(serializeMap(cancelled.state.doc), serializeMap(emptyMap(project)))
@@ -826,9 +918,13 @@ test('D2 旧作界面采用：卸载、切出或取消不写地图，重新进�
 
 test('D2 采用授权绑定已展示的目标内容：目标手改要求重新预览，无关条目变动不误伤', async () => {
   const project = randomUUID()
-  const outline = legacySource(page('原地图\n替换内容\n后来手改\n无关条目内容'), project, 1, 'outline')
+  const outlineTarget = docTarget(project, 1, 'outline')
+  const outline = legacySource(savedPage(
+    project, outlineTarget, '原地图\n替换内容\n后来手改\n无关条目内容', 1, 'outline-v1',
+  ), project, 1, 'outline')
   const target = { type:'episode', season:1, episode:5 }
-  const fresh = () => page(outline.text, 1, outline.operation)
+  const fresh = () => savedPage(project, outlineTarget, outline.text, 1, outline.operation)
+  const readSnapshot = async body => snapshotOf(outline, emptyEpisodeBasis(project, 1, body.target.episode))
   let doc = emptyMap(project)
   doc = applyLegacyTransfer(doc, checkLegacyTransfer({
     doc, source:outline, quote:'原地图', target, heads:[],
@@ -836,10 +932,10 @@ test('D2 采用授权绑定已展示的目标内容：目标手改要求重新�
   let writes = 0
   const flow = createLegacyTransferFlow({ getDoc:() => doc, setDoc:next => { doc = next; writes++ } })
 
-  let outcome = await flow.start({ source:outline, quote:'替换内容', target, readHeads:async () => [] })
+  let outcome = await flow.start({ source:outline, quote:'替换内容', target, readSnapshot })
   assert.equal(outcome.kind, 'preview')
   assert.equal(flow.current.result.status, 'needs_choice')
-  outcome = await flow.chooseMode({ mode:'replace', readHeads:async () => [] })
+  outcome = await flow.chooseMode({ mode:'replace', readSnapshot })
   assert.equal(outcome.kind, 'preview')
   assert.equal(flow.current.result.ok, true)
   assert.equal(flow.current.result.nextBody, '替换内容')
@@ -849,7 +945,7 @@ test('D2 采用授权绑定已展示的目标内容：目标手改要求重新�
   }))
   assert.equal(parseEpisodeBody(episodeEntryAt(doc, 1, 5).body).action, '后来手改')
   const handEdited = serializeMap(doc)
-  outcome = await flow.adopt({ readSource:async () => fresh(), readHeads:async () => [] })
+  outcome = await flow.adopt({ readSource:async () => fresh(), readSnapshot })
   assert.equal(outcome.kind, 'blocked')
   assert.match(outcome.message, /目标.*变化|重新预览/)
   assert.equal(flow.current, null)
@@ -863,25 +959,28 @@ test('D2 采用授权绑定已展示的目标内容：目标手改要求重新�
   const otherFlow = createLegacyTransferFlow({ getDoc:() => otherDoc, setDoc:next => { otherDoc = next; otherWrites++ } })
   outcome = await otherFlow.start({
     source:outline, quote:'替换内容', target:{ type:'premise', kind:'core' },
-    readHeads:async () => [],
+    readSnapshot:async () => { throw new Error('非分集不应读分集快照') },
   })
   assert.equal(outcome.kind, 'preview')
   otherDoc = applyLegacyTransfer(otherDoc, checkLegacyTransfer({
     doc:otherDoc, source:outline, quote:'无关条目内容', target:{ type:'premise', kind:'world' },
   }))
-  outcome = await otherFlow.adopt({ readSource:async () => fresh(), readHeads:async () => { throw new Error('非分集不应读目录') } })
+  outcome = await otherFlow.adopt({
+    readSource:async () => fresh(),
+    readSnapshot:async () => { throw new Error('非分集不应读分集快照') },
+  })
   assert.equal(outcome.kind, 'adopted')
   assert.equal(otherWrites, 1)
   assert.equal(parseMap(serializeMap(otherDoc), project).entries.find(entry => entry.kind === 'core').body, '替换内容')
 })
 
-test('D2 采用前复核来源与目录：等待期间来源换版、相反次序新增正式稿均不采用', async () => {
+test('D2 采用以同一快照为界：旧两路独立读取的相反次序都不能写入草稿', async () => {
   const project = randomUUID()
   const quote = '第五集空位。'
+  const outlineTarget = docTarget(project, 1, 'outline')
   const outlineText = quote + '\n补记：来源改版。'
-  const outline = legacySource(page(outlineText, 1, 'outline-v1'), project, 1, 'outline')
+  const outline = legacySource(savedPage(project, outlineTarget, outlineText, 1, 'outline-v1'), project, 1, 'outline')
   const target = { type:'episode', season:1, episode:5 }
-
   const setup = () => {
     let doc = emptyMap(project)
     let writes = 0
@@ -889,59 +988,301 @@ test('D2 采用前复核来源与目录：等待期间来源换版、相反次�
     return { flow, get doc(){ return doc }, get writes(){ return writes } }
   }
 
-  // 来源先返回第 1 版；等待目录期间来源变第 2 版，目录才返回 []。
+  // 预览时快照报告来源已换版，不生成可采用预览并返回刷新后的来源。
   {
     const state = setup()
-    let outcome = await state.flow.start({ source:outline, quote, target, readHeads:async () => [] })
+    const outcome = await state.flow.start({
+      source:outline, quote, target,
+      readSnapshot:async () => ({
+        source:savedPage(project, outlineTarget, outlineText + '\n又一版。', 2, 'outline-v2'),
+        episode:emptyEpisodeBasis(project, 1, 5),
+      }),
+    })
+    assert.equal(outcome.kind, 'source_changed')
+    assert.equal(outcome.refreshed.revision, 2)
+    assert.equal(state.flow.current, null)
+    assert.equal(state.writes, 0)
+  }
+
+  // 旧链“来源先读到第 1 版、等待目录期间来源变第 2 版”：即使另一次来源读取仍报第 1 版，
+  // 采用只认同一快照；快照已报第 2 版就刷新来源、拒绝写草稿。
+  {
+    const state = setup()
+    let outcome = await state.flow.start({
+      source:outline, quote, target,
+      readSnapshot:async () => snapshotOf(outline, emptyEpisodeBasis(project, 1, 5)),
+    })
     assert.equal(outcome.kind, 'preview')
-    let sourcePage = page(outlineText, 1, 'outline-v1')
-    let headCalls = 0
-    const headGate = deferred()
+    const gate = deferred()
     const adopting = state.flow.adopt({
-      readSource:async () => sourcePage,
-      readHeads:() => { headCalls++; return headCalls === 1 ? headGate.promise : Promise.resolve([]) },
+      readSource:async () => savedPage(project, outlineTarget, outlineText, 1, 'outline-v1'),
+      readSnapshot:() => gate.promise,
     })
     await flushTurns()
-    assert.equal(headCalls, 1)
-    sourcePage = page(outlineText + '\n又一次改版。', 2, 'outline-v2')
-    headGate.resolve([])
+    gate.resolve({
+      source:savedPage(project, outlineTarget, outlineText + '\n第二次改版。', 2, 'outline-v2'),
+      episode:emptyEpisodeBasis(project, 1, 5),
+    })
     outcome = await adopting
     assert.equal(outcome.kind, 'source_changed')
-    assert.equal(outcome.refreshed?.revision, 2)
+    assert.equal(outcome.refreshed.revision, 2)
     assert.equal(state.flow.current, null)
     assert.equal(state.writes, 0)
     assert.equal(serializeMap(state.doc), serializeMap(emptyMap(project)))
   }
 
-  // 目录先返回 []；等待来源期间新增同名正式稿，随后来源才返回。
+  // 旧链“目录先返回空、等待来源期间新增第 5 集正式稿”：即使另一次来源读取仍报旧版、
+  // 采用也只认同一快照；快照已报目标占用就阻断并保留原稿。
   {
     const state = setup()
-    let outcome = await state.flow.start({ source:outline, quote, target, readHeads:async () => [] })
-    assert.equal(outcome.kind, 'preview')
-    const sourceGate = deferred()
-    const headGate = deferred()
-    let sourceCalls = 0
-    let headCalls = 0
-    let liveHeads = []
-    const adopting = state.flow.adopt({
-      readSource:() => {
-        sourceCalls++
-        return sourceCalls === 1 ? sourceGate.promise : Promise.resolve(page(outlineText, 1, 'outline-v1'))
-      },
-      readHeads:() => {
-        headCalls++
-        return headCalls === 1 ? headGate.promise : Promise.resolve(liveHeads)
-      },
+    let outcome = await state.flow.start({
+      source:outline, quote, target,
+      readSnapshot:async () => snapshotOf(outline, emptyEpisodeBasis(project, 1, 5)),
     })
-    await flushTurns()
-    headGate.resolve([])
-    liveHeads = [{ target:{ project, season:1, episode:5 }, operation:'formal-ep5' }]
-    sourceGate.resolve(page(outlineText, 1, 'outline-v1'))
-    outcome = await adopting
+    assert.equal(outcome.kind, 'preview')
+    outcome = await state.flow.adopt({
+      readSource:async () => savedPage(project, outlineTarget, outlineText, 1, 'outline-v1'),
+      readSnapshot:async () => snapshotOf(outline, occupiedEpisodeBasis(project, 1, 5, 'formal-ep5')),
+    })
     assert.equal(outcome.kind, 'blocked')
     assert.match(outcome.message, /已有正式稿/)
     assert.equal(state.flow.current.result.status, 'occupied')
     assert.equal(state.writes, 0)
     assert.equal(serializeMap(state.doc), serializeMap(emptyMap(project)))
   }
+
+  // 采用时快照缺失、标识不符或读取失败均拒绝，不改地图。
+  {
+    const state = setup()
+    let outcome = await state.flow.start({
+      source:outline, quote, target,
+      readSnapshot:async () => snapshotOf(outline, emptyEpisodeBasis(project, 1, 5)),
+    })
+    assert.equal(outcome.kind, 'preview')
+    for (const reply of [
+      async () => ({ source:snapshotOf(outline, emptyEpisodeBasis(project, 1, 5)).source }),
+      async () => ({
+        source:savedPage(project, outlineTarget, outlineText, 1, 'outline-v1'),
+        episode:{ ...emptyEpisodeBasis(project, 1, 5), revision:revisionFor(episodeTarget(project, 1, 6), 0) },
+      }),
+      async () => { throw new Error('模拟快照读取失败') },
+    ]) {
+      outcome = await state.flow.adopt({ readSnapshot:reply })
+      assert.equal(outcome.kind, 'error')
+      assert.match(outcome.message, /快照|标识|不完整|地图没有改动/)
+      assert.equal(state.writes, 0)
+      outcome = await state.flow.start({
+        source:outline, quote, target,
+        readSnapshot:async () => snapshotOf(outline, emptyEpisodeBasis(project, 1, 5)),
+      })
+      assert.equal(outcome.kind, 'preview')
+    }
+    assert.equal(serializeMap(state.doc), serializeMap(emptyMap(project)))
+  }
+})
+
+test('D2 未保存转入携带保存依据：多次叠加、同来源变版、取消替换手改、保存清理重开与无关变动', async () => {
+  const project = randomUUID()
+  const otherProject = randomUUID()
+  const outlineTarget = docTarget(project, 1, 'outline')
+  const summaryTarget = docTarget(project, 1, 'summary')
+  const mapTarget = { project, document:'map' }
+  const ep5 = episodeTarget(project, 1, 5)
+  const ep6 = episodeTarget(project, 1, 6)
+  const ep7 = episodeTarget(project, 1, 7)
+  const outlineText = '第一段：欠条。\n第二段：债主上门。\n第三段：账本。'
+  const summaryText = '总结：票号 17。'
+  const pages = new Map()
+  const histories = new Map()
+  const keyOf = target => JSON.stringify([
+    target.project, target.season ?? null, target.episode ?? null, target.document ?? null,
+  ])
+  const pageOf = target => pages.get(keyOf(target)) ?? {
+    status:'empty', text:'', revision:revisionFor(target, 0), receipt:null,
+  }
+  const publish = (target, text) => {
+    const current = pageOf(target)
+    const next = {
+      status:'saved', text,
+      revision:revisionFor(target, current.revision.number + 1),
+      receipt:{ operation:randomUUID(), target },
+    }
+    pages.set(keyOf(target), next)
+    histories.set(keyOf(target), [...(histories.get(keyOf(target)) ?? []), next.receipt.operation])
+    return next
+  }
+  const saveMap = (draft, dependencies) => {
+    for (const dep of dependencies ?? []) {
+      if (dep.target.project !== project) return { ok:false, value:{ code:'different_entry' } }
+      const page = pageOf(dep.target)
+      if (page.revision.number !== dep.revision.number ||
+          page.revision.project !== dep.revision.project ||
+          page.revision.season !== dep.revision.season ||
+          page.revision.entry !== dep.revision.entry)
+        return { ok:false, value:{ code:'stale_inputs', message:'创作依据已有更新，保留候选。' } }
+    }
+    return { ok:true, value:publish(mapTarget, serializeMap(draft)) }
+  }
+  publish(outlineTarget, outlineText)
+  publish(summaryTarget, summaryText)
+  publish(episodeTarget(project, 1, 1), '已有第一集。')
+  publish(episodeTarget(project, 1, 2), '已有第二集。')
+  const outline = legacySource(pageOf(outlineTarget), project, 1, 'outline')
+  const summary = legacySource(pageOf(summaryTarget), project, 1, 'summary')
+
+  let doc = emptyMap(project)
+  let pendingDependencies = []
+  let writes = 0
+  const flow = createLegacyTransferFlow({
+    getDoc:() => doc,
+    setDoc:(next, dependencies) => {
+      doc = next
+      writes++
+      pendingDependencies = mergeSaveDependencies(pendingDependencies, dependencies)
+    },
+  })
+  const readSnapshot = async body => {
+    const source = pageOf(docTarget(project, body.source.season, body.source.document))
+    const episode = pageOf(episodeTarget(project, body.target.season, body.target.episode))
+    return {
+      source,
+      episode:episode.status === 'saved'
+        ? { occupied:true, revision:episode.revision, operation:episode.receipt.operation }
+        : { occupied:false, revision:episode.revision, operation:null },
+    }
+  }
+  const readSource = async ({ target }) => pageOf(target)
+
+  // 第一次转入（大纲→前提）带来源修订与目标集空版依据；取消预览不改地图也不丢已有依据。
+  let outcome = await flow.start({
+    source:outline, quote:'第一段：欠条。', target:{ type:'premise', kind:'core' }, readSnapshot,
+  })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await flow.adopt({ readSource, readSnapshot })
+  assert.equal(outcome.kind, 'adopted')
+  const afterFirst = pendingDependencies
+  assert.deepEqual(afterFirst, [
+    { target:outlineTarget, revision:revisionFor(outlineTarget, 1) },
+  ])
+  outcome = await flow.start({
+    source:outline, quote:'第二段：债主上门。', target:{ type:'premise', kind:'world' }, readSnapshot,
+  })
+  assert.equal(outcome.kind, 'preview')
+  flow.invalidate()
+  assert.equal(serializeMap(doc).includes('第二段'), false)
+  assert.deepEqual(pendingDependencies, afterFirst)
+
+  // 第二次转入（总结→另一前提）叠加，不丢前一笔保护；相同依据去重。
+  outcome = await flow.start({
+    source:summary, quote:'总结：票号 17。', target:{ type:'premise', kind:'world' }, readSnapshot,
+  })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await flow.adopt({ readSource, readSnapshot })
+  assert.equal(outcome.kind, 'adopted')
+  assert.deepEqual(pendingDependencies, [
+    { target:outlineTarget, revision:revisionFor(outlineTarget, 1) },
+    { target:summaryTarget, revision:revisionFor(summaryTarget, 1) },
+  ])
+  assert.equal(mergeSaveDependencies(pendingDependencies, pendingDependencies).length, 2)
+
+  // 已有其他依赖（如 AI 候选的总结依据）合并时不丢；同一目标新版本替换旧版本。
+  const aiDependency = { target:summaryTarget, revision:revisionFor(summaryTarget, 1), season_end:true }
+  const mergedWithAi = mergeSaveDependencies([aiDependency], pendingDependencies)
+  assert.equal(mergedWithAi.length, 2)
+  assert.equal(mergedWithAi.find(dep => dep.target.document === 'summary').season_end, true)
+  assert.ok(mergedWithAi.find(dep => dep.target.document === 'outline'))
+  assert.equal(mergeSaveDependencies(pendingDependencies, [{
+    target:outlineTarget, revision:revisionFor(outlineTarget, 2),
+  }]).find(dep => dep.target.document === 'outline').revision.number, 2)
+
+  // 来源换版后显式保存被作品库锁内依据核对拒绝：保留草稿、磁盘地图与历史不变。
+  const draftText = serializeMap(doc)
+  const savedBefore = pageOf(mapTarget)
+  const historyBefore = histories.get(keyOf(mapTarget)) ?? []
+  publish(outlineTarget, outlineText + '\n补记：旧稿改版。')
+  const rejected = saveMap(doc, pendingDependencies)
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.value.code, 'stale_inputs')
+  assert.deepEqual(pageOf(mapTarget), savedBefore)
+  assert.deepEqual(histories.get(keyOf(mapTarget)) ?? [], historyBefore)
+  assert.equal(serializeMap(doc), draftText)
+
+  // 重新预览后采用时读到新版来源，拒绝写草稿并刷新；再转入时保存依据更新为新版并可保存。
+  outcome = await flow.start({
+    source:outline, quote:'第一段：欠条。', target:{ type:'premise', kind:'characters' }, readSnapshot,
+  })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await flow.adopt({ readSource, readSnapshot })
+  assert.equal(outcome.kind, 'source_changed')
+  assert.equal(outcome.refreshed.revision, 2)
+  const outlineV2 = outcome.refreshed
+  outcome = await flow.start({
+    source:outlineV2, quote:'补记：旧稿改版。', target:{ type:'premise', kind:'conflict' }, readSnapshot,
+  })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await flow.adopt({ readSource, readSnapshot })
+  assert.equal(outcome.kind, 'adopted')
+  assert.equal(pendingDependencies.find(dep => dep.target.document === 'outline').revision.number, 2)
+  assert.equal(pendingDependencies.filter(dep => dep.target.document === 'outline').length, 1)
+  const saved = saveMap(doc, pendingDependencies)
+  assert.equal(saved.ok, true)
+  assert.equal(saved.value.revision.number, 1)
+
+  // 保存成功后编辑器重渲染，保存依据清理；之后来源再变也能继续编辑保存，重开没有遗留依据。
+  pendingDependencies = []
+  publish(outlineTarget, outlineText + '\n补记：旧稿再次改版。')
+  const reopenedDoc = parseMap(serializeMap(doc), project)
+  const edited = {
+    ...reopenedDoc,
+    entries:reopenedDoc.entries.map(entry => entry.kind === 'core' ? { ...entry, body:'作者后来手改。' } : entry),
+  }
+  assert.equal(saveMap(edited, pendingDependencies).ok, true)
+
+  // 替换保留条目原有依赖；追加同样不丢条目依赖。
+  const withDependency = setField(emptyMap(project), 'core', '原内容', {
+    dependencies:[{ target:summaryTarget, revision:revisionFor(summaryTarget, 1) }],
+  })
+  const replaced = applyLegacyTransfer(withDependency, checkLegacyTransfer({
+    doc:withDependency, source:outlineV2, quote:'补记：旧稿改版。',
+    target:{ type:'premise', kind:'core' }, mode:'replace',
+  }))
+  assert.equal(parseMap(serializeMap(replaced), project).entries.find(entry => entry.kind === 'core').body, '补记：旧稿改版。')
+  assert.deepEqual(parseMap(serializeMap(replaced), project).entries.find(entry => entry.kind === 'core').dependencies,
+    [{ target:summaryTarget, revision:revisionFor(summaryTarget, 1) }])
+  const appended = applyLegacyTransfer(replaced, checkLegacyTransfer({
+    doc:replaced, source:outlineV2, quote:'第三段：账本。',
+    target:{ type:'premise', kind:'core' }, mode:'append',
+  }))
+  assert.deepEqual(parseMap(serializeMap(appended), project).entries.find(entry => entry.kind === 'core').dependencies,
+    [{ target:summaryTarget, revision:revisionFor(summaryTarget, 1) }])
+
+  // 目标集空版依据：转入第 6 集后，同季无关第 7 集或另一部作品同号集出现正式稿不误拦；
+  // 目标第 6 集出现正式稿则保存拒绝，草稿保留，磁盘正文与地图不变。
+  const outlineV3 = legacySource(pageOf(outlineTarget), project, 1, 'outline')
+  doc = emptyMap(project)
+  pendingDependencies = []
+  outcome = await flow.start({
+    source:outlineV3, quote:'补记：旧稿再次改版。', target:{ type:'episode', season:1, episode:6 }, readSnapshot,
+  })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await flow.adopt({ readSource, readSnapshot })
+  assert.equal(outcome.kind, 'adopted')
+  assert.deepEqual(pendingDependencies, [
+    { target:outlineTarget, revision:revisionFor(outlineTarget, 3) },
+    { target:ep6, revision:revisionFor(ep6, 0) },
+  ])
+  publish(ep7, '无关第 7 集正文。')
+  publish(episodeTarget(otherProject, 1, 6), '另一部作品同号集。')
+  const unrelated = saveMap(doc, pendingDependencies)
+  assert.equal(unrelated.ok, true)
+  const beforeConflict = pageOf(mapTarget)
+  publish(ep6, '第 6 集被另一页写成了正式稿。')
+  const draftWithHandEdit = setField(doc, 'world', '草稿仍保留。')
+  const conflict = saveMap(draftWithHandEdit, pendingDependencies)
+  assert.equal(conflict.ok, false)
+  assert.equal(conflict.value.code, 'stale_inputs')
+  assert.deepEqual(pageOf(mapTarget), beforeConflict)
+  assert.equal(pageOf(ep6).text, '第 6 集被另一页写成了正式稿。')
+  assert.ok(serializeMap(draftWithHandEdit).includes('补记：旧稿再次改版。'), '草稿文字仍可保留在编辑器')
+  assert.ok(serializeMap(draftWithHandEdit).includes('草稿仍保留。'))
 })

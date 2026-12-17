@@ -2,8 +2,8 @@ import { accept, room, stream } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
 import {
-  FIELD_DEFS, applyDirection, candidateStatus, emptyMap, fieldEntry, fieldValue, parseMap,
-  parsePremiseCandidate, serializeMap, setField, summaryDependency,
+  FIELD_DEFS, applyDirection, candidateStatus, emptyMap, fieldEntry, fieldValue, mergeSaveDependencies,
+  parseMap, parsePremiseCandidate, serializeMap, setField, summaryDependency,
 } from './story-map-core.mjs'
 import { episodePlan } from './episode-plan.mjs'
 import { structureView } from './structure.mjs'
@@ -232,6 +232,12 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
       setDoc: next => { doc = next; writeField() },
     })
   }
+  function addSaveDependencies(extra) {
+    const current = field.dataset.dependencies ? JSON.parse(field.dataset.dependencies) : []
+    const merged = mergeSaveDependencies(current, extra)
+    if (merged.length) field.dataset.dependencies = JSON.stringify(merged)
+    else delete field.dataset.dependencies
+  }
   function mountLegacy() {
     const panel = area.querySelector('#map-legacy-panel')
     if (!panel) return
@@ -242,7 +248,11 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     legacyView({
       host, book, season,
       getDoc: () => doc,
-      setDoc: next => { doc = next; writeField() },
+      setDoc: (next, dependencies) => {
+        doc = next
+        if (dependencies?.length) addSaveDependencies(dependencies)
+        writeField()
+      },
       isActive: () => activeView === 'legacy' && mount === legacyMount,
     })
   }

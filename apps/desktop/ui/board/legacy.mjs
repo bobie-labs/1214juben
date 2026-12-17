@@ -236,7 +236,7 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive 
     </article>`
   }
 
-  const readHeads = () => shelf('episodes', { project })
+  const readSnapshot = ({ source, target }) => shelf('legacy_snapshot', { source, target })
   const readSource = ({ target }) => shelf('read', { target })
   function invalidatePreview() {
     previewSelection = null
@@ -245,6 +245,20 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive 
   }
   const sameSelection = (left, right) => Boolean(left && right &&
     left.start === right.start && left.end === right.end)
+  function applySourceChange(outcome) {
+    const { source, refreshed } = outcome
+    if (refreshed) {
+      sources[refreshed.document] = refreshed
+      snapshot = refreshed
+      textArea.value = refreshed.text
+      meta.textContent = `来源：${refreshed.label} · 第 ${refreshed.season} 季 · 第 ${refreshed.revision} 版。原文已有更新，请重新选择要转入的段落。`
+      selectionHint.textContent = `请在原文里拖选一段文字（共 ${refreshed.text.length} 字），再选择去向。`
+    } else {
+      delete sources[source.document]
+      snapshot = null
+      renderSources()
+    }
+  }
 
   async function doPreview() {
     setStatus('')
@@ -265,7 +279,7 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive 
     const previousSelection = previewSelection
     previewSelection = selection
     const source = snapshot
-    const pending = flow.start({ source, quote, target, readHeads })
+    const pending = flow.start({ source, quote, target, readSnapshot })
     renderPreview()
     const outcome = await pending
     if (outcome.kind === 'busy') {
@@ -274,20 +288,30 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive 
     }
     if (!ownsView() || outcome.kind === 'stale') return
     if (!flow.current) previewSelection = null
+    if (outcome.kind === 'source_changed') {
+      applySourceChange(outcome)
+      renderPreview()
+      return setStatus('旧稿原文或版本已有变化，请重新选择后再采用；地图没有被改动。')
+    }
     renderPreview()
     if (outcome.kind === 'error') setStatus(outcome.message)
   }
 
   async function chooseMode(mode) {
-    const outcome = await flow.chooseMode({ mode, readHeads })
+    const outcome = await flow.chooseMode({ mode, readSnapshot })
     if (!ownsView() || outcome.kind === 'stale' || outcome.kind === 'busy') return
     if (!flow.current) previewSelection = null
+    if (outcome.kind === 'source_changed') {
+      applySourceChange(outcome)
+      renderPreview()
+      return setStatus('旧稿原文或版本已有变化，请重新选择后再采用；地图没有被改动。')
+    }
     renderPreview()
     if (outcome.kind === 'error' || outcome.kind === 'blocked') setStatus(outcome.message)
   }
 
   async function adopt() {
-    const outcome = await flow.adopt({ readSource, readHeads })
+    const outcome = await flow.adopt({ readSource, readSnapshot })
     if (!ownsView() || outcome.kind === 'stale' || outcome.kind === 'busy' || outcome.kind === 'ignored') return
     if (!flow.current) previewSelection = null
     if (outcome.kind === 'adopted') {
@@ -301,17 +325,7 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive 
       return setStatus(outcome.message)
     }
     if (outcome.kind === 'source_changed') {
-      const { source, refreshed } = outcome
-      if (refreshed) {
-        sources[refreshed.document] = refreshed
-        snapshot = refreshed
-        textArea.value = refreshed.text
-        meta.textContent = `来源：${refreshed.label} · 第 ${refreshed.season} 季 · 第 ${refreshed.revision} 版。原文已有更新，请重新选择要转入的段落。`
-      } else {
-        delete sources[source.document]
-        snapshot = null
-        renderSources()
-      }
+      applySourceChange(outcome)
       renderPreview()
       return setStatus('旧稿原文或版本已有变化，请重新选择后再采用；地图没有被改动。')
     }

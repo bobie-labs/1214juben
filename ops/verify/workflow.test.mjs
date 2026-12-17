@@ -776,15 +776,14 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
   assert.ok(checklist.includes('studio-local-候选完整提交号-运行编号-尝试编号'))
   assert.ok(checklist.includes('studio-screens-候选完整提交号-运行编号-尝试编号'))
   assert.ok(checklist.includes('studio-local candidate=<候选提交号> rules=<规则提交号> run=<运行编号>/<尝试编号>'))
-  assert.ok(checklist.includes('Issue #150 对应 PR #163 的头提交'))
-  assert.ok(checklist.includes('本候选合入并正式切换后，正常 PR 才停用所有托管计算'))
-  assert.ok(checklist.includes('当前主线仍部署旧入口'))
+  assert.ok(checklist.includes('本仓已停用所有托管计算'))
+  assert.ok(checklist.includes('后续正常 PR 直接沿用主线入口'))
   const readme = readFileSync(join(root, 'README.md'), 'utf8')
   const collaboration = readFileSync(join(root, 'docs/项目协作.md'), 'utf8')
   for (const doc of [checklist, readme, collaboration]) {
+    assert.ok(doc.includes('受信'))
     assert.ok(!doc.includes('.github/workflows/windows.yml'))
-    assert.ok(doc.includes('当前主线仍部署旧入口'))
-    assert.ok(doc.includes('正式切换后'))
+    assert.ok(!doc.includes('当前主线仍部署旧入口'))
   }
 })
 

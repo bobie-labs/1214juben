@@ -70,13 +70,14 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
     assert.deepEqual(versions.map(call => call.command), ['cargo', 'rustc'])
     const synthetic = calls.find(call => call.args[0] === '--import')
     assert.deepEqual(synthetic.args, ['--import', './ops/verify/boundaries.mjs', '--test', '--test-concurrency=1', ...syntheticTests])
+    assert.equal(synthetic.options.env.GIT_CEILING_DIRECTORIES, dirname(cwd))
     const cargo = calls.filter(call => call.command === 'cargo' && call.args[0] !== '--version')
     assert.deepEqual(cargo[0].args, ['fetch', '--locked', '--manifest-path', manifest])
     assert.deepEqual(cargo[1].args, ['test', '--offline', '--locked', '--jobs', '1', '--manifest-path', manifest])
     assert.deepEqual(cargo[2].args, ['build', '--offline', '--locked', '--jobs', '1', '--manifest-path', manifest, '--bin', 'studio-local'])
     assert.ok(cargo.every(call => call.options.env.CARGO_TARGET_DIR === target &&
       call.options.env.CARGO_BUILD_TARGET_DIR === target && call.options.env.CARGO_BUILD_BUILD_DIR === target &&
-      call.options.env.CARGO_BUILD_TARGET === undefined))
+      call.options.env.CARGO_BUILD_TARGET === undefined && call.options.env.GIT_CEILING_DIRECTORIES === dirname(cwd)))
     const workDir = dirname(target)
     const portable = calls.find(call => call.args[0] === 'ops/verify/portable.mjs')
     assert.equal(portable.command, process.execPath)

@@ -1,16 +1,16 @@
 name: 剧本 Windows 复验
-run-name: Windows ${{ github.ref_name }} / ${{ github.sha }}
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
+      pr:
+        type: string
+        required: true
       commit:
         type: string
         required: true
-        description: 已审查的本仓分支头，填写完整 40 位提交号
       season200:
         type: boolean
         default: false
-        description: 显式勾选才在同一产物上加跑从空库连续写到第 200 集与已有 1,000 集散稿续季的长篇复验
 permissions:
   contents: read
 jobs:
@@ -24,22 +24,25 @@ jobs:
       run:
         shell: powershell
     steps:
-      - name: 拒绝分支漂移和非完整提交号
+      - name: 拒绝非完整提交号
         env:
-          EXPECTED: ${{ inputs.commit }}
+          EXPECTED_COMMIT: ${{ inputs.commit }}
         run: |
-          if ($env:EXPECTED -cnotmatch '^[0-9a-f]{40}$' -or $env:EXPECTED -cne $env:GITHUB_SHA) {
-            throw 'Expected the reviewed SHA of the dispatched branch'
+          if ($env:EXPECTED_COMMIT -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Expected a full 40-character lowercase commit SHA'
           }
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.commit }}
           persist-credentials: false
       - name: 核对实际检出
+        env:
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+          PR_NUMBER: ${{ inputs.pr }}
         run: |
-          $head = git rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Checkout mismatch' }
-          Write-Output "Testing $head on $env:RUNNER_NAME"
+          $head = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:EXPECTED_COMMIT) { throw 'Checkout mismatch' }
+          Write-Output "Testing PR #$env:PR_NUMBER commit $head on $env:RUNNER_NAME"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
@@ -60,13 +63,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() && env.PREVIEW_OWNER != '' }}
         with:
-          name: studio-screens-${{ github.sha }}
+          name: studio-screens-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.PREVIEW_DIR }}/screens/*.png
           if-no-files-found: warn
           retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: studio-local-${{ github.sha }}
+          name: studio-local-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.PREVIEW_DIR }}/studio-local.exe
           if-no-files-found: error
           retention-days: 3

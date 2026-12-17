@@ -52,8 +52,8 @@ export function verifySource({
     mkdirSync(temp)
     const target = join(workDir, 'cargo-target')
     if (existsSync(target)) throw new Error('临时编译目录已存在，停止以免复用旧产物。')
-    const runEnv = tempEnvironment(temp)
-    const cargoEnv = cargoEnvironment(temp, target)
+    const runEnv = { ...tempEnvironment(temp), GIT_CEILING_DIRECTORIES: dirname(cwd) }
+    const cargoEnv = { ...cargoEnvironment(temp, target), GIT_CEILING_DIRECTORIES: dirname(cwd) }
     const cargoVersion = toolVersion('cargo', cwd, runCommand, runEnv)
     const rustcVersion = toolVersion('rustc', cwd, runCommand, runEnv)
     const cargoToml = readFileSync(join(cwd, manifest), 'utf8')

@@ -22,7 +22,7 @@
 
 ## 开发入口
 
-[参与规则](AGENTS.md) · [目录地图](docs/设计/架构与目录.md) · [本地检查和托管 CI](docs/检查表.md)
+[参与规则](AGENTS.md) · [目录地图](docs/设计/架构与目录.md) · [本地检查和共享 Runner CI](docs/检查表.md)
 
 ### 已有 Git 检出与 CI
 
@@ -34,7 +34,7 @@ node ops/verify/repository.mjs
 node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify/repository.test.mjs ops/verify/temp.test.mjs ops/verify/source.test.mjs "tests/contract/*.test.mjs"
 ```
 
-第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心。它在仓内 `tmp/check-*` 新建本次运行目录并把子进程的 `TEMP`、`TMP`、`TMPDIR` 指向那里；Cargo 的 `CARGO_TARGET_DIR`、`CARGO_BUILD_TARGET_DIR`、`CARGO_BUILD_BUILD_DIR` 统一指向其中的 `cargo-target` 并清除继承的外部改向与 `CARGO_BUILD_TARGET`，只沿用 Windows 入口已建好的 `tmp/ci-*/out` 受控交付目标，并保留 `CARGO_HOME`、工具链和其他环境；结束、失败或受控目标校验不通过时只回收本次目录。[Windows 工作任务](.github/workflows/windows.yml)通过 `ops/verify/windows.ps1` 使用独立工具链运行这套全检，再复验 Windows 文件、跨进程和窗口。托管 Ubuntu 任务先在同一检出核对提交与原票，运行 `node ops/verify/repository.mjs` 检查 G01/G02，再用 `git archive HEAD` 导出到仓内 `tmp` 的全新目录，在确认没有 `.git` 的导出目录运行 `node ops/verify/source.mjs`，由它完成合成测试、按锁测试/编译与空库核验，不在同一任务重复跑同一批编译测试。源码包验收不替代这些 Git 检查、托管 CI 或 Windows 独立验证。
+第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心。它在仓内 `tmp/check-*` 新建本次运行目录并把子进程的 `TEMP`、`TMP`、`TMPDIR` 指向那里；Cargo 的 `CARGO_TARGET_DIR`、`CARGO_BUILD_TARGET_DIR`、`CARGO_BUILD_BUILD_DIR` 统一指向其中的 `cargo-target` 并清除继承的外部改向与 `CARGO_BUILD_TARGET`，只沿用 Windows 入口已建好的 `tmp/ci-*/out` 受控交付目标，并保留 `CARGO_HOME`、工具链和其他环境；结束、失败或受控目标校验不通过时只回收本次目录。正常 PR 不再触发任何 GitHub 托管计算；总管核准本仓开放 PR 的分支头后，只手动派发 [受信工作流](.github/workflows/check.yml)：`approve` 先校验 PR 编号、仓库、目标分支、派发分支与完整头提交、开放原票后再检出，`check` 运行 G01/G02 与 [source-check.ps1](ops/verify/source-check.ps1)（从 `git archive` 导出无 `.git` 源码包并运行 `source.mjs` 完成 Windows 隔离工具链上的合成测试、按锁测试/编译与空库核验），`windows` 调用 [windows.yml](.github/workflows/windows.yml) 由 `ops/verify/windows.ps1` 复用原全检与独立程序/窗口验证。源码包验收不替代这些 Git 检查、受信 CI 或 Windows 独立验证。
 
 ### GitHub 源码包换机验收
 

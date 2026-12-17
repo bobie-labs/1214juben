@@ -302,6 +302,9 @@ export async function legacyJourney(page, shelf, shot, origin) {
     .find(entry => entry.kind === 'episode' && entry.position?.episode === 4)
   assert.equal(JSON.parse(savedEpFour.body).action, snippet)
 
+  // 保存成功会重建整个看板，目标类型回到默认前提；等保存渲染完成再重新选回集纲。
+  await page.locator('#state').filter({ hasText:/已保存/ }).waitFor()
+  await page.locator('[data-legacy-type]').selectOption('episode')
   await page.locator('[data-legacy-episode]').fill('6')
   await selectText(snippet)
   fault.hold = true

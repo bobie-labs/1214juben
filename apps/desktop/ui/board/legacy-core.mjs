@@ -1,4 +1,4 @@
-import { FIELD_DEFS, fieldEntry, setField } from './story-map-core.mjs'
+import { FIELD_DEFS, fieldEntry, parseMap, setField } from './story-map-core.mjs'
 import {
   STAGE_FIELDS, normalizeStageRange, stageEntries, parseStageBody, setStage, stageRangeText,
 } from './structure-core.mjs'
@@ -184,31 +184,256 @@ function parseTarget(doc, target) {
   throw new RangeError('请选择要转入的层次')
 }
 
+function validHead(head) {
+  return isObject(head) &&
+    typeof head.operation === 'string' && head.operation.trim().length > 0 &&
+    isObject(head.target) &&
+    typeof head.target.project === 'string' && head.target.project.length > 0 &&
+    positive(head.target.season) && positive(head.target.episode)
+}
+
+function checkedHeads(heads) {
+  if (!Array.isArray(heads) || !heads.every(validHead))
+    throw new RangeError('分集目录不完整或无法核对，暂不能转入集纲；地图没有改动。请确认作品库可读后重新预览。')
+  return heads
+}
+
 function manuscriptExists(heads, project, season, episode) {
-  return (Array.isArray(heads) ? heads : []).some(head => {
-    const target = head?.target
-    return target?.project === project && target.season === season && target.episode === episode
+  return heads.some(head => {
+    const target = head.target
+    return target.project === project && target.season === season && target.episode === episode
   })
 }
 
+function revisionMatches(revision, project, season, entry, minimum = 0) {
+  return isObject(revision) && revision.project === project &&
+    revision.season === `s${season}` && revision.entry === entry &&
+    Number.isSafeInteger(revision.number) && revision.number >= minimum
+}
+
+function checkedSourcePage(page, source) {
+  const incomplete = () => new RangeError(
+    '旧稿快照不完整或标识不符，暂不能核对旧稿来源；地图没有改动。请确认作品库可读后重新预览。')
+  if (!isObject(page) || typeof page.text !== 'string' ||
+      !revisionMatches(page.revision, source.project, source.season, source.document)) throw incomplete()
+  if (page.status === 'empty') {
+    if (page.revision.number !== 0 || page.text !== '' || page.receipt != null) throw incomplete()
+    return page
+  }
+  if (page.status !== 'saved' || page.revision.number < 1 ||
+      !isObject(page.receipt) || typeof page.receipt.operation !== 'string' || !page.receipt.operation.trim())
+    throw incomplete()
+  return page
+}
+
+function checkedEpisodeBasis(episode, target) {
+  const incomplete = () => new RangeError(
+    '目标集占用依据不完整或标识不符，暂不能转入集纲；地图没有改动。请确认作品库可读后重新预览。')
+  if (!isObject(episode) || typeof episode.occupied !== 'boolean' ||
+      !revisionMatches(episode.revision, target.project, target.season, `ep${target.episode}`) ||
+      !Object.prototype.hasOwnProperty.call(episode, 'operation')) throw incomplete()
+  if (episode.occupied) {
+    if (episode.revision.number < 1 || typeof episode.operation !== 'string' || !episode.operation.trim())
+      throw incomplete()
+  } else if (episode.revision.number !== 0 || episode.operation !== null) {
+    throw incomplete()
+  }
+  return episode
+}
+
+function checkedLegacySnapshot(snapshot, source, target) {
+  if (source.project !== target.project || source.season !== target.season)
+    throw new RangeError('旧稿来源与目标集不属于同一作品同一季，暂不能转入集纲；地图没有改动。请选择同一季的集纲或换用对应季的旧稿。')
+  if (!isObject(snapshot) || !isObject(snapshot.source) || !isObject(snapshot.episode))
+    throw new RangeError('旧稿与分集目录快照不完整，暂不能转入集纲；地图没有改动。请确认作品库可读后重新预览。')
+  return {
+    page:checkedSourcePage(snapshot.source, source),
+    episode:checkedEpisodeBasis(snapshot.episode, target),
+  }
+}
+
+function headsFromBasis(episode, target) {
+  return episode.occupied
+    ? [{ target:{ project:target.project, season:target.season, episode:target.episode }, operation:episode.operation }]
+    : []
+}
+
+function entryText(entry) {
+  const read = value => typeof value === 'string' ? [value] :
+    Array.isArray(value) ? value.flatMap(read) :
+      isObject(value) ? Object.values(value).flatMap(read) : []
+  const body = entry?.body ?? ''
+  try {
+    const parsed = JSON.parse(body)
+    if (isObject(parsed) || Array.isArray(parsed)) return read(parsed).join('\n')
+  } catch {}
+  return body
+}
+
+function entryIdForTransfer(before, after, target) {
+  if (target?.type === 'premise') return fieldEntry(after, target.kind)?.id
+  if (target?.type === 'episode') return episodeEntryAt(after, target.season, target.episode)?.id
+  if (target?.entry?.id) return target.entry.id
+  const beforeIds = new Set(before.entries.map(entry => entry.id))
+  return after.entries.find(entry => !beforeIds.has(entry.id))?.id
+}
+
+// The pending save guard belongs to the draft entry that holds the old text, not to the source document.
+// Replacing that entry drops its old guard; appending or editing elsewhere keeps every still-present guard.
+export function createLegacyConfirmation({ before, after, checked, page, episode }) {
+  const entryId = entryIdForTransfer(before, after, checked.target)
+  if (!entryId) throw new RangeError('旧稿已采用，但没有找到对应草稿条目；地图没有改动。')
+  const source = checked.source
+  const confirmation = {
+    entryId,
+    quote:source.quote,
+    source:{ project:source.project, season:source.season, document:source.document },
+    revision:{ ...page.revision },
+  }
+  if (checked.target.type === 'episode' && episode)
+    confirmation.episode = {
+      target:{ project:source.project, season:checked.target.season, episode:checked.target.episode },
+      revision:{ ...episode.revision },
+    }
+  return confirmation
+}
+
+export function findLegacyConfirmation(confirmations, entryId, source, quote) {
+  return (confirmations ?? []).find(record =>
+    record?.entryId === entryId && record.quote === quote &&
+    record.source?.project === source.project &&
+    record.source?.season === source.season &&
+    record.source?.document === source.document)
+}
+
+export function rememberLegacyConfirmation(confirmations, confirmation, replaceEntry = false) {
+  if (!Array.isArray(confirmations) || !isObject(confirmation)) return confirmations
+  if (replaceEntry) {
+    for (let index = confirmations.length - 1; index >= 0; index--)
+      if (confirmations[index]?.entryId === confirmation.entryId) confirmations.splice(index, 1)
+  }
+  const index = confirmations.findIndex(record =>
+    record?.entryId === confirmation.entryId && record.quote === confirmation.quote &&
+    record.source?.project === confirmation.source?.project &&
+    record.source?.season === confirmation.source?.season &&
+    record.source?.document === confirmation.source?.document)
+  if (index >= 0) confirmations[index] = confirmation
+  else confirmations.push(confirmation)
+  return confirmations
+}
+
+export function reconcileLegacyConfirmations(doc, confirmations) {
+  if (!Array.isArray(confirmations) || !doc?.entries) return []
+  return confirmations.filter(record => {
+    if (!isObject(record) || typeof record.entryId !== 'string' ||
+        typeof record.quote !== 'string' || !record.quote.trim() ||
+        !isObject(record.source) || !isObject(record.revision)) return false
+    const entry = doc.entries.find(item => item.id === record.entryId)
+    return Boolean(entry && entryText(entry).includes(record.quote))
+  })
+}
+
+export function legacyConfirmationDependencies(confirmations) {
+  const dependencies = []
+  const seen = new Set()
+  const add = dependency => {
+    const key = JSON.stringify([dependency.target, dependency.revision])
+    if (seen.has(key)) return
+    seen.add(key)
+    dependencies.push({
+      target:{ ...dependency.target }, revision:{ ...dependency.revision },
+    })
+  }
+  for (const record of confirmations ?? []) {
+    add({ target:record.source, revision:record.revision })
+    if (record.episode) add(record.episode)
+  }
+  return dependencies
+}
+
+// Recompute the request's dependencies from the draft text actually being saved.
+// Non-legacy deps stay; dropped or replaced old text no longer blocks, and different versions of one source stay distinct.
+export function prepareDraftDependencies({ base, mapText, project, confirmations }) {
+  let doc
+  try {
+    doc = parseMap(mapText, project)
+  } catch {
+    return {
+      dependencies:mergeExactDependencies(base, legacyConfirmationDependencies(confirmations)),
+      legacyCount:Array.isArray(confirmations) ? confirmations.length : 0,
+    }
+  }
+  const active = reconcileLegacyConfirmations(doc, confirmations)
+  if (Array.isArray(confirmations)) confirmations.splice(0, confirmations.length, ...active)
+  return {
+    dependencies:mergeExactDependencies(base, legacyConfirmationDependencies(active)),
+    legacyCount:active.length,
+  }
+}
+
+function mergeExactDependencies(base = [], legacy = []) {
+  const merged = []
+  const index = new Map()
+  for (const dependency of [...base, ...legacy]) {
+    if (!isObject(dependency) || !isObject(dependency.target) || !isObject(dependency.revision)) continue
+    const key = JSON.stringify([dependency.target, dependency.revision])
+    if (index.has(key)) merged[index.get(key)] = { ...merged[index.get(key)], ...dependency }
+    else {
+      index.set(key, merged.length)
+      merged.push(dependency)
+    }
+  }
+  return merged
+}
+
+export function reconfirmLegacyTransfer(doc, checked) {
+  const entry = checked?.target?.entry
+  if (!entry || !checked.canReconfirm || !checked.source)
+    throw new RangeError('目标里的旧稿段落已变化，请重新预览后再确认；地图没有改动。')
+  if (!entryText(entry).includes(checked.source.quote))
+    throw new RangeError('目标里已没有这段旧稿原文，请重新预览后再确认；地图没有改动。')
+  const source = checked.source
+  const origin = {
+    kind:'legacy', document:source.document, documentLabel:source.label,
+    season:source.season, revision:source.revision,
+    ...(source.operation ? { operation:source.operation } : {}),
+    quote:source.quote,
+  }
+  return {
+    ...doc,
+    entries:doc.entries.map(item => item.id === entry.id
+      ? { ...item, source:origin, revision:item.revision + 1 }
+      : item),
+  }
+}
+
 // Preview or validate one author-selected old-outline snippet before it touches the map draft.
-export function checkLegacyTransfer({ doc, source, quote, target, heads = [], mode }) {
+export function checkLegacyTransfer({ doc, source, quote, target, heads, mode }) {
   if (!doc?.entries) throw new RangeError('故事地图无法核对')
   if (mode !== undefined && mode !== null && !['append', 'replace'].includes(mode))
     throw new RangeError('请选择追加或替换')
   const resolved = parseTarget(doc, target)
-  if (resolved.type === 'episode' && manuscriptExists(heads, doc.project, resolved.season, resolved.episode))
+  if (resolved.type === 'episode' && manuscriptExists(checkedHeads(heads), doc.project, resolved.season, resolved.episode))
     return {
       ok:false, status:'occupied', target:resolved,
       message:`目标第 ${resolved.season} 季第 ${resolved.episode} 集已有正式稿，不能把旧大纲转入覆盖原稿。可以保留原稿，另选空闲集纲或先处理原稿。`,
     }
   if (resolved.conflict)
     return { ok:false, status:'occupied', target:resolved, message:resolved.conflict.message }
-  if (resolved.whole.includes(quote))
+  if (entryText(resolved.entry).includes(quote)) {
+    const origin = sourceSnapshot(source, quote)
+    const prior = resolved.entry?.source
+    const canReconfirm = Boolean(prior?.kind === 'legacy' &&
+      prior.document === origin.document && prior.season === origin.season &&
+      Number.isSafeInteger(prior.revision) && prior.revision >= 1 &&
+      prior.revision !== origin.revision)
     return {
-      ok:false, status:'duplicate', target:resolved,
-      message:'目标已经有这段旧稿原文，未重复写入，也没有替换现有内容。',
+      ok:false, status:'duplicate', target:resolved, source:origin, canReconfirm,
+      message:canReconfirm
+        ? '目标已经有这段旧稿原文，未重复写入。旧稿版本已有变化；可以确认沿用当前版本，不重复正文。'
+        : '目标已经有这段旧稿原文，未重复写入，也没有替换现有内容。',
     }
+  }
   if (resolved.current.trim() && !mode)
     return {
       ok:false, status:'needs_choice', target:resolved, modes:['append', 'replace'],
@@ -273,6 +498,281 @@ export function applyLegacyTransfer(doc, checked) {
     })
   }
   throw new RangeError('没有可转入的位置')
+}
+
+function targetStateOf(target) {
+  return JSON.stringify([
+    target?.type ?? null, target?.kind ?? null, target?.id ?? null,
+    target?.season ?? null, target?.episode ?? null,
+    target?.parent ?? null, target?.range ?? null,
+    target?.label ?? '', target?.current ?? '', target?.whole ?? '',
+    target?.conflict?.message ?? null,
+  ])
+}
+
+export function createLegacyTransferFlow({ getDoc, setDoc, isActive = () => true }) {
+  let preview = null
+  let version = 0
+  let busy = false
+
+  const detailOf = error => {
+    const detail = typeof error?.message === 'string' ? error.message.trim() : ''
+    return detail ? `：${detail}` : ''
+  }
+  const isCurrent = token => token === version && Boolean(isActive())
+  const requestOf = current => ({
+    source:{
+      project:current.snapshot.project, season:current.snapshot.season,
+      document:current.snapshot.document,
+    },
+    target:{
+      project:current.snapshot.project, season:current.target.season,
+      episode:current.target.episode,
+    },
+  })
+
+  const readEpisodeFor = async (current, readSnapshot, token) => {
+    const request = requestOf(current)
+    if (request.source.season !== request.target.season)
+      return {
+        error:'旧稿来源与目标集不属于同一作品同一季，暂不能转入集纲；地图没有改动。请选择同一季的集纲或换用对应季的旧稿。',
+      }
+    let snapshot
+    try {
+      if (typeof readSnapshot !== 'function') throw new Error('缺少旧稿与分集目录快照读取')
+      snapshot = await readSnapshot(request)
+    } catch (error) {
+      if (!isCurrent(token)) return { stale:true }
+      return {
+        error:`未能核对旧稿与分集目录快照${detailOf(error)}。暂不能转入集纲，地图没有改动；请确认作品库可读后重新预览。`,
+      }
+    }
+    if (!isCurrent(token)) return { stale:true }
+    let checked
+    try {
+      checked = checkedLegacySnapshot(snapshot, request.source, request.target)
+    } catch (error) {
+      return { error:error.message }
+    }
+    let unchanged
+    try {
+      unchanged = sourceUnchanged(sourceSnapshot(current.snapshot, current.quote), checked.page)
+    } catch (error) {
+      return { error:error.message }
+    }
+    if (!unchanged) {
+      const refreshed = legacySource(
+        checked.page, current.snapshot.project, current.snapshot.season, current.snapshot.document,
+      )
+      return { changed:true, refreshed }
+    }
+    return {
+      ok:true, page:checked.page, episode:checked.episode,
+      heads:headsFromBasis(checked.episode, request.target),
+    }
+  }
+
+  const readSourceFor = async (current, readSource, token) => {
+    const source = {
+      project:current.snapshot.project, season:current.snapshot.season,
+      document:current.snapshot.document,
+    }
+    let fresh
+    try {
+      if (typeof readSource !== 'function') throw new Error('缺少旧稿来源读取')
+      fresh = await readSource({ target:source })
+    } catch (error) {
+      if (!isCurrent(token)) return { stale:true }
+      return {
+        error:`未能核对旧稿原文状态${detailOf(error)}。地图没有改动；请重新打开旧稿核对后再预览。`,
+      }
+    }
+    if (!isCurrent(token)) return { stale:true }
+    try { checkedSourcePage(fresh, source) } catch (error) { return { error:error.message } }
+    let unchanged
+    try {
+      unchanged = sourceUnchanged(sourceSnapshot(current.snapshot, current.quote), fresh)
+    } catch (error) {
+      return { error:error.message }
+    }
+    if (!unchanged) {
+      const refreshed = legacySource(fresh, current.snapshot.project, current.snapshot.season, current.snapshot.document)
+      return { changed:true, refreshed }
+    }
+    return { ok:true, page:fresh }
+  }
+
+  async function start({ source, quote, target, readSnapshot }) {
+    if (busy) return { kind:'busy' }
+    if (!Boolean(isActive())) return { kind:'stale' }
+    const token = ++version
+    preview = null
+    let basis = { ok:true }
+    if (target?.type === 'episode') {
+      basis = await readEpisodeFor({ snapshot:source, quote, target }, readSnapshot, token)
+      if (basis.stale || !isCurrent(token)) return { kind:'stale' }
+      if (basis.error) { preview = null; return { kind:'error', message:basis.error } }
+      if (basis.changed) { preview = null; return { kind:'source_changed', source, refreshed:basis.refreshed } }
+    }
+    try {
+      const result = checkLegacyTransfer({ doc:getDoc(), source, quote, target, heads:basis.heads })
+      if (!isCurrent(token)) return { kind:'stale' }
+      preview = { snapshot:source, quote, target, mode:null, targetState:targetStateOf(result.target), result }
+      return { kind:'preview' }
+    } catch (error) {
+      if (!isCurrent(token)) return { kind:'stale' }
+      preview = null
+      return { kind:'error', message:error.message }
+    }
+  }
+
+  async function chooseMode({ mode, readSnapshot }) {
+    if (busy) return { kind:'busy' }
+    const current = preview
+    if (!current || !Boolean(isActive())) return { kind:'stale' }
+    const token = ++version
+    let basis = { ok:true }
+    if (current.target.type === 'episode') {
+      basis = await readEpisodeFor(current, readSnapshot, token)
+      if (basis.stale || !isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (basis.error) { preview = null; return { kind:'error', message:basis.error } }
+      if (basis.changed) { preview = null; return { kind:'source_changed', source:current.snapshot, refreshed:basis.refreshed } }
+    }
+    try {
+      const result = checkLegacyTransfer({
+        doc:getDoc(), source:current.snapshot, quote:current.quote, target:current.target,
+        heads:basis.heads, mode,
+      })
+      if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (targetStateOf(result.target) !== current.targetState) {
+        preview = null
+        return { kind:'blocked', message:'目标内容在预览后已有变化，请重新预览后再采用；地图没有被改动。' }
+      }
+      preview = { ...current, mode, result }
+      return { kind:'preview' }
+    } catch (error) {
+      if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+      preview = null
+      return { kind:'error', message:error.message }
+    }
+  }
+
+  async function adopt({ readSource, readSnapshot }) {
+    if (busy) return { kind:'busy' }
+    if (!Boolean(isActive())) return { kind:'stale' }
+    const current = preview
+    if (!current?.result?.ok) return { kind:'ignored' }
+    busy = true
+    const token = ++version
+    try {
+      const basis = current.target.type === 'episode'
+        ? await readEpisodeFor(current, readSnapshot, token)
+        : await readSourceFor(current, readSource, token)
+      if (basis.stale || !isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (basis.error) { preview = null; return { kind:'error', message:basis.error } }
+      if (basis.changed) { preview = null; return { kind:'source_changed', source:current.snapshot, refreshed:basis.refreshed } }
+      const doc = getDoc()
+      let checked
+      try {
+        checked = checkLegacyTransfer({
+          doc, source:current.snapshot, quote:current.quote, target:current.target,
+          heads:basis.heads, mode:current.mode,
+        })
+      } catch (error) {
+        if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+        preview = null
+        return { kind:'error', message:error.message }
+      }
+      if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (targetStateOf(checked.target) !== current.targetState) {
+        preview = null
+        return { kind:'blocked', message:'目标内容在预览后已有变化，请重新预览后再采用；地图没有被改动。' }
+      }
+      if (!checked.ok) {
+        preview = { ...current, result:checked }
+        return { kind:'blocked', message:checked.message }
+      }
+      try {
+        if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+        const next = applyLegacyTransfer(doc, checked)
+        const confirmation = createLegacyConfirmation({
+          before:doc, after:next, checked, page:basis.page, episode:basis.episode,
+        })
+        const replaceEntry = current.mode === 'replace'
+        const dependencies = legacyConfirmationDependencies([confirmation])
+        setDoc(next, dependencies, { confirmation, replaceEntry })
+        preview = null
+        return { kind:'adopted', dependencies, confirmation, replaceEntry }
+      } catch (error) {
+        if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+        preview = null
+        return { kind:'error', message:error.message }
+      }
+    } finally { busy = false }
+  }
+
+  async function reconfirm({ readSource, readSnapshot }) {
+    if (busy) return { kind:'busy' }
+    if (!Boolean(isActive())) return { kind:'stale' }
+    const current = preview
+    if (!current?.result?.canReconfirm) return { kind:'ignored' }
+    busy = true
+    const token = ++version
+    try {
+      const basis = current.target.type === 'episode'
+        ? await readEpisodeFor(current, readSnapshot, token)
+        : await readSourceFor(current, readSource, token)
+      if (basis.stale || !isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (basis.error) { preview = null; return { kind:'error', message:basis.error } }
+      if (basis.changed) { preview = null; return { kind:'source_changed', source:current.snapshot, refreshed:basis.refreshed } }
+      const doc = getDoc()
+      let checked
+      try {
+        checked = checkLegacyTransfer({
+          doc, source:current.snapshot, quote:current.quote, target:current.target,
+          heads:basis.heads, mode:current.mode,
+        })
+      } catch (error) {
+        if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+        preview = null
+        return { kind:'error', message:error.message }
+      }
+      if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (targetStateOf(checked.target) !== current.targetState ||
+          checked.status !== 'duplicate' || !checked.canReconfirm) {
+        preview = null
+        return { kind:'blocked', message:'目标内容或旧稿版本在预览后已有变化，请重新预览后再确认；地图没有被改动。' }
+      }
+      try {
+        const next = reconfirmLegacyTransfer(doc, checked)
+        const confirmation = createLegacyConfirmation({
+          before:doc, after:next, checked, page:basis.page, episode:basis.episode,
+        })
+        const dependencies = legacyConfirmationDependencies([confirmation])
+        setDoc(next, dependencies, { confirmation, replaceEntry:false })
+        preview = null
+        return { kind:'confirmed', dependencies, confirmation }
+      } catch (error) {
+        if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+        preview = null
+        return { kind:'error', message:error.message }
+      }
+    } finally { busy = false }
+  }
+
+  function invalidate() {
+    version++
+    preview = null
+  }
+
+  return {
+    get current() { return preview },
+    invalidate,
+    start,
+    chooseMode,
+    adopt,
+    reconfirm,
+  }
 }
 
 export function legacyRecords(doc) {

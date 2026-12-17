@@ -609,6 +609,252 @@ fn memory_reads_only_current_published_episodes_in_the_same_project() {
     assert_eq!(other_season[0], season_two);
 }
 
+#[test]
+fn legacy_snapshot_reads_source_and_episode_basis_from_one_manifest() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = first["project"].clone();
+    let season_doc = |season: u64, name: &str| {
+        json!({"project": id.clone(), "season": season, "document": name})
+    };
+    let episode = |season: u64, number: u64| {
+        json!({"project": id.clone(), "season": season, "episode": number})
+    };
+    let snapshot = |source: Value, target: Value| {
+        json!({"action": "legacy_snapshot", "source": source, "target": target})
+    };
+
+    let documents = [
+        ("outline", "旧故事大纲：第 1 集欠条。"),
+        ("summary", "旧本季总结：票号 17。"),
+        ("brief", "旧已确认简报：雨夜。"),
+        ("inspiration", "旧灵感手记：开琴行。"),
+    ];
+    for &(name, text) in &documents {
+        let saved = shelf.run(shelf.edit(&season_doc(1, name), text));
+        assert_eq!(saved["revision"]["number"], 1);
+    }
+    let formal = shelf.run(shelf.edit(&episode(1, 1), "第一集已有正式稿。"));
+    let histories_before = (
+        shelf.run(json!({"action": "history", "target": season_doc(1, "outline")})),
+        shelf.run(json!({"action": "history", "target": episode(1, 1)}))
+    );
+
+    for &(name, text) in &documents {
+        let result = shelf.run(snapshot(season_doc(1, name), episode(1, 5)));
+        assert_eq!(result["source"]["status"], "saved");
+        assert_eq!(result["source"]["text"], text);
+        assert_eq!(result["source"]["revision"]["number"], 1);
+        assert_eq!(result["source"]["revision"]["project"], id);
+        assert_eq!(result["source"]["revision"]["season"], "s1");
+        assert_eq!(result["source"]["revision"]["entry"], name);
+        assert!(result["source"]["receipt"]["operation"].is_string());
+        assert_eq!(result["episode"]["occupied"], false);
+        assert_eq!(result["episode"]["revision"]["number"], 0);
+        assert_eq!(result["episode"]["revision"]["project"], id);
+        assert_eq!(result["episode"]["revision"]["season"], "s1");
+        assert_eq!(result["episode"]["revision"]["entry"], "ep5");
+        assert!(result["episode"]["operation"].is_null());
+    }
+
+    let occupied = shelf.run(snapshot(season_doc(1, "outline"), episode(1, 1)));
+    assert_eq!(occupied["episode"]["occupied"], true);
+    assert_eq!(occupied["episode"]["revision"]["number"], 1);
+    assert_eq!(occupied["episode"]["revision"]["entry"], "ep1");
+    assert_eq!(
+        occupied["episode"]["operation"],
+        formal["receipt"]["operation"]
+    );
+    assert_eq!(
+        shelf.run(json!({"action": "history", "target": season_doc(1, "outline")})),
+        histories_before.0
+    );
+    assert_eq!(
+        shelf.run(json!({"action": "history", "target": episode(1, 1)})),
+        histories_before.1
+    );
+
+    let updated = shelf.run(shelf.edit(&season_doc(1, "outline"), "旧大纲第二版。"));
+    let refreshed = shelf.run(snapshot(season_doc(1, "outline"), episode(1, 5)));
+    assert_eq!(refreshed["source"]["text"], "旧大纲第二版。");
+    assert_eq!(refreshed["source"]["revision"]["number"], 2);
+    assert_eq!(refreshed["source"]["revision"]["number"], updated["revision"]["number"]);
+
+    let empty = shelf.run(snapshot(season_doc(2, "outline"), episode(2, 1)));
+    assert_eq!(empty["source"]["status"], "empty");
+    assert_eq!(empty["source"]["text"], "");
+    assert_eq!(empty["source"]["revision"]["number"], 0);
+    assert_eq!(empty["source"]["revision"]["season"], "s2");
+    assert!(empty["source"]["receipt"].is_null());
+    assert_eq!(empty["episode"]["occupied"], false);
+    assert_eq!(empty["episode"]["revision"]["number"], 0);
+
+    let other = Uuid::new_v4();
+    for bad in [
+        snapshot(season_doc(1, "outline"), episode(2, 1)),
+        snapshot(
+            season_doc(1, "outline"),
+            json!({"project": other, "season": 1, "episode": 1}),
+        ),
+        snapshot(episode(1, 1), episode(1, 5)),
+        snapshot(season_doc(1, "outline"), season_doc(1, "summary")),
+    ] {
+        assert_eq!(shelf.call(bad, false)["code"], "different_entry");
+    }
+    assert_eq!(
+        shelf.call(
+            json!({"action": "legacy_snapshot", "source": season_doc(1, "outline")}),
+            false
+        )["code"],
+        "format"
+    );
+    assert_eq!(
+        shelf.call(
+            json!({
+                "action": "legacy_snapshot",
+                "source": season_doc(1, "outline"),
+                "target": episode(1, 5),
+                "extra": true
+            }),
+            false
+        )["code"],
+        "format"
+    );
+}
+
+#[test]
+fn legacy_save_dependencies_protect_unsaved_transfer_under_lock() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = first["project"].clone();
+    let map = json!({"project": id.clone(), "document": "map"});
+    let outline = json!({"project": id.clone(), "season": 1, "document": "outline"});
+    let summary = json!({"project": id.clone(), "season": 1, "document": "summary"});
+    let ep5 = json!({"project": id.clone(), "season": 1, "episode": 5});
+    let ep6 = json!({"project": id.clone(), "season": 1, "episode": 6});
+    let ep7 = json!({"project": id.clone(), "season": 1, "episode": 7});
+    let outline_v1 = shelf.run(shelf.edit(&outline, "旧大纲第一版"));
+    let summary_v1 = shelf.run(shelf.edit(&summary, "旧总结第一版"));
+
+    let source_dependency = |target: &Value, page: &Value| {
+        json!({"target": target.clone(), "revision": page["revision"].clone()})
+    };
+    let empty_episode_dependency = |number: u64| {
+        json!({
+            "target": {"project": id.clone(), "season": 1, "episode": number},
+            "revision": {"project": id.clone(), "season": "s1", "entry": format!("ep{number}"), "number": 0}
+        })
+    };
+    let draft_text = |marker: &str| {
+        format!(
+            "{{\"format\":1,\"project\":\"{}\",\"entries\":[{{\"marker\":\"{marker}\"}}]}}",
+            id.as_str().unwrap()
+        )
+    };
+    let save_map = |text: &str, dependencies: Value| {
+        let mut draft = shelf.edit(&map, text);
+        draft["dependencies"] = dependencies;
+        draft
+    };
+
+    let dependencies = json!([
+        source_dependency(&outline, &outline_v1),
+        source_dependency(&summary, &summary_v1),
+        empty_episode_dependency(5)
+    ]);
+    let saved = shelf.run(save_map(&draft_text("初稿"), dependencies.clone()));
+    assert_eq!(saved["revision"]["number"], 1);
+    assert_eq!(shelf.read(&map)["text"], draft_text("初稿").as_str());
+
+    // 来源换版后，同一作品锁内按旧修订拒绝保存；地图、历史和来源原文不被改写。
+    let history_before = shelf.run(json!({"action": "history", "target": map}));
+    let outline_v2 = shelf.run(shelf.edit(&outline, "旧大纲第二版"));
+    let rejected = shelf.call(save_map(&draft_text("换版后"), dependencies.clone()), false);
+    assert_eq!(rejected["code"], "stale_inputs");
+    assert_eq!(shelf.read(&map)["text"], draft_text("初稿").as_str());
+    assert_eq!(shelf.read(&map)["revision"]["number"], 1);
+    assert_eq!(
+        shelf.run(json!({"action": "history", "target": map})),
+        history_before
+    );
+    assert_eq!(shelf.read(&outline)["text"], "旧大纲第二版");
+
+    // 更新来源修订后可以保存；同一快照的多个依赖都在。
+    let updated = shelf.run(save_map(
+        &draft_text("第二版"),
+        json!([
+            source_dependency(&outline, &outline_v2),
+            source_dependency(&summary, &summary_v1),
+            empty_episode_dependency(5)
+        ]),
+    ));
+    assert_eq!(updated["revision"]["number"], 2);
+
+    // 无关集出现正式稿不误拦。
+    shelf.run(shelf.edit(&ep7, "无关第七集正文。"));
+    let after_unrelated = shelf.run(save_map(
+        &draft_text("无关集之后"),
+        json!([
+            source_dependency(&outline, &outline_v2),
+            source_dependency(&summary, &summary_v1),
+            empty_episode_dependency(5)
+        ]),
+    ));
+    assert_eq!(after_unrelated["revision"]["number"], 3);
+
+    // 目标集在快照后新增正式稿：空版依据失效，拒绝保存且不覆盖正文。
+    let ep5_saved = shelf.run(shelf.edit(&ep5, "第五集正式稿。"));
+    let history_before_ep = shelf.run(json!({"action": "history", "target": map}));
+    let occupied_conflict = shelf.call(
+        save_map(
+            &draft_text("目标已占用"),
+            json!([
+                source_dependency(&outline, &outline_v2),
+                source_dependency(&summary, &summary_v1),
+                empty_episode_dependency(5)
+            ]),
+        ),
+        false,
+    );
+    assert_eq!(occupied_conflict["code"], "stale_inputs");
+    assert_eq!(shelf.read(&map)["text"], draft_text("无关集之后").as_str());
+    assert_eq!(shelf.read(&map)["revision"]["number"], 3);
+    assert_eq!(
+        shelf.run(json!({"action": "history", "target": map})),
+        history_before_ep
+    );
+    assert_eq!(shelf.read(&ep5), ep5_saved);
+
+    // 另一个来源换版同样拒绝；改带新版依据且不要求已占用集为空时可以保存，失效依据不会永久锁住写稿。
+    let summary_v2 = shelf.run(shelf.edit(&summary, "旧总结第二版"));
+    assert_eq!(
+        shelf.call(
+            save_map(
+                &draft_text("总结已变"),
+                json!([
+                    source_dependency(&outline, &outline_v2),
+                    source_dependency(&summary, &summary_v1),
+                    empty_episode_dependency(6)
+                ]),
+            ),
+            false,
+        )["code"],
+        "stale_inputs"
+    );
+    assert_eq!(shelf.read(&map)["revision"]["number"], 3);
+    let fresh = shelf.run(save_map(
+        &draft_text("重新核对"),
+        json!([
+            source_dependency(&outline, &outline_v2),
+            source_dependency(&summary, &summary_v2),
+            empty_episode_dependency(6)
+        ]),
+    ));
+    assert_eq!(fresh["revision"]["number"], 4);
+    assert_eq!(shelf.read(&ep5)["text"], "第五集正式稿。");
+    assert_eq!(shelf.read(&ep6)["status"], "empty");
+}
+
 impl Drop for Shelf {
     fn drop(&mut self) {
         assert!(self

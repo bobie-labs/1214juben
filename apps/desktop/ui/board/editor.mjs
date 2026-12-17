@@ -11,6 +11,7 @@ import { goalPanel } from './goal.mjs'
 import { polishPanel } from './polish.mjs'
 import { linkedEdit } from './linked.mjs'
 import { deliver } from './delivery.mjs'
+import { prepareDraftDependencies } from './legacy-core.mjs'
 import { storyMap } from './story-map.mjs'
 
 const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document
@@ -22,7 +23,10 @@ export async function edit(book, start, home, resumeGoal = false) {
   let busy = false
   let chatDraft = false
   let pending
+  let pendingHadLegacy = false
   let field
+  const legacyPending = []
+  const clearLegacyPending = () => { legacyPending.length = 0 }
   const id = book.project.id
   const at = part => pointer(id, season, part)
   const dirty = () => field.value !== paperText(page.text)
@@ -88,9 +92,19 @@ export async function edit(book, start, home, resumeGoal = false) {
       const request = $('.writer form textarea')?.value
       if (!pending) {
         const data = { target, operation:crypto.randomUUID(), base:page.revision }
-        const dependencies = field.dataset.dependencies ? JSON.parse(field.dataset.dependencies) : undefined
+        const baseDependencies = field.dataset.dependencies
+          ? JSON.parse(field.dataset.dependencies) : []
+        const draft = target.document === 'map'
+          ? prepareDraftDependencies({
+            base:baseDependencies, mapText:field.value, project:id, confirmations:legacyPending,
+          })
+          : { dependencies:baseDependencies, legacyCount:0 }
+        pendingHadLegacy = draft.legacyCount > 0
         pending = from ? ['restore', { ...data, from }] :
-          ['save', { ...data, text:field.value, ...(dependencies ? { dependencies } : {}) }]
+          ['save', {
+            ...data, text:field.value,
+            ...(draft.dependencies.length ? { dependencies:draft.dependencies } : {}),
+          }]
       }
       let saved
       try {
@@ -101,15 +115,30 @@ export async function edit(book, start, home, resumeGoal = false) {
             shelf('lookup', { target, operation:pending[1].operation }), shelf('read', { target }),
           ])
           pending = undefined
+          pendingHadLegacy = false
           compare(current, text, chosen => {
             page = current
-            render(request)
+            if (chosen === current.text) {
+              clearLegacyPending()
+              delete field.dataset.dependencies
+              render(request)
+              return
+            }
+            // Keep the visible draft, its map doc and pending source guards; only move the save base forward.
             field.value = chosen
             refresh()
           })
           return
         }
+        if (e.code === 'stale_inputs' && pendingHadLegacy) {
+          pending = undefined
+          pendingHadLegacy = false
+          throw Object.assign(new Error(
+            `${e.message} 有 ${legacyPending.length} 笔未保存的旧作转入需要核对：请在旧作转入页重新预览同一段并确认当前版本，或在故事地图里删除/替换那笔旧稿文字后再保存。草稿仍保留在页面，磁盘地图、历史与正文没有改动。`,
+          ), { code:e.code })
+        }
         if (e.code && e.code !== 'verify') pending = undefined
+        pendingHadLegacy = false
         throw e
       }
       if (saved.status !== 'saved' || saved.receipt?.operation !== pending[1].operation)
@@ -126,6 +155,7 @@ export async function edit(book, start, home, resumeGoal = false) {
         return
       }
       page = saved
+      clearLegacyPending()
       book.entries = [target, ...book.entries.filter(t => !same(t,target))]
       const position = field.selectionStart
       const scroll = field.scrollTop
@@ -143,7 +173,11 @@ export async function edit(book, start, home, resumeGoal = false) {
     if (pending) { notice('上次保存还没核对，请先点「核对保存」。'); return false }
     if (!dirty() && !chatDraft) return next()
     modal('这几句还没保存', '<p>留在这里可以继续修改。直接离开会放弃未保存的改动。</p><div class="choices"><button id="discard">放弃修改</button><button id="stay" autofocus class="button">继续编辑</button></div>')
-    dialog.querySelector('#discard').onclick = () => { dialog.close(); discard() }
+    dialog.querySelector('#discard').onclick = () => {
+      dialog.close()
+      clearLegacyPending()
+      discard()
+    }
     dialog.querySelector('#stay').onclick = () => dialog.close()
     return false
   }
@@ -242,7 +276,8 @@ export async function edit(book, start, home, resumeGoal = false) {
         if (room.isConnected) notice('暂时没能打开对话。可以先把灵感记在这里。')
       })
     } else if (target.document === 'map') {
-      storyMap({ root:room, book, season, target, page, field, dirty:()=>dirty() || busy || !!pending,
+      storyMap({ root:room, book, season, target, page, field, legacyPending,
+        dirty:()=>dirty() || busy || !!pending,
         open:to=>go(to),
         update(saved,keep) {
           page = saved

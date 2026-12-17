@@ -5,8 +5,8 @@ import { stageEntries, parseStageBody, stageRangeText } from './structure-core.m
 import { arcEntries, arcName, parseArcBody } from './arc-core.mjs'
 import { episodeEntryAt } from './episode-plan-core.mjs'
 import {
-  LEGACY_DOCUMENTS, legacySource, pickLegacyQuote, sourceSnapshot, sourceUnchanged,
-  checkLegacyTransfer, applyLegacyTransfer, legacyRecords,
+  LEGACY_DOCUMENTS, legacySource, pickLegacyQuote, createLegacyTransferFlow, legacyRecords,
+  findLegacyConfirmation,
 } from './legacy-core.mjs'
 
 const pointText = range => range ? stageRangeText(range) : '区间待定'
@@ -49,15 +49,16 @@ function hasRangeValue(host, prefix) {
   return [...host.querySelectorAll(`[data-legacy-range="${prefix}"]`)].some(input => input.value !== '')
 }
 
-export async function legacyView({ host, book, season, getDoc, setDoc }) {
+export async function legacyView({ host, book, season, getDoc, setDoc, isActive, pending }) {
   const project = book.project.id
   const area = document.createElement('div')
   area.className = 'legacy-panel'
   host.append(area)
   let sources = {}
   let snapshot = null
-  let preview = null
-  let busy = false
+  let previewSelection = null
+  const ownsView = () => host.isConnected && (!isActive || Boolean(isActive()))
+  const flow = createLegacyTransferFlow({ getDoc, setDoc, isActive:ownsView })
 
   area.innerHTML = `<p class="map-lead">旧稿、已保存大纲、总结和手记都保持原样。这里不自动迁移、不叫模型、不扣积分；只有你选一段、看过来源和目标并采用，才进入故事地图草稿，保存后才写入作品。旧稿自己的历史版本仍可独立恢复。</p>
     <div class="legacy-sources"></div>
@@ -192,11 +193,15 @@ export async function legacyView({ host, book, season, getDoc, setDoc }) {
 
   function renderRecords() {
     const records = legacyRecords(getDoc())
+    const waiting = Array.isArray(pending) ? pending.length : 0
+    const waitingLine = waiting
+      ? `<p class="map-warning">还有 ${waiting} 笔已采用的旧稿转入等着随地图保存；来源换版后要先在预览里确认当前版本，或删掉对应的旧稿文字。</p>`
+      : ''
     if (!records.length) {
-      recordsArea.innerHTML = '<h4>已转入的记录</h4><p class="muted">还没有从旧稿转入的条目。采用并保存后会在这里留下来源和原文片段。</p>'
+      recordsArea.innerHTML = '<h4>已转入的记录</h4><p class="muted">还没有从旧稿转入的条目。采用并保存后会在这里留下来源和原文片段。</p>' + waitingLine
       return
     }
-    recordsArea.innerHTML = `<h4>已转入的记录</h4>${records.map((record, index) => {
+    recordsArea.innerHTML = `<h4>已转入的记录</h4>${waitingLine}${records.map((record, index) => {
       const source = record.source
       return `<article class="legacy-record">
         <strong>${esc(record.label)}</strong>
@@ -208,12 +213,17 @@ export async function legacyView({ host, book, season, getDoc, setDoc }) {
   }
 
   function renderPreview() {
+    const preview = flow.current
     if (!preview) {
       previewArea.innerHTML = ''
       return
     }
     const result = preview.result
     const target = result.target
+    const reconfirmable = result.status === 'duplicate' && result.canReconfirm && result.source &&
+      result.target?.entry && Array.isArray(pending)
+      ? findLegacyConfirmation(pending, result.target.entry.id, result.source, preview.quote)
+      : null
     const options = result.status === 'needs_choice' ? `<fieldset><legend>目标已有内容，请明确选择</legend>
       <label><input type="radio" name="legacy-mode" value="append"${preview.mode === 'append' ? ' checked' : ''}> 追加到现有内容后面</label>
       <label><input type="radio" name="legacy-mode" value="replace"${preview.mode === 'replace' ? ' checked' : ''}> 替换现有内容（旧地图版本仍可在历史版本找回）</label>
@@ -230,95 +240,134 @@ export async function legacyView({ host, book, season, getDoc, setDoc }) {
       ${next}
       <div class="choices">
         <button type="button" class="button" data-legacy-adopt${result.ok ? '' : ' disabled'}>采用到地图</button>
+        ${reconfirmable ? `<button type="button" class="mini" data-legacy-reconfirm>确认沿用第 ${preview.snapshot.revision} 版来源（不重复正文）</button>` : ''}
         <button type="button" class="mini" data-legacy-cancel>取消预览</button>
       </div>
     </article>`
   }
 
-  async function readHeads() {
-    try { return await shelf('episodes', { project }) } catch { return [] }
+  const readSnapshot = ({ source, target }) => shelf('legacy_snapshot', { source, target })
+  const readSource = ({ target }) => shelf('read', { target })
+  function invalidatePreview() {
+    previewSelection = null
+    flow.invalidate()
+    renderPreview()
+  }
+  const sameSelection = (left, right) => Boolean(left && right &&
+    left.start === right.start && left.end === right.end)
+  function applySourceChange(outcome) {
+    const { source, refreshed } = outcome
+    if (refreshed) {
+      sources[refreshed.document] = refreshed
+      snapshot = refreshed
+      textArea.value = refreshed.text
+      meta.textContent = `来源：${refreshed.label} · 第 ${refreshed.season} 季 · 第 ${refreshed.revision} 版。原文已有更新，请重新选择要转入的段落。`
+      selectionHint.textContent = `请在原文里拖选一段文字（共 ${refreshed.text.length} 字），再选择去向。`
+    } else {
+      delete sources[source.document]
+      snapshot = null
+      renderSources()
+    }
   }
 
   async function doPreview() {
-    if (busy) return
     setStatus('')
     if (!snapshot) return
+    const selection = { start:textArea.selectionStart, end:textArea.selectionEnd }
     let quote
     try {
-      quote = pickLegacyQuote(snapshot, textArea.selectionStart, textArea.selectionEnd)
+      quote = pickLegacyQuote(snapshot, selection.start, selection.end)
     } catch (error) {
+      invalidatePreview()
       return setStatus(error.message)
     }
     let target
-    try { target = targetFromUI() } catch (error) { return setStatus(error.message) }
-    const heads = await readHeads()
-    if (!host.isConnected) return
-    try {
-      const result = checkLegacyTransfer({ doc:getDoc(), source:snapshot, quote, target, heads })
-      preview = { snapshot, quote, target, mode:null, result }
-      renderPreview()
-    } catch (error) {
-      preview = null
-      renderPreview()
-      setStatus(error.message)
+    try { target = targetFromUI() } catch (error) {
+      invalidatePreview()
+      return setStatus(error.message)
     }
+    const previousSelection = previewSelection
+    previewSelection = selection
+    const source = snapshot
+    const started = flow.start({ source, quote, target, readSnapshot })
+    renderPreview()
+    const outcome = await started
+    if (outcome.kind === 'busy') {
+      previewSelection = flow.current ? previousSelection : null
+      return
+    }
+    if (!ownsView() || outcome.kind === 'stale') return
+    if (!flow.current) previewSelection = null
+    if (outcome.kind === 'source_changed') {
+      applySourceChange(outcome)
+      renderPreview()
+      return setStatus('旧稿原文或版本已有变化，请重新选择后再采用；地图没有被改动。')
+    }
+    renderPreview()
+    if (outcome.kind === 'error') setStatus(outcome.message)
   }
 
   async function chooseMode(mode) {
-    if (!preview) return
-    preview.mode = mode
-    const heads = await readHeads()
-    if (!host.isConnected || !preview) return
-    try {
-      preview.result = checkLegacyTransfer({
-        doc:getDoc(), source:preview.snapshot, quote:preview.quote, target:preview.target, heads, mode,
-      })
-    } catch (error) {
-      preview.result = { ok:false, status:'invalid', target:preview.result.target, message:error.message }
+    const outcome = await flow.chooseMode({ mode, readSnapshot })
+    if (!ownsView() || outcome.kind === 'stale' || outcome.kind === 'busy') return
+    if (!flow.current) previewSelection = null
+    if (outcome.kind === 'source_changed') {
+      applySourceChange(outcome)
+      renderPreview()
+      return setStatus('旧稿原文或版本已有变化，请重新选择后再采用；地图没有被改动。')
     }
     renderPreview()
+    if (outcome.kind === 'error' || outcome.kind === 'blocked') setStatus(outcome.message)
   }
 
   async function adopt() {
-    if (busy || !preview?.result?.ok) return
-    busy = true
-    try {
-      const sourceTarget = {
-        project, season:preview.snapshot.season, document:preview.snapshot.document,
-      }
-      const fresh = await shelf('read', { target:sourceTarget })
-      if (!host.isConnected) return
-      if (!sourceUnchanged(sourceSnapshot(preview.snapshot, preview.quote), fresh)) {
-        const refreshed = legacySource(fresh, project, preview.snapshot.season, preview.snapshot.document)
-        if (refreshed) {
-          sources[refreshed.document] = refreshed
-          snapshot = refreshed
-          textArea.value = refreshed.text
-          meta.textContent = `来源：${refreshed.label} · 第 ${refreshed.season} 季 · 第 ${refreshed.revision} 版。原文已有更新，请重新选择要转入的段落。`
-        }
-        preview = null
-        renderPreview()
-        return setStatus('旧稿原文或版本已有变化，请重新选择后再采用；地图没有被改动。')
-      }
-      const heads = await readHeads()
-      if (!host.isConnected) return
-      const checked = checkLegacyTransfer({
-        doc:getDoc(), source:preview.snapshot, quote:preview.quote, target:preview.target, heads, mode:preview.mode,
-      })
-      if (!checked.ok) {
-        preview.result = checked
-        renderPreview()
-        return
-      }
-      setDoc(applyLegacyTransfer(getDoc(), checked))
-      preview = null
+    const outcome = await flow.adopt({ readSource, readSnapshot })
+    if (!ownsView() || outcome.kind === 'stale' || outcome.kind === 'busy' || outcome.kind === 'ignored') return
+    if (!flow.current) previewSelection = null
+    if (outcome.kind === 'adopted') {
       renderPreview()
       renderRecords()
       notice('已采用这段旧稿到故事地图草稿，请保存后写入作品。')
-      setStatus('已采用到地图草稿。点击顶部「保存」后生效；原旧稿和历史版本没有被改动。')
-    } catch (error) {
-      setStatus(error.message)
-    } finally { busy = false }
+      return setStatus('已采用到地图草稿。点击顶部「保存」后生效；原旧稿和历史版本没有被改动。')
+    }
+    if (outcome.kind === 'blocked') {
+      renderPreview()
+      return setStatus(outcome.message)
+    }
+    if (outcome.kind === 'source_changed') {
+      applySourceChange(outcome)
+      renderPreview()
+      return setStatus('旧稿原文或版本已有变化，请重新选择后再采用；地图没有被改动。')
+    }
+    if (outcome.kind === 'error') {
+      renderPreview()
+      return setStatus(outcome.message)
+    }
+  }
+
+  async function reconfirm() {
+    const outcome = await flow.reconfirm({ readSource, readSnapshot })
+    if (!ownsView() || outcome.kind === 'stale' || outcome.kind === 'busy' || outcome.kind === 'ignored') return
+    if (!flow.current) previewSelection = null
+    if (outcome.kind === 'confirmed') {
+      renderPreview()
+      renderRecords()
+      notice('已确认沿用当前旧稿版本，请保存后写入作品。')
+      return setStatus('已确认沿用当前旧稿版本；地图草稿保留原来的文字，保存后生效，原旧稿和历史版本没有被改动。')
+    }
+    if (outcome.kind === 'blocked') {
+      renderPreview()
+      return setStatus(outcome.message)
+    }
+    if (outcome.kind === 'source_changed') {
+      applySourceChange(outcome)
+      renderPreview()
+      return setStatus('旧稿原文或版本又有变化，请重新选择后再确认；地图没有被改动。')
+    }
+    if (outcome.kind === 'error') {
+      renderPreview()
+      return setStatus(outcome.message)
+    }
   }
 
   async function lookup(index) {
@@ -342,8 +391,7 @@ export async function legacyView({ host, book, season, getDoc, setDoc }) {
     const target = event.target
     if (target === docSelect) {
       snapshot = sources[docSelect.value] ?? null
-      preview = null
-      renderPreview()
+      invalidatePreview()
       setStatus('')
       if (snapshot) {
         textArea.value = snapshot.text
@@ -351,19 +399,26 @@ export async function legacyView({ host, book, season, getDoc, setDoc }) {
         selectionHint.textContent = `请在原文里拖选一段文字（共 ${snapshot.text.length} 字），再选择去向。`
       }
     } else if (target === typeSelect) {
-      preview = null
-      renderPreview()
+      invalidatePreview()
       setStatus('')
       renderTargetFields()
     } else if (target.matches?.('[data-legacy-stage], [data-legacy-arc]')) {
       toggleNewTargetFields()
-      preview = null
-      renderPreview()
+      invalidatePreview()
+      setStatus('')
     } else if (target.matches?.('input[name="legacy-mode"]')) {
       chooseMode(target.value)
-    } else if (target.matches?.('[data-legacy-type], [data-legacy-stage], [data-legacy-arc], [data-legacy-range], [data-legacy-ep-season], [data-legacy-episode], [data-legacy-premise-kind]')) {
-      preview = null
-      renderPreview()
+    } else if (target.matches?.('[data-legacy-name], [data-legacy-stage-parent], [data-legacy-range], [data-legacy-ep-season], [data-legacy-episode], [data-legacy-premise-kind]')) {
+      invalidatePreview()
+      setStatus('')
+    }
+  })
+  area.addEventListener('input', event => {
+    const target = event.target
+    if (target === textArea || target.matches?.('input[name="legacy-mode"]')) return
+    if (target.matches?.('[data-legacy-name], [data-legacy-range], [data-legacy-ep-season], [data-legacy-episode]')) {
+      invalidatePreview()
+      setStatus('')
     }
   })
   area.addEventListener('click', event => {
@@ -371,13 +426,18 @@ export async function legacyView({ host, book, season, getDoc, setDoc }) {
     if (!button || button.disabled) return
     if (button.hasAttribute('data-legacy-preview')) doPreview()
     else if (button.hasAttribute('data-legacy-adopt')) adopt()
+    else if (button.hasAttribute('data-legacy-reconfirm')) reconfirm()
     else if (button.hasAttribute('data-legacy-cancel')) {
-      preview = null
-      renderPreview()
+      invalidatePreview()
       setStatus('已取消预览，地图没有改动。')
     } else if (button.hasAttribute('data-legacy-lookup')) lookup(button.dataset.legacyLookup)
   })
   textArea.addEventListener('select', () => {
+    const selection = { start:textArea.selectionStart, end:textArea.selectionEnd }
+    if ((previewSelection || flow.current) && !sameSelection(previewSelection, selection)) {
+      invalidatePreview()
+      setStatus('')
+    }
     const len = textArea.selectionEnd - textArea.selectionStart
     selectionHint.textContent = len > 0 ? `已选择 ${len} 个字。` : `请在原文里拖选一段文字（共 ${textArea.value.length} 字），再选择去向。`
   })
@@ -389,7 +449,7 @@ export async function legacyView({ host, book, season, getDoc, setDoc }) {
       if (captured) sources[doc.key] = captured
     } catch {}
   }
-  if (!host.isConnected) return
+  if (!ownsView()) return
   renderSources()
   renderTargetFields()
   renderRecords()

@@ -177,7 +177,20 @@ fn page(dir: &Path, change: &Change) -> Result<Page> {
     })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
+pub struct EpisodeBasis {
+    pub occupied: bool,
+    pub revision: Revision,
+    pub operation: Option<Uuid>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct LegacySnapshot {
+    pub source: Page,
+    pub episode: EpisodeBasis,
+}
+
+#[derive(Serialize, Debug)]
 pub struct Book {
     pub project: Project,
     pub updated_ms: u64,
@@ -337,6 +350,64 @@ impl Shelf {
                 receipt: None,
             }),
         }
+    }
+
+    // One manifest snapshot for adopting a legacy document into a same-season episode.
+    // Both the old page and the target episode basis come from the same validated history.
+    pub fn legacy_snapshot(&self, source: Target, target: Target) -> Result<LegacySnapshot> {
+        let Target::Season {
+            project, season, ..
+        } = source
+        else {
+            return Err(Error::new(
+                "different_entry",
+                "旧稿来源必须是本季已保存的大纲、总结、简报或灵感手记",
+            ));
+        };
+        let Target::Episode {
+            project: target_project,
+            season: target_season,
+            ..
+        } = target
+        else {
+            return Err(Error::new("different_entry", "目标必须是同一作品同一季的分集"));
+        };
+        if project != target_project || season != target_season {
+            return Err(Error::new(
+                "different_entry",
+                "旧稿来源与目标集不属于同一作品同一季",
+            ));
+        }
+        let book = self.manifest(project)?;
+        let dir = self.dir(project);
+        let source_page = match book.history.published(source).next_back() {
+            Some(change) => page(&dir, change)?,
+            None => Page {
+                status: "empty",
+                revision: source.at(0),
+                text: String::new(),
+                receipt: None,
+            },
+        };
+        let episode = match book.history.published(target).next_back() {
+            Some(change) => {
+                let head = page(&dir, change)?;
+                EpisodeBasis {
+                    occupied: true,
+                    revision: head.revision,
+                    operation: Some(change.operation),
+                }
+            }
+            None => EpisodeBasis {
+                occupied: false,
+                revision: target.at(0),
+                operation: None,
+            },
+        };
+        Ok(LegacySnapshot {
+            source: source_page,
+            episode,
+        })
     }
 
     pub fn history(&self, target: Target) -> Result<Vec<Change>> {

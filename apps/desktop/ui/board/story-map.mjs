@@ -2,17 +2,19 @@ import { accept, room, stream } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
 import {
-  FIELD_DEFS, applyDirection, candidateStatus, emptyMap, fieldEntry, fieldValue, parseMap,
-  parsePremiseCandidate, serializeMap, setField, summaryDependency,
+  FIELD_DEFS, applyDirection, candidateStatus, emptyMap, fieldEntry, fieldValue,
+  parseMap, parsePremiseCandidate, serializeMap, setField, summaryDependency,
 } from './story-map-core.mjs'
 import { episodePlan } from './episode-plan.mjs'
 import { structureView } from './structure.mjs'
 import { arcView } from './arc.mjs'
 import { impactView } from './impact.mjs'
 import { legacyView } from './legacy.mjs'
+import { rememberLegacyConfirmation } from './legacy-core.mjs'
 
 let activeView = 'premise'
 let viewProject = null
+let legacyMount = 0
 
 const PLACEHOLDERS = {
   core:'谁想要什么，为什么现在非做不可？只写一句也能留稿。',
@@ -107,7 +109,7 @@ function turnHtml(turn, { project, season, summaryPage, mapRevision, mapOperatio
   </details>`
 }
 
-export async function storyMap({ root, book, season, page, field, dirty, open, update }) {
+export async function storyMap({ root, book, season, page, field, dirty, open, update, legacyPending }) {
   const area = root.querySelector('#story-map-root')
   if (!area) return
   const project = book.project.id
@@ -237,10 +239,18 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     panel.replaceChildren()
     const host = document.createElement('div')
     panel.append(host)
+    const mount = ++legacyMount
     legacyView({
       host, book, season,
       getDoc: () => doc,
-      setDoc: next => { doc = next; writeField() },
+      setDoc: (next, dependencies, action) => {
+        doc = next
+        if (action?.confirmation && Array.isArray(legacyPending))
+          rememberLegacyConfirmation(legacyPending, action.confirmation, action.replaceEntry)
+        writeField()
+      },
+      isActive: () => activeView === 'legacy' && mount === legacyMount,
+      pending: legacyPending,
     })
   }
   function setView(view, initial = false) {

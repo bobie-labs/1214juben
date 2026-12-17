@@ -20,6 +20,41 @@ permissions:
   issues: read
   pull-requests: read
   actions: read
+env:
+  PREFLIGHT_SCRIPT: |
+    $ErrorActionPreference = 'Stop'
+    # BEGIN PREFLIGHT
+    $repo = $env:REPOSITORY
+    $prNumber = $env:PR_NUMBER
+    $expected = $env:EXPECTED_COMMIT
+    $rules = $env:GITHUB_SHA
+    $workflowRef = $env:GITHUB_WORKFLOW_REF
+    if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
+    if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
+    if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate commit' }
+    if ($rules -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
+    if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Heavy job must run from main' }
+    if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Heavy job must come from trusted workflow' }
+    $api = 'https://api.github.com'
+    if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
+    $headers = @{
+        Authorization = "Bearer $($env:GH_TOKEN)"
+        Accept = 'application/vnd.github+json'
+        'X-GitHub-Api-Version' = '2022-11-28'
+    }
+    try {
+        $pr = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/pulls/$prNumber" -Headers $headers -ErrorAction Stop
+    } catch {
+        throw "Cannot read PR #${prNumber}: $($_.Exception.Message)"
+    }
+    if ($pr.state -cne 'open' -or $null -ne $pr.merged_at) { throw 'PR must be open and unmerged' }
+    if ($pr.draft -eq $true) { throw 'PR must not be a draft' }
+    if ($null -eq $pr.base -or $null -eq $pr.base.repo -or $pr.base.repo.full_name -cne $repo) { throw 'PR target repository mismatch' }
+    if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
+    if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
+    if ($pr.head.sha -cne $expected) { throw 'PR head commit changed before heavy job' }
+    Write-Output "Preflight PR #${prNumber}: candidate=$expected rules=$rules workflow=$workflowRef run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
+    # END PREFLIGHT
 concurrency:
   group: 1214juben-shared-runner
   queue: max
@@ -108,38 +143,8 @@ jobs:
           EXPECTED_COMMIT: ${{ inputs.commit }}
         run: |
           $ErrorActionPreference = 'Stop'
-          # BEGIN PREFLIGHT
-          $repo = $env:REPOSITORY
-          $prNumber = $env:PR_NUMBER
-          $expected = $env:EXPECTED_COMMIT
-          $rules = $env:GITHUB_SHA
-          $workflowRef = $env:GITHUB_WORKFLOW_REF
-          if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
-          if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
-          if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate commit' }
-          if ($rules -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
-          if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Heavy job must run from main' }
-          if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Heavy job must come from trusted workflow' }
-          $api = 'https://api.github.com'
-          if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
-          $headers = @{
-              Authorization = "Bearer $($env:GH_TOKEN)"
-              Accept = 'application/vnd.github+json'
-              'X-GitHub-Api-Version' = '2022-11-28'
-          }
-          try {
-              $pr = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/pulls/$prNumber" -Headers $headers -ErrorAction Stop
-          } catch {
-              throw "Cannot read PR #${prNumber}: $($_.Exception.Message)"
-          }
-          if ($pr.state -cne 'open' -or $null -ne $pr.merged_at) { throw 'PR must be open and unmerged' }
-          if ($pr.draft -eq $true) { throw 'PR must not be a draft' }
-          if ($null -eq $pr.base -or $null -eq $pr.base.repo -or $pr.base.repo.full_name -cne $repo) { throw 'PR target repository mismatch' }
-          if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
-          if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
-          if ($pr.head.sha -cne $expected) { throw 'PR head commit changed before heavy job' }
-          Write-Output "Preflight PR #${prNumber}: candidate=$expected rules=$rules workflow=$workflowRef run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
-          # END PREFLIGHT
+          if ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }
+          & ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ inputs.commit }}
@@ -183,38 +188,8 @@ jobs:
           EXPECTED_COMMIT: ${{ inputs.commit }}
         run: |
           $ErrorActionPreference = 'Stop'
-          # BEGIN PREFLIGHT
-          $repo = $env:REPOSITORY
-          $prNumber = $env:PR_NUMBER
-          $expected = $env:EXPECTED_COMMIT
-          $rules = $env:GITHUB_SHA
-          $workflowRef = $env:GITHUB_WORKFLOW_REF
-          if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
-          if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
-          if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate commit' }
-          if ($rules -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
-          if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Heavy job must run from main' }
-          if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Heavy job must come from trusted workflow' }
-          $api = 'https://api.github.com'
-          if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
-          $headers = @{
-              Authorization = "Bearer $($env:GH_TOKEN)"
-              Accept = 'application/vnd.github+json'
-              'X-GitHub-Api-Version' = '2022-11-28'
-          }
-          try {
-              $pr = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/pulls/$prNumber" -Headers $headers -ErrorAction Stop
-          } catch {
-              throw "Cannot read PR #${prNumber}: $($_.Exception.Message)"
-          }
-          if ($pr.state -cne 'open' -or $null -ne $pr.merged_at) { throw 'PR must be open and unmerged' }
-          if ($pr.draft -eq $true) { throw 'PR must not be a draft' }
-          if ($null -eq $pr.base -or $null -eq $pr.base.repo -or $pr.base.repo.full_name -cne $repo) { throw 'PR target repository mismatch' }
-          if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
-          if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
-          if ($pr.head.sha -cne $expected) { throw 'PR head commit changed before heavy job' }
-          Write-Output "Preflight PR #${prNumber}: candidate=$expected rules=$rules workflow=$workflowRef run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
-          # END PREFLIGHT
+          if ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }
+          & ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ inputs.commit }}

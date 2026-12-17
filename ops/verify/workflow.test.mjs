@@ -30,6 +30,7 @@ const ALLOWED_JOB_KEYS = {
   windows: ['needs', 'if', 'runs-on', 'timeout-minutes', 'env', 'defaults', 'steps', 'permissions'],
 }
 const ALLOWED_STEP_KEYS = ['name', 'uses', 'with', 'env', 'run', 'if']
+const PREFLIGHT_STEP_RUN = "$ErrorActionPreference = 'Stop'\nif ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }\n& ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))"
 
 function findColon(text) {
   let quote = null
@@ -294,7 +295,7 @@ function validateHeavySteps(errors, workflow, jobId) {
   const verifyEnv = { EXPECTED_COMMIT: '${{ inputs.commit }}', PR_NUMBER: '${{ inputs.pr }}' }
   const checkoutWith = { ref: '${{ inputs.commit }}', 'persist-credentials': false }
   const nodeWith = { 'node-version': '24', 'package-manager-cache': false }
-  const preflightIndex = steps.findIndex((step) => typeof step?.run === 'string' && step.run.includes('# BEGIN PREFLIGHT'))
+  const preflightIndex = steps.findIndex((step) => step?.name === '执行前重新核对 PR 头与来源' || (typeof step?.run === 'string' && step.run.includes('PREFLIGHT_SCRIPT')))
   if (preflightIndex !== 0) errors.push(`${prefix}: 执行前复核必须在检出前作为第一步`)
   const preflight = steps[0]
   if (preflight) {
@@ -302,7 +303,7 @@ function validateHeavySteps(errors, workflow, jobId) {
     if (preflight.name !== '执行前重新核对 PR 头与来源') errors.push(`${label}: 未识别执行前复核步骤`)
     if (preflight.uses !== undefined) errors.push(`${label}: 执行前复核不得调用动作`)
     expectEnv(errors, label, preflight, preflightEnv)
-    expectRun(errors, label, preflight, { includes: ['# BEGIN PREFLIGHT', '# END PREFLIGHT'] })
+    expectRun(errors, label, preflight, { equals: PREFLIGHT_STEP_RUN })
   }
   const checkout = steps[1]
   if (checkout) {
@@ -435,11 +436,21 @@ function validateWorkflowSet(workflows) {
       errors.push(`${file}: 顶层必须是映射`)
       continue
     }
-    const allowedTopKeys = ['name', 'run-name', 'on', 'permissions', 'concurrency', 'jobs']
+    const allowedTopKeys = ['name', 'run-name', 'on', 'env', 'permissions', 'concurrency', 'jobs']
     for (const key of Object.keys(workflow)) {
       if (!allowedTopKeys.includes(key)) errors.push(`${file}: 未识别顶层配置 ${key}`)
     }
     if (!workflow.name) errors.push(`${file}: 缺少 name`)
+    const workflowEnv = workflow.env
+    if (!workflowEnv || typeof workflowEnv !== 'object' || Array.isArray(workflowEnv) || Object.keys(workflowEnv).join(',') !== 'PREFLIGHT_SCRIPT') {
+      errors.push('check.yml: 顶层 env 只允许 PREFLIGHT_SCRIPT')
+    } else if (
+      typeof workflowEnv.PREFLIGHT_SCRIPT !== 'string'
+      || !workflowEnv.PREFLIGHT_SCRIPT.includes('# BEGIN PREFLIGHT')
+      || !workflowEnv.PREFLIGHT_SCRIPT.includes('# END PREFLIGHT')
+    ) {
+      errors.push('check.yml: PREFLIGHT_SCRIPT 必须含完整受验脚本')
+    }
     const triggers = workflow.on && typeof workflow.on === 'object' && !Array.isArray(workflow.on) ? Object.keys(workflow.on) : []
     if (triggers.length !== 1 || triggers[0] !== 'workflow_dispatch') {
       errors.push(`${file}: 只允许 workflow_dispatch 触发，禁止 workflow_call/pull_request 等入口`)
@@ -449,7 +460,8 @@ function validateWorkflowSet(workflows) {
       errors.push('check.yml: workflow_dispatch 只允许 pr/commit/season200 输入')
     } else {
       if (inputs.pr?.required !== true || inputs.commit?.required !== true) errors.push('check.yml: pr 和 commit 必须必填')
-      if (inputs.season200?.type !== 'boolean') errors.push('check.yml: season200 必须为布尔输入')
+      if (hasOwn(inputs.pr, 'default') || hasOwn(inputs.commit, 'default')) errors.push('check.yml: pr/commit 不得设置默认值')
+      if (inputs.season200?.type !== 'boolean' || inputs.season200?.default !== false) errors.push('check.yml: season200 必须为默认 false 的布尔输入')
     }
     if (!sameFlatMap(workflow.permissions, TOP_LEVEL_PERMISSIONS)) {
       errors.push('check.yml: 顶层权限必须严格为只读 contents/issues/pull-requests/actions')
@@ -498,7 +510,9 @@ function validateWorkflowSet(workflows) {
       } else if (JSON.stringify(labels) !== JSON.stringify(SHARED_RUNNER)) {
         errors.push(`${key}: 未知或未登记运行位置 ${labels.join(',')}`)
       }
-      if (job.defaults?.run?.shell !== 'powershell') errors.push(`${key}: steps 必须使用已登记 powershell`)
+      if (job.defaults?.run?.shell !== 'powershell' || Object.keys(job.defaults || {}).join(',') !== 'run' || Object.keys(job.defaults?.run || {}).join(',') !== 'shell') {
+        errors.push(`${key}: defaults 只允许 run.shell: powershell`)
+      }
       let effectivePermissions = workflow.permissions
       if (hasOwn(job, 'permissions')) {
         const jobPermissions = job.permissions
@@ -595,10 +609,10 @@ function resolvedRunContext(rules, candidate, runId, attempt) {
   }
 }
 
-function extractScript(marker, jobId) {
+function extractStepRun(jobId, stepName) {
   const workflow = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
-  const step = workflow.jobs[jobId].steps.find((candidate) => typeof candidate.run === 'string' && candidate.run.includes(marker))
-  assert.ok(step, `${jobId} missing ${marker}`)
+  const step = workflow.jobs[jobId].steps.find((candidate) => candidate.name === stepName)
+  assert.ok(step, `${jobId} missing ${stepName}`)
   return step.run
 }
 
@@ -648,6 +662,12 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     ['windows 作业级声明 pull-requests 写权限', () => mutate((workflow) => { workflow.jobs.windows.permissions = { contents: 'read', 'pull-requests': 'write' } }), /作业权限 pull-requests 必须只读/],
     ['check 作业级权限缺少 preflight 读数权限', () => mutate((workflow) => { workflow.jobs.check.permissions = { contents: 'read' } }), /有效权限缺少 pull-requests/],
     ['顶层权限写入', () => mutate((workflow) => { workflow.permissions.contents = 'write' }), /只读/],
+    ['顶层 env 注入未登记配置', () => mutate((workflow) => { workflow.env.EXTRA = 'echo bypass' }), /顶层 env 只允许/],
+    ['缺少 PREFLIGHT_SCRIPT', () => mutate((workflow) => { delete workflow.env.PREFLIGHT_SCRIPT }), /顶层 env 只允许/],
+    ['PREFLIGHT_SCRIPT 缺结束标记', () => mutate((workflow) => { workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('# END PREFLIGHT', '') }), /PREFLIGHT_SCRIPT/],
+    ['defaults 修改工作目录', () => mutate((workflow) => { workflow.jobs.check.defaults.run['working-directory'] = 'tmp' }), /defaults 只允许/],
+    ['season200 默认改为 true', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.season200.default = true }), /season200/],
+    ['执行前复核改用内联脚本', () => mutate((workflow) => { workflow.jobs.windows.steps[0].run = "Write-Output 'bypass'" }), /执行前复核|run 必须为/],
     ['取消在跑任务', () => mutate((workflow) => { workflow.concurrency['cancel-in-progress'] = true }), /cancel-in-progress/],
     ['缺 queue: max', () => mutate((workflow) => { delete workflow.concurrency.queue }), /queue: max/],
     ['凭据持久化', () => mutate((workflow) => {
@@ -769,7 +789,7 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
 })
 
 test('受信调度从 main 校验来源工作流、PR、完整候选与原票并分列派发人与重跑者', { skip: process.platform !== 'win32' }, async () => {
-  const script = extractScript('# BEGIN APPROVAL', 'approve')
+  const script = extractStepRun('approve', '校验主线规则来源、PR、完整候选提交与原票')
   const temp = createTempDirectory(root, 'workflow-test-')
   const scriptPath = join(temp, 'approval.ps1')
   writeFileSync(scriptPath, script, 'utf8')
@@ -838,8 +858,7 @@ test('受信调度从 main 校验来源工作流、PR、完整候选与原票并
     assert.ok(positive.stdout.includes(`@ ${candidate};`))
     assert.ok(positive.stdout.includes(`rules=${rules} ref=refs/heads/main`))
     assert.ok(positive.stdout.includes(`workflow=${TRUSTED_WORKFLOW_REF}`))
-    assert.ok(positive.stdout.includes('dispatcher=original-dispatcher'))
-    assert.ok(positive.stdout.includes('rerunner=rerun-actor'))
+    assert.ok(positive.stdout.includes('dispatcher=original-dispatcher rerunner=rerun-actor'))
     assert.ok(positive.stdout.includes('run=9001/2'))
     assert.match(positive.stdout, /Refs #165 open/)
     assert.equal(lastAuthorization, 'Bearer test-token')
@@ -887,12 +906,16 @@ test('受信调度从 main 校验来源工作流、PR、完整候选与原票并
 })
 
 test('重作业执行前用只读 API 重新核对 PR 头与可信来源，漂移或旁路即拒绝', { skip: process.platform !== 'win32' }, async () => {
-  const checkScript = extractScript('# BEGIN PREFLIGHT', 'check')
-  const windowsScript = extractScript('# BEGIN PREFLIGHT', 'windows')
-  assert.equal(checkScript, windowsScript)
+  const workflow = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
+  const preflightScript = workflow.env.PREFLIGHT_SCRIPT
+  assert.equal(typeof preflightScript, 'string')
+  const checkStep = extractStepRun('check', '执行前重新核对 PR 头与来源')
+  const windowsStep = extractStepRun('windows', '执行前重新核对 PR 头与来源')
+  assert.equal(checkStep.trim(), windowsStep.trim())
+  assert.equal(checkStep.trim(), PREFLIGHT_STEP_RUN)
   const temp = createTempDirectory(root, 'workflow-test-')
-  const scriptPath = join(temp, 'preflight.ps1')
-  writeFileSync(scriptPath, checkScript, 'utf8')
+  const scriptPath = join(temp, 'preflight-step.ps1')
+  writeFileSync(scriptPath, checkStep, 'utf8')
   const candidate = 'a'.repeat(40)
   const rules = 'b'.repeat(40)
   const prNumber = '175'
@@ -930,6 +953,7 @@ test('重作业执行前用只读 API 重新核对 PR 头与可信来源，漂�
     GITHUB_RUN_ID: '9001',
     GITHUB_RUN_ATTEMPT: '2',
     GITHUB_WORKFLOW_REF: TRUSTED_WORKFLOW_REF,
+    PREFLIGHT_SCRIPT: preflightScript,
   }
   const run = async (overrides = {}) => {
     try {
@@ -946,6 +970,7 @@ test('重作业执行前用只读 API 重新核对 PR 头与可信来源，漂�
     assert.equal(positive.ok, true, positive.stderr)
     assert.ok(positive.stdout.includes(`Preflight PR #175: candidate=${candidate} rules=${rules} workflow=${TRUSTED_WORKFLOW_REF} run=9001/2`))
     const cases = [
+      ['missing preflight env', () => {}, { PREFLIGHT_SCRIPT: '' }, /Missing preflight script/],
       ['head moved before heavy job', () => { fixture.pull.head.sha = 'c'.repeat(40) }, {}, /PR head commit changed before heavy job/],
       ['pr closed', () => { fixture.pull.state = 'closed' }, {}, /PR must be open and unmerged/],
       ['pr draft', () => { fixture.pull.draft = true }, {}, /PR must not be a draft/],

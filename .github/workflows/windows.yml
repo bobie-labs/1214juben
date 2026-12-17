@@ -13,24 +13,57 @@ on:
         default: false
 permissions:
   contents: read
+  pull-requests: read
 jobs:
   windows:
-    if: github.repository == 'bobie-labs/1214juben' && github.ref_type == 'branch'
+    if: github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
     runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
     timeout-minutes: 20
     env:
+      CANDIDATE_COMMIT: ${{ inputs.commit }}
+      RULES_SHA: ${{ github.sha }}
       PREVIEW_DIR: target/preview-${{ github.run_id }}-${{ github.run_attempt }}
     defaults:
       run:
         shell: powershell
     steps:
-      - name: 拒绝非完整提交号
+      - name: 执行前重新核对 PR 头与来源
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
           EXPECTED_COMMIT: ${{ inputs.commit }}
         run: |
-          if ($env:EXPECTED_COMMIT -cnotmatch '^[0-9a-f]{40}$') {
-            throw 'Expected a full 40-character lowercase commit SHA'
+          $ErrorActionPreference = 'Stop'
+          # BEGIN PREFLIGHT
+          $repo = $env:REPOSITORY
+          $prNumber = $env:PR_NUMBER
+          $expected = $env:EXPECTED_COMMIT
+          if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
+          if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
+          if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid commit' }
+          if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Heavy job must run from main' }
+          if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
+          $api = 'https://api.github.com'
+          if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
+          $headers = @{
+              Authorization = "Bearer $($env:GH_TOKEN)"
+              Accept = 'application/vnd.github+json'
+              'X-GitHub-Api-Version' = '2022-11-28'
           }
+          try {
+              $pr = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/pulls/$prNumber" -Headers $headers -ErrorAction Stop
+          } catch {
+              throw "Cannot read PR #${prNumber}: $($_.Exception.Message)"
+          }
+          if ($pr.state -cne 'open' -or $null -ne $pr.merged_at) { throw 'PR must be open and unmerged' }
+          if ($pr.draft -eq $true) { throw 'PR must not be a draft' }
+          if ($null -eq $pr.base -or $null -eq $pr.base.repo -or $pr.base.repo.full_name -cne $repo) { throw 'PR target repository mismatch' }
+          if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
+          if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
+          if ($pr.head.sha -cne $expected) { throw 'PR head commit changed before heavy job' }
+          Write-Output "Preflight PR #${prNumber}: candidate=$expected rules=$env:GITHUB_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
+          # END PREFLIGHT
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ inputs.commit }}
@@ -42,7 +75,7 @@ jobs:
         run: |
           $head = (git rev-parse HEAD).Trim()
           if ($LASTEXITCODE -ne 0 -or $head -cne $env:EXPECTED_COMMIT) { throw 'Checkout mismatch' }
-          Write-Output "Testing PR #$env:PR_NUMBER commit $head on $env:RUNNER_NAME"
+          Write-Output "Testing PR #$env:PR_NUMBER candidate=$head rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT on $env:RUNNER_NAME"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
@@ -50,12 +83,14 @@ jobs:
       - name: 仓库、契约和 Windows 进程读回
         run: ./ops/verify/windows.ps1
       - name: 验证离开工具链的作品库，记录受验二进制摘要
+        env:
+          PR_NUMBER: ${{ inputs.pr }}
         run: |
           $bin = Join-Path $env:PREVIEW_DIR 'studio-local.exe'
           node ops/verify/portable.mjs $bin
           if ($LASTEXITCODE -ne 0) { throw 'Standalone catalog failed' }
           $digest = (Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash
-          Write-Output "studio-local $env:GITHUB_SHA $digest"
+          Write-Output "studio-local candidate=$env:CANDIDATE_COMMIT rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT pr=$env:PR_NUMBER sha256=$digest"
       - name: 独立浏览器从空作品库到跨季重开
         env:
           JOURNEY_SEASON_200: ${{ inputs.season200 }}
@@ -63,13 +98,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() && env.PREVIEW_OWNER != '' }}
         with:
-          name: studio-screens-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: studio-screens-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.PREVIEW_DIR }}/screens/*.png
           if-no-files-found: warn
           retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: studio-local-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: studio-local-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.PREVIEW_DIR }}/studio-local.exe
           if-no-files-found: error
           retention-days: 3

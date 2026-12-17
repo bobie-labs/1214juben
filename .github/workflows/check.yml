@@ -1,5 +1,5 @@
 name: 新仓受信复验
-run-name: "受信复验 PR #${{ inputs.pr }} / ${{ inputs.commit }}"
+run-name: "受信复验 PR #${{ inputs.pr }} / 候选 ${{ inputs.commit }} / 规则 ${{ github.sha }}"
 on:
   workflow_dispatch:
     inputs:
@@ -22,17 +22,18 @@ permissions:
   actions: read
 concurrency:
   group: 1214juben-shared-runner
+  queue: max
   cancel-in-progress: false
 jobs:
   approve:
-    if: github.repository == 'bobie-labs/1214juben'
+    if: github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
     runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
     timeout-minutes: 5
     defaults:
       run:
         shell: powershell
     steps:
-      - name: 校验 PR、分支、提交与原票
+      - name: 校验主线规则来源、PR、完整候选提交与原票
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -47,8 +48,13 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
           if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
           if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid commit' }
-          if ($env:GITHUB_REF_TYPE -cne 'branch') { throw 'Dispatch must target the approved PR branch' }
-          if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_SHA -cne $expected) { throw 'Dispatch branch commit does not match approved commit' }
+          if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Trusted rules must be dispatched from main' }
+          if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
+          $actor = $env:GITHUB_TRIGGERING_ACTOR
+          if ([string]::IsNullOrWhiteSpace($actor)) { $actor = $env:GITHUB_ACTOR }
+          if ([string]::IsNullOrWhiteSpace($actor)) { throw 'Missing dispatcher identity' }
+          $workflowRef = $env:GITHUB_WORKFLOW_REF
+          if ([string]::IsNullOrWhiteSpace($workflowRef)) { $workflowRef = 'unknown' }
           $api = 'https://api.github.com'
           if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
           $headers = @{
@@ -66,7 +72,6 @@ jobs:
           if ($null -eq $pr.base -or $null -eq $pr.base.repo -or $pr.base.repo.full_name -cne $repo) { throw 'PR target repository mismatch' }
           if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
           if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
-          if ($pr.head.ref -cne $env:GITHUB_REF_NAME) { throw 'PR head branch does not match dispatched branch' }
           if ($pr.head.sha -cne $expected) { throw 'PR head commit does not match approved commit' }
           $body = [string]$pr.body
           $refMatches = [regex]::Matches($body, '(?m)^Refs #([1-9][0-9]*)[ \t]*\r?$')
@@ -79,17 +84,57 @@ jobs:
           }
           if ($issue.state -cne 'open') { throw "Referenced issue #$issueNumber is not open" }
           if ($issue.PSObject.Properties.Name -contains 'pull_request') { throw "Refs #$issueNumber points to a pull request" }
-          Write-Output "Approved PR #${prNumber}: $repo main <- $($pr.head.ref) @ $expected; Refs #$issueNumber open"
+          Write-Output "Approved PR #${prNumber}: $repo main <- $($pr.head.ref) @ $expected; rules=$env:GITHUB_SHA ref=$env:GITHUB_REF workflow=$workflowRef actor=$actor run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT; Refs #$issueNumber open"
           # END APPROVAL
   check:
     needs: approve
-    if: github.repository == 'bobie-labs/1214juben'
+    if: github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
     runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
     timeout-minutes: 30
+    env:
+      CANDIDATE_COMMIT: ${{ inputs.commit }}
+      RULES_SHA: ${{ github.sha }}
     defaults:
       run:
         shell: powershell
     steps:
+      - name: 执行前重新核对 PR 头与来源
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # BEGIN PREFLIGHT
+          $repo = $env:REPOSITORY
+          $prNumber = $env:PR_NUMBER
+          $expected = $env:EXPECTED_COMMIT
+          if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
+          if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
+          if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid commit' }
+          if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Heavy job must run from main' }
+          if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
+          $api = 'https://api.github.com'
+          if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
+          $headers = @{
+              Authorization = "Bearer $($env:GH_TOKEN)"
+              Accept = 'application/vnd.github+json'
+              'X-GitHub-Api-Version' = '2022-11-28'
+          }
+          try {
+              $pr = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/pulls/$prNumber" -Headers $headers -ErrorAction Stop
+          } catch {
+              throw "Cannot read PR #${prNumber}: $($_.Exception.Message)"
+          }
+          if ($pr.state -cne 'open' -or $null -ne $pr.merged_at) { throw 'PR must be open and unmerged' }
+          if ($pr.draft -eq $true) { throw 'PR must not be a draft' }
+          if ($null -eq $pr.base -or $null -eq $pr.base.repo -or $pr.base.repo.full_name -cne $repo) { throw 'PR target repository mismatch' }
+          if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
+          if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
+          if ($pr.head.sha -cne $expected) { throw 'PR head commit changed before heavy job' }
+          Write-Output "Preflight PR #${prNumber}: candidate=$expected rules=$env:GITHUB_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
+          # END PREFLIGHT
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ inputs.commit }}
@@ -97,10 +142,11 @@ jobs:
       - name: 核对实际检出
         env:
           EXPECTED_COMMIT: ${{ inputs.commit }}
+          PR_NUMBER: ${{ inputs.pr }}
         run: |
           $head = (git rev-parse HEAD).Trim()
           if ($LASTEXITCODE -ne 0 -or $head -cne $env:EXPECTED_COMMIT) { throw 'Checkout mismatch' }
-          Write-Output "Testing $head on $env:RUNNER_NAME"
+          Write-Output "Testing PR #$env:PR_NUMBER candidate=$head rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT on $env:RUNNER_NAME"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
@@ -112,7 +158,8 @@ jobs:
       - name: 从 HEAD 源码包独立编译、测试与空库核验
         run: ./ops/verify/source-check.ps1
   windows:
-    needs: approve
+    needs: check
+    if: github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
     uses: ./.github/workflows/windows.yml
     with:
       pr: ${{ inputs.pr }}

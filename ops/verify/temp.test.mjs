@@ -275,7 +275,7 @@ test('独立长篇样本只用 temp.mjs 的仓内 tmp 目录并拒绝外部临�
 })
 
 test('Windows 截图上传与清理只在本次预览已归属时执行', () => {
-  const workflow = readFileSync(join(root, '.github/workflows/windows.yml'), 'utf8')
+  const workflow = readFileSync(join(root, '.github/workflows/check.yml'), 'utf8')
   const screenshots = workflow.indexOf('name: studio-screens-')
   assert.ok(screenshots > 0)
   const upload = workflow.slice(workflow.lastIndexOf('      - uses:', screenshots), screenshots)

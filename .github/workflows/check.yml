@@ -45,16 +45,18 @@ jobs:
           $repo = $env:REPOSITORY
           $prNumber = $env:PR_NUMBER
           $expected = $env:EXPECTED_COMMIT
+          $rules = $env:GITHUB_SHA
+          $dispatcher = $env:GITHUB_ACTOR
+          $rerunner = $env:GITHUB_TRIGGERING_ACTOR
+          $workflowRef = $env:GITHUB_WORKFLOW_REF
           if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
           if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
-          if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid commit' }
+          if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate commit' }
+          if ($rules -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
           if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Trusted rules must be dispatched from main' }
-          if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
-          $actor = $env:GITHUB_TRIGGERING_ACTOR
-          if ([string]::IsNullOrWhiteSpace($actor)) { $actor = $env:GITHUB_ACTOR }
-          if ([string]::IsNullOrWhiteSpace($actor)) { throw 'Missing dispatcher identity' }
-          $workflowRef = $env:GITHUB_WORKFLOW_REF
-          if ([string]::IsNullOrWhiteSpace($workflowRef)) { $workflowRef = 'unknown' }
+          if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Trusted rules must come from check.yml on main' }
+          if ([string]::IsNullOrWhiteSpace($dispatcher)) { throw 'Missing original dispatcher' }
+          if ([string]::IsNullOrWhiteSpace($rerunner)) { throw 'Missing triggering actor' }
           $api = 'https://api.github.com'
           if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
           $headers = @{
@@ -84,7 +86,7 @@ jobs:
           }
           if ($issue.state -cne 'open') { throw "Referenced issue #$issueNumber is not open" }
           if ($issue.PSObject.Properties.Name -contains 'pull_request') { throw "Refs #$issueNumber points to a pull request" }
-          Write-Output "Approved PR #${prNumber}: $repo main <- $($pr.head.ref) @ $expected; rules=$env:GITHUB_SHA ref=$env:GITHUB_REF workflow=$workflowRef actor=$actor run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT; Refs #$issueNumber open"
+          Write-Output "Approved PR #${prNumber}: $repo main <- $($pr.head.ref) @ $expected; rules=$rules ref=$env:GITHUB_REF workflow=$workflowRef dispatcher=$dispatcher rerunner=$rerunner run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT; Refs #$issueNumber open"
           # END APPROVAL
   check:
     needs: approve
@@ -110,11 +112,14 @@ jobs:
           $repo = $env:REPOSITORY
           $prNumber = $env:PR_NUMBER
           $expected = $env:EXPECTED_COMMIT
+          $rules = $env:GITHUB_SHA
+          $workflowRef = $env:GITHUB_WORKFLOW_REF
           if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
           if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
-          if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid commit' }
+          if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate commit' }
+          if ($rules -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
           if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Heavy job must run from main' }
-          if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
+          if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Heavy job must come from trusted workflow' }
           $api = 'https://api.github.com'
           if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
           $headers = @{
@@ -133,7 +138,7 @@ jobs:
           if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
           if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
           if ($pr.head.sha -cne $expected) { throw 'PR head commit changed before heavy job' }
-          Write-Output "Preflight PR #${prNumber}: candidate=$expected rules=$env:GITHUB_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
+          Write-Output "Preflight PR #${prNumber}: candidate=$expected rules=$rules workflow=$workflowRef run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
           # END PREFLIGHT
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -160,8 +165,100 @@ jobs:
   windows:
     needs: check
     if: github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
-    uses: ./.github/workflows/windows.yml
-    with:
-      pr: ${{ inputs.pr }}
-      commit: ${{ inputs.commit }}
-      season200: ${{ inputs.season200 }}
+    runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
+    timeout-minutes: 20
+    env:
+      CANDIDATE_COMMIT: ${{ inputs.commit }}
+      RULES_SHA: ${{ github.sha }}
+      PREVIEW_DIR: target/preview-${{ github.run_id }}-${{ github.run_attempt }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: 执行前重新核对 PR 头与来源
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # BEGIN PREFLIGHT
+          $repo = $env:REPOSITORY
+          $prNumber = $env:PR_NUMBER
+          $expected = $env:EXPECTED_COMMIT
+          $rules = $env:GITHUB_SHA
+          $workflowRef = $env:GITHUB_WORKFLOW_REF
+          if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
+          if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
+          if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate commit' }
+          if ($rules -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
+          if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Heavy job must run from main' }
+          if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Heavy job must come from trusted workflow' }
+          $api = 'https://api.github.com'
+          if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
+          $headers = @{
+              Authorization = "Bearer $($env:GH_TOKEN)"
+              Accept = 'application/vnd.github+json'
+              'X-GitHub-Api-Version' = '2022-11-28'
+          }
+          try {
+              $pr = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/pulls/$prNumber" -Headers $headers -ErrorAction Stop
+          } catch {
+              throw "Cannot read PR #${prNumber}: $($_.Exception.Message)"
+          }
+          if ($pr.state -cne 'open' -or $null -ne $pr.merged_at) { throw 'PR must be open and unmerged' }
+          if ($pr.draft -eq $true) { throw 'PR must not be a draft' }
+          if ($null -eq $pr.base -or $null -eq $pr.base.repo -or $pr.base.repo.full_name -cne $repo) { throw 'PR target repository mismatch' }
+          if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
+          if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
+          if ($pr.head.sha -cne $expected) { throw 'PR head commit changed before heavy job' }
+          Write-Output "Preflight PR #${prNumber}: candidate=$expected rules=$rules workflow=$workflowRef run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
+          # END PREFLIGHT
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: 核对实际检出
+        env:
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+          PR_NUMBER: ${{ inputs.pr }}
+        run: |
+          $head = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:EXPECTED_COMMIT) { throw 'Checkout mismatch' }
+          Write-Output "Testing PR #$env:PR_NUMBER candidate=$head rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT on $env:RUNNER_NAME"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 仓库、契约和 Windows 进程读回
+        run: ./ops/verify/windows.ps1
+      - name: 验证离开工具链的作品库，记录受验二进制摘要
+        env:
+          PR_NUMBER: ${{ inputs.pr }}
+        run: |
+          $bin = Join-Path $env:PREVIEW_DIR 'studio-local.exe'
+          node ops/verify/portable.mjs $bin
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone catalog failed' }
+          $digest = (Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash
+          Write-Output "studio-local candidate=$env:CANDIDATE_COMMIT rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT pr=$env:PR_NUMBER sha256=$digest"
+      - name: 独立浏览器从空作品库到跨季重开
+        env:
+          JOURNEY_SEASON_200: ${{ inputs.season200 }}
+        run: ./ops/verify/journeys.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() && env.PREVIEW_OWNER != '' }}
+        with:
+          name: studio-screens-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.PREVIEW_DIR }}/screens/*.png
+          if-no-files-found: warn
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: studio-local-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.PREVIEW_DIR }}/studio-local.exe
+          if-no-files-found: error
+          retention-days: 3
+      - name: 清理本次预览副本
+        if: ${{ always() && env.PREVIEW_OWNER != '' }}
+        run: ./ops/verify/cleanup-preview.ps1

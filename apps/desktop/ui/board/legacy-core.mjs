@@ -1,4 +1,4 @@
-import { FIELD_DEFS, fieldEntry, setField } from './story-map-core.mjs'
+import { FIELD_DEFS, fieldEntry, parseMap, setField } from './story-map-core.mjs'
 import {
   STAGE_FIELDS, normalizeStageRange, stageEntries, parseStageBody, setStage, stageRangeText,
 } from './structure-core.mjs'
@@ -258,24 +258,153 @@ function headsFromBasis(episode, target) {
     : []
 }
 
-export function legacySaveDependencies({ source, page, episode, target }) {
-  const dependencies = [{
-    target:{ project:source.project, season:source.season, document:source.document },
-    revision:{
-      project:page.revision.project, season:page.revision.season,
-      entry:page.revision.entry, number:page.revision.number,
-    },
-  }]
-  if (target?.type === 'episode') {
+function entryText(entry) {
+  const read = value => typeof value === 'string' ? [value] :
+    Array.isArray(value) ? value.flatMap(read) :
+      isObject(value) ? Object.values(value).flatMap(read) : []
+  const body = entry?.body ?? ''
+  try {
+    const parsed = JSON.parse(body)
+    if (isObject(parsed) || Array.isArray(parsed)) return read(parsed).join('\n')
+  } catch {}
+  return body
+}
+
+function entryIdForTransfer(before, after, target) {
+  if (target?.type === 'premise') return fieldEntry(after, target.kind)?.id
+  if (target?.type === 'episode') return episodeEntryAt(after, target.season, target.episode)?.id
+  if (target?.entry?.id) return target.entry.id
+  const beforeIds = new Set(before.entries.map(entry => entry.id))
+  return after.entries.find(entry => !beforeIds.has(entry.id))?.id
+}
+
+// The pending save guard belongs to the draft entry that holds the old text, not to the source document.
+// Replacing that entry drops its old guard; appending or editing elsewhere keeps every still-present guard.
+export function createLegacyConfirmation({ before, after, checked, page, episode }) {
+  const entryId = entryIdForTransfer(before, after, checked.target)
+  if (!entryId) throw new RangeError('旧稿已采用，但没有找到对应草稿条目；地图没有改动。')
+  const source = checked.source
+  const confirmation = {
+    entryId,
+    quote:source.quote,
+    source:{ project:source.project, season:source.season, document:source.document },
+    revision:{ ...page.revision },
+  }
+  if (checked.target.type === 'episode' && episode)
+    confirmation.episode = {
+      target:{ project:source.project, season:checked.target.season, episode:checked.target.episode },
+      revision:{ ...episode.revision },
+    }
+  return confirmation
+}
+
+export function findLegacyConfirmation(confirmations, entryId, source, quote) {
+  return (confirmations ?? []).find(record =>
+    record?.entryId === entryId && record.quote === quote &&
+    record.source?.project === source.project &&
+    record.source?.season === source.season &&
+    record.source?.document === source.document)
+}
+
+export function rememberLegacyConfirmation(confirmations, confirmation, replaceEntry = false) {
+  if (!Array.isArray(confirmations) || !isObject(confirmation)) return confirmations
+  if (replaceEntry) {
+    for (let index = confirmations.length - 1; index >= 0; index--)
+      if (confirmations[index]?.entryId === confirmation.entryId) confirmations.splice(index, 1)
+  }
+  const index = confirmations.findIndex(record =>
+    record?.entryId === confirmation.entryId && record.quote === confirmation.quote &&
+    record.source?.project === confirmation.source?.project &&
+    record.source?.season === confirmation.source?.season &&
+    record.source?.document === confirmation.source?.document)
+  if (index >= 0) confirmations[index] = confirmation
+  else confirmations.push(confirmation)
+  return confirmations
+}
+
+export function reconcileLegacyConfirmations(doc, confirmations) {
+  if (!Array.isArray(confirmations) || !doc?.entries) return []
+  return confirmations.filter(record => {
+    if (!isObject(record) || typeof record.entryId !== 'string' ||
+        typeof record.quote !== 'string' || !record.quote.trim() ||
+        !isObject(record.source) || !isObject(record.revision)) return false
+    const entry = doc.entries.find(item => item.id === record.entryId)
+    return Boolean(entry && entryText(entry).includes(record.quote))
+  })
+}
+
+export function legacyConfirmationDependencies(confirmations) {
+  const dependencies = []
+  const seen = new Set()
+  const add = dependency => {
+    const key = JSON.stringify([dependency.target, dependency.revision])
+    if (seen.has(key)) return
+    seen.add(key)
     dependencies.push({
-      target:{ project:source.project, season:target.season, episode:target.episode },
-      revision:{
-        project:episode.revision.project, season:episode.revision.season,
-        entry:episode.revision.entry, number:episode.revision.number,
-      },
+      target:{ ...dependency.target }, revision:{ ...dependency.revision },
     })
   }
+  for (const record of confirmations ?? []) {
+    add({ target:record.source, revision:record.revision })
+    if (record.episode) add(record.episode)
+  }
   return dependencies
+}
+
+// Recompute the request's dependencies from the draft text actually being saved.
+// Non-legacy deps stay; dropped or replaced old text no longer blocks, and different versions of one source stay distinct.
+export function prepareDraftDependencies({ base, mapText, project, confirmations }) {
+  let doc
+  try {
+    doc = parseMap(mapText, project)
+  } catch {
+    return {
+      dependencies:mergeExactDependencies(base, legacyConfirmationDependencies(confirmations)),
+      legacyCount:Array.isArray(confirmations) ? confirmations.length : 0,
+    }
+  }
+  const active = reconcileLegacyConfirmations(doc, confirmations)
+  if (Array.isArray(confirmations)) confirmations.splice(0, confirmations.length, ...active)
+  return {
+    dependencies:mergeExactDependencies(base, legacyConfirmationDependencies(active)),
+    legacyCount:active.length,
+  }
+}
+
+function mergeExactDependencies(base = [], legacy = []) {
+  const merged = []
+  const index = new Map()
+  for (const dependency of [...base, ...legacy]) {
+    if (!isObject(dependency) || !isObject(dependency.target) || !isObject(dependency.revision)) continue
+    const key = JSON.stringify([dependency.target, dependency.revision])
+    if (index.has(key)) merged[index.get(key)] = { ...merged[index.get(key)], ...dependency }
+    else {
+      index.set(key, merged.length)
+      merged.push(dependency)
+    }
+  }
+  return merged
+}
+
+export function reconfirmLegacyTransfer(doc, checked) {
+  const entry = checked?.target?.entry
+  if (!entry || !checked.canReconfirm || !checked.source)
+    throw new RangeError('目标里的旧稿段落已变化，请重新预览后再确认；地图没有改动。')
+  if (!entryText(entry).includes(checked.source.quote))
+    throw new RangeError('目标里已没有这段旧稿原文，请重新预览后再确认；地图没有改动。')
+  const source = checked.source
+  const origin = {
+    kind:'legacy', document:source.document, documentLabel:source.label,
+    season:source.season, revision:source.revision,
+    ...(source.operation ? { operation:source.operation } : {}),
+    quote:source.quote,
+  }
+  return {
+    ...doc,
+    entries:doc.entries.map(item => item.id === entry.id
+      ? { ...item, source:origin, revision:item.revision + 1 }
+      : item),
+  }
 }
 
 // Preview or validate one author-selected old-outline snippet before it touches the map draft.
@@ -291,11 +420,20 @@ export function checkLegacyTransfer({ doc, source, quote, target, heads, mode })
     }
   if (resolved.conflict)
     return { ok:false, status:'occupied', target:resolved, message:resolved.conflict.message }
-  if (resolved.whole.includes(quote))
+  if (entryText(resolved.entry).includes(quote)) {
+    const origin = sourceSnapshot(source, quote)
+    const prior = resolved.entry?.source
+    const canReconfirm = Boolean(prior?.kind === 'legacy' &&
+      prior.document === origin.document && prior.season === origin.season &&
+      Number.isSafeInteger(prior.revision) && prior.revision >= 1 &&
+      prior.revision !== origin.revision)
     return {
-      ok:false, status:'duplicate', target:resolved,
-      message:'目标已经有这段旧稿原文，未重复写入，也没有替换现有内容。',
+      ok:false, status:'duplicate', target:resolved, source:origin, canReconfirm,
+      message:canReconfirm
+        ? '目标已经有这段旧稿原文，未重复写入。旧稿版本已有变化；可以确认沿用当前版本，不重复正文。'
+        : '目标已经有这段旧稿原文，未重复写入，也没有替换现有内容。',
     }
+  }
   if (resolved.current.trim() && !mode)
     return {
       ok:false, status:'needs_choice', target:resolved, modes:['append', 'replace'],
@@ -554,19 +692,71 @@ export function createLegacyTransferFlow({ getDoc, setDoc, isActive = () => true
         preview = { ...current, result:checked }
         return { kind:'blocked', message:checked.message }
       }
-      const dependencies = legacySaveDependencies({
-        source:current.snapshot, page:basis.page, episode:basis.episode, target:current.target,
-      })
       try {
         if (!isCurrent(token) || preview !== current) return { kind:'stale' }
-        setDoc(applyLegacyTransfer(doc, checked), dependencies)
+        const next = applyLegacyTransfer(doc, checked)
+        const confirmation = createLegacyConfirmation({
+          before:doc, after:next, checked, page:basis.page, episode:basis.episode,
+        })
+        const replaceEntry = current.mode === 'replace'
+        const dependencies = legacyConfirmationDependencies([confirmation])
+        setDoc(next, dependencies, { confirmation, replaceEntry })
+        preview = null
+        return { kind:'adopted', dependencies, confirmation, replaceEntry }
       } catch (error) {
         if (!isCurrent(token) || preview !== current) return { kind:'stale' }
         preview = null
         return { kind:'error', message:error.message }
       }
-      preview = null
-      return { kind:'adopted', dependencies }
+    } finally { busy = false }
+  }
+
+  async function reconfirm({ readSource, readSnapshot }) {
+    if (busy) return { kind:'busy' }
+    if (!Boolean(isActive())) return { kind:'stale' }
+    const current = preview
+    if (!current?.result?.canReconfirm) return { kind:'ignored' }
+    busy = true
+    const token = ++version
+    try {
+      const basis = current.target.type === 'episode'
+        ? await readEpisodeFor(current, readSnapshot, token)
+        : await readSourceFor(current, readSource, token)
+      if (basis.stale || !isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (basis.error) { preview = null; return { kind:'error', message:basis.error } }
+      if (basis.changed) { preview = null; return { kind:'source_changed', source:current.snapshot, refreshed:basis.refreshed } }
+      const doc = getDoc()
+      let checked
+      try {
+        checked = checkLegacyTransfer({
+          doc, source:current.snapshot, quote:current.quote, target:current.target,
+          heads:basis.heads, mode:current.mode,
+        })
+      } catch (error) {
+        if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+        preview = null
+        return { kind:'error', message:error.message }
+      }
+      if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+      if (targetStateOf(checked.target) !== current.targetState ||
+          checked.status !== 'duplicate' || !checked.canReconfirm) {
+        preview = null
+        return { kind:'blocked', message:'目标内容或旧稿版本在预览后已有变化，请重新预览后再确认；地图没有被改动。' }
+      }
+      try {
+        const next = reconfirmLegacyTransfer(doc, checked)
+        const confirmation = createLegacyConfirmation({
+          before:doc, after:next, checked, page:basis.page, episode:basis.episode,
+        })
+        const dependencies = legacyConfirmationDependencies([confirmation])
+        setDoc(next, dependencies, { confirmation, replaceEntry:false })
+        preview = null
+        return { kind:'confirmed', dependencies, confirmation }
+      } catch (error) {
+        if (!isCurrent(token) || preview !== current) return { kind:'stale' }
+        preview = null
+        return { kind:'error', message:error.message }
+      }
     } finally { busy = false }
   }
 
@@ -581,6 +771,7 @@ export function createLegacyTransferFlow({ getDoc, setDoc, isActive = () => true
     start,
     chooseMode,
     adopt,
+    reconfirm,
   }
 }
 

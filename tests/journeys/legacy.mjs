@@ -389,29 +389,26 @@ export async function legacyJourney(page, shelf, shot, origin) {
   assert.deepEqual(await call({ action:'history', target:{ project:copyId, document:'map' } }), beforeSaveConflictHistory)
   assert.equal((await read({ project:copyId, season:1, document:'outline' })).text, outlineV3)
 
-  // 重开丢掉冲突草稿后，用新版来源重新转入并显式保存；保存成功清理依据，之后再改来源也不锁正常手写。
-  await page.goto(origin)
-  await page.locator(`.cover[data-project="${copyId}"]`).click()
-  await page.locator('button[data-move="map"], button[data-doc="map"]').first().click()
-  await page.locator('.map-tab[data-map-tab="legacy"]').click()
-  await page.locator('[data-legacy-text]').waitFor()
-  const mapRevisionBeforeRecovery = (await call({
-    action:'read', target:{ project:copyId, document:'map' },
-  })).revision.number
-  assert.equal(await page.locator('#state').innerText(), '已保存 · 第 ' + mapRevisionBeforeRecovery + ' 版')
+  // 不重开页面丢草稿：直接在当前草稿上重新预览同一段，来源换版时先刷新，再显式确认沿用当前版本。
   await page.locator('[data-legacy-type]').selectOption('episode')
   await page.locator('[data-legacy-ep-season]').fill('1')
-  await page.locator('[data-legacy-episode]').fill('12')
+  await page.locator('[data-legacy-episode]').fill('11')
   await selectText(snippet)
   await page.locator('[data-legacy-preview]').click()
-  await page.locator('.legacy-preview-card').filter({ hasText:'第 12 集' }).waitFor()
-  await page.locator('[data-legacy-adopt]').click()
-  await page.locator('[data-legacy-status]').filter({ hasText:'已采用到地图草稿' }).waitFor()
+  await page.locator('[data-legacy-reconfirm]').waitFor()
+  await page.locator('[data-legacy-reconfirm]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'旧稿原文或版本又有变化' }).waitFor()
+  assert.match(await page.locator('[data-legacy-meta]').innerText(), /第 3 版/)
+  await selectText(snippet)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('[data-legacy-reconfirm]').waitFor()
+  await page.locator('[data-legacy-reconfirm]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'已确认沿用当前旧稿版本' }).waitFor()
   await page.locator('#save').click()
   await waitFor(async () => {
     const text = await mapText(copyId)
-    return text.includes('"episode":12') || text.includes('"episode": 12')
-  }, '第 12 集集纲保存进地图')
+    return text.includes('"episode":11') || text.includes('"episode": 11')
+  }, '第 11 集集纲保存进地图')
   await page.locator('#state').filter({ hasText:/已保存/ }).waitFor()
   const outlineV4 = outlineV3 + '\n保存后外部又改一次。'
   await save({ project:copyId, season:1, document:'outline' }, outlineV4)

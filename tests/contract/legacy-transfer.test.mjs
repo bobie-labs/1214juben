@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { emptyMap, serializeMap, parseMap, setField, mergeSaveDependencies } from '../../apps/desktop/ui/board/story-map-core.mjs'
+import { emptyMap, serializeMap, parseMap, setField } from '../../apps/desktop/ui/board/story-map-core.mjs'
 import {
   legacySource, pickLegacyQuote, sourceUnchanged, checkLegacyTransfer,
   applyLegacyTransfer, createLegacyTransferFlow, legacyRecords, LEGACY_DOCUMENTS,
+  prepareDraftDependencies, rememberLegacyConfirmation, findLegacyConfirmation,
 } from '../../apps/desktop/ui/board/legacy-core.mjs'
 import { stageEntries, parseStageBody } from '../../apps/desktop/ui/board/structure-core.mjs'
 import { arcEntries, parseArcBody } from '../../apps/desktop/ui/board/arc-core.mjs'
@@ -40,6 +41,37 @@ const sourcePageOf = source => savedPage(
   source.text, source.revision, source.operation ?? randomUUID(),
 )
 const snapshotOf = (source, episode) => ({ source:sourcePageOf(source), episode })
+const targetKey = target => JSON.stringify([
+  target.project, target.season ?? null, target.episode ?? null, target.document ?? null,
+])
+const dependencyStatus = (pages, dependencies) => {
+  for (const dep of dependencies) {
+    const page = pages.get(targetKey(dep.target))
+    const revision = page?.revision ?? revisionFor(dep.target, 0)
+    if (JSON.stringify(revision) !== JSON.stringify(dep.revision)) return 'stale_inputs'
+  }
+  return null
+}
+function trackedFlow(project) {
+  let doc = emptyMap(project)
+  const pending = []
+  const flow = createLegacyTransferFlow({
+    getDoc:() => doc,
+    setDoc:(next, dependencies, action) => {
+      doc = next
+      if (action?.confirmation)
+        rememberLegacyConfirmation(pending, action.confirmation, action.replaceEntry)
+    },
+  })
+  return {
+    flow, pending,
+    get doc(){ return doc },
+    set doc(next){ doc = next },
+  }
+}
+const preparedFor = (project, state, base = []) => prepareDraftDependencies({
+  base, mapText:serializeMap(state.doc), project, confirmations:state.pending,
+})
 
 test('D3/D4 旧大纲只作来源，选段预览采用后保留出处，取消、重复、改原文和已有目标不静默覆盖', () => {
   assert.deepEqual(LEGACY_DOCUMENTS.map(item => item.key), ['outline', 'summary', 'brief', 'inspiration'])
@@ -1131,14 +1163,18 @@ test('D2 未保存转入携带保存依据：多次叠加、同来源变版、�
   const summary = legacySource(pageOf(summaryTarget), project, 1, 'summary')
 
   let doc = emptyMap(project)
-  let pendingDependencies = []
+  const confirmations = []
   let writes = 0
+  const prepare = (draft = doc, base = []) => prepareDraftDependencies({
+    base, mapText:serializeMap(draft), project, confirmations,
+  })
   const flow = createLegacyTransferFlow({
     getDoc:() => doc,
-    setDoc:(next, dependencies) => {
+    setDoc:(next, dependencies, action) => {
       doc = next
       writes++
-      pendingDependencies = mergeSaveDependencies(pendingDependencies, dependencies)
+      if (action?.confirmation)
+        rememberLegacyConfirmation(confirmations, action.confirmation, action.replaceEntry)
     },
   })
   const readSnapshot = async body => {
@@ -1160,7 +1196,7 @@ test('D2 未保存转入携带保存依据：多次叠加、同来源变版、�
   assert.equal(outcome.kind, 'preview')
   outcome = await flow.adopt({ readSource, readSnapshot })
   assert.equal(outcome.kind, 'adopted')
-  const afterFirst = pendingDependencies
+  const afterFirst = prepare().dependencies
   assert.deepEqual(afterFirst, [
     { target:outlineTarget, revision:revisionFor(outlineTarget, 1) },
   ])
@@ -1170,44 +1206,41 @@ test('D2 未保存转入携带保存依据：多次叠加、同来源变版、�
   assert.equal(outcome.kind, 'preview')
   flow.invalidate()
   assert.equal(serializeMap(doc).includes('第二段'), false)
-  assert.deepEqual(pendingDependencies, afterFirst)
+  assert.deepEqual(prepare().dependencies, afterFirst)
 
-  // 第二次转入（总结→另一前提）叠加，不丢前一笔保护；相同依据去重。
+  // 第二次转入（总结→另一前提）各自保留确认；相同依据不重复。
   outcome = await flow.start({
     source:summary, quote:'总结：票号 17。', target:{ type:'premise', kind:'world' }, readSnapshot,
   })
   assert.equal(outcome.kind, 'preview')
   outcome = await flow.adopt({ readSource, readSnapshot })
   assert.equal(outcome.kind, 'adopted')
-  assert.deepEqual(pendingDependencies, [
+  assert.deepEqual(prepare().dependencies, [
     { target:outlineTarget, revision:revisionFor(outlineTarget, 1) },
     { target:summaryTarget, revision:revisionFor(summaryTarget, 1) },
   ])
-  assert.equal(mergeSaveDependencies(pendingDependencies, pendingDependencies).length, 2)
 
-  // 已有其他依赖（如 AI 候选的总结依据）合并时不丢；同一目标新版本替换旧版本。
+  // 已有其他依赖（如 AI 候选的总结依据）合并时不丢；相同来源同一版本只留一条。
   const aiDependency = { target:summaryTarget, revision:revisionFor(summaryTarget, 1), season_end:true }
-  const mergedWithAi = mergeSaveDependencies([aiDependency], pendingDependencies)
+  const mergedWithAi = prepare(doc, [aiDependency]).dependencies
   assert.equal(mergedWithAi.length, 2)
   assert.equal(mergedWithAi.find(dep => dep.target.document === 'summary').season_end, true)
   assert.ok(mergedWithAi.find(dep => dep.target.document === 'outline'))
-  assert.equal(mergeSaveDependencies(pendingDependencies, [{
-    target:outlineTarget, revision:revisionFor(outlineTarget, 2),
-  }]).find(dep => dep.target.document === 'outline').revision.number, 2)
 
   // 来源换版后显式保存被作品库锁内依据核对拒绝：保留草稿、磁盘地图与历史不变。
   const draftText = serializeMap(doc)
   const savedBefore = pageOf(mapTarget)
   const historyBefore = histories.get(keyOf(mapTarget)) ?? []
   publish(outlineTarget, outlineText + '\n补记：旧稿改版。')
-  const rejected = saveMap(doc, pendingDependencies)
+  const rejected = saveMap(doc, prepare().dependencies)
   assert.equal(rejected.ok, false)
   assert.equal(rejected.value.code, 'stale_inputs')
   assert.deepEqual(pageOf(mapTarget), savedBefore)
   assert.deepEqual(histories.get(keyOf(mapTarget)) ?? [], historyBefore)
   assert.equal(serializeMap(doc), draftText)
 
-  // 重新预览后采用时读到新版来源，拒绝写草稿并刷新；再转入时保存依据更新为新版并可保存。
+  // 重新预览后采用时读到新版来源，拒绝写草稿并刷新；新转入保留新版本依据，
+  // 旧的未保存转入仍守着第 1 版，保存再次被拒绝，直到显式确认沿用新版。
   outcome = await flow.start({
     source:outline, quote:'第一段：欠条。', target:{ type:'premise', kind:'characters' }, readSnapshot,
   })
@@ -1222,21 +1255,38 @@ test('D2 未保存转入携带保存依据：多次叠加、同来源变版、�
   assert.equal(outcome.kind, 'preview')
   outcome = await flow.adopt({ readSource, readSnapshot })
   assert.equal(outcome.kind, 'adopted')
-  assert.equal(pendingDependencies.find(dep => dep.target.document === 'outline').revision.number, 2)
-  assert.equal(pendingDependencies.filter(dep => dep.target.document === 'outline').length, 1)
-  const saved = saveMap(doc, pendingDependencies)
+  const afterNewTransfer = prepare()
+  assert.deepEqual(afterNewTransfer.dependencies
+    .filter(dep => dep.target.document === 'outline').map(dep => dep.revision.number).sort(), [1, 2])
+  assert.equal(afterNewTransfer.legacyCount, 3)
+  const stillStale = saveMap(doc, afterNewTransfer.dependencies)
+  assert.equal(stillStale.ok, false)
+  assert.equal(stillStale.value.code, 'stale_inputs')
+
+  outcome = await flow.start({
+    source:outlineV2, quote:'第一段：欠条。', target:{ type:'premise', kind:'core' }, readSnapshot,
+  })
+  assert.equal(outcome.kind, 'preview')
+  assert.equal(flow.current.result.status, 'duplicate')
+  assert.equal(flow.current.result.canReconfirm, true)
+  outcome = await flow.reconfirm({ readSource, readSnapshot })
+  assert.equal(outcome.kind, 'confirmed')
+  const reconciled = prepare()
+  assert.deepEqual(reconciled.dependencies
+    .filter(dep => dep.target.document === 'outline').map(dep => dep.revision.number), [2])
+  const saved = saveMap(doc, reconciled.dependencies)
   assert.equal(saved.ok, true)
   assert.equal(saved.value.revision.number, 1)
 
   // 保存成功后编辑器重渲染，保存依据清理；之后来源再变也能继续编辑保存，重开没有遗留依据。
-  pendingDependencies = []
+  confirmations.length = 0
   publish(outlineTarget, outlineText + '\n补记：旧稿再次改版。')
   const reopenedDoc = parseMap(serializeMap(doc), project)
   const edited = {
     ...reopenedDoc,
     entries:reopenedDoc.entries.map(entry => entry.kind === 'core' ? { ...entry, body:'作者后来手改。' } : entry),
   }
-  assert.equal(saveMap(edited, pendingDependencies).ok, true)
+  assert.equal(saveMap(edited, []).ok, true)
 
   // 替换保留条目原有依赖；追加同样不丢条目依赖。
   const withDependency = setField(emptyMap(project), 'core', '原内容', {
@@ -1260,29 +1310,270 @@ test('D2 未保存转入携带保存依据：多次叠加、同来源变版、�
   // 目标第 6 集出现正式稿则保存拒绝，草稿保留，磁盘正文与地图不变。
   const outlineV3 = legacySource(pageOf(outlineTarget), project, 1, 'outline')
   doc = emptyMap(project)
-  pendingDependencies = []
+  confirmations.length = 0
   outcome = await flow.start({
     source:outlineV3, quote:'补记：旧稿再次改版。', target:{ type:'episode', season:1, episode:6 }, readSnapshot,
   })
   assert.equal(outcome.kind, 'preview')
   outcome = await flow.adopt({ readSource, readSnapshot })
   assert.equal(outcome.kind, 'adopted')
-  assert.deepEqual(pendingDependencies, [
+  const episodeDraft = prepare()
+  assert.deepEqual(episodeDraft.dependencies, [
     { target:outlineTarget, revision:revisionFor(outlineTarget, 3) },
     { target:ep6, revision:revisionFor(ep6, 0) },
   ])
   publish(ep7, '无关第 7 集正文。')
   publish(episodeTarget(otherProject, 1, 6), '另一部作品同号集。')
-  const unrelated = saveMap(doc, pendingDependencies)
+  const unrelated = saveMap(doc, episodeDraft.dependencies)
   assert.equal(unrelated.ok, true)
   const beforeConflict = pageOf(mapTarget)
   publish(ep6, '第 6 集被另一页写成了正式稿。')
   const draftWithHandEdit = setField(doc, 'world', '草稿仍保留。')
-  const conflict = saveMap(draftWithHandEdit, pendingDependencies)
+  const conflict = saveMap(draftWithHandEdit, prepare(draftWithHandEdit).dependencies)
   assert.equal(conflict.ok, false)
   assert.equal(conflict.value.code, 'stale_inputs')
   assert.deepEqual(pageOf(mapTarget), beforeConflict)
   assert.equal(pageOf(ep6).text, '第 6 集被另一页写成了正式稿。')
   assert.ok(serializeMap(draftWithHandEdit).includes('补记：旧稿再次改版。'), '草稿文字仍可保留在编辑器')
   assert.ok(serializeMap(draftWithHandEdit).includes('草稿仍保留。'))
+
+  // 冲突后从当前草稿移除转失败的集纲，其他手改与仍在正文里的旧稿依据保留，直接可保存。
+  const withoutEpisode = {
+    ...draftWithHandEdit,
+    entries:draftWithHandEdit.entries.filter(entry => !(entry.kind === 'episode' && entry.position?.episode === 6)),
+  }
+  const recovered = prepare(withoutEpisode)
+  assert.equal(recovered.legacyCount, 0)
+  assert.deepEqual(recovered.dependencies, [])
+  const retried = saveMap(withoutEpisode, recovered.dependencies)
+  assert.equal(retried.ok, true)
+  assert.ok(serializeMap(withoutEpisode).includes('草稿仍保留。'))
+})
+
+test('D2 未保存转入逐笔保留依据：另一次转入或不同目标不能替前一笔确认', async () => {
+  const project = randomUUID()
+  const outlineTarget = docTarget(project, 1, 'outline')
+  const first = '甲段落旧事实'
+  const second = '乙段落新事实'
+  const third = '丙段落仍保留'
+  const v1Text = [first, third].join('\n')
+  const v2Text = [second, third].join('\n')
+  const v1Page = savedPage(project, outlineTarget, v1Text, 1, 'outline-v1')
+  const v2Page = savedPage(project, outlineTarget, v2Text, 2, 'outline-v2')
+  const v1 = legacySource(v1Page, project, 1, 'outline')
+  const v2 = legacySource(v2Page, project, 1, 'outline')
+  const pages = new Map([[targetKey(outlineTarget), v1Page]])
+  let current = v1Page
+  const readSource = async () => current
+  const state = trackedFlow(project)
+
+  let outcome = await state.flow.start({
+    source:v1, quote:first, target:{ type:'premise', kind:'core' }, readSource,
+  })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await state.flow.adopt({ readSource })
+  assert.equal(outcome.kind, 'adopted')
+  assert.equal(state.pending.length, 1)
+
+  current = v2Page
+  pages.set(targetKey(outlineTarget), v2Page)
+  outcome = await state.flow.start({
+    source:v2, quote:second, target:{ type:'premise', kind:'world' }, readSource,
+  })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await state.flow.adopt({ readSource })
+  assert.equal(outcome.kind, 'adopted')
+  assert.equal(state.pending.length, 2, '两次转入各自保留一笔确认')
+  assert.equal(parseMap(serializeMap(state.doc), project).entries.find(entry => entry.kind === 'core').source.revision, 1)
+  assert.equal(parseMap(serializeMap(state.doc), project).entries.find(entry => entry.kind === 'world').source.revision, 2)
+
+  const prepared = preparedFor(project, state)
+  const outlineRevisions = prepared.dependencies
+    .filter(dep => dep.target.document === 'outline').map(dep => dep.revision.number).sort()
+  assert.deepEqual(outlineRevisions, [1, 2], '不同版本的来源确认都要带到保存依据')
+  assert.equal(dependencyStatus(pages, prepared.dependencies), 'stale_inputs',
+    '第一笔仍是旧版时不能只凭第二笔的新版依据保存')
+
+  outcome = await state.flow.start({
+    source:v2, quote:second, target:{ type:'premise', kind:'core' }, readSource,
+  })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await state.flow.chooseMode({ mode:'replace', readSource })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await state.flow.adopt({ readSource })
+  assert.equal(outcome.kind, 'adopted')
+  const afterReplace = preparedFor(project, state)
+  const afterRevisions = afterReplace.dependencies
+    .filter(dep => dep.target.document === 'outline').map(dep => dep.revision.number).sort()
+  assert.deepEqual(afterRevisions, [2], '显式替换掉旧内容后只留新版本依据')
+  assert.equal(afterReplace.legacyCount, 2, '核心和世界两笔新确认仍在')
+  assert.equal(dependencyStatus(pages, afterReplace.dependencies), null)
+  assert.equal(parseMap(serializeMap(state.doc), project).entries.find(entry => entry.kind === 'world').body, second)
+})
+
+test('D2 保留旧段落时重新预览同段可显式确认当前版本，不重复正文', async () => {
+  const project = randomUUID()
+  const outlineTarget = docTarget(project, 1, 'outline')
+  const first = '甲段落旧事实'
+  const appendedText = [first, '新增别段'].join('\n')
+  const v1Page = savedPage(project, outlineTarget, first, 1, 'outline-v1')
+  const v2Page = savedPage(project, outlineTarget, appendedText, 2, 'outline-v2')
+  const v1 = legacySource(v1Page, project, 1, 'outline')
+  const v2 = legacySource(v2Page, project, 1, 'outline')
+  const pages = new Map([[targetKey(outlineTarget), v2Page]])
+  let current = v1Page
+  const readSource = async () => current
+  const state = trackedFlow(project)
+
+  let outcome = await state.flow.start({
+    source:v1, quote:first, target:{ type:'premise', kind:'core' }, readSource,
+  })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await state.flow.adopt({ readSource })
+  assert.equal(outcome.kind, 'adopted')
+  current = v2Page
+
+  outcome = await state.flow.start({
+    source:v2, quote:first, target:{ type:'premise', kind:'core' }, readSource,
+  })
+  assert.equal(outcome.kind, 'preview')
+  assert.equal(state.flow.current.result.status, 'duplicate')
+  assert.equal(state.flow.current.result.canReconfirm, true)
+  const entryId = state.flow.current.result.target.entry.id
+  assert.ok(findLegacyConfirmation(state.pending, entryId, v2, first))
+  outcome = await state.flow.reconfirm({ readSource })
+  assert.equal(outcome.kind, 'confirmed')
+  assert.equal(outcome.confirmation.revision.number, 2)
+  const entry = parseMap(serializeMap(state.doc), project).entries.find(item => item.kind === 'core')
+  assert.equal(entry.body, first, '确认新版本不重复写入正文')
+  assert.equal(entry.source.revision, 2)
+  assert.equal(state.pending.length, 1)
+  assert.equal(findLegacyConfirmation(state.pending, entryId, v2, first).revision.number, 2)
+  const prepared = preparedFor(project, state)
+  assert.deepEqual(prepared.dependencies.filter(dep => dep.target.document === 'outline')
+    .map(dep => dep.revision.number), [2])
+  assert.equal(dependencyStatus(pages, prepared.dependencies), null)
+})
+
+test('D2 覆盖或移除旧来源后只保留仍在正文里的确认，其他条目保护不丢', async () => {
+  const project = randomUUID()
+  const outlineTarget = docTarget(project, 1, 'outline')
+  const summaryTarget = docTarget(project, 1, 'summary')
+  const first = '甲段落旧事实'
+  const third = '丙段落仍保留'
+  const v1Text = [first, third].join('\n')
+  const v2Text = ['乙段落新事实', '丁段落替代'].join('\n')
+  const summaryText = '总结完全替换核心'
+  const v1Page = savedPage(project, outlineTarget, v1Text, 1, 'outline-v1')
+  const v2Page = savedPage(project, outlineTarget, v2Text, 2, 'outline-v2')
+  const summaryPage = savedPage(project, summaryTarget, summaryText, 1, 'summary-v1')
+  const v1 = legacySource(v1Page, project, 1, 'outline')
+  const summary = legacySource(summaryPage, project, 1, 'summary')
+  const pages = new Map([[targetKey(outlineTarget), v2Page], [targetKey(summaryTarget), summaryPage]])
+  let current = v1Page
+  const readSource = async () => current
+  const state = trackedFlow(project)
+
+  let outcome = await state.flow.start({
+    source:v1, quote:first, target:{ type:'premise', kind:'core' }, readSource,
+  })
+  outcome = await state.flow.adopt({ readSource })
+  assert.equal(outcome.kind, 'adopted')
+  outcome = await state.flow.start({
+    source:v1, quote:third, target:{ type:'premise', kind:'world' }, readSource,
+  })
+  outcome = await state.flow.adopt({ readSource })
+  assert.equal(outcome.kind, 'adopted')
+  assert.equal(state.pending.length, 2)
+
+  current = summaryPage
+  outcome = await state.flow.start({
+    source:summary, quote:summaryText, target:{ type:'premise', kind:'core' }, readSource,
+  })
+  outcome = await state.flow.chooseMode({ mode:'replace', readSource })
+  outcome = await state.flow.adopt({ readSource })
+  assert.equal(outcome.kind, 'adopted')
+  const core = parseMap(serializeMap(state.doc), project).entries.find(entry => entry.kind === 'core')
+  assert.equal(core.body, summaryText)
+  assert.equal(core.source.document, 'summary')
+  const before = preparedFor(project, state)
+  assert.ok(before.dependencies.some(dep => dep.target.document === 'outline' && dep.revision.number === 1),
+    '另一个仍含丙段的条目继续保留旧来源保护')
+  assert.ok(before.dependencies.some(dep => dep.target.document === 'summary' && dep.revision.number === 1))
+  assert.equal(dependencyStatus(pages, before.dependencies), 'stale_inputs',
+    '仍被正文引用的旧来源换版后不能绕过')
+  assert.equal(before.legacyCount, 2)
+
+  state.doc = setField(state.doc, 'world', '作者另写。')
+  const after = preparedFor(project, state)
+  assert.equal(after.legacyCount, 1, '被移除的旧来源确认消失')
+  assert.deepEqual(after.dependencies.map(dep => dep.target.document), ['summary'])
+  assert.equal(dependencyStatus(pages, after.dependencies), null)
+  assert.equal(parseMap(serializeMap(state.doc), project).entries.find(entry => entry.kind === 'core').body, summaryText)
+  assert.equal(parseMap(serializeMap(state.doc), project).entries.find(entry => entry.kind === 'world').body, '作者另写。')
+})
+
+test('D2 目标集新增正式稿后移除该笔转入即可保存其他手改', async () => {
+  const project = randomUUID()
+  const outlineTarget = docTarget(project, 1, 'outline')
+  const text = '第五集空位。'
+  const outlinePage = savedPage(project, outlineTarget, text, 1, 'outline-v1')
+  const outline = legacySource(outlinePage, project, 1, 'outline')
+  const formal = savedPage(project, episodeTarget(project, 1, 6), '第 6 集正式稿。', 1, 'formal-ep6')
+  const pages = new Map([[targetKey(outlineTarget), outlinePage], [targetKey(episodeTarget(project, 1, 6)), formal]])
+  const readSnapshot = async () => snapshotOf(outline, emptyEpisodeBasis(project, 1, 6))
+  const state = trackedFlow(project)
+
+  let outcome = await state.flow.start({
+    source:outline, quote:text, target:{ type:'episode', season:1, episode:6 }, readSnapshot,
+  })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await state.flow.adopt({ readSnapshot })
+  assert.equal(outcome.kind, 'adopted')
+  assert.equal(state.pending.length, 1)
+  const before = preparedFor(project, state)
+  assert.ok(before.dependencies.some(dep => dep.target.episode === 6))
+  assert.equal(dependencyStatus(pages, before.dependencies), 'stale_inputs')
+
+  state.doc = setField(state.doc, 'core', '其他手改保留。')
+  state.doc = { ...state.doc, entries:state.doc.entries.filter(entry => !(entry.kind === 'episode' && entry.position?.episode === 6)) }
+  const after = preparedFor(project, state)
+  assert.equal(after.legacyCount, 0)
+  assert.deepEqual(after.dependencies, [])
+  assert.equal(dependencyStatus(pages, after.dependencies), null)
+  assert.equal(parseMap(serializeMap(state.doc), project).entries.find(entry => entry.kind === 'core').body, '其他手改保留。')
+})
+
+test('D2 编辑器按当前草稿重算依据：保留非旧稿依赖，选择已保存版本时清掉旧稿确认', async () => {
+  const project = randomUUID()
+  const outlineTarget = docTarget(project, 1, 'outline')
+  const summaryTarget = docTarget(project, 1, 'summary')
+  const text = '甲段落旧事实'
+  const v1Page = savedPage(project, outlineTarget, text, 1, 'outline-v1')
+  const v1 = legacySource(v1Page, project, 1, 'outline')
+  const readSource = async () => v1Page
+  const state = trackedFlow(project)
+  let outcome = await state.flow.start({
+    source:v1, quote:text, target:{ type:'premise', kind:'core' }, readSource,
+  })
+  assert.equal(outcome.kind, 'preview')
+  outcome = await state.flow.adopt({ readSource })
+  assert.equal(outcome.kind, 'adopted')
+  const baseDependency = {
+    target:summaryTarget, revision:revisionFor(summaryTarget, 1), season_end:true,
+  }
+  const proposalText = serializeMap(state.doc)
+  const mine = prepareDraftDependencies({
+    base:[baseDependency], mapText:proposalText, project, confirmations:state.pending,
+  })
+  assert.equal(mine.legacyCount, 1)
+  assert.deepEqual(mine.dependencies.find(dep => dep.target.document === 'summary'), baseDependency)
+  assert.ok(mine.dependencies.some(dep => dep.target.document === 'outline' && dep.revision.number === 1))
+  const savedText = serializeMap(emptyMap(project))
+  const savedChoice = prepareDraftDependencies({
+    base:[], mapText:savedText, project, confirmations:state.pending,
+  })
+  assert.equal(savedChoice.legacyCount, 0)
+  assert.deepEqual(savedChoice.dependencies, [])
+  assert.equal(state.pending.length, 0, '选择已保存版本时旧稿确认随草稿一起清掉')
 })

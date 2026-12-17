@@ -6,6 +6,7 @@ import { arcEntries, arcName, parseArcBody } from './arc-core.mjs'
 import { episodeEntryAt } from './episode-plan-core.mjs'
 import {
   LEGACY_DOCUMENTS, legacySource, pickLegacyQuote, createLegacyTransferFlow, legacyRecords,
+  findLegacyConfirmation,
 } from './legacy-core.mjs'
 
 const pointText = range => range ? stageRangeText(range) : '区间待定'
@@ -48,7 +49,7 @@ function hasRangeValue(host, prefix) {
   return [...host.querySelectorAll(`[data-legacy-range="${prefix}"]`)].some(input => input.value !== '')
 }
 
-export async function legacyView({ host, book, season, getDoc, setDoc, isActive }) {
+export async function legacyView({ host, book, season, getDoc, setDoc, isActive, pending }) {
   const project = book.project.id
   const area = document.createElement('div')
   area.className = 'legacy-panel'
@@ -192,11 +193,15 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive 
 
   function renderRecords() {
     const records = legacyRecords(getDoc())
+    const waiting = Array.isArray(pending) ? pending.length : 0
+    const waitingLine = waiting
+      ? `<p class="map-warning">还有 ${waiting} 笔已采用的旧稿转入等着随地图保存；来源换版后要先在预览里确认当前版本，或删掉对应的旧稿文字。</p>`
+      : ''
     if (!records.length) {
-      recordsArea.innerHTML = '<h4>已转入的记录</h4><p class="muted">还没有从旧稿转入的条目。采用并保存后会在这里留下来源和原文片段。</p>'
+      recordsArea.innerHTML = '<h4>已转入的记录</h4><p class="muted">还没有从旧稿转入的条目。采用并保存后会在这里留下来源和原文片段。</p>' + waitingLine
       return
     }
-    recordsArea.innerHTML = `<h4>已转入的记录</h4>${records.map((record, index) => {
+    recordsArea.innerHTML = `<h4>已转入的记录</h4>${waitingLine}${records.map((record, index) => {
       const source = record.source
       return `<article class="legacy-record">
         <strong>${esc(record.label)}</strong>
@@ -215,6 +220,10 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive 
     }
     const result = preview.result
     const target = result.target
+    const reconfirmable = result.status === 'duplicate' && result.canReconfirm && result.source &&
+      result.target?.entry && Array.isArray(pending)
+      ? findLegacyConfirmation(pending, result.target.entry.id, result.source, preview.quote)
+      : null
     const options = result.status === 'needs_choice' ? `<fieldset><legend>目标已有内容，请明确选择</legend>
       <label><input type="radio" name="legacy-mode" value="append"${preview.mode === 'append' ? ' checked' : ''}> 追加到现有内容后面</label>
       <label><input type="radio" name="legacy-mode" value="replace"${preview.mode === 'replace' ? ' checked' : ''}> 替换现有内容（旧地图版本仍可在历史版本找回）</label>
@@ -231,6 +240,7 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive 
       ${next}
       <div class="choices">
         <button type="button" class="button" data-legacy-adopt${result.ok ? '' : ' disabled'}>采用到地图</button>
+        ${reconfirmable ? `<button type="button" class="mini" data-legacy-reconfirm>确认沿用第 ${preview.snapshot.revision} 版来源（不重复正文）</button>` : ''}
         <button type="button" class="mini" data-legacy-cancel>取消预览</button>
       </div>
     </article>`
@@ -279,9 +289,9 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive 
     const previousSelection = previewSelection
     previewSelection = selection
     const source = snapshot
-    const pending = flow.start({ source, quote, target, readSnapshot })
+    const started = flow.start({ source, quote, target, readSnapshot })
     renderPreview()
-    const outcome = await pending
+    const outcome = await started
     if (outcome.kind === 'busy') {
       previewSelection = flow.current ? previousSelection : null
       return
@@ -328,6 +338,31 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive 
       applySourceChange(outcome)
       renderPreview()
       return setStatus('旧稿原文或版本已有变化，请重新选择后再采用；地图没有被改动。')
+    }
+    if (outcome.kind === 'error') {
+      renderPreview()
+      return setStatus(outcome.message)
+    }
+  }
+
+  async function reconfirm() {
+    const outcome = await flow.reconfirm({ readSource, readSnapshot })
+    if (!ownsView() || outcome.kind === 'stale' || outcome.kind === 'busy' || outcome.kind === 'ignored') return
+    if (!flow.current) previewSelection = null
+    if (outcome.kind === 'confirmed') {
+      renderPreview()
+      renderRecords()
+      notice('已确认沿用当前旧稿版本，请保存后写入作品。')
+      return setStatus('已确认沿用当前旧稿版本；地图草稿保留原来的文字，保存后生效，原旧稿和历史版本没有被改动。')
+    }
+    if (outcome.kind === 'blocked') {
+      renderPreview()
+      return setStatus(outcome.message)
+    }
+    if (outcome.kind === 'source_changed') {
+      applySourceChange(outcome)
+      renderPreview()
+      return setStatus('旧稿原文或版本又有变化，请重新选择后再确认；地图没有被改动。')
     }
     if (outcome.kind === 'error') {
       renderPreview()
@@ -391,6 +426,7 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive 
     if (!button || button.disabled) return
     if (button.hasAttribute('data-legacy-preview')) doPreview()
     else if (button.hasAttribute('data-legacy-adopt')) adopt()
+    else if (button.hasAttribute('data-legacy-reconfirm')) reconfirm()
     else if (button.hasAttribute('data-legacy-cancel')) {
       invalidatePreview()
       setStatus('已取消预览，地图没有改动。')

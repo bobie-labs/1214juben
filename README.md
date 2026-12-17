@@ -6,7 +6,7 @@
 
 ## 从这里继续
 
-[读唯一的产品需求 PRD](docs/PRD.md)　·　[按时间查用户原话和当时的答复](docs/依据/2026-12-14.md)
+[读唯一的产品需求 PRD](docs/PRD.md)　·　[按时间查用户原话和当时的答复](docs/依据/2026-12-14.md)　·　[2026-12-17 文档归口](docs/依据/2026-12-17.md)
 
 先看 [交付顺序](docs/总计划.md) 和 [GitHub 原票](https://github.com/bobie-labs/1214juben/issues)。遇到「选 B」「就按刚才的来」等指代，回到原话按编号核对上一条 AI 建议。产品选择以作者最近的明确决定为准。
 
@@ -34,7 +34,7 @@ node ops/verify/repository.mjs
 node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify/repository.test.mjs ops/verify/temp.test.mjs ops/verify/source.test.mjs "tests/contract/*.test.mjs"
 ```
 
-第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心。它在仓内 `tmp/check-*` 新建本次运行目录并把子进程的 `TEMP`、`TMP`、`TMPDIR` 指向那里；Cargo 的 `CARGO_TARGET_DIR`、`CARGO_BUILD_TARGET_DIR`、`CARGO_BUILD_BUILD_DIR` 统一指向其中的 `cargo-target` 并清除继承的外部改向与 `CARGO_BUILD_TARGET`，只沿用 Windows 入口已建好的 `tmp/ci-*/out` 受控交付目标，并保留 `CARGO_HOME`、工具链和其他环境；结束、失败或受控目标校验不通过时只回收本次目录。本候选合入并正式切换后，正常 PR 才不再触发任何 GitHub 托管计算；当前主线仍部署旧入口，未切换，不能按已停用托管计算理解。首次隔离迁移先核实共享机环境边界并对候选做独立复核，合入后再从可信 `main` 派发。总管核准本仓开放 PR 的完整头提交后，只从可信 `main` 手动派发唯一受信工作流 [check.yml](.github/workflows/check.yml)：`approve` 在共享 Windows Runner 上先用只读 API 校验来源 `main` 与来源工作流 `check.yml@refs/heads/main`、PR 编号、仓库、目标 `main`、本仓来源、完整头提交和开放原票，并记录规则提交、原始派发人、重跑者和运行编号，校验通过前不检出候选脚本；`check` 与 `windows` 复用同一份执行前复核脚本并在各自检出前重新核对来源与 PR 头。`check` 随后检出固定候选提交并核对实际 `HEAD`，运行 G01/G02 与 [source-check.ps1](ops/verify/source-check.ps1)（从 `git archive` 导出无 `.git` 源码包并运行 `source.mjs` 完成 Windows 隔离工具链上的合成测试、按锁测试/编译与空库核验）；`windows` 作为同一工作流的直接作业显式排在 `check` 之后，不设可复用旁路，复核后再由 `ops/verify/windows.ps1` 复用原全检与独立程序/窗口验证。共用并发组使用 `queue: max` 且不取消在跑任务；产物名、日志和摘要只把候选提交号作为版本，规则提交号、运行编号和尝试编号另列。源码包验收不替代这些 Git 检查、受信 CI 或 Windows 独立验证。
+第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心，隔离目录与 Cargo 输出改向由 [temp.mjs](ops/verify/temp.mjs) 和检查脚本统一管理，结束只回收本次目录。本仓 CI 只从可信 `main` 手动派发共享 Windows Runner 上的唯一受信工作流 [check.yml](.github/workflows/check.yml)；总管先核准本仓开放 PR 的完整头提交，派发记录规则提交、原始派发人、重跑者和运行编号，产物只按候选提交号消费。派发前提、串行 `approve → check → windows`、检出前后复核和合并条件见[项目协作](docs/项目协作.md)与[检查表](docs/检查表.md#shared-windows)。源码包验收不替代 Git 检查、共享 Runner CI 或 Windows 独立验证。
 
 ### GitHub 源码包换机验收
 
@@ -90,6 +90,9 @@ node ops/preview/studio.mjs "<作品库程序>" "<作品目录>" --gateway "http
 | 问题 | 到这里看 |
 |---|---|
 | 新项目明确要求了什么 | [本轮原话](docs/依据/2026-12-14.md) |
+| 2026-12-17 定了哪些文档规则与参考 | [本日原话与落点](docs/依据/2026-12-17.md) · [三套参考库](docs/参考/剧本方法三套/README.md) |
+| 编剧研究怎么提假设、分级证据 | [编剧研究框架](docs/编剧研究框架.md) |
+| 讨论前草案去哪了 | [归档草案](docs/归档/2026-12-14-讨论前草案.md) |
 | 旧需求有哪些历史依据 | [60 段摘录与取舍](docs/依据/原话摘录.md) · [502 份需求记录和 154 份决策的来源清单](docs/依据/来源清单.csv) |
 | 左边看板、右边对话，怎么操作 | [工作台交互](docs/设计/工作台.md) |
 | 怎么判定写完、没丢、没重扣、没有串项目 | [行为规格与同版验收](spec/产品行为.md) |

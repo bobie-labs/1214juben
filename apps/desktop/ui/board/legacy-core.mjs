@@ -184,20 +184,34 @@ function parseTarget(doc, target) {
   throw new RangeError('请选择要转入的层次')
 }
 
+function validHead(head) {
+  return isObject(head) &&
+    typeof head.operation === 'string' && head.operation.trim().length > 0 &&
+    isObject(head.target) &&
+    typeof head.target.project === 'string' && head.target.project.length > 0 &&
+    positive(head.target.season) && positive(head.target.episode)
+}
+
+function checkedHeads(heads) {
+  if (!Array.isArray(heads) || !heads.every(validHead))
+    throw new RangeError('分集目录不完整或无法核对，暂不能转入集纲；地图没有改动。请确认作品库可读后重新预览。')
+  return heads
+}
+
 function manuscriptExists(heads, project, season, episode) {
-  return (Array.isArray(heads) ? heads : []).some(head => {
-    const target = head?.target
-    return target?.project === project && target.season === season && target.episode === episode
+  return heads.some(head => {
+    const target = head.target
+    return target.project === project && target.season === season && target.episode === episode
   })
 }
 
 // Preview or validate one author-selected old-outline snippet before it touches the map draft.
-export function checkLegacyTransfer({ doc, source, quote, target, heads = [], mode }) {
+export function checkLegacyTransfer({ doc, source, quote, target, heads, mode }) {
   if (!doc?.entries) throw new RangeError('故事地图无法核对')
   if (mode !== undefined && mode !== null && !['append', 'replace'].includes(mode))
     throw new RangeError('请选择追加或替换')
   const resolved = parseTarget(doc, target)
-  if (resolved.type === 'episode' && manuscriptExists(heads, doc.project, resolved.season, resolved.episode))
+  if (resolved.type === 'episode' && manuscriptExists(checkedHeads(heads), doc.project, resolved.season, resolved.episode))
     return {
       ok:false, status:'occupied', target:resolved,
       message:`目标第 ${resolved.season} 季第 ${resolved.episode} 集已有正式稿，不能把旧大纲转入覆盖原稿。可以保留原稿，另选空闲集纲或先处理原稿。`,
@@ -273,6 +287,159 @@ export function applyLegacyTransfer(doc, checked) {
     })
   }
   throw new RangeError('没有可转入的位置')
+}
+
+export function createLegacyTransferFlow({ getDoc, setDoc }) {
+  let preview = null
+  let version = 0
+  let busy = false
+
+  const detailOf = error => {
+    const detail = typeof error?.message === 'string' ? error.message.trim() : ''
+    return detail ? `：${detail}` : ''
+  }
+  const readHeadsFor = async (target, readHeads, token) => {
+    if (target.type !== 'episode') return { heads:undefined }
+    try {
+      const heads = await readHeads()
+      if (token !== version) return { stale:true }
+      return { heads }
+    } catch (error) {
+      if (token !== version) return { stale:true }
+      return {
+        error:`未能读取本季分集目录${detailOf(error)}。暂不能转入集纲，地图没有改动；请确认作品库可读后重新预览。`,
+      }
+    }
+  }
+
+  async function start({ source, quote, target, readHeads }) {
+    if (busy) return { kind:'busy' }
+    const token = ++version
+    preview = null
+    const headResult = await readHeadsFor(target, readHeads, token)
+    if (headResult.stale || token !== version) return { kind:'stale' }
+    if (headResult.error) return { kind:'error', message:headResult.error }
+    try {
+      const result = checkLegacyTransfer({ doc:getDoc(), source, quote, target, heads:headResult.heads })
+      if (token !== version) return { kind:'stale' }
+      preview = { snapshot:source, quote, target, mode:null, result }
+      return { kind:'preview' }
+    } catch (error) {
+      if (token !== version) return { kind:'stale' }
+      preview = null
+      return { kind:'error', message:error.message }
+    }
+  }
+
+  async function chooseMode({ mode, readHeads }) {
+    if (busy) return { kind:'busy' }
+    const current = preview
+    if (!current) return { kind:'stale' }
+    const token = ++version
+    const headResult = await readHeadsFor(current.target, readHeads, token)
+    if (headResult.stale || token !== version || preview !== current) return { kind:'stale' }
+    if (headResult.error) {
+      preview = null
+      return { kind:'error', message:headResult.error }
+    }
+    try {
+      const result = checkLegacyTransfer({
+        doc:getDoc(), source:current.snapshot, quote:current.quote, target:current.target,
+        heads:headResult.heads, mode,
+      })
+      if (token !== version || preview !== current) return { kind:'stale' }
+      preview = { ...current, mode, result }
+      return { kind:'preview' }
+    } catch (error) {
+      if (token !== version || preview !== current) return { kind:'stale' }
+      preview = null
+      return { kind:'error', message:error.message }
+    }
+  }
+
+  async function adopt({ readSource, readHeads }) {
+    if (busy) return { kind:'busy' }
+    const current = preview
+    if (!current?.result?.ok) return { kind:'ignored' }
+    busy = true
+    const token = ++version
+    try {
+      let fresh
+      try {
+        fresh = await readSource({
+          target:{
+            project:current.snapshot.project, season:current.snapshot.season,
+            document:current.snapshot.document,
+          },
+        })
+      } catch (error) {
+        if (token !== version || preview !== current) return { kind:'stale' }
+        preview = null
+        return {
+          kind:'error',
+          message:`未能核对旧稿原文状态${detailOf(error)}。地图没有改动；请重新打开旧稿核对后再预览。`,
+        }
+      }
+      if (token !== version || preview !== current) return { kind:'stale' }
+      let unchanged
+      try {
+        unchanged = sourceUnchanged(sourceSnapshot(current.snapshot, current.quote), fresh)
+      } catch (error) {
+        if (token !== version || preview !== current) return { kind:'stale' }
+        preview = null
+        return { kind:'error', message:error.message }
+      }
+      if (!unchanged) {
+        const refreshed = legacySource(fresh, current.snapshot.project, current.snapshot.season, current.snapshot.document)
+        preview = null
+        return { kind:'source_changed', source:current.snapshot, refreshed }
+      }
+      const headResult = await readHeadsFor(current.target, readHeads, token)
+      if (headResult.stale || token !== version || preview !== current) return { kind:'stale' }
+      if (headResult.error) {
+        preview = null
+        return { kind:'error', message:headResult.error }
+      }
+      let checked
+      try {
+        checked = checkLegacyTransfer({
+          doc:getDoc(), source:current.snapshot, quote:current.quote, target:current.target,
+          heads:headResult.heads, mode:current.mode,
+        })
+      } catch (error) {
+        if (token !== version || preview !== current) return { kind:'stale' }
+        preview = null
+        return { kind:'error', message:error.message }
+      }
+      if (token !== version || preview !== current) return { kind:'stale' }
+      if (!checked.ok) {
+        preview = { ...current, result:checked }
+        return { kind:'blocked', message:checked.message }
+      }
+      try {
+        setDoc(applyLegacyTransfer(getDoc(), checked))
+      } catch (error) {
+        if (token !== version || preview !== current) return { kind:'stale' }
+        preview = null
+        return { kind:'error', message:error.message }
+      }
+      preview = null
+      return { kind:'adopted' }
+    } finally { busy = false }
+  }
+
+  function invalidate() {
+    version++
+    preview = null
+  }
+
+  return {
+    get current() { return preview },
+    invalidate,
+    start,
+    chooseMode,
+    adopt,
+  }
 }
 
 export function legacyRecords(doc) {

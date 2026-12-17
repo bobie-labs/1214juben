@@ -225,6 +225,97 @@ export async function legacyJourney(page, shelf, shot, origin) {
   assert.match(await page.locator('dialog').innerText(), /历史版本里独立恢复/)
   await page.locator('#dismiss').click()
 
+  // 分集目录故障、预览后新增正文与迟到预览；失败不改地图，恢复后有效空目录仍可显式保存。
+  const fault = { fail:false, hold:false, held:null }
+  const shelfFault = async route => {
+    const body = route.request().postDataJSON()
+    if (body?.action === 'episodes') {
+      if (fault.fail) {
+        return route.fulfill({
+          status:409, contentType:'application/json',
+          body:JSON.stringify({ code:'storage', message:'分集目录暂时不可读。' }),
+        })
+      }
+      if (fault.hold) {
+        fault.held = route
+        return
+      }
+    }
+    return route.continue()
+  }
+  await page.route('**/api/shelf', shelfFault)
+  const beforeFaultMap = await mapText(copyId)
+  const beforeFaultEpOne = await read({ project:copyId, season:1, episode:1 })
+  const snippet = '补记：旧稿后来多写了一句。'
+  await page.locator('[data-legacy-type]').selectOption('episode')
+  await page.locator('[data-legacy-ep-season]').fill('1')
+  await page.locator('[data-legacy-episode]').fill('1')
+  await selectText(snippet)
+  fault.fail = true
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'分集目录' }).waitFor()
+  assert.equal(await page.locator('.legacy-preview-card').count(), 0)
+  assert.equal(await mapText(copyId), beforeFaultMap)
+  const afterFaultEpOne = await read({ project:copyId, season:1, episode:1 })
+  assert.equal(afterFaultEpOne.text, beforeFaultEpOne.text)
+  assert.equal(afterFaultEpOne.receipt.operation, beforeFaultEpOne.receipt.operation)
+
+  fault.fail = false
+  await page.locator('[data-legacy-episode]').fill('5')
+  await selectText(snippet)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('[data-legacy-preview-quote]').waitFor()
+  assert.equal(await page.locator('[data-legacy-adopt]').isEnabled(), true)
+  fault.fail = true
+  await page.locator('[data-legacy-adopt]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'分集目录' }).waitFor()
+  assert.equal(await page.locator('.legacy-preview-card').count(), 0)
+  assert.equal(await mapText(copyId), beforeFaultMap)
+
+  fault.fail = false
+  await page.locator('[data-legacy-episode]').fill('5')
+  await selectText(snippet)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('[data-legacy-preview-quote]').waitFor()
+  const epFiveText = '作品库在预览后新写下的第 5 集。'
+  await save({ project:copyId, season:1, episode:5 }, epFiveText)
+  await page.locator('[data-legacy-adopt]').click()
+  await page.locator('.legacy-preview-card').getByText(/已有正式稿/).waitFor()
+  assert.equal(await page.locator('[data-legacy-adopt]').isDisabled(), true)
+  assert.equal(await mapText(copyId), beforeFaultMap)
+  assert.equal((await read({ project:copyId, season:1, episode:5 })).text, epFiveText)
+
+  await page.locator('[data-legacy-episode]').fill('4')
+  await selectText(snippet)
+  await page.locator('[data-legacy-preview]').click()
+  await page.locator('[data-legacy-preview-quote]').waitFor()
+  assert.equal(await page.locator('[data-legacy-adopt]').isEnabled(), true)
+  await page.locator('[data-legacy-adopt]').click()
+  await page.locator('[data-legacy-status]').filter({ hasText:'已采用到地图草稿' }).waitFor()
+  assert.equal(await mapText(copyId), beforeFaultMap)
+  await page.locator('#save').click()
+  await waitFor(async () => (await mapText(copyId)).includes(snippet), '有效空目录转入后显式保存')
+  const savedEpFour = JSON.parse(await mapText(copyId)).entries
+    .find(entry => entry.kind === 'episode' && entry.position?.episode === 4)
+  assert.equal(JSON.parse(savedEpFour.body).action, snippet)
+
+  await page.locator('[data-legacy-episode]').fill('6')
+  await selectText(snippet)
+  fault.hold = true
+  await page.locator('[data-legacy-preview]').click()
+  await waitFor(() => fault.held !== null, '迟到预览请求已拦截')
+  const held = fault.held
+  fault.held = null
+  fault.hold = false
+  const episodesResponse = page.waitForResponse(response =>
+    response.url().endsWith('/api/shelf') && response.request().postDataJSON()?.action === 'episodes')
+  await page.locator('[data-legacy-episode]').fill('7')
+  await held.continue()
+  await episodesResponse
+  await page.waitForTimeout(100)
+  assert.equal(await page.locator('.legacy-preview-card').count(), 0)
+  await page.unroute('**/api/shelf', shelfFault)
+
   // 旧作原稿、旧备份本体、未写集和既有历史仍保持原样；恢复副本没有自动调用模型
   assert.equal((await read({ project:project.id, season:1, document:'outline' })).text, seasonOneOutline)
   assert.equal((await read({ project:project.id, season:1, episode:1 })).text, oldEpOne.text)

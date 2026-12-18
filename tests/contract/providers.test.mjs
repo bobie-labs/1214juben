@@ -1,9 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
+import { loadRoutes } from '../../apps/gateway/src/providers/routes.mjs'
 import { summarize } from '../../apps/gateway/src/usage/receipts.mjs'
+import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 
 const file = new URL('./model-slots.fixture', import.meta.url)
+const multikeyFile = new URL('./model-multikey.fixture', import.meta.url)
 const task = { messages: [{ role: 'user', content: '末班车' }], maxTokens: 512 }
 const frame = value => 'data: ' + JSON.stringify(value) + '\r\n\r\n'
 const delta = (content, finish_reason = null) => frame({ choices: [{ delta: { content }, finish_reason }] })
@@ -57,6 +62,17 @@ function fragmented(text) {
       controller.close()
     },
   }))
+}
+
+async function withModelFile(content, run) {
+  const directory = createTempDirectory(workspaceRoot, 'providers-')
+  try {
+    const path = join(directory, 'models.md')
+    await writeFile(path, content, 'utf8')
+    return await run(path)
+  } finally {
+    removeTempDirectory(workspaceRoot, directory)
+  }
 }
 
 test('主力逐字送达，推理内容和密钥不进入稿纸，最终用量只算一次', async () => {
@@ -341,4 +357,132 @@ test('J127 工具流断流、取消和缺失收尾不交提议', async () => {
   assert.equal(stopped.status, 'stopped')
   assert.equal(Object.hasOwn(stopped, 'proposal'), false)
   assert.equal(stopped.usage, null)
+})
+
+test('多密钥 402 换下一个并记住可用密钥，后续只打可用密钥', async () => {
+  const calls = []
+  let cancelled = 0
+  const encoder = new TextEncoder()
+  const write = await openModels({ file: multikeyFile, transport: (url, options) => {
+    const authorization = options.headers.Authorization
+    calls.push(authorization)
+    if (authorization === 'Bearer multi-first') {
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(encoder.encode('余额不足')) },
+        cancel() { cancelled++ },
+      }), { status: 402 })
+    }
+    if (authorization === 'Bearer multi-second') {
+      return new Response(frame({ model: 'eco-v2', choices: [{ delta: { content: '正文' } }] }) +
+        stop + bill + end)
+    }
+    return new Response('unexpected', { status: 500 })
+  } })
+  const seen = []
+  const first = await write(task, text => { seen.push(text) })
+  assert.deepEqual(calls, ['Bearer multi-first', 'Bearer multi-second'])
+  assert.equal(cancelled, 1)
+  assert.deepEqual(seen, ['正文'])
+  assert.deepEqual(first, { status: 'written', slot: 'primary',
+    requested: 'deepseek-v4.1-flash-eco-1214', reported: 'eco-v2', usage: { input: 41, output: 16 } })
+  calls.length = 0
+  const second = await write(task, () => {})
+  assert.deepEqual(calls, ['Bearer multi-second'])
+  assert.equal(second.status, 'written')
+  for (const result of [first, second]) {
+    assert.doesNotMatch(JSON.stringify(result), /multi-first|multi-second|multi-third|primary\.invalid/)
+  }
+})
+
+test('全部密钥 402 尝试所有密钥并返回 rejected 402', async () => {
+  const calls = []
+  const write = await openModels({ file: multikeyFile, transport: (url, options) => {
+    calls.push(options.headers.Authorization)
+    return new Response('余额不足：secret-balance', { status: 402 })
+  } })
+  const result = await write(task, () => assert.fail('402 不得输出正文'))
+  assert.deepEqual(calls, ['Bearer multi-first', 'Bearer multi-second', 'Bearer multi-third'])
+  assert.deepEqual(result, { status: 'rejected', slot: 'primary',
+    requested: 'deepseek-v4.1-flash-eco-1214', reported: null, usage: null, http: 402 })
+  assert.doesNotMatch(JSON.stringify(result), /multi-first|multi-second|multi-third|primary\.invalid|secret-balance/)
+})
+
+test('402 后下一个密钥 429 不重试也不跳到第三个密钥', async () => {
+  const calls = []
+  const write = await openModels({ file: multikeyFile, transport: (url, options) => {
+    const authorization = options.headers.Authorization
+    calls.push(authorization)
+    if (authorization === 'Bearer multi-first') return new Response('余额不足', { status: 402 })
+    if (authorization === 'Bearer multi-second') return new Response('限流秘密', { status: 429 })
+    return new Response(delta('不该到这里') + stop + end)
+  } })
+  const result = await write(task, () => assert.fail('拒绝响应不得输出正文'))
+  assert.deepEqual(calls, ['Bearer multi-first', 'Bearer multi-second'])
+  assert.deepEqual(result, { status: 'rejected', slot: 'primary',
+    requested: 'deepseek-v4.1-flash-eco-1214', reported: null, usage: null, http: 429 })
+  assert.doesNotMatch(JSON.stringify(result), /multi-first|multi-second|multi-third|primary\.invalid|限流秘密/)
+})
+
+test('多密钥网络异常不换密钥，错误不泄露密钥或地址', async () => {
+  let calls = 0
+  const write = await openModels({ file: multikeyFile, transport: () => {
+    calls++
+    throw new Error('上游秘密 https://primary.invalid/v1 Bearer multi-first')
+  } })
+  const result = await write(task, () => assert.fail('异常不得输出正文'))
+  assert.equal(calls, 1)
+  assert.equal(result.status, 'interrupted')
+  assert.doesNotMatch(JSON.stringify(result), /multi-first|multi-second|multi-third|primary\.invalid|上游秘密/)
+})
+
+test('新格式支持多密钥与备用单密钥，旧三行兼容且忽略备注块', async () => {
+  const routes = await loadRoutes(multikeyFile)
+  const legacy = await loadRoutes(file)
+  assert.deepEqual(routes.primary.keys, ['multi-first', 'multi-second', 'multi-third'])
+  assert.equal(routes.primary.model, 'deepseek-v4.1-flash-eco-1214')
+  assert.deepEqual(routes.backup.keys, ['multi-backup-only'])
+  assert.equal(routes.backup.model, 'deepseek-v4.1-flash-1017')
+  assert.deepEqual(legacy.primary.keys, ['sample-first'])
+  assert.equal(legacy.primary.model, 'writer')
+  assert.deepEqual(legacy.backup.keys, ['sample-second'])
+  assert.equal(legacy.backup.model, 'spare')
+  let sent
+  const write = await openModels({ file: multikeyFile, transport: (url, options) => {
+    sent = { url: url.href, authorization: options.headers.Authorization, model: JSON.parse(options.body).model }
+    return new Response(delta('备用') + stop + end)
+  } })
+  const result = await write({ ...task, slot: 'backup' }, () => {})
+  assert.deepEqual(sent, { url: 'https://backup.invalid/v1/chat/completions',
+    authorization: 'Bearer multi-backup-only', model: 'deepseek-v4.1-flash-1017' })
+  assert.equal(result.status, 'written')
+  assert.equal(result.requested, 'deepseek-v4.1-flash-1017')
+})
+
+test('无效模型配置拒绝且不泄露配置内容', async () => {
+  const valid = 'https://one.invalid/v1\nleak-key-one\nmodel-one'
+  const cases = [
+    ['不足两块', valid],
+    ['缺密钥', 'https://one.invalid/v1\nleak-model-one\n\nhttps://two.invalid\nleak-key-two\nmodel-two'],
+    ['空字段', 'https://one.invalid/v1\nleak-key-one\n\u00a0\nmodel-one\n\nhttps://two.invalid\nleak-key-two\nmodel-two'],
+    ['非法密钥含空格', 'https://one.invalid/v1\nleak key one\nmodel-one\n\nhttps://two.invalid\nleak-key-two\nmodel-two'],
+    ['非法密钥非 ASCII', 'https://one.invalid/v1\n密钥一\nmodel-one\n\nhttps://two.invalid\nleak-key-two\nmodel-two'],
+    ['非法模型名', 'https://one.invalid/v1\nleak-key-one\nbad model\n\nhttps://two.invalid\nleak-key-two\nmodel-two'],
+    ['备注含地址', valid + '\n\nhttps://two.invalid\nleak-key-two\nmodel-two\n\n备注 https://note.invalid/secret'],
+    ['非 HTTPS', 'http://one.invalid/v1\nleak-key-one\nmodel-one\n\nhttps://two.invalid\nleak-key-two\nmodel-two'],
+    ['地址带凭据', 'https://user:pass@one.invalid/v1\nleak-key-one\nmodel-one\n\nhttps://two.invalid\nleak-key-two\nmodel-two'],
+    ['地址路径非法', 'https://one.invalid/api\nleak-key-one\nmodel-one\n\nhttps://two.invalid\nleak-key-two\nmodel-two'],
+    ['地址带查询', 'https://one.invalid/v1?leak=1\nleak-key-one\nmodel-one\n\nhttps://two.invalid\nleak-key-two\nmodel-two'],
+  ]
+  for (const [label, content] of cases) {
+    await withModelFile(content, async path => {
+      let calls = 0
+      await assert.rejects(openModels({ file: path, transport: () => { calls++; return new Response('') } }),
+        error => {
+          assert.match(error.message, /^模型配置无效/, label)
+          assert.doesNotMatch(error.message, /leak|one\.invalid|two\.invalid|note\.invalid/, label)
+          return true
+        })
+      assert.equal(calls, 0, label)
+    })
+  }
 })

@@ -43,9 +43,11 @@ function applyToolDelta(call, deltas, finished) {
 }
 
 // This is a server-side adapter. The caller owns the request ID, quota and persistence.
-// Never retry here. A broken stream can already have incurred provider usage.
+// Only an HTTP 402 before any text may try the next key. Never retry any other failure:
+// a broken stream can already have incurred provider usage.
 export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transport = fetch } = {}) {
   const routes = await loadRoutes(file)
+  const preferred = new Map()
   return async function write(request, onText) {
     const { slot = 'primary', signal } = request
     if (!Object.hasOwn(routes, slot) || typeof onText !== 'function') throw new TypeError('模型或输出目标无效')
@@ -57,64 +59,70 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
     let delivering = false
     const until = AbortSignal.timeout(180_000)
     const stop = signal ? AbortSignal.any([signal, until]) : until
+    const start = preferred.get(slot) ?? 0
     try {
-      stop.throwIfAborted()
-      const response = await transport(route.url, {
-        method: 'POST', body, signal: stop, redirect: 'error',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + route.key },
-      })
-      if (!response.ok || !response.body) {
-        await response.body?.cancel()
-        return { ...result, status: 'rejected', http: response.status }
-      }
-      let usage
-      let tool
-      let toolBroken = false
-      let hasTool = false
-      for await (const data of dataEvents(response.body)) {
+      for (let offset = 0; offset < route.keys.length; offset++) {
+        const keyIndex = (start + offset) % route.keys.length
         stop.throwIfAborted()
-        if (data.trim() === '[DONE]') {
-          result.usage = readUsage(usage)
-          if (finish === 'length') return { ...result, status: 'truncated' }
-          if (finish === 'tool_calls') {
-            if (request.episodeDraft === true && result.usage && !toolBroken &&
-                tool?.name === 'draft_episode') {
-              const proposal = readEpisodeProposal(JSON.parse(tool.arguments))
-              if (proposal) return { ...result, status: 'proposed', proposal }
+        const response = await transport(route.url, {
+          method: 'POST', body, signal: stop, redirect: 'error',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + route.keys[keyIndex] },
+        })
+        if (!response.ok || !response.body) {
+          await response.body?.cancel()
+          if (response.status === 402 && !hasText && offset < route.keys.length - 1) continue
+          return { ...result, status: 'rejected', http: response.status }
+        }
+        preferred.set(slot, keyIndex)
+        let usage
+        let tool
+        let toolBroken = false
+        let hasTool = false
+        for await (const data of dataEvents(response.body)) {
+          stop.throwIfAborted()
+          if (data.trim() === '[DONE]') {
+            result.usage = readUsage(usage)
+            if (finish === 'length') return { ...result, status: 'truncated' }
+            if (finish === 'tool_calls') {
+              if (request.episodeDraft === true && result.usage && !toolBroken &&
+                  tool?.name === 'draft_episode') {
+                const proposal = readEpisodeProposal(JSON.parse(tool.arguments))
+                if (proposal) return { ...result, status: 'proposed', proposal }
+              }
+              return { ...result, status: 'incomplete' }
             }
-            return { ...result, status: 'incomplete' }
+            if (finish !== 'stop' || hasTool) return { ...result, status: 'incomplete' }
+            return { ...result, status: hasText ? 'written' : 'empty' }
           }
-          if (finish !== 'stop' || hasTool) return { ...result, status: 'incomplete' }
-          return { ...result, status: hasText ? 'written' : 'empty' }
-        }
-        const chunk = JSON.parse(data)
-        if (chunk.error) return { ...result, status: 'provider_error' }
-        if (typeof chunk.model === 'string' && chunk.model.trim()) result.reported = chunk.model
-        if (chunk.usage != null) usage = chunk.usage
-        const choice = chunk.choices?.[0]
-        if (!choice) continue
-        const text = choice.delta?.content
-        if (text) {
-          if (typeof text !== 'string' || finish) return { ...result, status: 'incomplete' }
-          hasText ||= Boolean(text.trim())
-          delivering = true
-          await onText(text)
-          delivering = false
-        }
-        if (choice.delta?.tool_calls != null) {
-          const deltas = choice.delta.tool_calls
-          if (!(Array.isArray(deltas) && deltas.length === 0)) {
-            hasTool = true
-            tool ??= { id: undefined, name: '', arguments: '' }
-            if (!toolBroken && !applyToolDelta(tool, deltas, finish)) toolBroken = true
+          const chunk = JSON.parse(data)
+          if (chunk.error) return { ...result, status: 'provider_error' }
+          if (typeof chunk.model === 'string' && chunk.model.trim()) result.reported = chunk.model
+          if (chunk.usage != null) usage = chunk.usage
+          const choice = chunk.choices?.[0]
+          if (!choice) continue
+          const text = choice.delta?.content
+          if (text) {
+            if (typeof text !== 'string' || finish) return { ...result, status: 'incomplete' }
+            hasText ||= Boolean(text.trim())
+            delivering = true
+            await onText(text)
+            delivering = false
+          }
+          if (choice.delta?.tool_calls != null) {
+            const deltas = choice.delta.tool_calls
+            if (!(Array.isArray(deltas) && deltas.length === 0)) {
+              hasTool = true
+              tool ??= { id: undefined, name: '', arguments: '' }
+              if (!toolBroken && !applyToolDelta(tool, deltas, finish)) toolBroken = true
+            }
+          }
+          if (choice.finish_reason) {
+            if (finish && choice.finish_reason !== finish) return { ...result, status: 'incomplete' }
+            finish = choice.finish_reason
           }
         }
-        if (choice.finish_reason) {
-          if (finish && choice.finish_reason !== finish) return { ...result, status: 'incomplete' }
-          finish = choice.finish_reason
-        }
+        return { ...result, status: 'incomplete' }
       }
-      return { ...result, status: 'incomplete' }
     } catch (error) {
       if (delivering) throw error
       if (signal?.aborted) return { ...result, status: 'stopped' }

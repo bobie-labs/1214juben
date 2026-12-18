@@ -8,15 +8,17 @@ function invalid() {
 
 function route(block) {
   const lines = block.split('\n').map(line => line.trim())
-  const [base, key, model] = lines
-  if (lines.length !== 3 || !/^[!-~]+$/.test(key) || !/^[\w./:-]+$/.test(model)) invalid()
+  const base = lines[0]
+  const model = lines.at(-1)
+  const keys = lines.slice(1, -1)
+  if (lines.length < 3 || !keys.every(key => /^[!-~]+$/.test(key)) || !/^[\w./:-]+$/.test(model)) invalid()
   // Only the operator selects hosts. An incoming request can only pick a slot.
   if (!URL.canParse(base)) invalid()
   const url = new URL(base)
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
       !['/', '/v1', '/v1/'].includes(url.pathname)) invalid()
   url.pathname = '/v1/chat/completions'
-  return { url, key, model }
+  return { url, keys, model }
 }
 
 export async function loadRoutes(path) {

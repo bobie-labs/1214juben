@@ -407,6 +407,56 @@ test('全部密钥 402 尝试所有密钥并返回 rejected 402', async () => {
   assert.doesNotMatch(JSON.stringify(result), /multi-first|multi-second|multi-third|primary\.invalid|secret-balance/)
 })
 
+test('多密钥 403 换下一个并记住可用密钥，后续只打可用密钥', async () => {
+  const calls = []
+  let cancelled = 0
+  const encoder = new TextEncoder()
+  const write = await openModels({ file: multikeyFile, transport: (url, options) => {
+    const authorization = options.headers.Authorization
+    calls.push(authorization)
+    if (authorization === 'Bearer multi-first') {
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(encoder.encode('tier_model_not_entitled secret-denied')) },
+        cancel() { cancelled++ },
+      }), { status: 403 })
+    }
+    if (authorization === 'Bearer multi-second') {
+      return new Response(frame({ model: 'eco-v2', choices: [{ delta: { content: '正文' } }] }) +
+        stop + bill + end)
+    }
+    return new Response('unexpected', { status: 500 })
+  } })
+  const seen = []
+  const first = await write(task, text => { seen.push(text) })
+  assert.deepEqual(calls, ['Bearer multi-first', 'Bearer multi-second'])
+  assert.equal(cancelled, 1)
+  assert.deepEqual(seen, ['正文'])
+  assert.deepEqual(first, { status: 'written', slot: 'primary',
+    requested: 'deepseek-v4.1-flash-eco-1214', reported: 'eco-v2', usage: { input: 41, output: 16 } })
+  calls.length = 0
+  const second = await write(task, () => {})
+  assert.deepEqual(calls, ['Bearer multi-second'])
+  assert.equal(second.status, 'written')
+  for (const result of [first, second]) {
+    assert.doesNotMatch(JSON.stringify(result),
+      /multi-first|multi-second|multi-third|primary\.invalid|tier_model_not_entitled|secret-denied/)
+  }
+})
+
+test('全部密钥 403 尝试所有密钥并返回 rejected 403', async () => {
+  const calls = []
+  const write = await openModels({ file: multikeyFile, transport: (url, options) => {
+    calls.push(options.headers.Authorization)
+    return new Response('tier_model_not_entitled secret-denied', { status: 403 })
+  } })
+  const result = await write(task, () => assert.fail('403 不得输出正文'))
+  assert.deepEqual(calls, ['Bearer multi-first', 'Bearer multi-second', 'Bearer multi-third'])
+  assert.deepEqual(result, { status: 'rejected', slot: 'primary',
+    requested: 'deepseek-v4.1-flash-eco-1214', reported: null, usage: null, http: 403 })
+  assert.doesNotMatch(JSON.stringify(result),
+    /multi-first|multi-second|multi-third|primary\.invalid|tier_model_not_entitled|secret-denied/)
+})
+
 test('402 后下一个密钥 429 不重试也不跳到第三个密钥', async () => {
   const calls = []
   const write = await openModels({ file: multikeyFile, transport: (url, options) => {

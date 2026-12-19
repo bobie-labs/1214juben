@@ -43,7 +43,7 @@ function applyToolDelta(call, deltas, finished) {
 }
 
 // This is a server-side adapter. The caller owns the request ID, quota and persistence.
-// Only an HTTP 402 before any text may try the next key. Never retry any other failure:
+// Only an HTTP 402 or 403 before any text may try the next key. Never retry any other failure:
 // a broken stream can already have incurred provider usage.
 export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transport = fetch } = {}) {
   const routes = await loadRoutes(file)
@@ -70,7 +70,8 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
         })
         if (!response.ok || !response.body) {
           await response.body?.cancel()
-          if (response.status === 402 && !hasText && offset < route.keys.length - 1) continue
+          if ((response.status === 402 || response.status === 403) && !hasText &&
+              offset < route.keys.length - 1) continue
           return { ...result, status: 'rejected', http: response.status }
         }
         preferred.set(slot, keyIndex)

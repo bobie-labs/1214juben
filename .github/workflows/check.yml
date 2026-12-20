@@ -1,5 +1,5 @@
 name: 新仓受信复验
-run-name: "受信复验 PR #${{ inputs.pr }} / 候选 ${{ inputs.commit }} / 规则 ${{ github.sha }}"
+run-name: "受信复验 PR #${{ inputs.pr }} / 候选 ${{ inputs.commit }} / 规则 ${{ github.sha }} / 取件 ${{ inputs.deliver }}"
 on:
   workflow_dispatch:
     inputs:
@@ -15,6 +15,10 @@ on:
         type: boolean
         default: false
         description: 显式勾选才在同一产物上加跑从空库连续写到第 200 集与已有 1,000 集散稿续季的长篇复验
+      deliver:
+        type: boolean
+        default: false
+        description: 显式勾选才上传截图与程序产物；默认只完成全部验证，不上传
 permissions:
   contents: read
   issues: read
@@ -222,13 +226,14 @@ jobs:
           JOURNEY_SEASON_200: ${{ inputs.season200 }}
         run: ./ops/verify/journeys.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ !cancelled() && env.PREVIEW_OWNER != '' }}
+        if: ${{ inputs.deliver == true && !cancelled() && env.PREVIEW_OWNER != '' }}
         with:
           name: studio-screens-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.PREVIEW_DIR }}/screens/*.png
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ inputs.deliver == true && success() }}
         with:
           name: studio-local-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.PREVIEW_DIR }}/studio-local.exe

@@ -274,17 +274,26 @@ test('独立长篇样本只用 temp.mjs 的仓内 tmp 目录并拒绝外部临�
   }
 })
 
-test('Windows 截图上传与清理只在本次预览已归属时执行', () => {
+test('Windows 截图与程序上传只在显式取件且各原条件满足时执行，清理只按归属不依赖取件', () => {
   const workflow = readFileSync(join(root, '.github/workflows/check.yml'), 'utf8')
   const screenshots = workflow.indexOf('name: studio-screens-')
   assert.ok(screenshots > 0)
-  const upload = workflow.slice(workflow.lastIndexOf('      - uses:', screenshots), screenshots)
-  assert.match(upload, /if: \$\{\{ !cancelled\(\) && env\.PREVIEW_OWNER != '' \}\}/)
+  const uploadEnd = workflow.indexOf('\n      - ', screenshots)
+  const upload = workflow.slice(workflow.lastIndexOf('      - uses:', screenshots), uploadEnd < 0 ? undefined : uploadEnd)
+  assert.match(upload, /if: \$\{\{ inputs\.deliver == true && !cancelled\(\) && env\.PREVIEW_OWNER != '' \}\}/)
+  assert.match(upload, /if-no-files-found: error/)
+  const program = workflow.indexOf('name: studio-local-${{ inputs.commit }}')
+  assert.ok(program > screenshots)
+  const programEnd = workflow.indexOf('\n      - ', program)
+  const programUpload = workflow.slice(workflow.lastIndexOf('      - uses:', program), programEnd < 0 ? undefined : programEnd)
+  assert.match(programUpload, /if: \$\{\{ inputs\.deliver == true && success\(\) \}\}/)
+  assert.match(programUpload, /if-no-files-found: error/)
   const cleanup = workflow.indexOf('- name: 清理本次预览副本')
   assert.ok(cleanup > 0)
   const end = workflow.indexOf('\n      - ', cleanup + 1)
   const block = workflow.slice(cleanup, end < 0 ? undefined : end)
   assert.match(block, /if: \$\{\{ always\(\) && env\.PREVIEW_OWNER != '' \}\}/)
+  assert.doesNotMatch(block, /deliver/)
   assert.match(block, /run: \.\/ops\/verify\/cleanup-preview\.ps1/)
 })
 

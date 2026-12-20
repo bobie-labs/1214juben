@@ -476,6 +476,9 @@ function validateWorkflowSet(workflows) {
       if (hasOwn(inputs.pr, 'default') || hasOwn(inputs.commit, 'default')) errors.push('check.yml: pr/commit 不得设置默认值')
       if (inputs.season200?.type !== 'boolean' || inputs.season200?.default !== false) errors.push('check.yml: season200 必须为默认 false 的布尔输入')
       if (inputs.deliver?.type !== 'boolean' || inputs.deliver?.default !== false) errors.push('check.yml: deliver 必须为默认 false 的布尔输入')
+      if (inputs.deliver?.required !== undefined && inputs.deliver.required !== false) {
+        errors.push('check.yml: deliver 必须为可选输入，required 只能省略或为 false')
+      }
     }
     if (!sameFlatMap(workflow.permissions, TOP_LEVEL_PERMISSIONS)) {
       errors.push('check.yml: 顶层权限必须严格为只读 contents/issues/pull-requests/actions')
@@ -682,6 +685,7 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     ['defaults 修改工作目录', () => mutate((workflow) => { workflow.jobs.check.defaults.run['working-directory'] = 'tmp' }), /defaults 只允许/],
     ['season200 默认改为 true', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.season200.default = true }), /season200/],
     ['deliver 默认改为 true', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.deliver.default = true }), /deliver 必须为默认 false/],
+    ['deliver 改为必填', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.deliver.required = true }), /deliver 必须为可选/],
     ['缺少 deliver 输入', () => mutate((workflow) => { delete workflow.on.workflow_dispatch.inputs.deliver }), /workflow_dispatch 只允许/],
     ['run-name 不记录取件选择', () => mutate((workflow) => {
       workflow['run-name'] = workflow['run-name'].replace(' / 取件 ${{ inputs.deliver }}', '')
@@ -784,48 +788,6 @@ test('串行依赖前项失败不启动下游，必验步骤不能被跳过或�
       assert.equal(hasOwn(step, 'continue-on-error'), false, `${jobId} required step must not ignore failure`)
     }
   }
-})
-
-test('受信复验默认只验证不上传，显式取件才按原归属与成功条件上传产物两步，清理不依赖取件', () => {
-  const workflow = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
-  const deliver = workflow.on.workflow_dispatch.inputs.deliver
-  assert.equal(deliver.type, 'boolean')
-  assert.equal(deliver.default, false)
-  for (const value of [false, true]) {
-    const runName = resolveExpressions(workflow['run-name'], resolvedRunContext('b'.repeat(40), 'a'.repeat(40), '501', '2', value))
-    assert.ok(runName.includes(`取件 ${value}`))
-  }
-  const steps = workflow.jobs.windows.steps
-  const uploads = artifactUploads(workflow.jobs.windows)
-  assert.equal(uploads.length, 2)
-  assert.deepEqual(uploads.map((step) => step.with), [
-    {
-      name: 'studio-screens-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}',
-      path: '${{ env.PREVIEW_DIR }}/screens/*.png',
-      'if-no-files-found': 'error',
-      'retention-days': '3',
-    },
-    {
-      name: 'studio-local-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}',
-      path: '${{ env.PREVIEW_DIR }}/studio-local.exe',
-      'if-no-files-found': 'error',
-      'retention-days': '3',
-    },
-  ])
-  assert.equal(uploads[0].if, SCREENSHOT_UPLOAD_IF)
-  assert.equal(uploads[1].if, PROGRAM_UPLOAD_IF)
-  assert.match(uploads[0].if, /inputs\.deliver == true/)
-  assert.match(uploads[0].if, /!cancelled\(\)/)
-  assert.match(uploads[0].if, /env\.PREVIEW_OWNER != ''/)
-  assert.match(uploads[1].if, /inputs\.deliver == true/)
-  assert.match(uploads[1].if, /success\(\)/)
-  for (const upload of uploads) {
-    assert.equal(upload.with['if-no-files-found'], 'error')
-    assert.equal(hasOwn(upload, 'continue-on-error'), false)
-  }
-  const cleanup = steps.find((step) => step.name === '清理本次预览副本')
-  assert.equal(cleanup.if, CLEANUP_IF)
-  assert.doesNotMatch(cleanup.if, /deliver/)
 })
 
 test('两个不同提交号分别标出规则与候选，检出、产物和消费端只用候选', () => {

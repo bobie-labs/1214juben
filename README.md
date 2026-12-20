@@ -34,7 +34,7 @@ node ops/verify/repository.mjs
 node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify/repository.test.mjs ops/verify/temp.test.mjs ops/verify/source.test.mjs "tests/contract/*.test.mjs"
 ```
 
-第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心，隔离目录与 Cargo 输出改向由 [temp.mjs](ops/verify/temp.mjs) 和检查脚本统一管理，结束只回收本次目录。本仓 CI 只从可信 `main` 手动派发共享 Windows Runner 上的唯一受信工作流 [check.yml](.github/workflows/check.yml)；总管先核准本仓开放 PR 的完整头提交，派发记录规则提交、原始派发人、重跑者和运行编号，产物只按候选提交号消费。默认 `deliver=false` 只完成全部验证、不上传产物，不消耗产物存储；手写验收要取同版程序与截图时显式追加 `-f deliver=true`，仅此时截图与程序两步才按原名称、路径与三天保留期上传，截图还要求 `!cancelled()` 且归属已交接，程序要求 `success()`，截图缺失或上传失败直接失败，`always()` 清理仍只按归属执行、不依赖取件；下载程序后按日志摘要行核对候选、规则、运行编号、尝试编号与 SHA256。派发前提、串行 `approve → check → windows`、检出前后复核和合并条件见[项目协作](docs/项目协作.md)；各段检查内容见[检查表](docs/检查表.md#shared-windows)。源码包验收不替代 Git 检查、共享 Runner CI 或 Windows 独立验证。
+第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心，隔离目录与 Cargo 输出改向由 [temp.mjs](ops/verify/temp.mjs) 和检查脚本统一管理，结束只回收本次目录。本仓 CI 只从可信 `main` 手动派发共享 Windows Runner 上的唯一受信工作流 [check.yml](.github/workflows/check.yml)；总管先核准本仓开放 PR 的完整头提交，派发记录规则提交、原始派发人、重跑者和运行编号，产物只按候选提交号消费。本仓 CI 默认只验证、不上传产物；手写验收需要取同版程序与截图时显式追加 `-f deliver=true`，取件条件、产物和摘要核对见[项目协作](docs/项目协作.md)。派发前提、串行 `approve → check → windows`、检出前后复核和合并条件见[项目协作](docs/项目协作.md)；各段检查内容见[检查表](docs/检查表.md#shared-windows)。源码包验收不替代 Git 检查、共享 Runner CI 或 Windows 独立验证。
 
 ### GitHub 源码包换机验收
 

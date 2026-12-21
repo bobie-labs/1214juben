@@ -11,6 +11,7 @@ import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
+import { observeTerminal, observeShelfRead, readTerminalUi, safeGoal, safeTurn } from './terminal-observation.mjs'
 
 // No provider credentials on CI. Pause after the first delta to prove it appears before completion.
 export async function inspirationJourney(page, shelf, shot, deviceDir) {
@@ -375,8 +376,24 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('.episode-basis').filter({hasText:'第1集交欠条'}).waitFor()
     assert.match(await page.locator('.episode-basis').innerText(),/本集关键场次/)
     assert.doesNotMatch(await page.locator('.episode-basis').innerText(),/烧掉车票/)
-    await click('写第 1 集')
-    await page.getByText('已保存 · 第 1 版',{exact:true}).waitFor()
+    const singleCallsBefore = calls.length
+    await observeTerminal(page, {
+      label: 'single-episode-save',
+      probe: async () => {
+        const key = { project: project.id, season: 1 }
+        const turns = journal.page(key, 1)
+        const turn = turns.at(-1)
+        return {
+          model: { callsStarted: calls.length - singleCallsBefore, callsExpected: 1 },
+          journal: { turns: turns.length, last: safeTurn(turn) },
+          shelf: await observeShelfRead(shelf, { ...key, episode: 1 }, turn),
+          ui: await readTerminalUi(page),
+        }
+      },
+    }, async () => {
+      await click('写第 1 集')
+      await page.getByText('已保存 · 第 1 版',{exact:true}).waitFor()
+    })
     const savedTurn=async episode=>{
       const saved=await readShelf({action:'read',target:{project:project.id,season:1,episode}})
       const found=journal.find(saved.receipt.operation)
@@ -746,8 +763,45 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(await page.getByLabel('先构思铺垫和落点').count(),0)
     assert.equal(await page.getByLabel(/边写边查穿帮/).count(),0)
     await shot(page,'goal-form')
-    await click('开始连续写作')
-    await page.locator('.goal-progress').filter({hasText:'已交稿'}).waitFor()
+    const goalCallsBefore = calls.length
+    await observeTerminal(page, {
+      label: 'goal-delivery',
+      probe: async () => {
+        let projectId = null
+        try {
+          const listed = await shelf({ action:'list' })
+          if (listed.ok && Array.isArray(listed.value)) projectId = listed.value.find(entry => entry.title === '暗房里的人')?.id ?? null
+        } catch {}
+        let plan
+        const episodes = []
+        if (projectId) {
+          const key = { project: projectId, season: 1 }
+          try { plan = safeGoal(await agent.goals.execute({ ...key, action:'writingStatus' })) }
+          catch { plan = safeGoal(null) }
+          const from = plan.start ?? 1
+          const to = plan.end ?? 2
+          const range = to >= from && to - from < 8 ? Array.from({ length: to - from + 1 }, (_, index) => from + index) : [1, 2]
+          for (const episode of range) {
+            const turns = journal.page(key, episode)
+            const turn = turns.at(-1)
+            episodes.push({
+              episode,
+              journal: { turns: turns.length, last: safeTurn(turn) },
+              shelf: await observeShelfRead(shelf, { ...key, episode }, turn),
+            })
+          }
+        }
+        return {
+          model: { callsStarted: calls.length - goalCallsBefore, callsExpected: 2 },
+          goal: plan ?? safeGoal(null),
+          episodes,
+          ui: await readTerminalUi(page),
+        }
+      },
+    }, async () => {
+      await click('开始连续写作')
+      await page.locator('.goal-progress').filter({hasText:'已交稿'}).waitFor()
+    })
     assert.equal(calls.length,22)
     assert.equal(credits.balance().balance,200_000_000-22*26)
     await shot(page,'goal-written')

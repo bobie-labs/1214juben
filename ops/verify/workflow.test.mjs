@@ -31,6 +31,14 @@ const ALLOWED_JOB_KEYS = {
 }
 const ALLOWED_STEP_KEYS = ['name', 'uses', 'with', 'env', 'run', 'if']
 const PREFLIGHT_STEP_RUN = "$ErrorActionPreference = 'Stop'\nif ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }\n& ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))"
+const SCREENSHOT_UPLOAD_IF = "${{ inputs.deliver == true && !cancelled() && env.PREVIEW_OWNER != '' }}"
+const PROGRAM_UPLOAD_IF = "${{ inputs.deliver == true && success() }}"
+const CLEANUP_IF = "${{ always() && env.PREVIEW_OWNER != '' }}"
+const isArtifactUpload = (step) => typeof step?.uses === 'string' && step.uses.startsWith('actions/upload-artifact@')
+const isArtifactUploadNamed = (step, prefix) => isArtifactUpload(step) && typeof step.with?.name === 'string' && step.with.name.startsWith(prefix)
+const isScreenshotUpload = (step) => isArtifactUploadNamed(step, 'studio-screens-')
+const isProgramUpload = (step) => isArtifactUploadNamed(step, 'studio-local-')
+const artifactUploads = (job) => job.steps.filter(isArtifactUpload)
 
 function findColon(text) {
   let quote = null
@@ -246,7 +254,7 @@ function validateStepFields(errors, label, step) {
   }
   if (step.run !== undefined && step.uses !== undefined) errors.push(`${label}: run 与 uses 不能同时声明`)
   if (step.run === undefined && step.uses === undefined) errors.push(`${label}: 缺少 run 或 uses`)
-  const isGuardedStep = (step.uses?.startsWith('actions/upload-artifact@') && typeof step.with?.name === 'string' && step.with.name.startsWith('studio-screens-'))
+  const isGuardedStep = isScreenshotUpload(step) || isProgramUpload(step)
     || (typeof step.name === 'string' && step.name.includes('清理本次预览副本'))
   if (hasOwn(step, 'if') && !isGuardedStep) errors.push(`${label}: 必验步骤不得设置 if 跳过条件`)
   if (typeof step.uses === 'string') {
@@ -382,10 +390,11 @@ function validateHeavySteps(errors, workflow, jobId) {
     expectWith(errors, label, screens, {
       name: 'studio-screens-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}',
       path: '${{ env.PREVIEW_DIR }}/screens/*.png',
-      'if-no-files-found': 'warn',
+      'if-no-files-found': 'error',
       'retention-days': '3',
     })
-    if (screens.if !== "${{ !cancelled() && env.PREVIEW_OWNER != '' }}") errors.push(`${label}: 截图上传必须等本次预览归属`)
+    if (screens.with?.['if-no-files-found'] !== 'error') errors.push(`${label}: 显式取件缺截图必须报错`)
+    if (screens.if !== SCREENSHOT_UPLOAD_IF) errors.push(`${label}: 截图上传必须显式取件 deliver == true，并保留原 !cancelled 与本次预览归属守卫`)
   }
   const local = steps[8]
   if (local) {
@@ -398,7 +407,8 @@ function validateHeavySteps(errors, workflow, jobId) {
       'if-no-files-found': 'error',
       'retention-days': '3',
     })
-    if (hasOwn(local, 'if')) errors.push(`${label}: 程序产物上传不得设置跳过条件`)
+    if (local.with?.['if-no-files-found'] !== 'error') errors.push(`${label}: 显式取件缺程序必须报错`)
+    if (local.if !== PROGRAM_UPLOAD_IF) errors.push(`${label}: 程序产物上传必须显式取件 deliver == true 且 success()`)
   }
   const cleanup = steps[9]
   if (cleanup) {
@@ -407,7 +417,7 @@ function validateHeavySteps(errors, workflow, jobId) {
     if (cleanup.uses !== undefined) errors.push(`${label}: 清理不得调用动作`)
     expectEnv(errors, label, cleanup, null)
     expectRun(errors, label, cleanup, { equals: './ops/verify/cleanup-preview.ps1' })
-    if (cleanup.if !== "${{ always() && env.PREVIEW_OWNER != '' }}") errors.push(`${label}: 清理必须在本次预览归属后 always 执行`)
+    if (cleanup.if !== CLEANUP_IF) errors.push(`${label}: 清理必须在本次预览归属后 always 执行，不得依赖取件`)
   }
 }
 
@@ -441,6 +451,9 @@ function validateWorkflowSet(workflows) {
       if (!allowedTopKeys.includes(key)) errors.push(`${file}: 未识别顶层配置 ${key}`)
     }
     if (!workflow.name) errors.push(`${file}: 缺少 name`)
+    if (typeof workflow['run-name'] !== 'string' || !workflow['run-name'].includes('取件 ${{ inputs.deliver }}')) {
+      errors.push(`${file}: run-name 必须记录取件选择 inputs.deliver`)
+    }
     const workflowEnv = workflow.env
     if (!workflowEnv || typeof workflowEnv !== 'object' || Array.isArray(workflowEnv) || Object.keys(workflowEnv).join(',') !== 'PREFLIGHT_SCRIPT') {
       errors.push('check.yml: 顶层 env 只允许 PREFLIGHT_SCRIPT')
@@ -456,12 +469,16 @@ function validateWorkflowSet(workflows) {
       errors.push(`${file}: 只允许 workflow_dispatch 触发，禁止 workflow_call/pull_request 等入口`)
     }
     const inputs = workflow.on?.workflow_dispatch?.inputs
-    if (!inputs || typeof inputs !== 'object' || Object.keys(inputs).sort().join(',') !== 'commit,pr,season200') {
-      errors.push('check.yml: workflow_dispatch 只允许 pr/commit/season200 输入')
+    if (!inputs || typeof inputs !== 'object' || Object.keys(inputs).sort().join(',') !== 'commit,deliver,pr,season200') {
+      errors.push('check.yml: workflow_dispatch 只允许 pr/commit/season200/deliver 输入')
     } else {
       if (inputs.pr?.required !== true || inputs.commit?.required !== true) errors.push('check.yml: pr 和 commit 必须必填')
       if (hasOwn(inputs.pr, 'default') || hasOwn(inputs.commit, 'default')) errors.push('check.yml: pr/commit 不得设置默认值')
       if (inputs.season200?.type !== 'boolean' || inputs.season200?.default !== false) errors.push('check.yml: season200 必须为默认 false 的布尔输入')
+      if (inputs.deliver?.type !== 'boolean' || inputs.deliver?.default !== false) errors.push('check.yml: deliver 必须为默认 false 的布尔输入')
+      if (inputs.deliver?.required !== undefined && inputs.deliver.required !== false) {
+        errors.push('check.yml: deliver 必须为可选输入，required 只能省略或为 false')
+      }
     }
     if (!sameFlatMap(workflow.permissions, TOP_LEVEL_PERMISSIONS)) {
       errors.push('check.yml: 顶层权限必须严格为只读 contents/issues/pull-requests/actions')
@@ -591,9 +608,9 @@ function resolveExpressions(value, context) {
   })
 }
 
-function resolvedRunContext(rules, candidate, runId, attempt) {
+function resolvedRunContext(rules, candidate, runId, attempt, deliver = false) {
   return {
-    inputs: { pr: '175', commit: candidate, season200: false },
+    inputs: { pr: '175', commit: candidate, season200: false, deliver },
     github: {
       sha: rules,
       ref: 'refs/heads/main',
@@ -667,6 +684,12 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     ['PREFLIGHT_SCRIPT 缺结束标记', () => mutate((workflow) => { workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('# END PREFLIGHT', '') }), /PREFLIGHT_SCRIPT/],
     ['defaults 修改工作目录', () => mutate((workflow) => { workflow.jobs.check.defaults.run['working-directory'] = 'tmp' }), /defaults 只允许/],
     ['season200 默认改为 true', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.season200.default = true }), /season200/],
+    ['deliver 默认改为 true', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.deliver.default = true }), /deliver 必须为默认 false/],
+    ['deliver 改为必填', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.deliver.required = true }), /deliver 必须为可选/],
+    ['缺少 deliver 输入', () => mutate((workflow) => { delete workflow.on.workflow_dispatch.inputs.deliver }), /workflow_dispatch 只允许/],
+    ['run-name 不记录取件选择', () => mutate((workflow) => {
+      workflow['run-name'] = workflow['run-name'].replace(' / 取件 ${{ inputs.deliver }}', '')
+    }), /run-name 必须记录取件/],
     ['执行前复核改用内联脚本', () => mutate((workflow) => { workflow.jobs.windows.steps[0].run = "Write-Output 'bypass'" }), /执行前复核|run 必须为/],
     ['取消在跑任务', () => mutate((workflow) => { workflow.concurrency['cancel-in-progress'] = true }), /cancel-in-progress/],
     ['缺 queue: max', () => mutate((workflow) => { delete workflow.concurrency.queue }), /queue: max/],
@@ -683,13 +706,40 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
       workflow.jobs.approve.steps.push({ uses: `actions/checkout@${'a'.repeat(40)}` })
     }), /核准作业只允许一个|核准前不得检出/],
     ['产物用规则 SHA 而非候选', () => mutate((workflow) => {
-      const upload = workflow.jobs.windows.steps.filter((step) => step.uses?.startsWith('actions/upload-artifact@'))[1]
+      const upload = artifactUploads(workflow.jobs.windows)[1]
       upload.with.name = 'studio-local-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}'
     }), /程序产物|已登记配置/],
     ['截图产物缺少预览归属守卫', () => mutate((workflow) => {
-      const upload = workflow.jobs.windows.steps.filter((step) => step.uses?.startsWith('actions/upload-artifact@'))[0]
+      const upload = artifactUploads(workflow.jobs.windows)[0]
       upload.if = false
-    }), /截图上传必须等本次预览归属/],
+    }), /截图上传必须显式取件/],
+    ['删除截图上传取件条件', () => mutate((workflow) => {
+      delete artifactUploads(workflow.jobs.windows)[0].if
+    }), /截图上传必须显式取件/],
+    ['删除程序上传取件条件', () => mutate((workflow) => {
+      delete artifactUploads(workflow.jobs.windows)[1].if
+    }), /程序产物上传必须显式取件/],
+    ['截图上传取件条件反向', () => mutate((workflow) => {
+      artifactUploads(workflow.jobs.windows)[0].if = "${{ inputs.deliver != true && !cancelled() && env.PREVIEW_OWNER != '' }}"
+    }), /截图上传必须显式取件/],
+    ['程序上传取件条件反向', () => mutate((workflow) => {
+      artifactUploads(workflow.jobs.windows)[1].if = "${{ inputs.deliver != true && success() }}"
+    }), /程序产物上传必须显式取件/],
+    ['显式取件缺截图放行', () => mutate((workflow) => {
+      artifactUploads(workflow.jobs.windows)[0].with['if-no-files-found'] = 'warn'
+    }), /显式取件缺截图必须报错/],
+    ['上传步骤吞错', () => mutate((workflow) => {
+      artifactUploads(workflow.jobs.windows)[0]['continue-on-error'] = true
+    }), /未识别步骤配置 continue-on-error/],
+    ['清理条件依赖取件', () => mutate((workflow) => {
+      workflow.jobs.windows.steps.find((step) => step.name === '清理本次预览副本').if = "${{ inputs.deliver == true && always() && env.PREVIEW_OWNER != '' }}"
+    }), /清理必须在本次预览归属后 always 执行/],
+    ['必验步骤按取件跳过', () => mutate((workflow) => {
+      workflow.jobs.windows.steps.find((step) => step.name === '独立浏览器从空作品库到跨季重开').if = "${{ inputs.deliver == true }}"
+    }), /必验步骤不得设置 if/],
+    ['整个作业按取件跳过', () => mutate((workflow) => {
+      workflow.jobs.windows.if = `${TRUSTED_MAIN_GUARD} && inputs.deliver == true`
+    }), /可信 main/],
   ]
   for (const [name, getErrors, pattern] of cases) {
     const errors = getErrors()
@@ -731,7 +781,7 @@ test('串行依赖前项失败不启动下游，必验步骤不能被跳过或�
   assert.equal(schedule(oldParallel, { approve: 'success', check: 'failure' }).get('windows'), 'success')
   for (const jobId of order) {
     for (const step of check.jobs[jobId].steps) {
-      const allowedGuard = (step.uses?.startsWith('actions/upload-artifact@') && step.with?.name?.startsWith('studio-screens-'))
+      const allowedGuard = isScreenshotUpload(step) || isProgramUpload(step)
         || step.name === '清理本次预览副本'
       if (allowedGuard) continue
       assert.equal(hasOwn(step, 'if'), false, `${jobId} required step must not be conditional`)
@@ -743,16 +793,17 @@ test('串行依赖前项失败不启动下游，必验步骤不能被跳过或�
 test('两个不同提交号分别标出规则与候选，检出、产物和消费端只用候选', () => {
   const workflow = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
   const cases = [
-    { rules: '1'.repeat(40), candidate: 'a'.repeat(40), runId: '501', attempt: '2' },
-    { rules: '3'.repeat(40), candidate: 'b'.repeat(40), runId: '502', attempt: '7' },
+    { rules: '1'.repeat(40), candidate: 'a'.repeat(40), runId: '501', attempt: '2', deliver: false },
+    { rules: '3'.repeat(40), candidate: 'b'.repeat(40), runId: '502', attempt: '7', deliver: true },
   ]
-  for (const { rules, candidate, runId, attempt } of cases) {
-    const context = resolvedRunContext(rules, candidate, runId, attempt)
+  for (const { rules, candidate, runId, attempt, deliver } of cases) {
+    const context = resolvedRunContext(rules, candidate, runId, attempt, deliver)
     assert.notEqual(rules, candidate)
     const runName = resolveExpressions(workflow['run-name'], context)
     assert.ok(runName.includes('PR #175'))
     assert.ok(runName.includes(candidate))
     assert.ok(runName.includes(rules))
+    assert.ok(runName.includes(`取件 ${deliver}`))
     for (const jobId of ['check', 'windows']) {
       const job = workflow.jobs[jobId]
       assert.equal(resolveExpressions(job.env.CANDIDATE_COMMIT, context), candidate)
@@ -764,7 +815,7 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
       assert.match(verify.run, /candidate=\$head rules=\$env:RULES_SHA run=\$env:GITHUB_RUN_ID\/\$env:GITHUB_RUN_ATTEMPT/)
     }
     assert.equal(resolveExpressions(workflow.jobs.windows.env.PREVIEW_DIR, context), `target/preview-${runId}-${attempt}`)
-    const uploads = workflow.jobs.windows.steps.filter((step) => step.uses?.startsWith('actions/upload-artifact@'))
+    const uploads = artifactUploads(workflow.jobs.windows)
     assert.deepEqual(uploads.map((step) => resolveExpressions(step.with.name, context)), [
       `studio-screens-${candidate}-${runId}-${attempt}`,
       `studio-local-${candidate}-${runId}-${attempt}`,
@@ -782,6 +833,7 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
   const collaboration = readFileSync(join(root, 'docs/项目协作.md'), 'utf8')
   for (const doc of [checklist, readme, collaboration]) {
     assert.ok(doc.includes('受信'))
+    assert.ok(doc.includes('-f deliver=true'))
     assert.ok(!doc.includes('.github/workflows/windows.yml'))
     assert.ok(!doc.includes('当前主线仍部署旧入口'))
   }

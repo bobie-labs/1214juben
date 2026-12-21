@@ -279,7 +279,7 @@ test('Windows 截图上传与清理只在本次预览已归属时执行', () => 
   const screenshots = workflow.indexOf('name: studio-screens-')
   assert.ok(screenshots > 0)
   const upload = workflow.slice(workflow.lastIndexOf('      - uses:', screenshots), screenshots)
-  assert.match(upload, /if: \$\{\{ !cancelled\(\) && env\.PREVIEW_OWNER != '' \}\}/)
+  assert.match(upload, /if: \$\{\{ inputs\.deliver == true && !cancelled\(\) && env\.PREVIEW_OWNER != '' \}\}/)
   const cleanup = workflow.indexOf('- name: 清理本次预览副本')
   assert.ok(cleanup > 0)
   const end = workflow.indexOf('\n      - ', cleanup + 1)

@@ -254,3 +254,14 @@ test('同一份旧稿引用不同项目的同名条目不会被算入当前作�
   assert.equal(report.affectedManuscripts.length, 0)
   assert.equal(report.staleManuscripts.length, 0)
 })
+
+test('百万以上集号不会把第一季的阶段误记为第二季开场的依据', () => {
+  const { s1 } = sample()
+  const doc = toDoc([{ ...s1, range:{
+    start:{ season:1, episode:999999 },
+    end:{ season:1, episode:1000002 },
+  } }])
+
+  assert.deepEqual(planReferences(doc, 1, 1000001).map(ref => ref.target.entry), [s1.id])
+  assert.deepEqual(planReferences(doc, 2, 1), [])
+})

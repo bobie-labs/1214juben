@@ -7,6 +7,7 @@ import {
   serializeMap, setField, summaryDependency,
 } from '../../apps/desktop/planning/story-map-core.mjs'
 import { pointer } from '../../apps/desktop/ui/shell/catalog.mjs'
+import { mapDraft } from '../../apps/desktop/ui/board/map-draft.mjs'
 function setup(t, { file = ':memory:', title = '末班车' } = {}) {
   const response = {"directions":[{"choice":"姐姐决定先替妹妹藏住借条","premise":"一家人靠一张借条暂住","world":"借条到期就得搬走","characters":"姐姐想保住住处，妹妹想查清借条来历","conflict":"房东拿借条逼姐妹明天做选择"}]}
   return planningBook(t, { file, title, response, usage:{ input:120, output:40 } })
@@ -16,6 +17,45 @@ const req = (project, operation, prompt, after = null, extra = {}) => ({
   project, season:1, part:'map', operation:operation ?? randomUUID(), kind:'premise', prompt, after, ...extra,
 })
 const json = (value) => JSON.stringify(value)
+
+test('地图打开和放弃候选按已存基线，保留本地时只更新基线', () => {
+  const project = randomUUID()
+  const original = setField(emptyMap(project), 'core', '已保存的前提')
+  const text = JSON.stringify(original, null, 2)
+  const draft = mapDraft(project, { text })
+  assert.equal(draft.dirty, false)
+  assert.equal(fieldValue(draft.doc, 'core'), '已保存的前提')
+  const candidate = setField(draft.doc, 'core', '候选')
+  const dependencies = [{ target:seasonDoc(project, 1, 'summary'), revision:{ number:2 } }]
+  draft.loadCandidate(candidate, { dependencies })
+  assert.equal(draft.dirty, true)
+  assert.deepEqual(draft.submission().dependencies, dependencies)
+  draft.cancelCandidate()
+  assert.equal(draft.dirty, false)
+  assert.equal(fieldValue(draft.doc, 'core'), '已保存的前提')
+  assert.deepEqual(draft.submission().dependencies, [])
+
+  const theirs = setField(original, 'core', '另一处先保存')
+  draft.edit(setField(draft.doc, 'core', '我的修改'))
+  draft.keepAgainst({ text:serializeMap(theirs) })
+  assert.equal(draft.dirty, true)
+  assert.equal(fieldValue(parseMap(draft.submission().text, project), 'core'), '我的修改')
+  draft.cancelCandidate()
+  assert.equal(fieldValue(draft.doc, 'core'), '另一处先保存')
+  assert.equal(draft.dirty, false)
+})
+
+test('空白或格式错误的原图只作显示，编辑后才有可保存的地图', () => {
+  const project = randomUUID()
+  for (const text of ['', '{broken']) {
+    const draft = mapDraft(project, { text })
+    assert.equal(draft.invalidBaseline, text !== '')
+    assert.equal(draft.dirty, false)
+    draft.edit(setField(draft.doc, 'core', '作者明确写下'))
+    assert.equal(draft.dirty, true)
+    assert.equal(fieldValue(parseMap(draft.submission().text, project), 'core'), '作者明确写下')
+  }
+})
 
 test('前提条目可只写一句、分项修订并单存终点，格式与候选解析如实拒绝坏输入', () => {
   const project = randomUUID()

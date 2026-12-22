@@ -1,4 +1,4 @@
-import { FIELD_DEFS, fieldEntry, parseMap, setField } from './story-map-core.mjs'
+import { FIELD_DEFS, fieldEntry, setField } from './story-map-core.mjs'
 import {
   STAGE_FIELDS, normalizeStageRange, stageEntries, parseStageBody, setStage, stageRangeText,
 } from './structure-core.mjs'
@@ -351,18 +351,9 @@ export function legacyConfirmationDependencies(confirmations) {
   return dependencies
 }
 
-// Recompute the request's dependencies from the draft text actually being saved.
+// Recompute the request's dependencies from the draft actually being saved.
 // Non-legacy deps stay; dropped or replaced old text no longer blocks, and different versions of one source stay distinct.
-export function prepareDraftDependencies({ base, mapText, project, confirmations }) {
-  let doc
-  try {
-    doc = parseMap(mapText, project)
-  } catch {
-    return {
-      dependencies:mergeExactDependencies(base, legacyConfirmationDependencies(confirmations)),
-      legacyCount:Array.isArray(confirmations) ? confirmations.length : 0,
-    }
-  }
+export function prepareDraftDependencies({ base, doc, confirmations }) {
   const active = reconcileLegacyConfirmations(doc, confirmations)
   if (Array.isArray(confirmations)) confirmations.splice(0, confirmations.length, ...active)
   return {

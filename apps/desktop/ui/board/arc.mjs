@@ -105,14 +105,13 @@ function arcCardHtml(doc, entry, stages) {
   </article>`
 }
 
-export function arcView({ host, book, season, page, dirty, getDoc, setDoc, update }) {
+export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perform, update }) {
   const project = book.project.id
   const mapTarget = { project, document:'map' }
   const summaryTarget = { project, season, document:'summary' }
   let turns = []
   let summaryPage = { status:'empty', text:'', revision:{ number:0 } }
   let running = null
-  let accepting = false
   let liveText = ''
   let lastTurn = null
   let lens = 'all'
@@ -426,7 +425,7 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, updat
     if (live) { live.hidden = !active; if (!active) live.textContent = '' }
   }
   async function generate() {
-    if (running || accepting) return
+    if (running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再请编剧构思。')
     const stageId = resolveStage()
     if (!stageId) return showProblem('先选择一个阶段，再请编剧只展开这个阶段的篇章。')
@@ -471,7 +470,7 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, updat
     } catch {}
   }
   async function adopt(turn) {
-    if (accepting || running) return
+    if (running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再采用候选。')
     const parsed = parseArcCandidate(turn.body)
     if (!parsed.ok) return showProblem('这版候选格式无法核对，请手动整理。')
@@ -487,23 +486,20 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, updat
       next = applyArcSelection(base, stageId, parsed.arcs, picked, { operation:turn.operation, dependencies:turn.dependencies ?? [] })
     } catch (error) { return showProblem(error.message) }
     showProblem('')
-    accepting = true
-    renderCandidates()
-    try {
-      const saved = await accept({ project, season, part:'map', operation:turn.operation, text:serializeMap(next, project) })
-      if (!host.isConnected) return
-      notice('篇章已保存，已从本机读回。')
-      preferredStage = stageId
-      update(saved)
-    } catch (error) {
-      if (!host.isConnected) return
-      showProblem(error.message)
-      if (error.code === 'stale_inputs' || error.code === 'edited') await refreshMapPage()
-      else await refreshRemote()
-    } finally {
-      accepting = false
-      if (host.isConnected) renderCandidates()
-    }
+    return perform(async () => {
+      try {
+        const saved = await accept({ project, season, part:'map', operation:turn.operation, text:serializeMap(next, project) })
+        if (!host.isConnected) return
+        notice('篇章已保存，已从本机读回。')
+        preferredStage = stageId
+        update(saved)
+      } catch (error) {
+        if (!host.isConnected) return
+        showProblem(error.message)
+        if (error.code === 'stale_inputs' || error.code === 'edited') await refreshMapPage()
+        else await refreshRemote()
+      }
+    })
   }
   function readArcNode(node) {
     const raw = key => node.querySelector(`[data-arc-field="${key}"]`)?.value ?? ''

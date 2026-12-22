@@ -50,8 +50,7 @@ export function paper(book, target, season) {
       <button id="save" class="button">${icon('save')}保存</button></header>
     ${status}
     ${mapPage ? `<div class="writing map-writing"><div class="eyebrow">全剧资料</div>
-      <h1>${targetLabel(target)}</h1><div id="story-map-root"></div>
-      <textarea id="text" aria-label="${targetLabel(target)}" hidden></textarea></div>` :
+      <h1>${targetLabel(target)}</h1><div id="story-map-root"></div></div>` :
     `<div class="writing"><div class="eyebrow">${target.episode?'分集剧本':target.season?'本季资料':'全剧资料'}</div>
       <h1>${targetLabel(target)}</h1>
       <textarea id="text" aria-label="${targetLabel(target)}" placeholder="从这里开始写…"></textarea>

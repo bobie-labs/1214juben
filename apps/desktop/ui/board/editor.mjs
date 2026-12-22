@@ -11,7 +11,7 @@ import { goalPanel } from './goal.mjs'
 import { polishPanel } from './polish.mjs'
 import { linkedEdit } from './linked.mjs'
 import { deliver } from './delivery.mjs'
-import { prepareDraftDependencies } from '../../planning/legacy-core.mjs'
+import { mapDraft } from './map-draft.mjs'
 import { storyMap } from './story-map.mjs'
 
 const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document
@@ -23,13 +23,12 @@ export async function edit(book, start, home, resumeGoal = false) {
   let busy = false
   let chatDraft = false
   let pending
-  let pendingHadLegacy = false
   let field
-  const legacyPending = []
-  const clearLegacyPending = () => { legacyPending.length = 0 }
+  let map
   const id = book.project.id
   const at = part => pointer(id, season, part)
-  const dirty = () => field.value !== paperText(page.text)
+  const dirty = () => map ? map.dirty : field.value !== paperText(page.text)
+  const locked = () => busy || Boolean(pending)
   const $ = selector => app.querySelector(selector)
 
   const listeners = new AbortController()
@@ -49,13 +48,14 @@ export async function edit(book, start, home, resumeGoal = false) {
     const changed = dirty()
     $('#state').textContent = busy ? '正在处理…' : pending ? '保存待核对' : changed ? '未保存' :
       page.status === 'saved' ? '已保存 · 第 '+page.revision.number+' 版' : '尚无内容'
-    field.readOnly = busy || !!pending
+    if (map) $('#story-map-root').inert = locked()
+    else field.readOnly = locked()
     for (const form of app.querySelectorAll('.writer form,.inspiration form')) {
       const input = form.querySelector('textarea')
       input.disabled = busy || !!pending
       form.inert = input.disabled
     }
-    $('#save').disabled = busy || (!pending && (!changed || !field.value.trim()))
+    $('#save').disabled = busy || (!pending && (!changed || (!map && !field.value.trim())))
     const save = $('#save')
     if (pending) save.textContent = '核对保存'
     else if (save.textContent === '核对保存') save.textContent = target.document === 'inspiration' ? '保存灵感' : '保存'
@@ -92,56 +92,48 @@ export async function edit(book, start, home, resumeGoal = false) {
       const request = $('.writer form textarea')?.value
       if (!pending) {
         const data = { target, operation:crypto.randomUUID(), base:page.revision }
-        const baseDependencies = field.dataset.dependencies
-          ? JSON.parse(field.dataset.dependencies) : []
-        const draft = target.document === 'map'
-          ? prepareDraftDependencies({
-            base:baseDependencies, mapText:field.value, project:id, confirmations:legacyPending,
-          })
-          : { dependencies:baseDependencies, legacyCount:0 }
-        pendingHadLegacy = draft.legacyCount > 0
-        pending = from ? ['restore', { ...data, from }] :
-          ['save', {
-            ...data, text:field.value,
-            ...(draft.dependencies.length ? { dependencies:draft.dependencies } : {}),
-          }]
+        if (from) pending = { action:'restore', data:{ ...data, from }, legacyCount:0 }
+        else {
+          const draft = map ? map.submission() : { text:field.value, dependencies:[], legacyCount:0 }
+          pending = {
+            action:'save',
+            data:{ ...data, text:draft.text, ...(draft.dependencies.length ? { dependencies:draft.dependencies } : {}) },
+            legacyCount:draft.legacyCount,
+          }
+        }
       }
+      const attempt = pending
       let saved
       try {
-        saved = await shelf(...pending)
+        saved = await shelf(attempt.action, attempt.data)
       } catch (e) {
         if (e.code === 'edited') {
           const [{ text }, current] = await Promise.all([
-            shelf('lookup', { target, operation:pending[1].operation }), shelf('read', { target }),
+            shelf('lookup', { target, operation:attempt.data.operation }), shelf('read', { target }),
           ])
-          pending = undefined
-          pendingHadLegacy = false
-          compare(current, text, chosen => {
+          compare(current, text, choice => {
+            if (choice === 'mine' && map)
+              map.keepAgainst(current, attempt.action === 'restore' ? text : undefined)
+            pending = undefined
             page = current
-            if (chosen === current.text) {
-              clearLegacyPending()
-              delete field.dataset.dependencies
-              render(request)
-              return
+            if (choice === 'saved' || map) render(request, null, choice === 'mine')
+            else {
+              field.value = text
+              refresh()
             }
-            // Keep the visible draft, its map doc and pending source guards; only move the save base forward.
-            field.value = chosen
-            refresh()
           })
           return
         }
-        if (e.code === 'stale_inputs' && pendingHadLegacy) {
+        if (e.code === 'stale_inputs' && attempt.legacyCount) {
           pending = undefined
-          pendingHadLegacy = false
           throw Object.assign(new Error(
-            `${e.message} 有 ${legacyPending.length} 笔未保存的旧作转入需要核对：请在旧作转入页重新预览同一段并确认当前版本，或在故事地图里删除/替换那笔旧稿文字后再保存。草稿仍保留在页面，磁盘地图、历史与正文没有改动。`,
+            `${e.message} 有 ${attempt.legacyCount} 笔未保存的旧作转入需要核对：请在旧作转入页重新预览同一段并确认当前版本，或在故事地图里删除/替换那笔旧稿文字后再保存。草稿仍保留在页面，磁盘地图、历史与正文没有改动。`,
           ), { code:e.code })
         }
         if (e.code && e.code !== 'verify') pending = undefined
-        pendingHadLegacy = false
         throw e
       }
-      if (saved.status !== 'saved' || saved.receipt?.operation !== pending[1].operation)
+      if (saved.status !== 'saved' || saved.receipt?.operation !== attempt.data.operation)
         throw new Error('还不能确认保存结果，请再核对一次。')
       const latest = await shelf('read', { target })
       if (saved.revision.number === latest.revision.number &&
@@ -155,16 +147,15 @@ export async function edit(book, start, home, resumeGoal = false) {
         return
       }
       page = saved
-      clearLegacyPending()
       book.entries = [target, ...book.entries.filter(t => !same(t,target))]
-      const position = field.selectionStart
-      const scroll = field.scrollTop
+      const position = field?.selectionStart
+      const scroll = field?.scrollTop
       render(request)
-      if (!from) {
+      if (field && attempt.action === 'save') {
         field.setSelectionRange(position,position)
         field.scrollTop = scroll
       }
-      notice(from ? '恢复成功，原稿已留在历史版本里。' : '已保存到这台电脑')
+      notice(attempt.action === 'restore' ? '恢复成功，原稿已留在历史版本里。' : '已保存到这台电脑')
     })
   }
 
@@ -175,7 +166,6 @@ export async function edit(book, start, home, resumeGoal = false) {
     modal('这几句还没保存', '<p>留在这里可以继续修改。直接离开会放弃未保存的改动。</p><div class="choices"><button id="discard">放弃修改</button><button id="stay" autofocus class="button">继续编辑</button></div>')
     dialog.querySelector('#discard').onclick = () => {
       dialog.close()
-      clearLegacyPending()
       discard()
     }
     dialog.querySelector('#stay').onclick = () => dialog.close()
@@ -239,7 +229,7 @@ export async function edit(book, start, home, resumeGoal = false) {
 
   function openPolish(level = null) {
     polishPanel({project:id,season},{
-      blocked:()=>busy || dirty() || !!pending || $('#text')?.readOnly,
+      blocked:()=>locked() || dirty(),
       open:n=>go(at(n),true),
       deliver:()=>deliver(book.project,season),
       initialLevel:level,
@@ -261,14 +251,17 @@ export async function edit(book, start, home, resumeGoal = false) {
     })
   }
 
-  function render(keptInput = '', handoff = null) {
+  function render(keptInput = '', handoff = null, keepMap = false) {
     chatDraft = !!keptInput
     document.title = book.project.title + ' · 漫剧工坊'
     app.innerHTML = paper(book,target,season)
     const room = app.firstElementChild
     field = $('#text')
-    field.value = page.text
-    field.oninput = refresh
+    map = target.document === 'map' ? (keepMap ? map : mapDraft(id, page)) : null
+    if (field) {
+      field.value = page.text
+      field.oninput = refresh
+    }
     if (target.document === 'inspiration') {
       inspiration({ root:room, book, season, dirty, open:(to,handoff=null)=>go(to,false,handoff),
         onDraft(value) { if (room.isConnected) chatDraft = value }
@@ -276,9 +269,8 @@ export async function edit(book, start, home, resumeGoal = false) {
         if (room.isConnected) notice('暂时没能打开对话。可以先把灵感记在这里。')
       })
     } else if (target.document === 'map') {
-      storyMap({ root:room, book, season, target, page, field, legacyPending,
-        dirty:()=>dirty() || busy || !!pending,
-        open:to=>go(to),
+      storyMap({ root:room, book, season, page, draft:map, locked, perform, changed:refresh,
+        dirty:()=>dirty() || locked(),
         update(saved,keep) {
           page = saved
           book.entries = [target, ...book.entries.filter(t => !same(t,target))]
@@ -315,14 +307,14 @@ export async function edit(book, start, home, resumeGoal = false) {
       if (action === 'map') go(pointer(id, season, 'map'))
       if (action === 'versions') {
         if (dirty()) return notice('请先保存手里的修改，再恢复旧稿。')
-        perform(() => versions(target,page.revision,commit,null,field.value))
+        perform(() => versions(target,page.revision,commit,null,map ? page.text : field.value))
       }
       if (action === 'season' || action === 'episode') jump(action)
       if (action === 'memory') findScenes(id,season,go,target.episode ?? null)
       if (action === 'linked') {
         const input = $('.writer form textarea')
         if (pending || dirty() || input?.readOnly) return notice('请先保存手里的修改，等这次写作结束。')
-        const range = page.status === 'saved' && page.receipt?.operation ? paperRange(field,page.text) : null
+        const range = field && page.status === 'saved' && page.receipt?.operation ? paperRange(field,page.text) : null
         const selection = range && range.end > range.start ? {
           operation: page.receipt.operation, start: range.start, end: range.end,
           quote: page.text.slice(range.start,range.end), where: targetLabel(target),
@@ -347,7 +339,7 @@ export async function edit(book, start, home, resumeGoal = false) {
     })
     refresh()
     if (busy) lockNavigation(true)
-    field.focus({ preventScroll:true })
+    field?.focus({ preventScroll:true })
     $('.episodes [aria-pressed=true]')?.scrollIntoView({block:'nearest'})
     window.scrollTo(0,0)
   }

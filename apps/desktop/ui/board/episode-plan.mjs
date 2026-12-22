@@ -54,14 +54,13 @@ function candidateBasis(turn, season, summaryPage) {
   return `依据：${kind} · 第 ${season} 季灵感总结生成时第 ${rev} 版 · 当前第 ${current} 版${rev !== current ? ' · 已过期' : ''}`
 }
 
-export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, update }) {
+export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, perform, update }) {
   const project = book.project.id
   const mapTarget = { project, document:'map' }
   const summaryTarget = { project, season, document:'summary' }
   let turns = []
   let summaryPage = { status:'empty', text:'', revision:{ number:0 } }
   let running = null
-  let accepting = false
   let liveText = ''
   let lastTurn = null
   const dismissed = new Set()
@@ -316,7 +315,7 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, u
     if (live) { live.hidden = !active; if (!active) live.textContent = '' }
   }
   async function generate(scene) {
-    if (running || accepting) return
+    if (running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再请编剧构思。')
     const promptBox = $('#plan-prompt')
     let prompt = promptBox?.value.trim() || ''
@@ -368,44 +367,41 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, u
     if (!roomOk) throw new Error('候选记录读取失败')
   }
   async function submitSelection(operation, selected, scene = false) {
-    if (accepting || running) return
+    if (running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再采用候选。')
     if (!scene && !selected.length) return showProblem('先勾选要采用的集，再点采用。')
     showProblem('')
-    accepting = true
-    renderCandidates()
-    const intent = { project, season, part:'map', operation, ...(scene ? {} : { selected }) }
-    try {
-      const saved = await accept(intent)
-      if (!host.isConnected) return
-      const adoption = saved?.adoption
-      if (adoption?.state === 'superseded') {
-        notice(adoption.message || '这版集纲已保存过；当前地图已有新版，没有覆盖。')
-        try { await refreshMapPage() } catch (error) {
-          showProblem((adoption.message || '这版集纲已保存过；当前地图已有新版，没有覆盖。') + ' 刷新最新地图失败：' + error.message)
+    return perform(async () => {
+      const intent = { project, season, part:'map', operation, ...(scene ? {} : { selected }) }
+      try {
+        const saved = await accept(intent)
+        if (!host.isConnected) return
+        const adoption = saved?.adoption
+        if (adoption?.state === 'superseded') {
+          notice(adoption.message || '这版集纲已保存过；当前地图已有新版，没有覆盖。')
+          try { await refreshMapPage() } catch (error) {
+            showProblem((adoption.message || '这版集纲已保存过；当前地图已有新版，没有覆盖。') + ' 刷新最新地图失败：' + error.message)
+          }
+        } else {
+          notice(adoption?.message || '集纲已保存，已从本机读回。')
+          update(saved)
         }
-      } else {
-        notice(adoption?.message || '集纲已保存，已从本机读回。')
-        update(saved)
-      }
-    } catch (error) {
-      if (!host.isConnected) return
-      let message = error.message
-      if (error.code === 'stale_inputs' || error.code === 'edited') {
-        try { await refreshMapPage() } catch (refreshError) {
-          message = error.message + ' 刷新最新地图失败：' + refreshError.message + ' 请重新打开作品核对后再采用。'
+      } catch (error) {
+        if (!host.isConnected) return
+        let message = error.message
+        if (error.code === 'stale_inputs' || error.code === 'edited') {
+          try { await refreshMapPage() } catch (refreshError) {
+            message = error.message + ' 刷新最新地图失败：' + refreshError.message + ' 请重新打开作品核对后再采用。'
+          }
+        } else if (error.code !== 'verify' && error.code !== 'selection_conflict') {
+          await refreshRemote()
         }
-      } else if (error.code !== 'verify' && error.code !== 'selection_conflict') {
-        await refreshRemote()
+        showProblem(message)
       }
-      showProblem(message)
-    } finally {
-      accepting = false
-      if (host.isConnected) renderCandidates()
-    }
+    })
   }
   function adoptEpisodes(turn, operation) {
-    if (accepting || running) return
+    if (running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再采用候选。')
     const box = host.querySelector(`[data-plan-candidate="${operation}"]`)
     const picked = [...(box?.querySelectorAll('[data-plan-pick-ep]') ?? [])]
@@ -414,7 +410,7 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, u
     submitSelection(operation, picked, false)
   }
   function adoptScene(turn, operation) {
-    if (accepting || running) return
+    if (running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再采用候选。')
     submitSelection(operation, null, true)
   }

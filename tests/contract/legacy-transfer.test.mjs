@@ -69,8 +69,8 @@ function trackedFlow(project) {
     set doc(next){ doc = next },
   }
 }
-const preparedFor = (project, state, base = []) => prepareDraftDependencies({
-  base, mapText:serializeMap(state.doc), project, confirmations:state.pending,
+const preparedFor = (state, base = []) => prepareDraftDependencies({
+  base, doc:state.doc, confirmations:state.pending,
 })
 
 test('D3/D4 旧大纲只作来源，选段预览采用后保留出处，取消、重复、改原文和已有目标不静默覆盖', () => {
@@ -1166,7 +1166,7 @@ test('D2 未保存转入携带保存依据：多次叠加、同来源变版、�
   const confirmations = []
   let writes = 0
   const prepare = (draft = doc, base = []) => prepareDraftDependencies({
-    base, mapText:serializeMap(draft), project, confirmations,
+    base, doc:draft, confirmations,
   })
   const flow = createLegacyTransferFlow({
     getDoc:() => doc,
@@ -1387,7 +1387,7 @@ test('D2 未保存转入逐笔保留依据：另一次转入或不同目标不�
   assert.equal(parseMap(serializeMap(state.doc), project).entries.find(entry => entry.kind === 'core').source.revision, 1)
   assert.equal(parseMap(serializeMap(state.doc), project).entries.find(entry => entry.kind === 'world').source.revision, 2)
 
-  const prepared = preparedFor(project, state)
+  const prepared = preparedFor(state)
   const outlineRevisions = prepared.dependencies
     .filter(dep => dep.target.document === 'outline').map(dep => dep.revision.number).sort()
   assert.deepEqual(outlineRevisions, [1, 2], '不同版本的来源确认都要带到保存依据')
@@ -1402,7 +1402,7 @@ test('D2 未保存转入逐笔保留依据：另一次转入或不同目标不�
   assert.equal(outcome.kind, 'preview')
   outcome = await state.flow.adopt({ readSource })
   assert.equal(outcome.kind, 'adopted')
-  const afterReplace = preparedFor(project, state)
+  const afterReplace = preparedFor(state)
   const afterRevisions = afterReplace.dependencies
     .filter(dep => dep.target.document === 'outline').map(dep => dep.revision.number).sort()
   assert.deepEqual(afterRevisions, [2], '显式替换掉旧内容后只留新版本依据')
@@ -1449,7 +1449,7 @@ test('D2 保留旧段落时重新预览同段可显式确认当前版本，不�
   assert.equal(entry.source.revision, 2)
   assert.equal(state.pending.length, 1)
   assert.equal(findLegacyConfirmation(state.pending, entryId, v2, first).revision.number, 2)
-  const prepared = preparedFor(project, state)
+  const prepared = preparedFor(state)
   assert.deepEqual(prepared.dependencies.filter(dep => dep.target.document === 'outline')
     .map(dep => dep.revision.number), [2])
   assert.equal(dependencyStatus(pages, prepared.dependencies), null)
@@ -1496,7 +1496,7 @@ test('D2 覆盖或移除旧来源后只保留仍在正文里的确认，其他�
   const core = parseMap(serializeMap(state.doc), project).entries.find(entry => entry.kind === 'core')
   assert.equal(core.body, summaryText)
   assert.equal(core.source.document, 'summary')
-  const before = preparedFor(project, state)
+  const before = preparedFor(state)
   assert.ok(before.dependencies.some(dep => dep.target.document === 'outline' && dep.revision.number === 1),
     '另一个仍含丙段的条目继续保留旧来源保护')
   assert.ok(before.dependencies.some(dep => dep.target.document === 'summary' && dep.revision.number === 1))
@@ -1505,7 +1505,7 @@ test('D2 覆盖或移除旧来源后只保留仍在正文里的确认，其他�
   assert.equal(before.legacyCount, 2)
 
   state.doc = setField(state.doc, 'world', '作者另写。')
-  const after = preparedFor(project, state)
+  const after = preparedFor(state)
   assert.equal(after.legacyCount, 1, '被移除的旧来源确认消失')
   assert.deepEqual(after.dependencies.map(dep => dep.target.document), ['summary'])
   assert.equal(dependencyStatus(pages, after.dependencies), null)
@@ -1531,13 +1531,13 @@ test('D2 目标集新增正式稿后移除该笔转入即可保存其他手改',
   outcome = await state.flow.adopt({ readSnapshot })
   assert.equal(outcome.kind, 'adopted')
   assert.equal(state.pending.length, 1)
-  const before = preparedFor(project, state)
+  const before = preparedFor(state)
   assert.ok(before.dependencies.some(dep => dep.target.episode === 6))
   assert.equal(dependencyStatus(pages, before.dependencies), 'stale_inputs')
 
   state.doc = setField(state.doc, 'core', '其他手改保留。')
   state.doc = { ...state.doc, entries:state.doc.entries.filter(entry => !(entry.kind === 'episode' && entry.position?.episode === 6)) }
-  const after = preparedFor(project, state)
+  const after = preparedFor(state)
   assert.equal(after.legacyCount, 0)
   assert.deepEqual(after.dependencies, [])
   assert.equal(dependencyStatus(pages, after.dependencies), null)
@@ -1562,16 +1562,14 @@ test('D2 编辑器按当前草稿重算依据：保留非旧稿依赖，选择�
   const baseDependency = {
     target:summaryTarget, revision:revisionFor(summaryTarget, 1), season_end:true,
   }
-  const proposalText = serializeMap(state.doc)
   const mine = prepareDraftDependencies({
-    base:[baseDependency], mapText:proposalText, project, confirmations:state.pending,
+    base:[baseDependency], doc:state.doc, confirmations:state.pending,
   })
   assert.equal(mine.legacyCount, 1)
   assert.deepEqual(mine.dependencies.find(dep => dep.target.document === 'summary'), baseDependency)
   assert.ok(mine.dependencies.some(dep => dep.target.document === 'outline' && dep.revision.number === 1))
-  const savedText = serializeMap(emptyMap(project))
   const savedChoice = prepareDraftDependencies({
-    base:[], mapText:savedText, project, confirmations:state.pending,
+    base:[], doc:emptyMap(project), confirmations:state.pending,
   })
   assert.equal(savedChoice.legacyCount, 0)
   assert.deepEqual(savedChoice.dependencies, [])

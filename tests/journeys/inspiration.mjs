@@ -11,6 +11,7 @@ import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
+import { parseMap } from '../../apps/desktop/planning/story-map-core.mjs'
 
 // No provider credentials on CI. Pause after the first delta to prove it appears before completion.
 export async function inspirationJourney(page, shelf, shot, deviceDir) {
@@ -25,6 +26,13 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const linkedPrompt = '按选定的原句改同一张寄存票，17 路公交不变。'
   const linkedNoBasisPrompt = '再核对一次票号，车次不变。'
   const calls = []
+  let planCalls = 0
+  const planPrompt = '安排前两集和关键场次。'
+  const firstAction = '第1集交欠条：妹妹把欠条压在票箱下。'
+  const firstScene = '妹妹把欠条压在票箱下。'
+  const planUsage = { input:20, output:6 }
+  const planCost = planUsage.input + planUsage.output
+  const expectedBalance = writingCalls => 200_000_000 - writingCalls * 26 - planCost
   const chatTitle = '雨夜末班车'
   const chatSummary = '本季约定：妹妹知道票号 71，姐姐不知道。'
   const chatFirst = '窗玻璃一晃。林夏手里的票，是 71 号。'
@@ -48,6 +56,24 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const owner = deviceIdentity(deviceDir)
   assert.equal(owner === deviceIdentity(deviceDir), true)
   const credits = bindDevice(ledger,owner,async (input,output) => {
+    const planMessage = input.messages?.[1]?.content
+    if (planMessage?.startsWith('故事资料（JSON）\n')) {
+      const material = JSON.parse(planMessage.slice(planMessage.indexOf('\n') + 1))
+      if (Object.hasOwn(material, '选中集')) {
+        assert.equal(planCalls,0)
+        assert.equal(material['作者补充'],planPrompt)
+        assert.deepEqual(material['选中集'],[1,2])
+        planCalls += 1
+        output(JSON.stringify({episodes:[
+          {episode:1, from:'妹妹在票箱里发现蓝漆票。', action:firstAction,
+            result:'姐姐看见欠条一角。', defer:'父亲下落先不说。', constraint:'第2集再揭开欠条另一半。',
+            scenes:[{content:firstScene, audience:'观众看见欠条上的日期。',
+              known:'姐姐不知道欠条内容。', choice:'妹妹决定留下欠条。'}]},
+          {episode:2, action:'改用新候选：妹妹把欠条交给站长。'},
+        ]}))
+        return { status:'written', usage:planUsage, reported:'fixture' }
+      }
+    }
     calls.push(input.messages)
     const last = input.messages?.at(-1)?.content
     if (draftPhase) {
@@ -339,14 +365,6 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     const mapTarget={project:project.id,document:'map'}
     const baseMap=(await readShelf({action:'read',target:mapTarget})).revision
     const mapDoc={format:1,project:project.id,entries:[
-      {id:'ep-1',project:project.id,layer:'episode',kind:'episode',
-        body:JSON.stringify({from:'妹妹在票箱里发现蓝漆票。',action:'第1集交欠条：妹妹把欠条压在票箱下。',
-          result:'姐姐看见欠条一角。',defer:'父亲下落先不说。',constraint:'第2集再揭开欠条另一半。'}),
-        parent:null,position:{season:1,episode:1},status:'adopted',source:{kind:'author'},revision:1,dependencies:[]},
-      {id:'beat-1',project:project.id,layer:'beat',kind:'beat',
-        body:JSON.stringify({content:'妹妹把欠条压在票箱下。',audience:'观众看见欠条上的日期。',
-          known:'姐姐不知道欠条内容。',choice:'妹妹决定留下欠条。'}),
-        parent:'ep-1',position:{season:1,episode:1},status:'adopted',source:{kind:'author'},revision:1,dependencies:[]},
       {id:'ep-2',project:project.id,layer:'episode',kind:'episode',
         body:JSON.stringify({from:'第1集欠条已压在票箱下。',action:'第2集烧掉车票并揭晓父亲还活着。',
           result:'妹妹烧掉车票。',defer:'',constraint:''}),
@@ -371,7 +389,50 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     const savedMap=await readShelf({action:'save',target:mapTarget,operation:crypto.randomUUID(),base:baseMap,
       text:JSON.stringify(mapDoc),dependencies:[]})
     assert.equal(savedMap.status,'saved')
-    await page.locator('[data-jump="1"]').click()
+    const seededMap = await readShelf({action:'read',target:mapTarget})
+    const unchangedEntries = parseMap(seededMap.text,project.id).entries
+
+    await page.locator('#directory [data-doc="map"]').click()
+    await page.locator('[data-map-tab="plan"]').click()
+    await page.locator('#plan-start').fill('1')
+    await page.locator('#plan-end').fill('2')
+    await page.locator('#plan-show').click()
+    await page.locator('#plan-prompt').fill(planPrompt)
+    const planStarted = performance.now()
+    await page.locator('#plan-generate').click()
+    const planCandidate = page.locator('[data-plan-candidate]').filter({hasText:planPrompt})
+    const adopt = planCandidate.locator('[data-plan-adopt-turn]')
+    await adopt.waitFor()
+    const candidateVisible = performance.now()
+    assert.equal(planCalls,1)
+    assert.equal(calls.length,3)
+    assert.deepEqual((await readShelf({action:'read',target:mapTarget})).revision,seededMap.revision)
+    assert.equal(await planCandidate.locator('[data-plan-pick-ep="1"]').isChecked(),true)
+    await planCandidate.locator('[data-plan-pick-ep="2"]').uncheck()
+    const adoptStarted = performance.now()
+    const [response] = await Promise.all([page.waitForResponse('**/api/accept'),adopt.click()])
+    assert.equal(response.ok(),true)
+    const intent = response.request().postDataJSON()
+    assert.deepEqual(Object.keys(intent).sort(),['operation','part','project','season','selected'])
+    assert.deepEqual(intent.selected,[1])
+    await page.getByText('已保存 · 第 '+(seededMap.revision.number+1)+' 版', { exact:true }).waitFor()
+    const adoptedMap = await readShelf({action:'read',target:mapTarget})
+    assert.equal(adoptedMap.revision.number,seededMap.revision.number+1)
+    assert.equal(adoptedMap.receipt.operation,intent.operation)
+    const entries = parseMap(adoptedMap.text,project.id).entries
+    const first = entries.find(entry=>entry.kind==='episode' && entry.position?.season===1 && entry.position.episode===1)
+    assert.ok(first)
+    const scenes = entries.filter(entry=>entry.kind==='beat' && entry.parent===first.id)
+    assert.equal(JSON.parse(first.body).action,firstAction)
+    assert.deepEqual(scenes.map(entry=>JSON.parse(entry.body).content),[firstScene])
+    const addedIds = new Set([first.id,...scenes.map(entry=>entry.id)])
+    assert.deepEqual(entries.filter(entry=>!addedIds.has(entry.id)),unchangedEntries)
+    assert.equal(planCalls,1)
+    assert.equal(calls.length,3)
+    assert.equal(credits.balance().balance,expectedBalance(3))
+    console.log('Journey verified: one planning call and one map revision; unselected entries unchanged. ' +
+      'Candidate visible in '+Math.round(candidateVisible-planStarted)+' ms; adopt and readback in '+Math.round(performance.now()-adoptStarted)+' ms')
+    await page.locator('#directory [data-ep="1"]').click()
     await page.locator('.episode-basis').filter({hasText:'第1集交欠条'}).waitFor()
     assert.match(await page.locator('.episode-basis').innerText(),/本集关键场次/)
     assert.doesNotMatch(await page.locator('.episode-basis').innerText(),/烧掉车票/)
@@ -387,8 +448,8 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.ok(!Object.hasOwn(firstTurn.meta,'typed'))
     assert.ok(calls[3].some(m=>m.content.includes('票面有一滴蓝漆')))
     const firstPayload=JSON.parse(calls[3][1].content.split('\n').slice(1).join('\n'))
-    assert.equal(firstPayload.plan.episode.action,'第1集交欠条：妹妹把欠条压在票箱下。')
-    assert.equal(firstPayload.plan.scenes[0].content,'妹妹把欠条压在票箱下。')
+    assert.equal(firstPayload.plan.episode.action,firstAction)
+    assert.equal(firstPayload.plan.scenes[0].content,firstScene)
     assert.equal(JSON.stringify(firstPayload.plan).includes('烧掉车票'),false)
     const field = page.locator('#text')
     assert.match(await field.inputValue(),/17 号/)
@@ -399,8 +460,8 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(await page.locator('.preview del').textContent(),'17')
     assert.equal(await page.locator('.preview ins').textContent(),'18')
     const previewPayload=JSON.parse(calls[4][1].content.split('\n').slice(1).join('\n'))
-    assert.equal(previewPayload.plan.episode.action,'第1集交欠条：妹妹把欠条压在票箱下。')
-    assert.equal(previewPayload.plan.scenes[0].content,'妹妹把欠条压在票箱下。')
+    assert.equal(previewPayload.plan.episode.action,firstAction)
+    assert.equal(previewPayload.plan.scenes[0].content,firstScene)
     await shot(page,'compare')
     await click('回到原稿')
     assert.match(await field.inputValue(),/17 号/)
@@ -440,10 +501,10 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
     assert.equal(await field.inputValue(),mine)
     assert.equal(calls.length,7)
-    assert.equal(credits.balance().balance,200_000_000 - calls.length*26)
+    assert.equal(credits.balance().balance,expectedBalance(calls.length))
     await click('作品首页')
     await click('积分与兑换')
-    await page.getByText('1,999.99818',{exact:true}).waitFor()
+    await page.getByText('1,999.99792',{exact:true}).waitFor()
     await shot(page,'wallet')
     await click('关闭')
     await page.locator('.cover').filter({hasText:'车票上的海'}).click()
@@ -530,7 +591,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('第 1 集')
     await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
     assert.equal(await field.inputValue(),mine)
-    assert.equal(credits.balance().balance,200_000_000-10*26)
+    assert.equal(credits.balance().balance,expectedBalance(10))
     await click('第 4 集')
     await page.getByRole('heading',{name:'第 1 季 · 第 4 集'}).waitFor()
     const past='多年前的车站。\n这张蓝漆票是 17 号。\n\n车站那根杆上系着父亲的领带。'
@@ -603,7 +664,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.getByText('请先保存手上的修改，再按新稿核对。',{exact:true}).waitFor()
     assert.equal(await field.inputValue(),past+'妹妹把票放进口袋。')
     assert.equal(calls.length,11)
-    assert.equal(credits.balance().balance,200_000_000-11*26)
+    assert.equal(credits.balance().balance,expectedBalance(11))
     await field.fill(past+mistake)
     await click('查看草稿')
     console.log('Journey verified: narrow review selects only the second occurrence, hand edit protected at no charge')
@@ -616,12 +677,12 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('[data-review]').waitFor()
     assert.equal(await page.locator('[data-locate]').count(),0)
     assert.equal(calls.length,11)
-    assert.equal(credits.balance().balance,200_000_000-11*26)
+    assert.equal(credits.balance().balance,expectedBalance(11))
     await click('查本集穿帮 · 另计积分')
     await page.getByText(/这次没有可核实的改动建议/).waitFor()
     assert.equal(await page.locator('.desk-input [role=alert]').textContent(),'')
     assert.equal(calls.length,12)
-    assert.equal(credits.balance().balance,200_000_000-12*26)
+    assert.equal(credits.balance().balance,expectedBalance(12))
     assert.match(await field.inputValue(),/71 号/)
     console.log('Journey verified: explicit no change ends review without a stream error or new draft')
     await click('连续写作')
@@ -645,7 +706,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('第 3 集')
     await page.getByText('已保存 · 第 3 版',{exact:true}).waitFor()
     assert.match(await field.inputValue(),/报站声突然停住/)
-    assert.equal(credits.balance().balance,200_000_000-15*26)
+    assert.equal(credits.balance().balance,expectedBalance(15))
     await click('连续写作')
     await click('新委托')
     await page.getByLabel('从第几集开始').fill('5')
@@ -681,7 +742,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await cards.filter({hasText:'手上护着另一件'}).getByRole('button',{name:'试写一版'}).click()
     await page.locator('.preview ins').first().waitFor()
     assert.ok(calls[17].some(m=>m.content.includes('不合常理的在意')))
-    assert.equal(credits.balance().balance,200_000_000-18*26)
+    assert.equal(credits.balance().balance,expectedBalance(18))
     await click('回到原稿')
     assert.match(await field.inputValue(),/门童把红伞锁进柜子/)
     await page.locator('.method-used summary').click()
@@ -749,7 +810,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('开始连续写作')
     await page.locator('.goal-progress').filter({hasText:'已交稿'}).waitFor()
     assert.equal(calls.length,22)
-    assert.equal(credits.balance().balance,200_000_000-22*26)
+    assert.equal(credits.balance().balance,expectedBalance(22))
     await shot(page,'goal-written')
     await click('看第 2 集')
     await page.getByRole('heading',{name:'第 1 季 · 第 2 集'}).waitFor()
@@ -781,7 +842,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('[data-ep="2"]').click()
     await page.waitForFunction(()=>document.querySelector('#text')?.value.includes('举着红灯'))
     assert.equal(calls.length,23)
-    assert.equal(credits.balance().balance,200_000_000-23*26)
+    assert.equal(credits.balance().balance,expectedBalance(23))
     console.log('Journey verified: linked preview, atomic adoption, reload and grouped undo, charged only for the proposal')
     await page.locator('[data-move="season"]').click()
     await page.locator('[data-sequel]').click()
@@ -838,7 +899,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('采用 B 稿')
     await page.waitForFunction(()=>document.querySelector('#text')?.value.includes('藏进掌心'))
     assert.equal(calls.length,26)
-    assert.equal(credits.balance().balance,200_000_000-26*26)
+    assert.equal(credits.balance().balance,expectedBalance(26))
     console.log('Journey verified: paired drafts hidden until choice, two charges, reload and explicit adoption')
     const original=await field.inputValue()
     const replaced=original.replace('藏进掌心','背到身后')
@@ -873,7 +934,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('恢复这一版')
     await page.waitForFunction(value=>document.querySelector('#text')?.value===value,original)
     assert.equal(calls.length,27)
-    assert.equal(credits.balance().balance,200_000_000-27*26)
+    assert.equal(credits.balance().balance,expectedBalance(27))
     console.log('Journey verified: retake masked, selected, compared after reload, adopted and restored')
     await click('换个写法')
     await click('回看历次试写与反馈')
@@ -911,7 +972,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(await page.locator('.responses').count(),0)
     assert.equal(await field.inputValue(),original)
     assert.equal(calls.length,29)
-    assert.equal(credits.balance().balance,200_000_000-29*26)
+    assert.equal(credits.balance().balance,expectedBalance(29))
     await click('关闭')
     console.log('Journey verified: audience observations scoped to each blind pair, history after restart without further charges')
 
@@ -930,7 +991,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await shot(page,'opposite-choice')
     await click('关闭')
     assert.equal(calls.length,29)
-    assert.equal(credits.balance().balance,200_000_000-29*26)
+    assert.equal(credits.balance().balance,expectedBalance(29))
     console.log('Journey verified: North American method and evidence available before writing, no call or charge')
 
     const five = []
@@ -1129,7 +1190,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await closeReload()
     assert.equal(await field.inputValue(),linkedEp1)
     assert.equal((await readShelf({action:'read',target:{project:linkedProject.id,season:1,episode:2}})).text,linkedAfter)
-    assert.equal(credits.balance().balance,200_000_000-30*26)
+    assert.equal(credits.balance().balance,expectedBalance(30))
     await field.evaluate(node=>node.setSelectionRange(0,0))
     await click('联动改稿')
     await page.getByText('整组已保存',{exact:true}).waitFor()
@@ -1160,7 +1221,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.getByText('没有收到需要联动的改动',{exact:true}).waitFor()
     assert.equal(await page.locator('.linked .link-basis').count(),0)
     assert.equal(calls.length,31)
-    assert.equal(credits.balance().balance,200_000_000-31*26)
+    assert.equal(credits.balance().balance,expectedBalance(31))
     await click('关闭')
     console.log('Journey verified: saved selection is shown as read-only shared basis and excluded from editable range, can be removed before sending, travels once per batch, and apply/undo keep the basis page intact')
     const sameNameBooks = []

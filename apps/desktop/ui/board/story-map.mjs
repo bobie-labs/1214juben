@@ -2,7 +2,7 @@ import { accept, room, stream } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
 import {
-  FIELD_DEFS, applyDirection, candidateStatus, emptyMap, fieldEntry, fieldValue,
+  FIELD_DEFS, applyDirection, candidateStatus, fieldEntry, fieldValue,
   parseMap, parsePremiseCandidate, serializeMap, setField, summaryDependency,
 } from '../../planning/story-map-core.mjs'
 import { episodePlan } from './episode-plan.mjs'
@@ -10,7 +10,6 @@ import { structureView } from './structure.mjs'
 import { arcView } from './arc.mjs'
 import { impactView } from './impact.mjs'
 import { legacyView } from './legacy.mjs'
-import { rememberLegacyConfirmation } from '../../planning/legacy-core.mjs'
 
 let activeView = 'premise'
 let viewProject = null
@@ -109,24 +108,19 @@ function turnHtml(turn, { project, season, summaryPage, mapRevision, mapOperatio
   </details>`
 }
 
-export async function storyMap({ root, book, season, page, field, dirty, open, update, legacyPending }) {
+export async function storyMap({ root, book, season, page, draft, dirty, locked, perform, changed, update }) {
   const area = root.querySelector('#story-map-root')
   if (!area) return
   const project = book.project.id
   if (viewProject !== project) { viewProject = project; activeView = 'premise' }
   const summaryTarget = { project, season, document:'summary' }
   const mapTarget = { project, document:'map' }
-  let doc
-  try { doc = parseMap(page.text, project) } catch {
-    doc = emptyMap(project)
+  if (draft.invalidBaseline)
     notice('故事地图原文件格式无法核对，已保留原文件；请先备份或核对后再改。')
-  }
   let summaryPage = { status:'empty', revision:{ number:0 }, text:'' }
   let turns = []
   let lastTurn = null
-  let draftTurn = null
   let running = null
-  let accepting = false
   let liveText = ''
   const dismissed = new Set()
 
@@ -141,7 +135,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     <div id="map-premise-panel">
     <p class="map-lead">先放下一句前提、世界限制、一个具体场面或一个终点。只写一句也能留稿，没填的先标待定。</p>
     <div id="map-draft" class="map-draft" hidden></div>
-    <form id="map-form" class="map-form">${FIELD_DEFS.map(def => fieldHtml(def, doc, false)).join('')}</form>
+    <form id="map-form" class="map-form">${FIELD_DEFS.map(def => fieldHtml(def, draft.doc, false)).join('')}</form>
     <section class="map-ai">
       <header><h3>请编剧一起想</h3><small>另计积分 · 只读本季已保存的总结和你的补充</small></header>
       <p id="map-basis" class="map-basis">正在核对依据…</p>
@@ -168,19 +162,22 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
   function visibleFields() {
     return [...area.querySelectorAll('[data-map-kind]')]
   }
-  function writeField() {
-    const serialized = serializeMap(doc)
-    const emptyFresh = !doc.entries.length && page.status !== 'saved'
-    field.value = emptyFresh ? '' : serialized
-    field.dispatchEvent(new Event('input', { bubbles:true }))
-    const changed = dirty()
+  function renderDraftStatus() {
+    const doc = draft.doc
     for (const def of FIELD_DEFS) {
       const chip = area.querySelector('[data-map-chip="'+def.kind+'"]')
-      if (chip) chip.textContent = chipText(doc, def.kind, changed)
+      if (chip) chip.textContent = chipText(doc, def.kind, draft.dirty)
     }
     area.querySelector('#map-length').textContent = doc.entries.length
       ? doc.entries.length+' 项 · '+doc.entries.reduce((sum, entry) => sum + entry.body.replace(/\s/g,'').length, 0).toLocaleString('zh-CN')+' 字'
       : '尚无内容'
+  }
+  const getDoc = () => draft.doc
+  function setDoc(next, action) {
+    if (locked()) return
+    draft.edit(next, action)
+    renderDraftStatus()
+    changed()
   }
   function mountPlan() {
     const panel = area.querySelector('#map-plan-panel')
@@ -190,8 +187,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     panel.append(host)
     episodePlan({
       host, book, season, page, dirty,
-      getDoc: () => doc,
-      setDoc: next => { doc = next; writeField() },
+      getDoc, setDoc, perform,
       update,
     })
   }
@@ -203,8 +199,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     panel.append(host)
     structureView({
       host, book, season, page, dirty,
-      getDoc: () => doc,
-      setDoc: next => { doc = next; writeField() },
+      getDoc, setDoc, perform,
       update,
     })
   }
@@ -216,8 +211,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     panel.append(host)
     arcView({
       host, book, season, page, dirty,
-      getDoc: () => doc,
-      setDoc: next => { doc = next; writeField() },
+      getDoc, setDoc, perform,
       update,
     })
   }
@@ -229,8 +223,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     panel.append(host)
     impactView({
       host, book, season, page,
-      getDoc: () => doc,
-      setDoc: next => { doc = next; writeField() },
+      getDoc, setDoc,
     })
   }
   function mountLegacy() {
@@ -242,19 +235,14 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     const mount = ++legacyMount
     legacyView({
       host, book, season,
-      getDoc: () => doc,
-      setDoc: (next, dependencies, action) => {
-        doc = next
-        if (action?.confirmation && Array.isArray(legacyPending))
-          rememberLegacyConfirmation(legacyPending, action.confirmation, action.replaceEntry)
-        writeField()
-      },
-      isActive: () => activeView === 'legacy' && mount === legacyMount,
-      pending: legacyPending,
+      getDoc,
+      setDoc: (next, dependencies, action) => setDoc(next, action),
+      isActive: () => !locked() && activeView === 'legacy' && mount === legacyMount,
+      pending: draft.confirmations,
     })
   }
   function setView(view, initial = false) {
-    if ((view === 'plan' || view === 'arc' || view === 'legacy') && draftTurn) {
+    if ((view === 'plan' || view === 'arc' || view === 'legacy') && draft.turn) {
       showProblem('先采用或取消手里的候选，再去排集纲或篇章。')
       view = 'premise'
     }
@@ -285,6 +273,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
   }
 
   function renderFields() {
+    const doc = draft.doc
     for (const textarea of visibleFields()) {
       const kind = textarea.dataset.mapKind
       textarea.value = fieldValue(doc, kind)
@@ -294,7 +283,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     const episodeInput = area.querySelector('[data-map-pos="episode"]')
     if (seasonInput) seasonInput.value = entry?.position?.season ?? ''
     if (episodeInput) episodeInput.value = entry?.position?.episode ?? ''
-    writeField()
+    renderDraftStatus()
   }
   function showProblem(message) {
     const node = area.querySelector('#map-problem')
@@ -311,6 +300,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
   function renderDraftBar() {
     const bar = area.querySelector('#map-draft')
     if (!bar) return
+    const draftTurn = draft.turn
     if (!draftTurn) { bar.hidden = true; bar.innerHTML = ''; return }
     const status = candidateStatus(draftTurn, { project, season,
       summaryRevision:summaryPage.revision?.number ?? 0, mapRevision:page.revision?.number ?? 0,
@@ -347,24 +337,21 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
   function loadCandidate(turn, direction) {
     if (dirty()) return showProblem('请先保存或取消手里的修改，再载入候选。')
     const source = sourceOf(turn)
-    doc = applyDirection(parseMap(page.text, project), direction, {
+    const next = applyDirection(parseMap(page.text, project), direction, {
       operation:turn.operation, source, dependencies:turn.dependencies ?? [],
     })
-    draftTurn = turn
-    field.dataset.dependencies = JSON.stringify(turn.dependencies ?? [])
+    draft.loadCandidate(next, turn)
     renderFields()
+    changed()
     renderDraftBar()
     renderCandidates()
     showProblem('')
     notice('候选已放进上面的前提里，可以继续改，确认后再采用。')
   }
   function cancelDraft() {
-    draftTurn = null
-    delete field.dataset.dependencies
-    try { doc = parseMap(page.text, project) } catch { doc = emptyMap(project) }
-    field.value = page.text
-    field.dispatchEvent(new Event('input', { bubbles:true }))
+    draft.cancelCandidate()
     renderFields()
+    changed()
     renderDraftBar()
     renderCandidates()
     showProblem('')
@@ -391,32 +378,26 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     renderCandidates()
   }
   async function adopt(turn, direction, edited) {
-    if (accepting || running) return
+    if (running || locked()) return
     if (dirty() && !edited) return showProblem('请先保存或取消手里的修改，再采用候选。')
-    if (dirty() && edited && !draftTurn) return showProblem('请先保存或取消手里的修改，再采用候选。')
-    accepting = true
-    showProblem('')
-    renderDraftBar()
-    renderCandidates()
-    try {
-      const base = edited ? doc : applyDirection(parseMap(page.text, project), direction, {
-        operation:turn.operation, source:sourceOf(turn), dependencies:turn.dependencies ?? [],
-      })
-      const text = serializeMap(base)
-      const saved = await accept({ project, season, part:'map', operation:turn.operation, text })
-      if (!root.isConnected) return
-      draftTurn = null
-      delete field.dataset.dependencies
-      notice('故事前提已保存，已从本机读回。')
-      update(saved)
-    } catch (error) {
-      if (!root.isConnected) return
-      showProblem(error.message)
-      if (error.code === 'stale_inputs' || error.code === 'edited') await refreshRemote()
-    } finally {
-      accepting = false
-      if (root.isConnected) { renderDraftBar(); renderCandidates() }
-    }
+    if (dirty() && edited && !draft.turn) return showProblem('请先保存或取消手里的修改，再采用候选。')
+    return perform(async () => {
+      showProblem('')
+      try {
+        const base = edited ? draft.doc : applyDirection(parseMap(page.text, project), direction, {
+          operation:turn.operation, source:sourceOf(turn), dependencies:turn.dependencies ?? [],
+        })
+        const text = serializeMap(base)
+        const saved = await accept({ project, season, part:'map', operation:turn.operation, text })
+        if (!root.isConnected) return
+        notice('故事前提已保存，已从本机读回。')
+        update(saved)
+      } catch (error) {
+        if (!root.isConnected) return
+        showProblem(error.message)
+        if (error.code === 'stale_inputs' || error.code === 'edited') await refreshRemote()
+      }
+    })
   }
   function setGenerating(active) {
     const generate = area.querySelector('#map-generate')
@@ -432,7 +413,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     }
   }
   async function generate() {
-    if (running || accepting) return
+    if (running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再请编剧构思。')
     const promptInput = area.querySelector('#map-prompt')
     const typed = promptInput.value.trim()
@@ -472,18 +453,18 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
   }
 
   area.addEventListener('input', event => {
+    if (locked()) return
     const target = event.target
     if (target?.matches?.('[data-map-kind]')) {
       const kind = target.dataset.mapKind
-      doc = setField(doc, kind, target.value, { position:positionOf(area, kind) })
-      writeField()
+      setDoc(setField(draft.doc, kind, target.value, { position:positionOf(area, kind) }))
     } else if (target?.matches?.('[data-map-pos]')) {
       const endpoint = area.querySelector('[data-map-kind="endpoint"]')
-      doc = setField(doc, 'endpoint', endpoint?.value ?? '', { position:positionOf(area, 'endpoint') })
-      writeField()
+      setDoc(setField(draft.doc, 'endpoint', endpoint?.value ?? '', { position:positionOf(area, 'endpoint') }))
     }
   })
   area.addEventListener('click', event => {
+    if (locked()) return
     const button = event.target.closest('button')
     if (!button || button.disabled) return
     if (button.dataset.mapTab) {
@@ -514,8 +495,8 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
       notice('已放弃这版候选，正式前提没有改动。')
       return
     }
-    if (button.hasAttribute('data-map-save-candidate') && draftTurn) {
-      adopt(draftTurn, null, true)
+    if (button.hasAttribute('data-map-save-candidate') && draft.turn) {
+      adopt(draft.turn, null, true)
       return
     }
     if (button.hasAttribute('data-map-cancel-draft')) {
@@ -527,7 +508,7 @@ export async function storyMap({ root, book, season, page, field, dirty, open, u
     generate()
   }
 
-  writeField()
+  renderDraftStatus()
   setView(activeView, true)
   await refreshRemote()
   if (root.isConnected && turns.length && summaryPage) renderCandidates()

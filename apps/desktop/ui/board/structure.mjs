@@ -83,14 +83,13 @@ function stageHtml(entry, index) {
   </article>`
 }
 
-export function structureView({ host, book, season, page, dirty, getDoc, setDoc, update }) {
+export function structureView({ host, book, season, page, dirty, getDoc, setDoc, perform, update }) {
   const project = book.project.id
   const mapTarget = { project, document:'map' }
   const summaryTarget = { project, season, document:'summary' }
   let turns = []
   let summaryPage = { status:'empty', text:'', revision:{ number:0 } }
   let running = null
-  let accepting = false
   let liveText = ''
   let lastTurn = null
   const dismissed = new Set()
@@ -316,7 +315,7 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
     if (live) { live.hidden = !active; if (!active) live.textContent = '' }
   }
   async function generate() {
-    if (running || accepting) return
+    if (running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再请编剧构思。')
     const promptBox = $('#str-prompt')
     const prompt = promptBox?.value.trim() || '请按已定的故事前提和指定终点，构思阶段候选。'
@@ -359,7 +358,7 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
     } catch {}
   }
   async function adopt(turn) {
-    if (accepting || running) return
+    if (running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再采用候选。')
     const parsed = parseStageCandidate(turn.body)
     if (!parsed.ok) return showProblem('这版候选格式无法核对，请手动整理。')
@@ -373,22 +372,19 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
       next = applyStageSelection(base, parsed.stages, picked, { operation:turn.operation, dependencies:turn.dependencies ?? [] })
     } catch (error) { return showProblem(error.message) }
     showProblem('')
-    accepting = true
-    renderCandidates()
-    try {
-      const saved = await accept({ project, season, part:'map', operation:turn.operation, text:serializeMap(next, project) })
-      if (!host.isConnected) return
-      notice('阶段已保存，已从本机读回。')
-      update(saved)
-    } catch (error) {
-      if (!host.isConnected) return
-      showProblem(error.message)
-      if (error.code === 'stale_inputs' || error.code === 'edited') await refreshMapPage()
-      else await refreshRemote()
-    } finally {
-      accepting = false
-      if (host.isConnected) renderCandidates()
-    }
+    return perform(async () => {
+      try {
+        const saved = await accept({ project, season, part:'map', operation:turn.operation, text:serializeMap(next, project) })
+        if (!host.isConnected) return
+        notice('阶段已保存，已从本机读回。')
+        update(saved)
+      } catch (error) {
+        if (!host.isConnected) return
+        showProblem(error.message)
+        if (error.code === 'stale_inputs' || error.code === 'edited') await refreshMapPage()
+        else await refreshRemote()
+      }
+    })
   }
   function readStage(node) {
     const raw = key => node.querySelector(`[data-str-field="${key}"]`)?.value ?? ''

@@ -428,6 +428,78 @@ export async function legacyJourney(page, shelf, shot, origin) {
   await page.locator('[data-map-kind="core"]').waitFor()
   assert.match(await page.locator('[data-map-kind="core"]').inputValue(), /保存后手改/)
 
+  const targetMap = mapTarget(copyId)
+  const versionBefore = await read(targetMap)
+  const formatOldMap = body => {
+    const doc = JSON.parse(versionBefore.text)
+    const core = doc.entries.find(entry => entry.kind === 'core')
+    core.body = body
+    core.revision += 1
+    return JSON.stringify(doc, null, 2)
+  }
+  const oldFormat = await save(targetMap, formatOldMap('旧版格式的前提'))
+  await page.reload()
+  await page.locator(`.cover[data-project="${copyId}"]`).click()
+  await page.locator('button[data-move="map"], button[data-doc="map"]').first().click()
+  await page.locator('#state').filter({ hasText:/已保存/ }).waitFor()
+  assert.equal(await page.locator('#save').isDisabled(), true)
+
+  await coreInput.fill('留在草稿中的手改')
+  await page.locator('.map-tab[data-map-tab="structure"]').click()
+  await page.locator('.map-tab[data-map-tab="arc"]').click()
+  await page.locator('.map-tab[data-map-tab="premise"]').click()
+  assert.equal(await coreInput.inputValue(), '留在草稿中的手改')
+  assert.equal((await read(targetMap)).text, oldFormat.text)
+
+  const theirs = await save(targetMap, formatOldMap('另一处保存的新版'))
+  await page.locator('#save').click()
+  await page.locator('dialog #mine').click()
+  assert.equal(await coreInput.inputValue(), '留在草稿中的手改')
+  assert.equal((await read(targetMap)).receipt.operation, theirs.receipt.operation)
+
+  let heldSave
+  const saveFault = route => {
+    const request = route.request().postDataJSON()
+    if (!heldSave && request.action === 'save' && request.target.document === 'map') {
+      heldSave = { route, request }
+      return
+    }
+    return route.continue()
+  }
+  await page.route('**/api/shelf', saveFault)
+  await page.locator('#save').click()
+  await waitFor(() => heldSave, '地图保存请求已拦截')
+  assert.equal(await coreInput.evaluate(node => Boolean(node.closest('[inert]'))), true)
+  const savedResponse = await heldSave.route.fetch()
+  assert.ok(savedResponse.ok())
+  await heldSave.route.abort()
+  await page.locator('#save').filter({ hasText:'核对保存' }).waitFor()
+  await page.locator('#save').click()
+  await page.locator('#state').filter({ hasText:/已保存/ }).waitFor()
+  const mine = await read(targetMap)
+  assert.equal(mine.receipt.operation, heldSave.request.operation)
+  assert.equal(mine.revision.number, theirs.revision.number + 1)
+  assert.equal(JSON.parse(mine.text).entries.find(entry => entry.kind === 'core').body, '留在草稿中的手改')
+  await page.unroute('**/api/shelf', saveFault)
+
+  const later = await save(targetMap, formatOldMap('再一次外部新版'))
+  await coreInput.fill('选择采用新版时放弃')
+  await page.locator('#save').click()
+  await page.locator('dialog #saved').click()
+  assert.equal(await coreInput.inputValue(), '再一次外部新版')
+  assert.equal((await read(targetMap)).receipt.operation, later.receipt.operation)
+
+  await page.locator('[data-move="versions"]').click()
+  const oldVersion = page.locator('dialog select[name="version"]')
+  await oldVersion.selectOption({ label:`第 ${mine.revision.number} 版` })
+  await page.getByRole('button', { name:'恢复这一版' }).click()
+  await page.locator('#state').filter({ hasText:`第 ${later.revision.number + 1} 版` }).waitFor()
+  const restoredMap = await read(targetMap)
+  assert.equal(restoredMap.text, mine.text)
+  assert.equal(restoredMap.receipt.restored_from, mine.revision.number)
+  const mapHistory = await call({ action:'history', target:targetMap })
+  assert.ok(mapHistory.some(change => change.operation === later.receipt.operation))
+
   // 旧作原稿、旧备份本体、未写集和既有历史仍保持原样；恢复副本没有自动调用模型
   assert.equal((await read({ project:project.id, season:1, document:'outline' })).text, seasonOneOutline)
   assert.equal((await read({ project:project.id, season:1, episode:1 })).text, oldEpOne.text)

@@ -344,10 +344,25 @@ export async function arcJourney(page, shelf, shot, deviceDir) {
     const adoptPlan = planCandidate.locator('[data-plan-adopt-turn]')
     await adoptPlan.waitFor()
     await planCandidate.locator('[data-plan-pick-ep="12"]').uncheck()
-    const [accepted] = await Promise.all([
-      page.waitForResponse(response => new URL(response.url()).pathname === '/api/accept'),
-      adoptPlan.click(),
-    ])
+    let release
+    const held = new Promise(resolve => { release = resolve })
+    const holdAdoption = async route => {
+      await held
+      await route.continue()
+    }
+    await page.route('**/api/accept', holdAdoption)
+    let response
+    try {
+      await Promise.all([page.waitForRequest('**/api/accept'), adoptPlan.click()])
+      assert.equal(await page.locator('#story-map-root').evaluate(node => node.inert), true)
+      assert.equal(await page.locator('#save').isDisabled(), true)
+      assert.equal(await page.locator('[data-move="versions"]').isDisabled(), true)
+      response = page.waitForResponse('**/api/accept')
+    } finally {
+      release()
+    }
+    const accepted = await response
+    await page.unroute('**/api/accept', holdAdoption)
     assert.equal(accepted.ok(), true)
     const intent = accepted.request().postDataJSON()
     assert.deepEqual(Object.keys(intent).sort(), ['operation', 'part', 'project', 'season', 'selected'])

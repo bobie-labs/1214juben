@@ -97,12 +97,17 @@ export function compare(current, proposal, choose) {
   modal('原稿有更新', `<p>另一处先保存了新版本。两份文字都在，请选一份继续编辑。</p>
     <h3>当前已保存</h3><pre class="version-text">${esc(current.text)}</pre>
     <h3>这次的修改</h3><pre class="version-text">${esc(proposal)}</pre>
+    <p role="alert"></p>
     <div class="choices"><button class="mini" id="saved">回到已保存的版本</button>
     <button class="mini" id="mine">继续编辑我的修改</button></div>`)
   for (const id of ['saved', 'mine']) {
     dialog.querySelector('#'+id).onclick = () => {
-      dialog.close()
-      choose(id === 'saved' ? current.text : proposal)
+      try {
+        choose(id)
+        dialog.close()
+      } catch (error) {
+        dialog.querySelector('[role=alert]').textContent = error.message
+      }
     }
   }
 }

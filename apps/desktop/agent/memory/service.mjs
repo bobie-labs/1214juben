@@ -21,26 +21,33 @@ export function storyMemory(index, write) {
     return applyCorrections(pages, index.corrections ? index.corrections(project) : [])
   }
 
-  async function context({ project, season, episode, prompt, recent, current, quotesOnly = false, olderChars = 0, closing: supplied, completeQuotes = false }) {
+  async function context({ project, season, episode, prompt, recent, current, quotesOnly = false, olderChars = 0, closing: supplied, completeQuotes = false, upstream = [] }) {
     const pages = await currentPages(project)
+    const explicit = upstream.flatMap(source=>{
+      const page = pages.find(p=>p.season===source.season && p.episode===source.episode)
+      return page?.body.trim() ? [page] : []
+    })
+    const explicitOperations = new Set(explicit.map(p=>p.operation))
     const opening = season > 1 && episode === 1
     const previous = opening && !quotesOnly ? pages.findLast(p => p.season === season - 1) : undefined
     const last = !quotesOnly && opening ? previous : undefined
     const tail = previous && !completeQuotes ? closingTail(previous.body) : undefined
     const ending = previous ? closingText(previous.body) : ''
     const closing = supplied ?? (ending ? { season: previous.season, episode: previous.episode, text: ending } : undefined)
-    const result = recall(pages, { season, episode, prompt, recent, current, quotesOnly, olderChars, completeQuotes,
+    const result = recall(pages, { season, episode, prompt, recent, current, quotesOnly, olderChars, completeQuotes, explicitOperations,
       ...(closing?.text ? { closing } : {}) })
-    if (!result && (quotesOnly || !opening)) return
-    const used = result?.used ?? []
+    if (!result && !explicit.length && (quotesOnly || !opening)) return
+    const used = [...new Set([...explicit, ...(result?.used ?? []), ...(last ? [last] : [])])]
     const memory = result?.memory ?? {}
     if (last) {
-      if (!used.includes(last)) used.push(last)
-      memory.closing = completeQuotes
-        ? { season: last.season, episode: last.episode, revision: last.revision, text: ending }
-        : { season: last.season, episode: last.episode, revision: last.revision, ...tail }
+      const position = { season:last.season, episode:last.episode, revision:last.revision }
+      memory.closing = explicitOperations.has(last.operation) ? { ...position, fromPlan:true }
+        : { ...position, ...(completeQuotes ? { text:ending } : tail) }
     }
-    await index.confirm(project, used)
+    const confirmed = await index.confirm(project, used)
+    const fromText = explicit.map((page,offset)=>({
+      season:page.season, episode:page.episode, revision:page.revision, text:confirmed[offset].text,
+    }))
     const dependencies = used.map(p => ({
       target: location(p),
       revision: { project, season: 's' + p.season, entry: 'ep' + p.episode, number: p.revision },
@@ -51,7 +58,7 @@ export function storyMemory(index, write) {
       dependencies.push({ target: { project, season: season - 1, episode: 1 },
         revision: { project, season: 's' + (season - 1), entry: 'ep1', number: 0 }, season_end: true })
     }
-    return { memory, dependencies }
+    return { memory, dependencies, ...(fromText.length ? { fromText } : {}) }
   }
 
   async function lookup({ project, query = '', operations, operation, through }, signal) {

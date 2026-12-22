@@ -1,4 +1,5 @@
 import { retained, retake } from './retake.mjs'
+import { recentEpisodeStart } from './memory/scope.mjs'
 import { parseMap } from '../planning/story-map-core.mjs'
 import { episodeWritingPlan } from '../planning/episode-plan-core.mjs'
 import { planReferences as planEntryReferences } from '../planning/impact-core.mjs'
@@ -132,7 +133,9 @@ export async function prepareWriting({ key, project, request, read, history, met
     material.push({ name:stage, text:page.text })
     return true
   }
+  const firstRecent = recentEpisodeStart(target.episode)
   let plan = null
+  let upstream = []
   let planReferences = []
   if (target.episode && ['compose','preview','review'].includes(kind)) {
     const mapTarget = { project:key.project, document:'map' }
@@ -143,19 +146,9 @@ export async function prepareWriting({ key, project, request, read, history, met
     if (found) {
       dependencies.push({ target:mapTarget, revision:mapPage.revision })
       planReferences = planEntryReferences(doc, key.season, part)
-      const fromText = []
-      const firstRecent = Math.max(1, part - 3)
-      for (const upstream of found.upstream) {
-        if (upstream.season === key.season && upstream.episode >= firstRecent) continue
-        const targetPage = manuscript({ project:key.project, season:upstream.season }, upstream.episode)
-        const page = await read({ action:'read', target:targetPage })
-        if (!page.text?.trim()) continue
-        dependencies.push({ target:targetPage, revision:page.revision })
-        fromText.push({ season:upstream.season, episode:upstream.episode,
-          revision:page.revision.number, text:page.text })
-      }
-      const { upstream, ...selected } = found
-      plan = fromText.length ? { ...selected, fromText } : selected
+      const { upstream: references, ...selected } = found
+      upstream = references.filter(source=>source.season!==key.season || source.episode<firstRecent)
+      plan = selected
     }
   }
   const sources = await currentSources(key,read)
@@ -165,13 +158,33 @@ export async function prepareWriting({ key, project, request, read, history, met
   }
   for (const stage of ['world','characters','outline']) await include(stage)
   if (target.episode) {
-    for (let n=Math.max(1,part-3);n<part;n++) await include(n)
+    for (let n=firstRecent;n<part;n++) await include(n)
   }
   if (key.season>1) {
     const prior = manuscript({...key,season:key.season-1},'summary')
     const page = await read({action:'read',target:prior})
     dependencies.push({target:prior,revision:page.revision})
     if (page.text) material.push({name:'前季灵感总结',text:page.text})
+  }
+  const distant = kind === 'retake' ? null : await memory?.context({
+    ...key, episode:target.episode, prompt,
+    recent:material.filter(m=>Number.isInteger(m.name)).map(m=>m.text).join('\n'), current:current.text,
+    ...(upstream.length ? { upstream } : {}),
+    ...(kind==='review' ? {completeQuotes:true} : {}),
+  })
+  for (const dep of distant?.dependencies ?? []) dependencies.push(dep)
+  if (upstream.length) {
+    const fromText = distant?.fromText ?? []
+    if (!memory) {
+      for (const source of upstream) {
+        const targetPage = manuscript({ project:key.project, season:source.season }, source.episode)
+        const page = await read({ action:'read', target:targetPage })
+        if (!page.text?.trim()) continue
+        dependencies.push({ target:targetPage, revision:page.revision })
+        fromText.push({ ...source, revision:page.revision.number, text:page.text })
+      }
+    }
+    if (fromText.length) plan = { ...plan, fromText }
   }
   const discussion = []
   if (proposal) {
@@ -200,10 +213,6 @@ export async function prepareWriting({ key, project, request, read, history, met
     return {target,base:current.revision,dependencies,planReferences,
       ...retake(sides,material,project,target,prompt,distant?.memory)}
   }
-  const distant = await memory?.context({ ...key, episode:target.episode, prompt,
-    recent:material.filter(m=>Number.isInteger(m.name)).map(m=>m.text).join('\n'), current:current.text,
-    ...(kind==='review' ? {completeQuotes:true} : {}) })
-  if (distant) dependencies.push(...distant.dependencies)
   const hints = techniques(methods,project.market,purpose,request)
   // Who started the turn decides its one discussion source: an inspiration proposal carries only
   // its selected exchange, a continuous commission carries none, and only a paper-initiated turn
@@ -252,7 +261,9 @@ export async function prepareWriting({ key, project, request, read, history, met
         ...(plan.fromText?.length ? ['plan.fromText 是集纲明确承接的已保存原文，优先接住其中的动作、代价与人物所知；prompt、current 与其他材料照常核对。'] : []),
       ] : []),
       ...(optional.length ? ['optional 是这次可尝试的手法。先看 avoid，若不适用就舍弃。再把 technique 放在这场戏原有的人物之间，按 check 判断动作是否讲得通。别写出方法或评语。'] : []),
-      ...(distant?.memory?.closing ? ['memory.closing 是上一季最后一集的原文结尾。分清计划和已发生的行动，接住前季留下的代价，不重复演一遍。'] : []),
+      ...(distant?.memory?.closing ? [distant.memory.closing.fromPlan
+        ? 'memory.closing 指向上一季最后一集，原文在 plan.fromText。接住原文结尾留下的代价，不重复演一遍。'
+        : 'memory.closing 是上一季最后一集的原文结尾。分清计划和已发生的行动，接住前季留下的代价，不重复演一遍。'] : []),
       ...(distant ? ['memory 是按季和段落抽取的前情，非全貌。recap 与 facts 是场记的推测，quote 和节选是证据。alias 和 via 是给编剧检索用的叫法，作者没让揭晓就不要写进戏里。facts.audience 只属于观众看见或知道的边界，角色是否知道只看该角色的 facts.knows（没列就是未知），不能把观众知道的事泄露给人物。以作者原稿为准。同名、同号不能认成同一事件。缺少关键前因就保留悬念，不自造前史。'] : []),
       '目标是本作第'+key.season+'季，'+ (target.episode ? '第'+part+'集。' : '') + pages[purpose],
       kind==='discuss' ? '只回答作者问题，给具体依据和选择，不声称已修改。' :

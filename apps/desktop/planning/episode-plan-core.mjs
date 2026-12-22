@@ -1,3 +1,4 @@
+import { candidateStatus } from './candidate-core.mjs'
 import { FIELD_DEFS, fieldEntry, parseMap } from './story-map-core.mjs'
 import { comparePosition, inRange, stageLookup } from './structure-core.mjs'
 import { ARC_FIELDS, arcName, parseArcBody } from './arc-core.mjs'
@@ -449,22 +450,6 @@ export function parseSceneCandidate(body, { episode } = {}) {
   return { ok:true, raw:typeof body === 'string' ? body : '', episode:raw.episode ?? episode ?? null, scene }
 }
 
-export function episodeCandidateStatus(turn, { project, season, summaryRevision, mapRevision, mapOperation }) {
-  if (!turn || turn.kind !== 'episode-plan') return null
-  if (turn.state === 'running') return { adoptable:false, adopted:false, reason:'正在构思候选。' }
-  if (turn.state !== 'written')
-    return { adoptable:false, adopted:false, reason:turn.state === 'stopped' ? '已停止 · 保留片段' : '上次没有收全 · 保留片段' }
-  if (mapOperation && turn.operation === mapOperation)
-    return { adoptable:false, adopted:true, reason:'已采用' }
-  if (turn.base?.number !== mapRevision)
-    return { adoptable:false, adopted:false, reason:'故事地图已有更新，这版候选仅供回看。' }
-  const dep = (turn.dependencies ?? []).find(item => item?.target?.project === project &&
-    item.target.season === season && item.target.document === 'summary')
-  if (dep && dep.revision?.number !== summaryRevision)
-    return { adoptable:false, adopted:false, reason:'本季灵感总结已有更新，这版候选仅供回看。' }
-  return { adoptable:true, adopted:false, reason:'' }
-}
-
 // Selection intent from the workbench: only candidate operation plus checked episode
 // numbers (or an explicit scene locator that must match the original candidate).
 export function episodeSelectionOf(turn, input = {}) {
@@ -503,17 +488,9 @@ export function episodeAdoption(turn, intent, { project, season, summaryRevision
     if (!episode || !beatEntries(doc, episode.id).some(beat => beat.id === intent.target.beatId))
       return { ok:false, code:'scene_deleted', message:'选中的场次已删除，请重新打开候选。' }
   }
-  const status = episodeCandidateStatus(turn, { project, season, summaryRevision, mapRevision, mapOperation })
+  const status = candidateStatus(turn, { project, season, summaryRevision, mapRevision, mapOperation })
   if (!status) return { ok:false, code:'stale_candidate', message:'当前没有可采用的集纲候选，请重新打开核对。' }
-  if (!status.adoptable) {
-    let code = 'not_adoptable'
-    if (status.adopted) code = 'adopted'
-    else if (turn.state !== 'written') code = 'not_written'
-    else if (turn.base?.number !== mapRevision) code = 'edited'
-    else if ((turn.dependencies ?? []).some(dep => dep?.target?.document === 'summary' &&
-        dep.target.season === season && dep.revision?.number !== summaryRevision)) code = 'stale_inputs'
-    return { ok:false, code, message:status.reason }
-  }
+  if (!status.adoptable) return { ok:false, code:status.code, message:status.reason }
   if (intent.mode === 'scene') {
     const parsed = parseSceneCandidate(turn.body, { episode:turn.scene.episode })
     if (!parsed.ok) return { ok:false, code:'invalid_candidate', message:'这版候选格式无法核对，请手动整理。' }

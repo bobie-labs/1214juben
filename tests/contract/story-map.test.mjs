@@ -1,10 +1,11 @@
+import { candidateStatus, summaryDependency } from '../../apps/desktop/planning/candidate-core.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { planningBook, episodeTarget, seasonDoc, seriesDoc } from './planning-book.mjs'
 import {
-  applyDirection, candidateStatus, emptyMap, fieldEntry, fieldValue, parseMap, parsePremiseCandidate,
-  serializeMap, setField, summaryDependency,
+  applyDirection, emptyMap, fieldEntry, fieldValue, parseMap, parsePremiseCandidate,
+  serializeMap, setField,
 } from '../../apps/desktop/planning/story-map-core.mjs'
 import { pointer } from '../../apps/desktop/ui/shell/catalog.mjs'
 import { mapDraft } from '../../apps/desktop/ui/board/map-draft.mjs'
@@ -208,7 +209,7 @@ test('明确委托构思只读本季总结和作者补充，候选留本机不�
 })
 
 test('采用、改后再用、取消、旧候选过期与总结更改都不会静默覆盖正式前提', async t => {
-  const env = setup(t)
+  const env = setup(t, { file:'reopen' })
   const p = env.project
   env.seed(env.summaryTarget(p), '借条决定一家人的住处。')
   const map = env.mapTarget(p)
@@ -229,8 +230,9 @@ test('采用、改后再用、取消、旧候选过期与总结更改都不会�
     dependencies:firstTurn.dependencies,
   })
   assert.equal(fieldEntry(adoptedDoc, 'endpoint').id, endpointId)
-  const saved = await env.agent.accept({ project:p, season:1, part:'map', operation:firstTurn.operation,
-    text:serializeMap(adoptedDoc) })
+  const intent = { project:p, season:1, part:'map', operation:firstTurn.operation, direction:0,
+    endpoint:{ body:fieldValue(adoptedDoc, 'endpoint'), position:fieldEntry(adoptedDoc, 'endpoint').position } }
+  const saved = await env.agent.accept(intent)
   assert.equal(saved.ok, true)
   assert.equal(saved.value.status, 'saved')
   assert.equal(saved.value.revision.number, 2)
@@ -240,9 +242,9 @@ test('采用、改后再用、取消、旧候选过期与总结更改都不会�
   assert.equal(fieldEntry(stored, 'core').source.operation, firstTurn.operation)
   assert.equal(fieldEntry(stored, 'endpoint').id, endpointId)
   assert.equal(env.modelCalls.length, 1)
-  const replayed = await env.agent.accept({ project:p, season:1, part:'map', operation:firstTurn.operation,
-    text:serializeMap(adoptedDoc) })
-  assert.deepEqual(replayed, saved)
+  const replayed = await env.agent.accept(intent)
+  assert.equal(replayed.value.adoption.state, 'replayed')
+  assert.equal(replayed.value.text, saved.value.text)
   assert.equal(env.modelCalls.length, 1)
   assert.equal((await env.shelf({ action:'history', target:map })).value.length, 2)
 
@@ -264,10 +266,7 @@ test('采用、改后再用、取消、旧候选过期与总结更改都不会�
   assert.match(oldStatus.reason, /灵感总结已有更新/)
   assert.equal(JSON.stringify(env.room(1, 'map').turns.map(turn => turn.body)).includes('藏进书包'), true)
   assert.equal(parsePremiseCandidate(secondTurn.body).ok, true)
-  const staleText = serializeMap(applyDirection(parseMap(env.readMap(p).text, p), parsePremiseCandidate(secondTurn.body).directions[0], {
-    operation:secondTurn.operation, source:{ summary:{ season:1, revision:1 } }, dependencies:secondTurn.dependencies,
-  }))
-  const stale = await env.agent.accept({ project:p, season:1, part:'map', operation:secondTurn.operation, text:staleText })
+  const stale = await env.agent.accept({ ...intent, operation:secondTurn.operation })
   assert.equal(stale.ok, false)
   assert.equal(stale.value.code, 'stale_inputs')
   assert.equal(env.readMap(p).revision.number, 2)
@@ -288,14 +287,14 @@ test('采用、改后再用、取消、旧候选过期与总结更改都不会�
   const thirdTurn = env.room(1, 'map').turns.at(-1)
   const thirdParsed = parsePremiseCandidate(thirdTurn.body)
   assert.equal(thirdParsed.ok, true)
-  const editedDoc = applyDirection(parseMap(env.readMap(p).text, p), thirdParsed.directions[0], {
-    operation:thirdTurn.operation, source:{ summary:{ season:1, revision:2 } }, dependencies:thirdTurn.dependencies,
-  })
-  const editedText = serializeMap(setField(editedDoc, 'conflict', '房东要姐妹明天一早交出新借条。'))
-  const editedSaved = await env.agent.accept({ project:p, season:1, part:'map', operation:thirdTurn.operation,
-    text:editedText })
+  const editedIntent = { ...intent, operation:thirdTurn.operation, edits:{ conflict:'房东要姐妹明天一早交出新借条。' },
+    endpoint:{ ...intent.endpoint, position:{ season:1, episode:201 } } }
+  const editedSaved = await env.agent.accept(editedIntent)
   assert.equal(editedSaved.ok, true)
   assert.equal(editedSaved.value.revision.number, 3)
+  assert.deepEqual(fieldEntry(parseMap(editedSaved.value.text, p), 'endpoint').position, { season:1, episode:201 })
+  assert.equal((await env.reopen().accept(editedIntent)).value.adoption.state, 'replayed')
+  assert.equal((await env.reopen().accept({ ...editedIntent, endpoint:intent.endpoint })).value.code, 'selection_conflict')
   assert.equal(fieldEntry(parseMap(editedSaved.value.text, p), 'conflict').body, '房东要姐妹明天一早交出新借条。')
   assert.equal(fieldEntry(parseMap(editedSaved.value.text, p), 'core').body, thirdParsed.directions[0].premise)
   assert.equal(fieldEntry(parseMap(editedSaved.value.text, p), 'endpoint').id, endpointId)
@@ -371,8 +370,9 @@ test('旧作没有总结也能手写和构思；格式坏了保留原文，中�
   assert.deepEqual(badTurn.meta.usage, { input:31, output:9 })
   const mapBefore = env.readMap(p).text
   assert.equal(mapBefore, manualSaved.value.text)
-  await assert.rejects(env.agent.accept({ project:p, season:1, part:'map', operation:badTurn.operation,
-    text:badTurn.body }), /故事地图格式无法核对/)
+  const invalid = await env.agent.accept({ project:p, season:1, part:'map', operation:badTurn.operation,
+    direction:0, endpoint:{ body:'', position:null } })
+  assert.equal(invalid.value.code, 'invalid_candidate')
   assert.equal(env.readMap(p).text, mapBefore)
   const callsBeforeSave = env.modelCalls.length
   const retryManual = await env.shelf({ action:'save', target:env.mapTarget(p), operation:randomUUID(),

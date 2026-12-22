@@ -55,8 +55,9 @@ export async function edit(book, start, home, resumeGoal = false) {
       input.disabled = busy || !!pending
       form.inert = input.disabled
     }
-    $('#save').disabled = busy || (!pending && (!changed || (!map && !field.value.trim())))
     const save = $('#save')
+    save.disabled = busy || (!pending && (!!map?.turn || !changed || (!map && !field.value.trim())))
+    save.title = map?.turn ? '请在前提候选中选择采用这版，或取消候选。' : ''
     if (pending) save.textContent = '核对保存'
     else if (save.textContent === '核对保存') save.textContent = target.document === 'inspiration' ? '保存灵感' : '保存'
     if ($('#length')) $('#length').textContent = field.value.replace(/\s/g,'').length.toLocaleString('zh-CN')+' 字'
@@ -88,6 +89,7 @@ export async function edit(book, start, home, resumeGoal = false) {
   }
 
   function commit(from) {
+    if (!from && map?.turn) return
     return perform(async () => {
       const request = $('.writer form textarea')?.value
       if (!pending) {

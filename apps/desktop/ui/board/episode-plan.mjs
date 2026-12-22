@@ -1,10 +1,11 @@
+import { candidateStatus } from '../../planning/candidate-core.mjs'
 import { accept, room, stream } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
 import { parseMap } from '../../planning/story-map-core.mjs'
 import {
   BEAT_FIELDS, EPISODE_FIELDS, addBeat, beatEntries,
-  beatFields, deleteBeat, episodeCandidateStatus, episodeEntries, episodeEntryAt, episodeFields,
+  beatFields, deleteBeat, episodeEntries, episodeEntryAt, episodeFields,
   episodeState, moveBeat, parseEpisodePlanCandidate, parseSceneCandidate, removeEpisodePlan,
   resolveEpisodeDependencies, setEpisodePlan, updateBeat,
 } from '../../planning/episode-plan-core.mjs'
@@ -213,7 +214,7 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, p
     else node.textContent = `本季还没有已保存的灵感总结；这次只读本作品已保存的地图条目和你的补充。`
   }
   function turnGate(turn) {
-    return episodeCandidateStatus(turn, { project, season, summaryRevision:summaryPage.revision?.number ?? 0,
+    return candidateStatus(turn, { project, season, summaryRevision:summaryPage.revision?.number ?? 0,
       mapRevision:page.revision?.number ?? 0, mapOperation:page.receipt?.operation })
   }
   function episodeCandidateHtml(turn, parsed, status) {

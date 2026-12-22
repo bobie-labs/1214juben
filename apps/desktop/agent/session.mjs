@@ -4,7 +4,8 @@ import { inspectScene } from './review.mjs'
 import { prepareWriting, manuscript, recordedDependencies, sameTarget } from './writing.mjs'
 import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
-import { episodeAdoption, episodeAdoptionStored, episodeSelectionOf } from '../planning/episode-plan-core.mjs'
+import { planningLabel } from '../planning/candidate-core.mjs'
+import { mapAdoption, mapAdoptionMatches, mapSelectionOf } from '../planning/adoption.mjs'
 import { parseMap, serializeMap } from '../planning/story-map-core.mjs'
 
 function requireThat(valid) {
@@ -296,10 +297,9 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     const target = asBrief ? { ...key, document:'brief' } : turn.target
     const base = asBrief ? turn.meta.briefBase : turn.base
     if (internalMap !== undefined)
-      requireThat(turn.kind === 'episode-plan' && target?.project===key.project && target?.document==='map')
+      requireThat(planningLabel(turn.kind) && target?.project===key.project && target?.document==='map')
     const text = internalMap === undefined ? authorText(input.text) : internalMapText(internalMap, key.project)
-    if (internalMap === undefined && ['premise','structure','arc','episode-plan'].includes(turn.kind))
-      requireThat(target?.project===key.project && target?.document==='map' && parseMap(text,key.project))
+    if (internalMap === undefined) requireThat(!planningLabel(turn.kind))
     if (turn.kind==='review') requireThat(!!turn.meta?.edits?.length && text===turn.body)
     if (turn.kind==='retake') requireThat(text===turn.body)
     const dependencies = recordedDependencies(key, turn.dependencies)
@@ -325,8 +325,9 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       return refusal('edited', '原操作只查到未正式入库的冲突副本，当前地图没有被覆盖；候选可回看，请核对最新版本。',
         { storedStatus:'candidate' })
     if (saved.status !== 'saved') return pendingVerify()
-    const check = episodeAdoptionStored(saved, turn, entry.intent, { project:key.project, season:key.season })
-    if (!check.match)
+    const match = mapAdoptionMatches(saved, turn, entry.intent, key)
+    if (match === null) return pendingVerify()
+    if (!match)
       return refusal('selection_conflict', '这次候选已经按另一组选择保存过，不能当作同一次成功；请重新打开核对。')
     const current = await readQuiet({ action:'read', target })
     if (!current) return pendingVerify({ savedRevision:saved.revision?.number })
@@ -338,11 +339,11 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       if (current.text !== saved.text || current.receipt?.operation !== saved.receipt?.operation)
         return pendingVerify({ savedRevision:savedNumber })
       return { ok:true, value:{ ...saved, adoption: interrupted
-        ? { state:'verified', via:'lookup', message:'读回中断，已按原操作号核对落库：集纲已保存。' }
-        : { state:'replayed', via:'stored', message:'这版集纲已保存过，已核对本机记录。' } } }
+        ? { state:'verified', via:'lookup', message:'读回中断，已按原操作号核对落库。' }
+        : { state:'replayed', via:'stored', message:'这版候选已保存过，已核对本机记录。' } } }
     }
     return { ok:true, value:{ ...saved, adoption:{ state:'superseded', via:'stored',
-      message:'这版集纲已保存过；当前地图已有新版，没有覆盖。', currentRevision:currentNumber } } }
+      message:'这版候选已保存过；当前地图已有新版，没有覆盖。', currentRevision:currentNumber } } }
   }
 
   async function performAdoption(entry, turn, input, key, target) {
@@ -364,7 +365,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       try { doc = parseMap(mapPage.text, key.project) } catch {
         return refusal('format', '当前故事地图格式无法核对，候选已保留。')
       }
-      const planned = episodeAdoption(turn, entry.intent, {
+      const planned = mapAdoption(turn, entry.intent, {
         project:key.project, season:key.season,
         summaryRevision: summaryPage.revision?.number ?? 0,
         mapRevision: mapPage.revision?.number ?? 0,
@@ -378,7 +379,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       const result = await commit(input, key, { internalMap:entry.text })
       if (result.ok) {
         return { ok:true, value:{ ...result.value,
-          adoption:{ state:'saved', via:'readback', message:'集纲已保存，已从本机读回。' } } }
+          adoption:{ state:'saved', via:'readback', message:planningLabel(turn.kind) + '已保存，已从本机读回。' } } }
       }
       if (result.value?.code === 'verify' || result.value?.code === 'operation_conflict') {
         const stored = await lookupQuiet(target, id)
@@ -396,12 +397,15 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
 
   async function acceptSelection(input, key) {
     const id = operation(input.operation)
-    if (input.part !== 'map') return refusal('different_entry', '集纲采用只针对故事地图。')
+    if (input.part !== 'map') return refusal('different_entry', '规划候选采用只针对故事地图。')
     const latest = journal.page(key, input.part).at(-1)
-    if (!latest || latest.operation !== id || latest.kind !== 'episode-plan' || active.has(running(key)))
+    if (!latest || latest.operation !== id || !planningLabel(latest.kind) || active.has(running(key)))
       return refusal('stale_candidate', '这版候选已不是当前最新候选，或作品正在写入；请重新打开核对。')
-    const intent = episodeSelectionOf(latest, input)
+    const intent = mapSelectionOf(latest, input)
     if (!intent.ok) return { ok:false, value:{ code:intent.code, message:intent.message } }
+    const target = latest.target
+    if (target?.project !== key.project || target?.document !== 'map')
+      return refusal('different_entry', '候选不属于当前故事地图。')
     const akey = key.project + '/' + key.season + '/' + id
     let entry = adoptions.get(akey)
     if (entry && entry.intentKey !== intent.key)
@@ -411,9 +415,6 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       entry = { intent, intentKey:intent.key, text:null, pending:null }
       adoptions.set(akey, entry)
     }
-    const target = latest.target?.project === key.project && latest.target?.document === 'map'
-      ? latest.target : null
-    if (!target) return refusal('different_entry', '候选不属于当前故事地图。')
     const job = performAdoption(entry, latest, input, key, target)
       .then(result => {
         if (result.ok || result.value?.code !== 'verify') {
@@ -430,7 +431,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   async function accept(input) {
     const key = scope(input)
     const latest = journal.page(key, input.part).at(-1)
-    if (latest?.kind === 'episode-plan') return acceptSelection(input, key)
+    if (planningLabel(latest?.kind)) return acceptSelection(input, key)
     return commit(input, key)
   }
   async function remember(input,signal) {

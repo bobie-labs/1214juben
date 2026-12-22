@@ -9,7 +9,7 @@ import {
   parseEpisodePlanCandidate, parseSceneCandidate, removeEpisodePlan, reorderBeats, resolveEpisodeDependencies,
   setEpisodePlan, updateBeat,
 } from '../../apps/desktop/planning/episode-plan-core.mjs'
-import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
+import { applyDirection, emptyMap, fieldEntry, parseMap, parsePremiseCandidate, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 function setup(t, { file = ':memory:', title = '欠条' } = {}) {
   const usage = { input:210, output:90 }
@@ -109,6 +109,7 @@ for (const state of ['手稿', '留白', '待定']) {
 test('双击同一选择只落库一次，顺序重放不重拼，换选择明确拒绝', async t => {
   const { env, request, before, selection } = selectionFixture(t)
   await env.agent.run(request, () => {})
+  const lookups = () => env.actions.filter(a => a.action === 'lookup').length
   const slow = env.make({ storage: async command => {
     if (command.action === 'save' && command.operation === request.operation)
       await new Promise(resolve => setImmediate(resolve))
@@ -121,6 +122,7 @@ test('双击同一选择只落库一次，顺序重放不重拼，换选择明�
   assert.equal(one.value.revision.number, before.revision.number + 1)
   assert.equal(one.value.receipt.operation, request.operation)
   assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(lookups(), 1)
 
   const savedText = one.value.text
   const replay = await slow.accept(selection())
@@ -128,12 +130,14 @@ test('双击同一选择只落库一次，顺序重放不重拼，换选择明�
   assert.equal(replay.value.adoption.state, 'replayed')
   assert.equal(replay.value.text, savedText)
   assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(lookups(), 2, '正式保存后由落库记录核对，内存不保留整张地图')
 
   const changed = await slow.accept(selection([5]))
   assert.equal(changed.ok, false)
   assert.equal(changed.value.code, 'selection_conflict')
   assert.equal(env.readMap().text, savedText)
   assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(lookups(), 3, '换选择重新查落库后拒绝，不依赖内存副本')
   assert.equal((await env.shelf({ action:'history', target:env.mapTarget() })).value.length, 2)
   assert.equal(env.modelCalls.length, 1)
 })
@@ -213,6 +217,11 @@ test('读回中断且查不清时保留候选待核，恢复后核对落库不�
   assert.equal(receipt.ok, true)
   assert.equal(receipt.value.revision.number, before.revision.number + 1)
 
+  const changed = await agent.accept(selection([5]))
+  assert.equal(changed.ok, false)
+  assert.equal(changed.value.code, 'selection_conflict')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+
   offline = false
   const retried = await agent.accept(selection())
   assert.equal(retried.ok, true)
@@ -222,6 +231,87 @@ test('读回中断且查不清时保留候选待核，恢复后核对落库不�
   assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
   assert.equal(env.readMap().text, receipt.value.text)
   assert.equal(env.modelCalls.length, 1)
+})
+
+test('未发布副本显示未正式入库冲突，手改后重开仍立即拦住且零重复写入', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const map = env.mapTarget()
+  let lookups = 0
+  const agent = env.make({ storage: async command => {
+    if (command.action === 'lookup' && command.operation === request.operation) {
+      lookups++
+      return { ok:true, value:{ status:'candidate', text:before.text, revision:before.revision,
+        receipt:{ operation:request.operation, target:map } } }
+    }
+    return env.shelf(command)
+  } })
+  const savesBefore = env.actions.filter(a => a.action === 'save').length
+  const response = await agent.accept(selection())
+  assert.equal(response.ok, false)
+  assert.equal(response.value.code, 'edited')
+  assert.equal(response.value.storedStatus, 'candidate')
+  assert.match(response.value.message, /未正式入库/)
+  assert.match(response.value.message, /冲突副本/)
+  assert.equal(lookups, 1)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, savesBefore)
+  assert.equal(env.readMap().text, before.text)
+  assert.equal(env.room().turns.at(-1).operation, request.operation)
+
+  const reopenedFixture = selectionFixture(t, '待定', { file:'reopen' })
+  await reopenedFixture.env.agent.run(reopenedFixture.request, () => {})
+  const authorDoc = setField(parseMap(reopenedFixture.before.text, reopenedFixture.env.project), 'core', '作者手改')
+  const author = reopenedFixture.env.seed(reopenedFixture.env.mapTarget(), serializeMap(authorDoc))
+  const savesBeforeReopen = reopenedFixture.env.actions.filter(a => a.action === 'save').length
+  const first = await reopenedFixture.env.agent.accept(reopenedFixture.selection())
+  assert.equal(first.ok, false)
+  assert.equal(first.value.code, 'edited')
+  const reopened = reopenedFixture.env.reopen()
+  const again = await reopened.accept(reopenedFixture.selection())
+  assert.equal(again.ok, false)
+  assert.equal(again.value.code, 'edited')
+  assert.equal(reopenedFixture.env.actions.filter(a => a.action === 'save').length, savesBeforeReopen)
+  assert.equal(reopenedFixture.env.readMap().text, author.text)
+  assert.equal(reopenedFixture.env.modelCalls.length, 1)
+})
+
+test('采用按会话候选类型收敛：集纲带地图文本不保存，前提仍可改后采用', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const savesBefore = env.actions.filter(a => a.action === 'save').length
+  const readsBefore = env.actions.filter(a => a.action === 'read').length
+  const withText = await env.agent.accept({ ...selection(), text:before.text })
+  assert.equal(withText.ok, false)
+  assert.equal(withText.value.code, 'selection_invalid')
+  assert.match(withText.value.message, /集号|地图文本/)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, savesBefore)
+  assert.equal(env.actions.filter(a => a.action === 'read').length, readsBefore)
+  assert.equal(env.readMap().text, before.text)
+  assert.equal(env.room().turns.at(-1).operation, request.operation)
+
+  const premiseEnv = planningBook(t, {
+    title:'末班车',
+    response:{ directions:[{ choice:'姐姐先藏借条', premise:'靠借条暂住', world:'到期搬走',
+      characters:'姐妹查账', conflict:'明天必须有人签新借条' }] },
+    usage:{ input:60, output:30 },
+  })
+  const pp = premiseEnv.project
+  premiseEnv.seed(premiseEnv.summaryTarget(pp), '借条决定住处。')
+  const premiseRequest = { project:pp, season:1, part:'map', operation:randomUUID(), kind:'premise',
+    prompt:'整理前提，给具体人物选择。', after:null }
+  await premiseEnv.agent.run(premiseRequest, () => {})
+  const turn = premiseEnv.room(1, 'map').turns.at(-1)
+  const parsed = parsePremiseCandidate(turn.body)
+  assert.equal(parsed.ok, true)
+  const doc = setField(applyDirection(parseMap(premiseEnv.readMap(pp).text, pp), parsed.directions[0], {
+    operation:turn.operation, source:{ summary:{ season:1, revision:1 } }, dependencies:turn.dependencies,
+  }), 'conflict', '作者改写：明早房东来收房')
+  const accepted = await premiseEnv.agent.accept({ project:pp, season:1, part:'map',
+    operation:turn.operation, text:serializeMap(doc) })
+  assert.equal(accepted.ok, true)
+  assert.equal(accepted.value.status, 'saved')
+  assert.equal(fieldEntry(parseMap(accepted.value.text, pp), 'conflict').body, '作者改写：明早房东来收房')
+  assert.equal(premiseEnv.actions.filter(a => a.action === 'save').length, 1)
 })
 
 test('跨重开重复采用不重拼，后改新版提示已存不覆盖，换选择可区分', async t => {
@@ -682,8 +772,11 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
   const stopped = env.room(1, 'map').turns.at(-1)
   assert.equal(stopped.state, 'stopped')
   const savesBeforeStopAccept = env.actions.filter(a => a.action === 'save').length
-  await assert.rejects(env.agent.accept({ project:p, season:1, part:'map', operation:stopped.operation,
-    text:env.readMap().text }), /操作与当前作品不一致/)
+  const stoppedWithText = await env.agent.accept({ project:p, season:1, part:'map', operation:stopped.operation,
+    text:env.readMap().text })
+  assert.equal(stoppedWithText.ok, false)
+  assert.equal(stoppedWithText.value.code, 'selection_invalid')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, savesBeforeStopAccept)
   const stoppedSelection = await env.agent.accept({ project:p, season:1, part:'map',
     operation:stopped.operation, selected:[6] })
   assert.equal(stoppedSelection.ok, false)
@@ -1104,6 +1197,9 @@ test('真实应用入口 /api/accept 接收选择意图，同选择重放不重�
   const changed = await post('/api/accept', { ...intent, selected:[5] })
   assert.equal(changed.status, 409)
   assert.equal(changed.body.code, 'selection_conflict')
+  const bypass = await post('/api/accept', { ...intent, text:env.readMap().text })
+  assert.equal(bypass.status, 409)
+  assert.equal(bypass.body.code, 'selection_invalid')
   assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
   assert.equal(env.readMap().revision.number, before.revision.number + 1)
   assert.equal(env.modelCalls.length, 1)

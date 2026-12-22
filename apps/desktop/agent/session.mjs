@@ -312,22 +312,12 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     return { ok:true, value:saved }
   }
 
-  function verifyKnownSaved(entry, key, target) {
-    return readQuiet({ action:'read', target }).then(current => {
-      const saved = entry.saved
-      if (!current) return pendingVerify({ savedRevision:saved.revision?.number })
-      if (current.revision?.number === saved.revision?.number && current.text === saved.text &&
-          current.receipt?.operation === saved.receipt?.operation)
-        return { ok:true, value:{ ...saved, adoption:{ state:'replayed', via:'attempt', message:'这版集纲已保存过，无需重复提交。' } } }
-      if (current.revision?.number > saved.revision?.number)
-        return { ok:true, value:{ ...saved, adoption:{ state:'superseded', via:'latest',
-          message:'这版集纲已保存过；当前地图已有新版，没有覆盖。', currentRevision:current.revision.number } } }
-      return pendingVerify({ savedRevision:saved.revision?.number })
-    })
-  }
-
   async function verifyStored(saved, turn, entry, key, target, { interrupted = false } = {}) {
-    if (!saved || saved.status !== 'saved') return pendingVerify()
+    if (!saved) return pendingVerify()
+    if (saved.status === 'candidate')
+      return refusal('edited', '原操作只查到未正式入库的冲突副本，当前地图没有被覆盖；候选可回看，请核对最新版本。',
+        { storedStatus:'candidate' })
+    if (saved.status !== 'saved') return pendingVerify()
     const check = episodeAdoptionStored(saved, turn, entry.intent, { project:key.project, season:key.season })
     if (!check.match)
       return refusal('selection_conflict', '这次候选已经按另一组选择保存过，不能当作同一次成功；请重新打开核对。')
@@ -337,8 +327,6 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     const currentNumber = current.revision?.number
     if (!Number.isSafeInteger(savedNumber) || !Number.isSafeInteger(currentNumber) || currentNumber < savedNumber)
       return pendingVerify({ savedRevision:savedNumber })
-    entry.saved = saved
-    if (entry.text === null) entry.text = saved.text
     if (currentNumber === savedNumber) {
       if (current.text !== saved.text || current.receipt?.operation !== saved.receipt?.operation)
         return pendingVerify({ savedRevision:savedNumber })
@@ -353,7 +341,6 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   async function performAdoption(entry, turn, input, key, target) {
     const id = turn.operation
     const summaryTarget = { project:key.project, season:key.season, document:'summary' }
-    if (entry.saved) return verifyKnownSaved(entry, key, target)
     const prior = await lookupQuiet(target, id)
     if (!prior) return pendingVerify()
     if (prior.ok) return verifyStored(prior.value, turn, entry, key, target)
@@ -383,7 +370,6 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     try {
       const result = await commit({ ...input, text:entry.text }, key)
       if (result.ok) {
-        entry.saved = result.value
         return { ok:true, value:{ ...result.value,
           adoption:{ state:'saved', via:'readback', message:'集纲已保存，已从本机读回。' } } }
       }
@@ -415,7 +401,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       return refusal('selection_conflict', '同一候选只能按一次选择提交；换选择不能冒充同一次成功，请重新生成候选。')
     if (entry?.pending) return entry.pending
     if (!entry) {
-      entry = { intent, intentKey:intent.key, text:null, saved:null, pending:null }
+      entry = { intent, intentKey:intent.key, text:null, pending:null }
       adoptions.set(akey, entry)
     }
     const target = latest.target?.project === key.project && latest.target?.document === 'map'
@@ -423,7 +409,10 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     if (!target) return refusal('different_entry', '候选不属于当前故事地图。')
     const job = performAdoption(entry, latest, input, key, target)
       .then(result => {
-        if (!result.ok && result.value?.code !== 'verify' && !entry.saved) adoptions.delete(akey)
+        if (result.ok || result.value?.code !== 'verify') {
+          if (adoptions.get(akey) === entry) adoptions.delete(akey)
+          entry.text = null
+        }
         return result
       })
       .finally(() => { if (entry.pending === job) entry.pending = null })
@@ -433,7 +422,8 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
 
   async function accept(input) {
     const key = scope(input)
-    if (input?.text === undefined) return acceptSelection(input ?? {}, key)
+    const latest = journal.page(key, input.part).at(-1)
+    if (latest?.kind === 'episode-plan') return acceptSelection(input, key)
     return commit(input, key)
   }
   async function remember(input,signal) {

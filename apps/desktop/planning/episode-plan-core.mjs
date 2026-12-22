@@ -470,6 +470,8 @@ export function episodeCandidateStatus(turn, { project, season, summaryRevision,
 export function episodeSelectionOf(turn, input = {}) {
   if (!turn || turn.kind !== 'episode-plan')
     return { ok:false, code:'stale_candidate', message:'当前没有可采用的集纲候选，请重新打开核对。' }
+  if (input.text !== undefined)
+    return { ok:false, code:'selection_invalid', message:'集纲采用只接收勾选集号或原候选场次，不能直接提交地图文本。' }
   if (turn.scene) {
     if (input.selected !== undefined)
       return { ok:false, code:'selection_invalid', message:'这版候选只补写一场，不能按勾选集采用。' }

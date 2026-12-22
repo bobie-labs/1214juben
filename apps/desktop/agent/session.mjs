@@ -4,7 +4,8 @@ import { inspectScene } from './review.mjs'
 import { prepareWriting, manuscript, recordedDependencies, sameTarget } from './writing.mjs'
 import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
-import { parseMap } from '../planning/story-map-core.mjs'
+import { episodeAdoption, episodeAdoptionStored, episodeSelectionOf } from '../planning/episode-plan-core.mjs'
+import { parseMap, serializeMap } from '../planning/story-map-core.mjs'
 
 function requireThat(valid) {
   if (!valid) throw new RangeError('操作与当前作品不一致')
@@ -30,6 +31,7 @@ const writing = ['compose','preview','discuss','review','retake']
 
 export function studioAgent({ shelf, journal, write, research, methods, memory, taskUsage }) {
   const active = new Map()
+  const adoptions = new Map()
   const running = session => session.project + '/' + session.season
   function enter(channel, id) {
     let settle
@@ -46,6 +48,18 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     if (!result.ok) throw new Error('作品库读取失败')
     return result.value
   }
+  async function readQuiet(data) {
+    try {
+      const result = await shelf(data)
+      return result?.ok ? result.value : null
+    } catch { return null }
+  }
+  async function lookupQuiet(target, id) {
+    try { return await shelf({ action:'lookup', target, operation:id }) } catch { return null }
+  }
+  const refusal = (code, message, extra = {}) => ({ ok:false, value:{ code, message, ...extra } })
+  const pendingVerify = (extra = {}) => refusal('verify',
+    '还不能确认这版集纲是否已保存，候选已保留；请稍后重新打开核对，不要重复提交。', extra)
 
   const trials=comparisons({journal,read,shelf,write,methods,memory,taskUsage})
   function comparison(input) {
@@ -267,8 +281,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     }
   }
 
-  async function accept(input) {
-    const key = scope(input)
+  async function commit(input, key) {
     const turn = journal.page(key,input.part).at(-1)
     requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
     const asBrief = input.asBrief === true
@@ -297,6 +310,131 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     const saved = await read({ action:'read', target })
     requireThat(saved.status === 'saved' && saved.receipt.operation === id && saved.text === text)
     return { ok:true, value:saved }
+  }
+
+  function verifyKnownSaved(entry, key, target) {
+    return readQuiet({ action:'read', target }).then(current => {
+      const saved = entry.saved
+      if (!current) return pendingVerify({ savedRevision:saved.revision?.number })
+      if (current.revision?.number === saved.revision?.number && current.text === saved.text &&
+          current.receipt?.operation === saved.receipt?.operation)
+        return { ok:true, value:{ ...saved, adoption:{ state:'replayed', via:'attempt', message:'这版集纲已保存过，无需重复提交。' } } }
+      if (current.revision?.number > saved.revision?.number)
+        return { ok:true, value:{ ...saved, adoption:{ state:'superseded', via:'latest',
+          message:'这版集纲已保存过；当前地图已有新版，没有覆盖。', currentRevision:current.revision.number } } }
+      return pendingVerify({ savedRevision:saved.revision?.number })
+    })
+  }
+
+  async function verifyStored(saved, turn, entry, key, target, { interrupted = false } = {}) {
+    if (!saved || saved.status !== 'saved') return pendingVerify()
+    const check = episodeAdoptionStored(saved, turn, entry.intent, { project:key.project, season:key.season })
+    if (!check.match)
+      return refusal('selection_conflict', '这次候选已经按另一组选择保存过，不能当作同一次成功；请重新打开核对。')
+    const current = await readQuiet({ action:'read', target })
+    if (!current) return pendingVerify({ savedRevision:saved.revision?.number })
+    const savedNumber = saved.revision?.number
+    const currentNumber = current.revision?.number
+    if (!Number.isSafeInteger(savedNumber) || !Number.isSafeInteger(currentNumber) || currentNumber < savedNumber)
+      return pendingVerify({ savedRevision:savedNumber })
+    entry.saved = saved
+    if (entry.text === null) entry.text = saved.text
+    if (currentNumber === savedNumber) {
+      if (current.text !== saved.text || current.receipt?.operation !== saved.receipt?.operation)
+        return pendingVerify({ savedRevision:savedNumber })
+      return { ok:true, value:{ ...saved, adoption: interrupted
+        ? { state:'verified', via:'lookup', message:'读回中断，已按原操作号核对落库：集纲已保存。' }
+        : { state:'replayed', via:'stored', message:'这版集纲已保存过，已核对本机记录。' } } }
+    }
+    return { ok:true, value:{ ...saved, adoption:{ state:'superseded', via:'stored',
+      message:'这版集纲已保存过；当前地图已有新版，没有覆盖。', currentRevision:currentNumber } } }
+  }
+
+  async function performAdoption(entry, turn, input, key, target) {
+    const id = turn.operation
+    const summaryTarget = { project:key.project, season:key.season, document:'summary' }
+    if (entry.saved) return verifyKnownSaved(entry, key, target)
+    const prior = await lookupQuiet(target, id)
+    if (!prior) return pendingVerify()
+    if (prior.ok) return verifyStored(prior.value, turn, entry, key, target)
+    if (prior.value?.code !== 'unknown') return pendingVerify()
+    if (entry.text === null) {
+      let mapPage, summaryPage
+      try {
+        mapPage = await read({ action:'read', target })
+        summaryPage = await read({ action:'read', target:summaryTarget })
+      } catch {
+        return refusal('unavailable', '作品库读取失败，候选已保留；请稍后再试。')
+      }
+      let doc
+      try { doc = parseMap(mapPage.text, key.project) } catch {
+        return refusal('format', '当前故事地图格式无法核对，候选已保留。')
+      }
+      const planned = episodeAdoption(turn, entry.intent, {
+        project:key.project, season:key.season,
+        summaryRevision: summaryPage.revision?.number ?? 0,
+        mapRevision: mapPage.revision?.number ?? 0,
+        mapOperation: mapPage.receipt?.operation,
+        doc,
+      })
+      if (!planned.ok) return { ok:false, value:{ code:planned.code, message:planned.message } }
+      entry.text = serializeMap(planned.doc, key.project)
+    }
+    try {
+      const result = await commit({ ...input, text:entry.text }, key)
+      if (result.ok) {
+        entry.saved = result.value
+        return { ok:true, value:{ ...result.value,
+          adoption:{ state:'saved', via:'readback', message:'集纲已保存，已从本机读回。' } } }
+      }
+      if (result.value?.code === 'verify' || result.value?.code === 'operation_conflict') {
+        const stored = await lookupQuiet(target, id)
+        if (stored?.ok) return verifyStored(stored.value, turn, entry, key, target, { interrupted:true })
+        if (result.value?.code === 'operation_conflict') return result
+        return pendingVerify()
+      }
+      return result
+    } catch {
+      const stored = await lookupQuiet(target, id)
+      if (stored?.ok) return verifyStored(stored.value, turn, entry, key, target, { interrupted:true })
+      return pendingVerify()
+    }
+  }
+
+  async function acceptSelection(input, key) {
+    const id = operation(input.operation)
+    if (input.part !== 'map') return refusal('different_entry', '集纲采用只针对故事地图。')
+    const latest = journal.page(key, input.part).at(-1)
+    if (!latest || latest.operation !== id || latest.kind !== 'episode-plan' || active.has(running(key)))
+      return refusal('stale_candidate', '这版候选已不是当前最新候选，或作品正在写入；请重新打开核对。')
+    const intent = episodeSelectionOf(latest, input)
+    if (!intent.ok) return { ok:false, value:{ code:intent.code, message:intent.message } }
+    const akey = key.project + '/' + key.season + '/' + id
+    let entry = adoptions.get(akey)
+    if (entry && entry.intentKey !== intent.key)
+      return refusal('selection_conflict', '同一候选只能按一次选择提交；换选择不能冒充同一次成功，请重新生成候选。')
+    if (entry?.pending) return entry.pending
+    if (!entry) {
+      entry = { intent, intentKey:intent.key, text:null, saved:null, pending:null }
+      adoptions.set(akey, entry)
+    }
+    const target = latest.target?.project === key.project && latest.target?.document === 'map'
+      ? latest.target : null
+    if (!target) return refusal('different_entry', '候选不属于当前故事地图。')
+    const job = performAdoption(entry, latest, input, key, target)
+      .then(result => {
+        if (!result.ok && result.value?.code !== 'verify' && !entry.saved) adoptions.delete(akey)
+        return result
+      })
+      .finally(() => { if (entry.pending === job) entry.pending = null })
+    entry.pending = job
+    return job
+  }
+
+  async function accept(input) {
+    const key = scope(input)
+    if (input?.text === undefined) return acceptSelection(input ?? {}, key)
+    return commit(input, key)
   }
   async function remember(input,signal) {
     if (!memory) throw new RangeError('当前没有连接前文索引。')

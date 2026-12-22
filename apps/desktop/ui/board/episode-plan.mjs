@@ -1,9 +1,9 @@
 import { accept, room, stream } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
-import { parseMap, serializeMap } from '../../planning/story-map-core.mjs'
+import { parseMap } from '../../planning/story-map-core.mjs'
 import {
-  BEAT_FIELDS, EPISODE_FIELDS, addBeat, applyEpisodeSelection, applySceneCandidate, beatEntries,
+  BEAT_FIELDS, EPISODE_FIELDS, addBeat, beatEntries,
   beatFields, deleteBeat, episodeCandidateStatus, episodeEntries, episodeEntryAt, episodeFields,
   episodeState, moveBeat, parseEpisodePlanCandidate, parseSceneCandidate, removeEpisodePlan,
   resolveEpisodeDependencies, setEpisodePlan, updateBeat,
@@ -284,23 +284,26 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, u
     box.innerHTML = list.map(candidateHtml).join('')
   }
   async function refreshRemote() {
+    let roomOk = true
     try {
       const session = await room({ project, season, part:'map' })
-      if (!host.isConnected) return
+      if (!host.isConnected) return false
       if (session.offline) notice(session.offline)
       turns = session.turns ?? []
       lastTurn = turns.at(-1) ?? null
     } catch {
+      roomOk = false
       if (host.isConnected) showProblem('暂时没能连接编剧。集纲仍可手写保存。')
     }
     try {
       const fresh = await shelf('read', { target:summaryTarget })
-      if (!host.isConnected) return
+      if (!host.isConnected) return false
       summaryPage = fresh
     } catch {}
-    if (!host.isConnected) return
+    if (!host.isConnected) return false
     updateBasis()
     renderCandidates()
+    return roomOk
   }
   function setGenerating(active) {
     const gen = $('#plan-generate')
@@ -358,27 +361,44 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, u
     }
   }
   async function refreshMapPage() {
-    try {
-      const fresh = await shelf('read', { target:mapTarget })
-      if (!host.isConnected) return
-      if (fresh.status === 'saved') update(fresh)
-      await refreshRemote()
-    } catch {}
+    const fresh = await shelf('read', { target:mapTarget })
+    if (!host.isConnected) return
+    if (fresh.status === 'saved') update(fresh)
+    const roomOk = await refreshRemote()
+    if (!roomOk) throw new Error('候选记录读取失败')
   }
-  async function adoptTurn(turn, text) {
+  async function submitSelection(operation, selected, scene = false) {
+    if (accepting || running) return
+    if (dirty()) return showProblem('请先保存或取消手里的修改，再采用候选。')
+    if (!scene && !selected.length) return showProblem('先勾选要采用的集，再点采用。')
     showProblem('')
     accepting = true
     renderCandidates()
+    const intent = { project, season, part:'map', operation, ...(scene ? {} : { selected }) }
     try {
-      const saved = await accept({ project, season, part:'map', operation:turn.operation, text:serializeMap(text, project) })
+      const saved = await accept(intent)
       if (!host.isConnected) return
-      notice('集纲已保存，已从本机读回。')
-      update(saved)
+      const adoption = saved?.adoption
+      if (adoption?.state === 'superseded') {
+        notice(adoption.message || '这版集纲已保存过；当前地图已有新版，没有覆盖。')
+        try { await refreshMapPage() } catch (error) {
+          showProblem((adoption.message || '这版集纲已保存过；当前地图已有新版，没有覆盖。') + ' 刷新最新地图失败：' + error.message)
+        }
+      } else {
+        notice(adoption?.message || '集纲已保存，已从本机读回。')
+        update(saved)
+      }
     } catch (error) {
       if (!host.isConnected) return
-      showProblem(error.message)
-      if (error.code === 'stale_inputs' || error.code === 'edited') await refreshMapPage()
-      else await refreshRemote()
+      let message = error.message
+      if (error.code === 'stale_inputs' || error.code === 'edited') {
+        try { await refreshMapPage() } catch (refreshError) {
+          message = error.message + ' 刷新最新地图失败：' + refreshError.message + ' 请重新打开作品核对后再采用。'
+        }
+      } else if (error.code !== 'verify' && error.code !== 'selection_conflict') {
+        await refreshRemote()
+      }
+      showProblem(message)
     } finally {
       accepting = false
       if (host.isConnected) renderCandidates()
@@ -388,27 +408,15 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, u
     if (accepting || running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再采用候选。')
     const box = host.querySelector(`[data-plan-candidate="${operation}"]`)
-    const picked = [...(box?.querySelectorAll('[data-plan-pick-ep]:checked') ?? [])].map(input => Number(input.value))
+    const picked = [...(box?.querySelectorAll('[data-plan-pick-ep]') ?? [])]
+      .filter(input => input.checked).map(input => Number(input.value))
     if (!picked.length) return showProblem('先勾选要采用的集，再点采用。')
-    const parsed = parseEpisodePlanCandidate(turn.body, { episodes:turn.episodes })
-    if (!parsed.ok) return showProblem('这版候选格式无法核对，请手动整理。')
-    const base = readSavedDoc() ?? getDoc()
-    const next = applyEpisodeSelection(base, season, parsed.episodes, picked,
-      { operation:turn.operation })
-    adoptTurn(turn, next)
+    submitSelection(operation, picked, false)
   }
   function adoptScene(turn, operation) {
     if (accepting || running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再采用候选。')
-    const parsed = parseSceneCandidate(turn.body, { episode:turn.scene.episode })
-    if (!parsed.ok) return showProblem('这版候选格式无法核对，请手动整理。')
-    const base = readSavedDoc() ?? getDoc()
-    let next
-    try {
-      next = applySceneCandidate(base, season, { episode:turn.scene.episode, beatId:turn.scene.beatId },
-        parsed.scene, { operation:turn.operation })
-    } catch (error) { return showProblem(error.message) }
-    adoptTurn(turn, next)
+    submitSelection(operation, null, true)
   }
 
   host.oninput = event => {

@@ -10,6 +10,7 @@ import {
   setEpisodePlan, updateBeat,
 } from '../../apps/desktop/planning/episode-plan-core.mjs'
 import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
+import { startPreview } from '../../ops/preview/host.mjs'
 function setup(t, { file = ':memory:', title = '欠条' } = {}) {
   const usage = { input:210, output:90 }
   const candidate = {
@@ -49,8 +50,8 @@ function candidateFrom(body, episodes = [5, 6, 7]) {
   return parsed
 }
 
-function selectionFixture(t, state = '待定') {
-  const env = setup(t)
+function selectionFixture(t, state = '待定', options = {}) {
+  const env = setup(t, options)
   const p = env.project
   const other = randomUUID()
   env.addBook(other)
@@ -66,11 +67,9 @@ function selectionFixture(t, state = '待定') {
   if (state === '留白') doc = setEpisodePlan(doc, { season:1, episode:6, blank:true })
   const before = env.seed(env.mapTarget(), serializeMap(doc))
   const request = planReq(p)
-  function selection() {
+  function selection(selected = [5, 7]) {
     const turn = env.room().turns.at(-1)
-    const parsed = candidateFrom(turn.body, turn.episodes)
-    const next = applyEpisodeSelection(parseMap(before.text, p), 1, parsed.episodes, [5, 7], { operation:turn.operation })
-    return { project:p, season:1, part:'map', operation:turn.operation, text:serializeMap(next) }
+    return { project:p, season:1, part:'map', operation:turn.operation, selected }
   }
   return { env, request, before, selection, other, untouched }
 }
@@ -80,22 +79,64 @@ for (const state of ['手稿', '留白', '待定']) {
     const { env, request, before, selection, other, untouched } = selectionFixture(t, state)
     await env.agent.run(request, () => {})
     const input = selection()
+    assert.equal(Object.hasOwn(input, 'text'), false, '页面只交选择意图，不手拼地图')
     const saved = await env.agent.accept(input)
     assert.equal(saved.ok, true)
     assert.equal(saved.value.revision.number, before.revision.number + 1)
     assert.equal(saved.value.receipt.operation, request.operation)
-    assert.equal(saved.value.text, input.text)
+    assert.equal(saved.value.adoption.state, 'saved')
+    assert.equal(saved.value.text, env.readMap().text)
     const after = parseMap(env.readMap().text, env.project)
     for (const entry of parseMap(before.text, env.project).entries) {
       assert.deepEqual(after.entries.find(item => item.id === entry.id), entry)
     }
     if (state === '待定') assert.equal(episodeEntryAt(after, 1, 6), null)
-    for (const ep of [5, 7]) assert.ok(episodeEntryAt(after, 1, ep))
+    if (state === '留白') assert.equal(episodeFields(episodeEntryAt(after, 1, 6)).blank, true)
+    if (state === '手稿') {
+      assert.equal(episodeFields(episodeEntryAt(after, 1, 6)).action, '手写原稿')
+      assert.equal(beatFields(beatEntries(after, episodeEntryAt(after, 1, 6).id)[0]).content, '原有场次')
+    }
+    for (const ep of [5, 7]) {
+      assert.ok(episodeEntryAt(after, 1, ep))
+      assert.equal(episodeEntryAt(after, 1, ep).source.operation, request.operation)
+    }
     assert.deepEqual(env.readMap(other), untouched)
     assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
     assert.equal(env.modelCalls.length, 1)
   })
 }
+
+test('双击同一选择只落库一次，顺序重放不重拼，换选择明确拒绝', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const slow = env.make({ storage: async command => {
+    if (command.action === 'save' && command.operation === request.operation)
+      await new Promise(resolve => setImmediate(resolve))
+    return env.shelf(command)
+  } })
+  const [one, two] = await Promise.all([slow.accept(selection()), slow.accept(selection())])
+  assert.equal(one.ok, true)
+  assert.equal(two.ok, true)
+  assert.equal(one.value.text, two.value.text)
+  assert.equal(one.value.revision.number, before.revision.number + 1)
+  assert.equal(one.value.receipt.operation, request.operation)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+
+  const savedText = one.value.text
+  const replay = await slow.accept(selection())
+  assert.equal(replay.ok, true)
+  assert.equal(replay.value.adoption.state, 'replayed')
+  assert.equal(replay.value.text, savedText)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+
+  const changed = await slow.accept(selection([5]))
+  assert.equal(changed.ok, false)
+  assert.equal(changed.value.code, 'selection_conflict')
+  assert.equal(env.readMap().text, savedText)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal((await env.shelf({ action:'history', target:env.mapTarget() })).value.length, 2)
+  assert.equal(env.modelCalls.length, 1)
+})
 
 test('生成中手改地图，旧选择无法覆盖新稿', async t => {
   const { env, request, before, selection } = selectionFixture(t)
@@ -112,31 +153,114 @@ test('生成中手改地图，旧选择无法覆盖新稿', async t => {
   const response = await env.agent.accept(selection())
   assert.equal(response.ok, false)
   assert.equal(response.value.code, 'edited')
+  assert.match(response.value.message, /故事地图已有更新/)
   assert.deepEqual(env.readMap(), manual)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 0)
   assert.equal(env.room().turns.at(-1).operation, request.operation)
   assert.equal(env.modelCalls.length, 1)
 })
 
-test('地图已落库但读回失败，不报采用成功，按操作号查到唯一版本', async t => {
+test('读回中断按原操作号核对落库确认已存，不重拼不重写', async t => {
   const { env, request, before, selection } = selectionFixture(t)
   await env.agent.run(request, () => {})
   let written = false
+  let failedRead = false
   const agent = env.make({ storage:async command => {
-    if (written && command.action === 'read') return { ok:false, value:{ code:'offline' } }
+    if (command.action === 'read' && command.target?.document === 'map' && written && !failedRead) {
+      failedRead = true
+      return { ok:false, value:{ code:'offline' } }
+    }
     const result = await env.shelf(command)
-    if (command.action === 'save' && result.ok) written = true
+    if (command.action === 'save' && command.operation === request.operation && result.ok) written = true
     return result
   } })
-  const input = selection()
-  await assert.rejects(agent.accept(input), /作品库读取失败/)
+  const baseActions = env.actions.length
+  const saved = await agent.accept(selection())
+  assert.equal(saved.ok, true)
+  assert.equal(saved.value.adoption.state, 'verified')
+  assert.match(saved.value.adoption.message, /核对|读回/)
+  const used = env.actions.slice(baseActions)
   const receipt = await env.shelf({ action:'lookup', target:env.mapTarget(), operation:request.operation })
   assert.equal(receipt.ok, true)
-  assert.equal(receipt.value.text, input.text)
+  assert.equal(receipt.value.text, saved.value.text)
   assert.equal(receipt.value.revision.number, before.revision.number + 1)
   assert.deepEqual(receipt.value, env.readMap())
-  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(used.filter(a => a.action === 'save').length, 1)
+  assert.equal(used.filter(a => a.action === 'lookup').length, 2)
+  assert.equal(failedRead, true)
   assert.equal(env.modelCalls.length, 1)
   assert.deepEqual(env.room().turns.at(-1).meta.usage, { input:210, output:90 })
+})
+
+test('读回中断且查不清时保留候选待核，恢复后核对落库不重拼不重写', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  let offline = false
+  const agent = env.make({ storage:async command => {
+    if (offline && ['read', 'lookup'].includes(command.action))
+      return { ok:false, value:{ code:'offline' } }
+    const result = await env.shelf(command)
+    if (command.action === 'save' && command.operation === request.operation && result.ok) offline = true
+    return result
+  } })
+  const first = await agent.accept(selection())
+  assert.equal(first.ok, false)
+  assert.equal(first.value.code, 'verify')
+  assert.match(first.value.message, /核对|重新打开|待核/)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(env.room().turns.at(-1).operation, request.operation)
+  const receipt = await env.shelf({ action:'lookup', target:env.mapTarget(), operation:request.operation })
+  assert.equal(receipt.ok, true)
+  assert.equal(receipt.value.revision.number, before.revision.number + 1)
+
+  offline = false
+  const retried = await agent.accept(selection())
+  assert.equal(retried.ok, true)
+  assert.equal(retried.value.text, receipt.value.text)
+  assert.equal(retried.value.revision.number, receipt.value.revision.number)
+  assert.equal(retried.value.adoption.state, 'replayed')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(env.readMap().text, receipt.value.text)
+  assert.equal(env.modelCalls.length, 1)
+})
+
+test('跨重开重复采用不重拼，后改新版提示已存不覆盖，换选择可区分', async t => {
+  const { env, request, before, selection } = selectionFixture(t, '待定', { file:'reopen' })
+  await env.agent.run(request, () => {})
+  const saved = await env.agent.accept(selection())
+  assert.equal(saved.ok, true)
+  const receiptText = saved.value.text
+  assert.equal(saved.value.revision.number, before.revision.number + 1)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+
+  const reopened = env.reopen()
+  const replay = await reopened.accept(selection())
+  assert.equal(replay.ok, true)
+  assert.equal(replay.value.text, receiptText)
+  assert.equal(replay.value.adoption.state, 'replayed')
+  assert.equal(replay.value.adoption.via, 'stored')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+
+  const changed = await reopened.accept(selection([5]))
+  assert.equal(changed.ok, false)
+  assert.equal(changed.value.code, 'selection_conflict')
+  assert.equal(env.readMap().text, receiptText)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+
+  const current = parseMap(env.readMap().text, env.project)
+  const edited = setEpisodePlan(current, { season:1, episode:6, fields:{ action:'作者后补的第6集' }, source:{ kind:'author' } })
+  const author = await env.shelf({ action:'save', target:env.mapTarget(), operation:randomUUID(),
+    base:env.readMap().revision, text:serializeMap(edited) })
+  assert.equal(author.ok, true)
+  const savesAfterAuthor = env.actions.filter(a => a.action === 'save').length
+  const superseded = await reopened.accept(selection())
+  assert.equal(superseded.ok, true)
+  assert.equal(superseded.value.adoption.state, 'superseded')
+  assert.match(superseded.value.adoption.message, /新版/)
+  assert.equal(superseded.value.text, receiptText)
+  assert.equal(env.readMap().text, author.value.text)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, savesAfterAuthor)
+  assert.equal(env.modelCalls.length, 1)
 })
 
 test('集纲按季集位置定位，五字段与关键场次独立修订，留白、重开与同号跨季不串', () => {
@@ -435,11 +559,8 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
   assert.equal(env.readMap(p).revision.number, mapBefore.revision.number)
 
   // 部分采用：只勾 5、7 集；同一次采用只写一次地图版本，6 仍待定。
-  const adoptedDoc = applyEpisodeSelection(parseMap(env.readMap(p).text, p), 1, parsed.episodes, [5, 7], {
-    operation:turn.operation, source:{ summary:{ season:1, revision:1 } },
-  })
   const adopted = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
-    text:serializeMap(adoptedDoc) })
+    selected:[5, 7] })
   assert.equal(adopted.ok, true)
   assert.equal(adopted.value.revision.number, 2)
   assert.equal(adopted.value.receipt.operation, turn.operation)
@@ -452,10 +573,11 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
   assert.deepEqual((await env.shelf({ action:'history', target:map })).value.length, 2)
   assert.equal(env.readMap(p).text, adopted.value.text)
 
-  // 同一操作同文重放返回原写入，不重复推进版本。
+  // 同一操作同一选择重放返回原写入，不重复推进版本。
   const replayed = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
-    text:adopted.value.text })
+    selected:[7, 5] })
   assert.equal(replayed.ok, true)
+  assert.equal(replayed.value.adoption.state, 'replayed')
   assert.equal(replayed.value.text, adopted.value.text)
   assert.equal((await env.shelf({ action:'history', target:map })).value.length, 2)
 
@@ -481,12 +603,11 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
     dep.target.document === 'summary'), false, '读过的总结不算集纲剧情依赖')
   assert.equal((await env.shelf({ action:'history', target:map })).value.length, 3)
 
-  // 同一候选操作换成另一份文字仍是 operation_conflict，不会覆盖作者新稿。
+  // 同一候选操作换成另一组选择不能冒充同一次成功，也不会覆盖作者新稿。
   const conflict = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
-    text:serializeMap(applyEpisodeSelection(parseMap(env.readMap(p).text, p), 1, parsed.episodes, [6],
-      { operation:turn.operation })) })
+    selected:[6] })
   assert.equal(conflict.ok, false)
-  assert.equal(conflict.value.code, 'operation_conflict')
+  assert.equal(conflict.value.code, 'selection_conflict')
   assert.equal(env.readMap(p).text, saved6.value.text)
 
   // 地图又更新后，未采用的后端候选因 base 不匹配被拦住，也不覆盖作者新稿。
@@ -502,12 +623,11 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
   const authorEditSaved = await env.shelf({ action:'save', target:map, operation:randomUUID(),
     base:env.readMap(p).revision, text:serializeMap(authorEdit) })
   assert.equal(authorEditSaved.ok, true)
-  const staleBaseDoc = applyEpisodeSelection(parseMap(env.readMap(p).text, p), 1,
-    parseEpisodePlanCandidate(staleBaseTurn.body, { episodes:[6] }).episodes, [6], { operation:staleBaseTurn.operation })
-  const staleByBase = await env.agent.accept({ project:p, season:1, part:'map', operation:staleBaseTurn.operation,
-    text:serializeMap(staleBaseDoc) })
-  assert.equal(staleByBase.ok, false)
-  assert.equal(staleByBase.value.code, 'edited')
+  const staleBase = await env.agent.accept({ project:p, season:1, part:'map',
+    operation:staleBaseTurn.operation, selected:[6] })
+  assert.equal(staleBase.ok, false)
+  assert.equal(staleBase.value.code, 'edited')
+  assert.match(staleBase.value.message, /故事地图已有更新/)
   assert.equal(env.readMap(p).text, authorEditSaved.value.text)
   assert.equal(episodeFields(episodeEntryAt(parseMap(env.readMap(p).text, p), 1, 6)).action,
     '作者手改：妹妹举起火柴，暂不烧毁')
@@ -521,12 +641,11 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
     after:staleBaseTurn.operation }), () => {})
   const freshTurn = env.room(1, 'map').turns.at(-1)
   env.seed(env.summaryTarget(p), '欠条决定一家人能不能留下，妹妹已经知道欠条是假的。')
-  const staleSummaryDoc = applyEpisodeSelection(parseMap(env.readMap(p).text, p), 1,
-    parseEpisodePlanCandidate(freshTurn.body, { episodes:[6] }).episodes, [6], { operation:freshTurn.operation })
-  const staleSummary = await env.agent.accept({ project:p, season:1, part:'map', operation:freshTurn.operation,
-    text:serializeMap(staleSummaryDoc) })
+  const staleSummary = await env.agent.accept({ project:p, season:1, part:'map',
+    operation:freshTurn.operation, selected:[6] })
   assert.equal(staleSummary.ok, false)
   assert.equal(staleSummary.value.code, 'stale_inputs')
+  assert.match(staleSummary.value.message, /灵感总结已有更新/)
   assert.equal(env.readMap(p).text, authorEditSaved.value.text)
   assert.equal(episodeCandidateStatus(freshTurn, { project:p, season:1, summaryRevision:2,
     mapRevision:env.readMap(p).revision.number }).adoptable, false)
@@ -565,6 +684,11 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
   const savesBeforeStopAccept = env.actions.filter(a => a.action === 'save').length
   await assert.rejects(env.agent.accept({ project:p, season:1, part:'map', operation:stopped.operation,
     text:env.readMap().text }), /操作与当前作品不一致/)
+  const stoppedSelection = await env.agent.accept({ project:p, season:1, part:'map',
+    operation:stopped.operation, selected:[6] })
+  assert.equal(stoppedSelection.ok, false)
+  assert.equal(stoppedSelection.value.code, 'not_written')
+  assert.match(stoppedSelection.value.message, /已停止|保留片段/)
   assert.equal(env.actions.filter(a => a.action === 'save').length, savesBeforeStopAccept)
   assert.equal(stopped.body, '{"episodes":[{"episode":6,"action":"中断前片段')
   assert.deepEqual(stopped.meta.usage, { input:42, output:11 })
@@ -583,6 +707,12 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
   assert.equal(interrupted.body, '{"episodes":[{"episode":6,')
   assert.equal(episodeCandidateStatus(interrupted, { project:p, season:1, summaryRevision:2,
     mapRevision:env.readMap(p).revision.number }).adoptable, false)
+  const interruptedSaves = env.actions.filter(a => a.action === 'save').length
+  const interruptedSelection = await env.agent.accept({ project:p, season:1, part:'map',
+    operation:interrupted.operation, selected:[6] })
+  assert.equal(interruptedSelection.ok, false)
+  assert.equal(interruptedSelection.value.code, 'not_written')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, interruptedSaves)
   assert.equal(env.readMap(p).text, manualSaved.value.text)
   const callsBeforeReopen = env.modelCalls.length
   const reopened = env.reopen()
@@ -649,11 +779,23 @@ test('主动补写选中场只读目标集和该场，采用后其他场、其�
   assert.equal(env.readMap(p).text, before.text)
   const parsed = parseSceneCandidate(turn.body, { episode:6 })
   assert.equal(parsed.ok, true)
-  const next = applySceneCandidate(parseMap(env.readMap(p).text, p), 1,
-    { episode:6, beatId:first.beat.id }, parsed.scene, { operation:turn.operation })
-  const saved = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
-    text:serializeMap(next) })
+  const saved = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation })
   assert.equal(saved.ok, true)
+  assert.equal(saved.value.adoption.state, 'saved')
+  const replay = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation })
+  assert.equal(replay.ok, true)
+  assert.equal(replay.value.adoption.state, 'replayed')
+  assert.equal(replay.value.text, saved.value.text)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  const wrongTarget = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
+    scene:{ episode:6, beatId:'不是这一场' } })
+  assert.equal(wrongTarget.ok, false)
+  assert.equal(wrongTarget.value.code, 'scene_mismatch')
+  const wrongSelection = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
+    selected:[6] })
+  assert.equal(wrongSelection.ok, false)
+  assert.equal(wrongSelection.value.code, 'selection_invalid')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
   const stored = parseMap(saved.value.text, p)
   const storedSix = episodeEntryAt(stored, 1, 6)
   const storedBeats = beatEntries(stored, storedSix.id)
@@ -666,6 +808,52 @@ test('主动补写选中场只读目标集和该场，采用后其他场、其�
   assert.equal(storedSix.revision, episodeEntryAt(doc, 1, 6).revision)
   assert.equal(storedBeats[0].revision, 2)
   assert.equal(storedBeats[1].revision, 1)
+})
+
+test('未选、越界选择不写；单场只认原候选定位，目标场已删不写', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const saves = () => env.actions.filter(a => a.action === 'save').length
+  const none = await env.agent.accept(selection([]))
+  assert.equal(none.ok, false)
+  assert.equal(none.value.code, 'selection_empty')
+  const outside = await env.agent.accept(selection([5, 8]))
+  assert.equal(outside.ok, false)
+  assert.equal(outside.value.code, 'selection_out_of_range')
+  assert.equal(saves(), 0)
+  assert.equal(env.readMap().text, before.text)
+  const accepted = await env.agent.accept(selection([5, 7]))
+  assert.equal(accepted.ok, true)
+  assert.equal(saves(), 1)
+
+  const sceneEnv = setup(t)
+  const p = sceneEnv.project
+  sceneEnv.seed(sceneEnv.summaryTarget(p), '欠条决定一家人能不能留下。')
+  let doc = setEpisodePlan(emptyMap(p), { season:1, episode:6,
+    fields:{ action:'妹妹盯着欠条' }, source:{ kind:'author' } })
+  const one = addBeat(doc, episodeEntryAt(doc, 1, 6).id, { content:'原有场一' }, { source:{ kind:'author' } })
+  doc = one.doc
+  const two = addBeat(doc, episodeEntryAt(doc, 1, 6).id, { content:'原有场二' }, { source:{ kind:'author' } })
+  doc = two.doc
+  sceneEnv.seed(sceneEnv.mapTarget(p), serializeMap(doc))
+  sceneEnv.setReply(async (_, emit) => {
+    emit(json({ episode:6, scene:{ content:'补写后的动作' } }))
+    return { status:'written', usage:{ input:20, output:10 }, reported:'fixture' }
+  })
+  const sceneRequest = { project:p, season:1, part:'map', operation:randomUUID(), kind:'episode-plan',
+    prompt:'只补写这一场。', after:null, scene:{ episode:6, beatId:one.beat.id, content:'原有场一' } }
+  await sceneEnv.agent.run(sceneRequest, () => {})
+  const deleted = deleteBeat(parseMap(sceneEnv.readMap().text, p), one.beat.id)
+  const author = await sceneEnv.shelf({ action:'save', target:sceneEnv.mapTarget(), operation:randomUUID(),
+    base:sceneEnv.readMap().revision, text:serializeMap(deleted) })
+  assert.equal(author.ok, true)
+  const savesBefore = sceneEnv.actions.filter(a => a.action === 'save').length
+  const response = await sceneEnv.agent.accept({ project:p, season:1, part:'map', operation:sceneRequest.operation })
+  assert.equal(response.ok, false)
+  assert.equal(response.value.code, 'scene_deleted')
+  assert.equal(sceneEnv.actions.filter(a => a.action === 'save').length, savesBefore)
+  assert.equal(sceneEnv.readMap().text, author.value.text)
+  assert.equal(sceneEnv.modelCalls.length, 1)
 })
 
 test('只有前提、终点和手写第5集也能保存重开；同名作品与跨季同号集互不串版', async t => {
@@ -719,4 +907,310 @@ test('只有前提、终点和手写第5集也能保存重开；同名作品与�
   assert.equal(episodeEntries(cross, 2).length, 1)
   assert.equal(EPISODE_FIELDS.length, 5)
   assert.equal(BEAT_FIELDS.length, 4)
+})
+class FakeEvent {
+  constructor(type, bubbles = false) { this.type = type; this.bubbles = bubbles }
+}
+
+function matchFakeSelector(node, selector) {
+  return String(selector).split(',').some(part => {
+    const text = part.trim()
+    if (!text) return false
+    const re = /([a-z0-9-]+)|#([a-z0-9_-]+)|\.([a-z0-9_-]+)|\[([a-z0-9_:-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]+)))?\]/gi
+    let index = 0
+    let matched = false
+    let m
+    while ((m = re.exec(text))) {
+      if (m.index !== index) return false
+      index = re.lastIndex
+      matched = true
+      if (m[1]) { if (node.tagName !== m[1].toUpperCase()) return false }
+      else if (m[2]) { if (node.id !== m[2]) return false }
+      else if (m[3]) { if (!node.className.split(/\s+/).includes(m[3])) return false }
+      else if (m[4]) {
+        if (!node.hasAttribute(m[4])) return false
+        const expected = m[5] ?? m[6] ?? m[7]
+        if (expected !== undefined && node.getAttribute(m[4]) !== expected) return false
+      }
+    }
+    return matched && index === text.length
+  })
+}
+
+class FakeNode {
+  constructor(tag, attrs = {}) {
+    this.tagName = tag.toUpperCase()
+    this.attrs = new Map(Object.entries(attrs).map(([key, value]) => [key.toLowerCase(), value]))
+    this.children = []
+    this.parent = null
+    this.listeners = new Map()
+    this._text = ''
+    this._html = ''
+    this._value = this.attrs.has('value') ? this.attrs.get('value') : undefined
+    this._checked = this.attrs.has('checked')
+    this.hidden = this.attrs.has('hidden')
+    this.disabled = this.attrs.has('disabled')
+    this.isConnected = true
+  }
+  get id() { return this.attrs.get('id') ?? '' }
+  get className() { return this.attrs.get('class') ?? '' }
+  set className(value) { this.attrs.set('class', String(value)) }
+  get dataset() {
+    return new Proxy({}, {
+      get: (_, prop) => this.attrs.get('data-' + String(prop).replace(/[A-Z]/g, c => '-' + c.toLowerCase())),
+    })
+  }
+  get value() { return this._value ?? '' }
+  set value(next) { this._value = String(next) }
+  get checked() { return this._checked }
+  set checked(next) { this._checked = Boolean(next) }
+  get textContent() { return this._text + this.children.map(child => child.textContent).join('') }
+  set textContent(next) { this._text = String(next); this.children = []; this._html = String(next) }
+  get innerHTML() { return this._html }
+  set innerHTML(html) {
+    this._html = String(html)
+    this._text = ''
+    this.children = []
+    parseFakeHtml(this, this._html)
+  }
+  setAttribute(name, value) { this.attrs.set(name.toLowerCase(), String(value)) }
+  getAttribute(name) { return this.attrs.has(name.toLowerCase()) ? this.attrs.get(name.toLowerCase()) : null }
+  hasAttribute(name) { return this.attrs.has(name.toLowerCase()) }
+  append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node) } }
+  matches(selector) { return matchFakeSelector(this, selector) }
+  closest(selector) {
+    for (let node = this; node; node = node.parent) if (node.matches?.(selector)) return node
+    return null
+  }
+  querySelectorAll(selector) {
+    const found = []
+    const visit = node => {
+      for (const child of node.children) {
+        if (child.matches?.(selector)) found.push(child)
+        visit(child)
+      }
+    }
+    visit(this)
+    return found
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null }
+  addEventListener(type, handler) {
+    const list = this.listeners.get(type) ?? []
+    list.push(handler)
+    this.listeners.set(type, list)
+  }
+  dispatchEvent(event) {
+    if (!event.target) event.target = this
+    for (let node = this; node; node = event.bubbles ? node.parent : null) {
+      if (typeof node['on' + event.type] === 'function') node['on' + event.type](event)
+      for (const handler of node.listeners.get(event.type) ?? []) handler(event)
+    }
+    return true
+  }
+  focus() {}
+  setSelectionRange() {}
+}
+
+function parseFakeHtml(parent, html) {
+  const voidTags = new Set(['input','br','img','meta','link','hr','source','area','base','col','embed','param','track','wbr'])
+  const token = /<!--[\s\S]*?-->|<\/?([a-zA-Z][\w:-]*)([^>]*)>|([^<]+)/g
+  const stack = [parent]
+  let match
+  while ((match = token.exec(html))) {
+    if (match[3] !== undefined) {
+      stack[stack.length - 1]._text += match[3]
+      continue
+    }
+    const full = match[0]
+    const tag = match[1]?.toLowerCase()
+    if (!tag) continue
+    if (full.startsWith('</')) {
+      for (let index = stack.length - 1; index > 0; index--) {
+        if (stack[index].tagName.toLowerCase() === tag) { stack.length = index; break }
+      }
+      continue
+    }
+    const attrs = {}
+    const attrPattern = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
+    let attr
+    while ((attr = attrPattern.exec(match[2] ?? ''))) {
+      if (attr[1] === '/') continue
+      attrs[attr[1].toLowerCase()] = attr[2] ?? attr[3] ?? attr[4] ?? ''
+    }
+    const element = new FakeNode(tag, attrs)
+    element.parent = stack[stack.length - 1]
+    stack[stack.length - 1].children.push(element)
+    if (!voidTags.has(tag) && !full.endsWith('/>')) stack.push(element)
+  }
+}
+
+let fakeDocument = null
+let episodePlanLoader = null
+let timersQuiet = false
+
+function createFakeDocument() {
+  const special = { '#app':new FakeNode('div'), dialog:new FakeNode('dialog'), '#notice':new FakeNode('p') }
+  special.dialog.open = false
+  special.dialog.showModal = () => { special.dialog.open = true }
+  special.dialog.close = () => { special.dialog.open = false }
+  return {
+    createElement: tag => new FakeNode(tag),
+    querySelector: selector => special[selector] ?? null,
+  }
+}
+
+async function loadEpisodePlan() {
+  if (!fakeDocument) {
+    fakeDocument = createFakeDocument()
+    globalThis.document = fakeDocument
+  }
+  if (!timersQuiet) {
+    timersQuiet = true
+    const original = globalThis.setTimeout
+    globalThis.setTimeout = (handler, delay, ...args) => {
+      const timer = original(handler, delay, ...args)
+      timer.unref?.()
+      return timer
+    }
+  }
+  episodePlanLoader ??= import('../../apps/desktop/ui/board/episode-plan.mjs')
+  return (await episodePlanLoader).episodePlan
+}
+
+const flushWorkbench = () => new Promise(resolve => setImmediate(resolve))
+
+test('真实应用入口 /api/accept 接收选择意图，同选择重放不重拼，换选择可区分', async t => {
+  const { env, request, before } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const ui = await startPreview({ shelf: env.shelf, agent: env.agent })
+  t.after(() => ui.close())
+  const headers = { 'Content-Type':'application/json', 'X-Studio-Request':'desktop', Origin: ui.origin }
+  const post = async (path, body) => {
+    const response = await fetch(ui.origin + path, { method:'POST', headers, body:JSON.stringify(body) })
+    return { status:response.status, body:await response.json() }
+  }
+  const room = await post('/api/room', { project:env.project, season:1, part:'map' })
+  assert.equal(room.status, 200)
+  assert.equal(room.body.turns.at(-1).operation, request.operation)
+  const intent = { project:env.project, season:1, part:'map', operation:request.operation, selected:[5, 7] }
+  const first = await post('/api/accept', intent)
+  assert.equal(first.status, 200)
+  assert.equal(first.body.revision.number, before.revision.number + 1)
+  assert.equal(first.body.adoption.state, 'saved')
+  const second = await post('/api/accept', { ...intent, selected:[7, 5] })
+  assert.equal(second.status, 200)
+  assert.equal(second.body.adoption.state, 'replayed')
+  assert.equal(second.body.text, first.body.text)
+  const changed = await post('/api/accept', { ...intent, selected:[5] })
+  assert.equal(changed.status, 409)
+  assert.equal(changed.body.code, 'selection_conflict')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(env.readMap().revision.number, before.revision.number + 1)
+  assert.equal(env.modelCalls.length, 1)
+})
+
+test('工作台只提交候选操作号与勾选集号，采用走真实应用入口落库一次', async t => {
+  const { env, request, before } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const ui = await startPreview({ shelf: env.shelf, agent: env.agent })
+  t.after(() => ui.close())
+  const realFetch = globalThis.fetch
+  const sent = []
+  globalThis.fetch = async (path, init = {}) => {
+    const url = new URL(String(path), ui.origin).toString()
+    const headers = { ...(init.headers ?? {}), Origin: ui.origin }
+    if (path === '/api/accept') sent.push(JSON.parse(init.body))
+    return realFetch(url, { ...init, headers })
+  }
+  t.after(() => { globalThis.fetch = realFetch })
+  const episodePlan = await loadEpisodePlan()
+  const host = new FakeNode('div')
+  host.isConnected = true
+  const page = env.readMap()
+  const state = { doc:parseMap(page.text, env.project), updates:[] }
+  await episodePlan({
+    host, book:{ project:{ id:env.project }, entries:[] }, season:1, page,
+    dirty:() => false,
+    getDoc:() => state.doc,
+    setDoc:next => { state.doc = next },
+    update:saved => { state.updates.push(saved); state.doc = parseMap(saved.text, env.project) },
+  })
+  for (let i = 0; i < 120 && !host.querySelector('[data-plan-adopt-turn]'); i++) await flushWorkbench()
+  const button = host.querySelector('[data-plan-adopt-turn]')
+  assert.ok(button, '候选应渲染出采用按钮')
+  const boxes = host.querySelectorAll('[data-plan-pick-ep]')
+  assert.deepEqual(boxes.map(box => box.value), ['5', '6', '7'])
+  for (const box of boxes) if (box.value === '6') box.checked = false
+  button.dispatchEvent(new FakeEvent('click', true))
+  for (let i = 0; i < 200 && !state.updates.length && !host.querySelector('#plan-problem')?.textContent; i++)
+    await flushWorkbench()
+  assert.equal(sent.length, 1)
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['operation', 'part', 'project', 'season', 'selected'])
+  assert.equal(sent[0].operation, request.operation)
+  assert.deepEqual(sent[0].selected, [5, 7])
+  assert.equal(state.updates.length, 1)
+  assert.equal(state.updates[0].revision.number, before.revision.number + 1)
+  assert.equal(host.querySelector('#plan-problem')?.textContent, '')
+  assert.match(fakeDocument.querySelector('#notice').textContent, /已保存/)
+  const stored = parseMap(env.readMap().text, env.project)
+  assert.ok(episodeEntryAt(stored, 1, 5))
+  assert.equal(episodeEntryAt(stored, 1, 6), null)
+  assert.ok(episodeEntryAt(stored, 1, 7))
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(env.modelCalls.length, 1)
+})
+
+test('工作台冲突后的刷新失败单独显示，不覆盖新版且保留候选', async t => {
+  const { env, request } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const ui = await startPreview({ shelf: env.shelf, agent: env.agent })
+  t.after(() => ui.close())
+  const realFetch = globalThis.fetch
+  let failMapRead = false
+  globalThis.fetch = async (path, init = {}) => {
+    const url = new URL(String(path), ui.origin).toString()
+    const headers = { ...(init.headers ?? {}), Origin: ui.origin }
+    const body = init.body ? JSON.parse(init.body) : null
+    if (failMapRead && path === '/api/shelf' && body?.action === 'read' && body?.target?.document === 'map')
+      return { ok:false, status:409, json:async () => ({ code:'offline', message:'本机作品库暂时无法读取，当前文字已保留。' }) }
+    return realFetch(url, { ...init, headers })
+  }
+  t.after(() => { globalThis.fetch = realFetch })
+  const episodePlan = await loadEpisodePlan()
+  const host = new FakeNode('div')
+  host.isConnected = true
+  const page = env.readMap()
+  const state = { doc:parseMap(page.text, env.project), updates:[] }
+  await episodePlan({
+    host, book:{ project:{ id:env.project }, entries:[] }, season:1, page,
+    dirty:() => false,
+    getDoc:() => state.doc,
+    setDoc:next => { state.doc = next },
+    update:saved => { state.updates.push(saved) },
+  })
+  for (let i = 0; i < 120 && !host.querySelector('[data-plan-adopt-turn]'); i++) await flushWorkbench()
+  const button = host.querySelector('[data-plan-adopt-turn]')
+  assert.ok(button)
+  const current = parseMap(env.readMap().text, env.project)
+  const editedDoc = setEpisodePlan(current, { season:1, episode:6,
+    fields:{ action:'作者手改' }, source:{ kind:'author' } })
+  const author = await env.shelf({ action:'save', target:env.mapTarget(), operation:randomUUID(),
+    base:env.readMap().revision, text:serializeMap(editedDoc) })
+  assert.equal(author.ok, true)
+  const savesBefore = env.actions.filter(a => a.action === 'save').length
+  failMapRead = true
+  button.dispatchEvent(new FakeEvent('click', true))
+  for (let i = 0; i < 240; i++) {
+    if (host.querySelector('#plan-problem')?.textContent) break
+    await flushWorkbench()
+  }
+  const problem = host.querySelector('#plan-problem')?.textContent ?? ''
+  assert.match(problem, /故事地图已有更新/)
+  assert.match(problem, /刷新最新地图失败/)
+  assert.match(problem, /本机作品库暂时无法读取/)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, savesBefore)
+  assert.equal(env.readMap().text, author.value.text)
+  assert.ok(host.querySelector(`[data-plan-candidate="${request.operation}"]`), '候选应保留')
+  assert.equal(state.updates.length, 0)
+  assert.equal(env.modelCalls.length, 1)
 })

@@ -72,27 +72,46 @@ test('P10 已经写完而保存没确认，恢复先存同一份，不再发一�
   assert.equal(pages.get(1).receipt.operation,calls[0].operation)
 })
 
-test('P10 第二集途中停止，晚到结果不落正文，续做不覆盖第一集',async t=>{
+test('P10 第二集途中停止，晚到结果不落正文，重开续做不覆盖第一集',async t=>{
+  const dir = createTempDirectory(root, 'plan-')
+  const file = join(dir, 'trial.sqlite')
+  t.after(()=>removeTempDirectory(root, dir))
   const ready = Promise.withResolvers()
   const delayed = Promise.withResolvers()
-  const {goals,request,pages,calls,status} = fixture(t,async (_,n)=>{
+  const {goals,request,pages,calls,status,create,journal} = fixture(t,async (_,n)=>{
     if (n===2) {ready.resolve();await delayed.promise}
-  })
+  },false,file)
   goals.execute(request)
   await ready.promise
   const first = pages.get(1)
   goals.execute({...request,action:'stop'})
   delayed.resolve()
   await goals.wait()
-  assert.equal(status().state,'paused')
+  const paused = status()
+  assert.equal(paused.state,'paused')
+  assert.equal(paused.cursor,2)
+  assert.equal(paused.usage.paid,60)
   assert.equal(pages.size,1)
-  goals.execute({...status(),action:'resume'})
-  await goals.wait()
-  assert.equal(status().state,'done')
-  assert.equal(pages.size,3)
-  assert.equal(pages.get(1),first)
-  assert.equal(calls.length,4)
-  assert.equal(status().usage.paid,120)
+  await goals.close()
+  journal.close()
+  const fresh = openJournal(file)
+  const reopened = create(fresh)
+  try {
+    assert.equal(fresh.find(calls[1].operation).turn.state,'stopped')
+    reopened.execute({...paused,action:'resume'})
+    await reopened.wait()
+    const done = reopened.execute({...request,action:'status'})
+    assert.equal(done.state,'done')
+    assert.equal(pages.size,3)
+    assert.equal(pages.get(1),first)
+    assert.equal(calls.length,4)
+    assert.notEqual(calls[2].operation,calls[1].operation)
+    assert.equal(pages.get(2).receipt.operation,calls[2].operation)
+    assert.equal(done.usage.paid,120)
+  } finally {
+    await reopened.close()
+    fresh.close()
+  }
 })
 
 test('P10 重开从磁盘恢复已付费的草稿，跨项目看不到，重复继续不多发',async t=>{

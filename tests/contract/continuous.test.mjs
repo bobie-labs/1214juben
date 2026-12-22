@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fixture } from './goal-book.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.mjs'
 import {
   emptyMap, setField, serializeMap,
@@ -253,6 +254,116 @@ test('P10 跨阶段集只带本集边界，留白或未兑现不冒充已发生�
     assert.equal(JSON.stringify(at201.plan).includes('完成标志'), false)
     assert.equal(at201.material.find(row => row.name === 200).text, '第200集正文：这一集留白，她整夜没回家。')
     assert.equal(fx.journal.page({ project: fx.request.project, season: 1 }, 200).filter(turn => turn.kind === 'compose').length, 1)
+  }
+})
+
+test('P10 手改首集后重开，单写和连写按同一版正式前文续写', async t => {
+  const dir = createTempDirectory(root, 'continuous-')
+  const file = join(dir, 'journal.sqlite')
+  t.after(() => removeTempDirectory(root, dir))
+  const fx = fixture(t, async (_, n) => n === 1 ? '旧稿：回执在邮局。' : '续写：岑禾去库房。', false, file)
+  const { project, season } = fx.request
+  putMap(fx, planDoc(project, [
+    { episode: 1, fields: { action: '取回执。' } },
+    { episode: 2, fields: { action: '追查回执。', result: '找到来源。' }, depends: [1] },
+  ]))
+  fx.goals.execute({ ...fx.request, end: 1 })
+  await fx.goals.wait()
+  const revised = await fx.shelf({
+    action: 'revise',
+    edits: [{
+      target: { project, season, episode: 1 },
+      operation: randomUUID(), base: fx.pages.get(1).revision,
+      replacement: { text: '作者改稿：回执在库房。' },
+    }],
+  })
+  assert.equal(revised.ok, true)
+  await fx.goals.close()
+  fx.journal.close()
+
+  const fresh = openJournal(file)
+  const reopened = fx.create(fresh)
+  const single = studioAgent({
+    journal: fresh, shelf: fx.shelf, write: fx.credits.write, memory: fx.memory,
+  })
+  const compose = {
+    project, season, part: 2, operation: randomUUID(),
+    kind: 'compose', revision: 0, after: null, prompt: '续写第2集。',
+  }
+  try {
+    await single.run(compose, () => {})
+    const singleTurn = fresh.find(compose.operation).turn
+    const request = { project, season, start: 2, end: 2, prompt: compose.prompt, id: randomUUID() }
+    reopened.execute({ ...request, action: 'start' })
+    await reopened.wait()
+    const end = reopened.execute({ ...request, action: 'status' })
+    assert.deepEqual([end.state, end.saved, end.usage.paid], ['done', 1, 30])
+    assert.equal(fx.calls.length, 3)
+    const [one, continuous] = fx.calls.slice(1).map(call => contextOf(call.messages))
+    assert.deepEqual(continuous.plan, one.plan)
+    assert.match(continuous.plan.episode.action, /追查回执/)
+    assert.deepEqual(continuous.material, one.material)
+    assert.match(JSON.stringify(continuous.material), /作者改稿：回执在库房/)
+    assert.doesNotMatch(JSON.stringify(continuous.material), /回执在邮局/)
+    const written = fresh.find(fx.calls[2].operation).turn
+    const firstEpisode = dep => dep.target.episode === 1 && dep.target.season === season
+    assert.deepEqual(written.dependencies.filter(firstEpisode), singleTurn.dependencies.filter(firstEpisode))
+    assert.deepEqual(written.dependencies.filter(firstEpisode).map(dep => dep.revision.number), [2])
+    assert.equal(fx.pages.get(1).revision.number, 2)
+    assert.equal(fx.pages.get(2).receipt.operation, written.operation)
+  } finally {
+    await reopened.close()
+    fresh.close()
+  }
+})
+
+test('P10 正式稿已保存但进度未更新，重开先补记原操作', async t => {
+  const dir = createTempDirectory(root, 'continuous-')
+  const file = join(dir, 'journal.sqlite')
+  t.after(() => removeTempDirectory(root, dir))
+  const fx = fixture(t, async () => '正式稿：岑禾拿到了回执。', false, file)
+  const request = { ...fx.request, end: 1 }
+  const attempts = []
+  let loseReadback = true
+  fx.options.shelfFailure = cmd => {
+    attempts.push(cmd.action)
+    if (loseReadback && cmd.action === 'read' && cmd.target.episode === 1 && fx.pages.has(1)) {
+      loseReadback = false
+      return { ok: false, value: { code: 'verify' } }
+    }
+  }
+  const status = goals => goals.execute({ ...request, action: 'status' })
+  fx.goals.execute(request)
+  await fx.goals.wait()
+  const paused = status(fx.goals)
+  assert.deepEqual([paused.state, paused.cursor, paused.saved], ['paused', 1, 0])
+  const saved = fx.pages.get(1)
+  assert.equal(saved.receipt.operation, fx.calls[0].operation)
+  assert.equal(attempts.filter(action => action === 'save').length, 1)
+  await fx.goals.close()
+  fx.journal.close()
+
+  attempts.length = 0
+  fx.options.shelfFailure = cmd => {
+    attempts.push([cmd.action, cmd.target?.episode])
+    if (cmd.action === 'read' && cmd.target.document === 'map') {
+      return { ok: false, value: { code: 'unavailable' } }
+    }
+  }
+  const journal = openJournal(file)
+  const reopened = fx.create(journal)
+  try {
+    reopened.execute({ ...status(reopened), action: 'resume' })
+    await reopened.wait()
+    const end = status(reopened)
+    assert.deepEqual([end.state, end.cursor, end.saved, end.skipped], ['done', 2, 1, 0])
+    assert.deepEqual(attempts, [['read', 1]])
+    assert.equal(fx.pages.get(1), saved)
+    assert.equal(fx.calls.length, 1)
+    assert.equal(end.usage.paid, paused.usage.paid)
+  } finally {
+    await reopened.close()
+    journal.close()
   }
 })
 

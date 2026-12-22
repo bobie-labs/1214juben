@@ -54,6 +54,8 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
     return (current?.revision?.number ?? 0)!==dep.revision?.number
   })
   const shelf = async cmd=>{
+    const failure = options.shelfFailure?.(cmd)
+    if (failure) return failure
     if (cmd.action==='list') return {ok:true,value:[{id:project,title:'末班车',market:'CN'}]}
     if (cmd.action==='episodes') return {ok:true,value:[...pages.values()]
       .filter(p=>!p.receipt.target || p.receipt.target.episode!==undefined).map(p=>({

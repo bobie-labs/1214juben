@@ -41,12 +41,12 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
 
   const page = await read({action:'read',target})
   if (signal.aborted) return
-  const map = await inspectMap()
-  if (signal.aborted) return
   if (page.status==='saved') {
     next(page.receipt.operation===plan.pending?.operation)
     return
   }
+  const map = await inspectMap()
+  if (signal.aborted) return
   if (map.error) {
     store.save(plan,{pending:null})
     return pause('故事地图暂时无法读取，已保留已写内容。请先核对故事地图，再继续。')

@@ -74,6 +74,35 @@ function selectionFixture(t, state = '待定', options = {}) {
   return { env, request, before, selection, other, untouched }
 }
 
+function longMapDoc(project, count) {
+  let doc = setField(setField(emptyMap(project), 'core', '一张欠条决定一家人的住处'),
+    'endpoint', '最后一集拿回租约', { position:{ season:1, episode:count } })
+  for (let episode = 1; episode <= count; episode++)
+    doc = setEpisodePlan(doc, { season:1, episode, fields:{
+      from:'接上集', action:'递欠条', result:'保住', defer:'', constraint:'下集',
+    }, source:{ kind:'author' } })
+  return doc
+}
+
+function longFixture(t, count) {
+  const candidate = { episodes:[{
+    episode:5, from:'第4集结尾欠条被房东收走', action:'姐姐把欠条递给房东，换三天宽限',
+    result:'房东收下欠条，答应三天后再来', defer:'妹妹还不知道欠条内容',
+    constraint:'第6集前欠条在房东手里', dependsOn:[],
+    scenes:[{ content:'姐姐把欠条推到桌上，手指压着纸角。', audience:'观众看见欠条上的金额',
+      known:'房东知道，妹妹不知道', choice:'姐姐选择先保住住处' }],
+  }] }
+  const env = planningBook(t, { title:`长剧${count}`, response:candidate, usage:{ input:210, output:90 } })
+  const p = env.project
+  env.seed(env.summaryTarget(), '姐姐必须保住住处。')
+  const before = env.seed(env.mapTarget(), serializeMap(longMapDoc(p, count), p))
+  const request = { project:p, season:1, part:'map', operation:randomUUID(), kind:'episode-plan',
+    prompt:'只排第5集：姐姐把欠条递给房东，换三天宽限。', after:null, episodes:[5], annotate:true }
+  const selection = () => ({ project:p, season:1, part:'map',
+    operation:env.room().turns.at(-1).operation, selected:[5] })
+  return { env, project:p, before, request, selection }
+}
+
 for (const state of ['手稿', '留白', '待定']) {
   test('会话只采用 5 和 7，保留第 6 集' + state, async t => {
     const { env, request, before, selection, other, untouched } = selectionFixture(t, state)
@@ -105,6 +134,49 @@ for (const state of ['手稿', '留白', '待定']) {
     assert.equal(env.modelCalls.length, 1)
   })
 }
+
+test('200 集长地图只采用第5集经原保存入口落一次，重放不另存', async t => {
+  const { env, project, before, request, selection } = longFixture(t, 200)
+  assert.ok(before.text.length > 48_000, '200 集地图应超过外部正文 48,000 码元上限')
+  await env.agent.run(request, () => {})
+  const saves = () => env.actions.filter(a => a.action === 'save').length
+  const saved = await env.agent.accept(selection())
+  assert.equal(saved.ok, true)
+  assert.equal(saved.value.adoption.state, 'saved')
+  assert.equal(saved.value.revision.number, before.revision.number + 1)
+  assert.equal(saved.value.receipt.operation, request.operation)
+  assert.ok(saved.value.text.length > 48_000)
+  assert.equal(saved.value.text, env.readMap().text)
+  const after = parseMap(saved.value.text, project)
+  assert.equal(episodeEntries(after, 1).length, 200)
+  const adopted = episodeEntryAt(after, 1, 5)
+  assert.equal(adopted.source.operation, request.operation)
+  assert.match(episodeFields(adopted).action, /换三天宽限/)
+  assert.equal(beatEntries(after, adopted.id).length, 1)
+  assert.ok(episodeEntryAt(after, 1, 200))
+  assert.equal(saves(), 1)
+  assert.equal((await env.shelf({ action:'history', target:env.mapTarget() })).value.length, 2)
+
+  const replay = await env.agent.accept(selection())
+  assert.equal(replay.ok, true)
+  assert.equal(replay.value.adoption.state, 'replayed')
+  assert.equal(replay.value.revision.number, saved.value.revision.number)
+  assert.equal(replay.value.text, saved.value.text)
+  assert.equal(saves(), 1)
+  assert.equal(env.modelCalls.length, 1)
+})
+
+test('20 集地图仍按原入口保存一次', async t => {
+  const { env, before, request, selection } = longFixture(t, 20)
+  assert.ok(before.text.length < 48_000)
+  await env.agent.run(request, () => {})
+  const saved = await env.agent.accept(selection())
+  assert.equal(saved.ok, true)
+  assert.equal(saved.value.adoption.state, 'saved')
+  assert.equal(saved.value.revision.number, before.revision.number + 1)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(episodeEntries(parseMap(saved.value.text, env.project), 1).length, 20)
+})
 
 test('双击同一选择只落库一次，顺序重放不重拼，换选择明确拒绝', async t => {
   const { env, request, before, selection } = selectionFixture(t)
@@ -306,6 +378,11 @@ test('采用按会话候选类型收敛：集纲带地图文本不保存，前�
   const doc = setField(applyDirection(parseMap(premiseEnv.readMap(pp).text, pp), parsed.directions[0], {
     operation:turn.operation, source:{ summary:{ season:1, revision:1 } }, dependencies:turn.dependencies,
   }), 'conflict', '作者改写：明早房东来收房')
+  const huge = serializeMap(setField(doc, 'conflict', '字'.repeat(48_001)), pp)
+  assert.ok(huge.length > 48_000)
+  await assert.rejects(premiseEnv.agent.accept({ project:pp, season:1, part:'map',
+    operation:turn.operation, text:huge }), /操作与当前作品不一致/)
+  assert.equal(premiseEnv.actions.filter(a => a.action === 'save').length, 0)
   const accepted = await premiseEnv.agent.accept({ project:pp, season:1, part:'map',
     operation:turn.operation, text:serializeMap(doc) })
   assert.equal(accepted.ok, true)

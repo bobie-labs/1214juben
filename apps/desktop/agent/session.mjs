@@ -27,6 +27,11 @@ function authorText(text) {
   return text
 }
 
+function internalMapText(text, project) {
+  requireThat(typeof text === 'string' && text.trim() && parseMap(text, project))
+  return text
+}
+
 const writing = ['compose','preview','discuss','review','retake']
 
 export function studioAgent({ shelf, journal, write, research, methods, memory, taskUsage }) {
@@ -281,7 +286,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     }
   }
 
-  async function commit(input, key) {
+  async function commit(input, key, { internalMap } = {}) {
     const turn = journal.page(key,input.part).at(-1)
     requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
     const asBrief = input.asBrief === true
@@ -290,8 +295,10 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     const { operation:id } = turn
     const target = asBrief ? { ...key, document:'brief' } : turn.target
     const base = asBrief ? turn.meta.briefBase : turn.base
-    const text = authorText(input.text)
-    if (turn.kind==='premise' || turn.kind==='structure' || turn.kind==='arc' || turn.kind==='episode-plan')
+    if (internalMap !== undefined)
+      requireThat(turn.kind === 'episode-plan' && target?.project===key.project && target?.document==='map')
+    const text = internalMap === undefined ? authorText(input.text) : internalMapText(internalMap, key.project)
+    if (internalMap === undefined && ['premise','structure','arc','episode-plan'].includes(turn.kind))
       requireThat(target?.project===key.project && target?.document==='map' && parseMap(text,key.project))
     if (turn.kind==='review') requireThat(!!turn.meta?.edits?.length && text===turn.body)
     if (turn.kind==='retake') requireThat(text===turn.body)
@@ -368,7 +375,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       entry.text = serializeMap(planned.doc, key.project)
     }
     try {
-      const result = await commit({ ...input, text:entry.text }, key)
+      const result = await commit(input, key, { internalMap:entry.text })
       if (result.ok) {
         return { ok:true, value:{ ...result.value,
           adoption:{ state:'saved', via:'readback', message:'集纲已保存，已从本机读回。' } } }

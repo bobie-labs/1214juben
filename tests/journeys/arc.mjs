@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
-import { parseMap } from '../../apps/desktop/planning/story-map-core.mjs'
+import { parseMap, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
 import { parseArcBody } from '../../apps/desktop/planning/arc-core.mjs'
-import { episodeEntryAt } from '../../apps/desktop/planning/episode-plan-core.mjs'
+import { episodeEntryAt, episodeFields, setEpisodePlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
 
 export async function arcJourney(page, shelf, shot, deviceDir) {
   const journal = openJournal(':memory:')
@@ -49,6 +50,10 @@ export async function arcJourney(page, shelf, shot, deviceDir) {
       assert.equal(user['选中阶段'].name, '寻找父亲')
       output('这不是篇章 JSON')
       return { status:'written', usage:{ input:47, output:9 }, reported:'fixture' }
+    } else if (calls.length === 3 || calls.length === 4) {
+      output(JSON.stringify({ episodes:[11, 12, 13].map(episode => ({
+        episode, action:'候选第 ' + episode + ' 集拿着欠条去找人',
+      })) }))
     } else {
       throw new Error('不应追加第 ' + calls.length + ' 次调用')
     }
@@ -328,6 +333,60 @@ export async function arcJourney(page, shelf, shot, deviceDir) {
     assert.equal(calls.length, 2)
     assert.equal((await readShelf({ action:'read', target:mapTarget })).revision.number, 6)
     await shot(page, 'arc-candidate-bad')
+
+    await page.locator('.map-tab[data-map-tab="plan"]').click()
+    await page.locator('#plan-start').fill('11')
+    await page.locator('#plan-end').fill('13')
+    await page.locator('#plan-show').click()
+    await page.locator('#plan-prompt').fill('只准备第十一到十三集。')
+    await page.locator('#plan-generate').click()
+    const planCandidate = page.locator('[data-plan-candidate]').filter({ hasText:'只准备第十一到十三集。' })
+    const adoptPlan = planCandidate.locator('[data-plan-adopt-turn]')
+    await adoptPlan.waitFor()
+    await planCandidate.locator('[data-plan-pick-ep="12"]').uncheck()
+    const [accepted] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === '/api/accept'),
+      adoptPlan.click(),
+    ])
+    assert.equal(accepted.ok(), true)
+    const intent = accepted.request().postDataJSON()
+    assert.deepEqual(Object.keys(intent).sort(), ['operation', 'part', 'project', 'season', 'selected'])
+    assert.deepEqual(intent.selected, [11, 13])
+    const planAdopted = await waitRevision(mapTarget, 7)
+    const adoptedDoc = parseMap(planAdopted.text, project.id)
+    assert.deepEqual(episodeEntryAt(adoptedDoc, 1, 12), episodeEntryAt(detachedDoc, 1, 12))
+    for (const episode of [11, 13]) {
+      assert.equal(episodeFields(episodeEntryAt(adoptedDoc, 1, episode)).action, '候选第 ' + episode + ' 集拿着欠条去找人')
+    }
+
+    await page.locator('#plan-prompt').fill('再构思一版，作者同时改稿。')
+    await page.locator('#plan-generate').click()
+    const stale = page.locator('[data-plan-candidate]').filter({ hasText:'再构思一版，作者同时改稿。' })
+    const adoptStale = stale.locator('[data-plan-adopt-turn]')
+    await adoptStale.waitFor()
+    const authorDoc = setEpisodePlan(adoptedDoc, { season:1, episode:12,
+      fields:{ action:'作者在别处重新安排第十二集。' } })
+    const authorText = serializeMap(authorDoc, project.id)
+    await readShelf({ action:'save', target:mapTarget, operation:randomUUID(), base:planAdopted.revision, text:authorText })
+    const failMapRead = async route => {
+      const command = route.request().postDataJSON()
+      if (command.action === 'read' && command.target?.document === 'map') {
+        await route.fulfill({ status:409, json:{ code:'offline', message:'本机作品库暂时无法读取。' } })
+      } else await route.continue()
+    }
+    await page.route('**/api/shelf', failMapRead)
+    try {
+      await adoptStale.click()
+      const problem = page.locator('#plan-problem')
+      await problem.filter({ hasText:/故事地图已有更新.*刷新最新地图失败.*本机作品库暂时无法读取/ }).waitFor()
+      await stale.waitFor()
+      const latest = await readShelf({ action:'read', target:mapTarget })
+      assert.equal(latest.revision.number, 8)
+      assert.equal(latest.text, authorText)
+      assert.equal(calls.length, 4)
+    } finally {
+      await page.unroute('**/api/shelf', failMapRead)
+    }
     console.log('Journey verified: arcs hand arrange/split/merge/lookup/lenses, episode attach/detach keeps manuscript identity, selected-stage candidate isolated, adopt keeps handwritten, bad format raw with no extra call')
   } finally {
     await host.close()

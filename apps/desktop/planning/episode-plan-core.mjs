@@ -465,6 +465,141 @@ export function episodeCandidateStatus(turn, { project, season, summaryRevision,
   return { adoptable:true, adopted:false, reason:'' }
 }
 
+// Selection intent from the workbench: only candidate operation plus checked episode
+// numbers (or an explicit scene locator that must match the original candidate).
+export function episodeSelectionOf(turn, input = {}) {
+  if (!turn || turn.kind !== 'episode-plan')
+    return { ok:false, code:'stale_candidate', message:'当前没有可采用的集纲候选，请重新打开核对。' }
+  if (input.text !== undefined)
+    return { ok:false, code:'selection_invalid', message:'集纲采用只接收勾选集号或原候选场次，不能直接提交地图文本。' }
+  if (turn.scene) {
+    if (input.selected !== undefined)
+      return { ok:false, code:'selection_invalid', message:'这版候选只补写一场，不能按勾选集采用。' }
+    if (input.scene !== undefined && input.scene !== true) {
+      const locator = input.scene
+      if (!isObject(locator) || locator.episode !== turn.scene.episode ||
+          (locator.beatId ?? null) !== (turn.scene.beatId ?? null))
+        return { ok:false, code:'scene_mismatch', message:'只能采用原候选定位的这一场，不能改到别处。' }
+    }
+    const target = { episode:turn.scene.episode, beatId:turn.scene.beatId ?? null }
+    return { ok:true, mode:'scene', target, key:'scene:' + target.episode + ':' + (target.beatId ?? 'new') }
+  }
+  if (input.scene !== undefined)
+    return { ok:false, code:'selection_invalid', message:'这版候选按集采用，不能改成单场补写。' }
+  if (!Array.isArray(input.selected) || !input.selected.length)
+    return { ok:false, code:'selection_empty', message:'先勾选要采用的集，再点采用。' }
+  if (input.selected.some(number => !positive(number)))
+    return { ok:false, code:'selection_out_of_range', message:'所选集无法核对，请重新勾选后再采用。' }
+  const selected = [...new Set(input.selected.map(Number))].sort((a, b) => a - b)
+  return { ok:true, mode:'episodes', selected, key:'episodes:' + selected.join(',') }
+}
+
+// Pure planning judgement and map transform shared by the application entry and its tests.
+export function episodeAdoption(turn, intent, { project, season, summaryRevision, mapRevision, mapOperation, doc }) {
+  if (!turn || turn.kind !== 'episode-plan' || !intent)
+    return { ok:false, code:'stale_candidate', message:'当前没有可采用的集纲候选，请重新打开核对。' }
+  if (intent.mode === 'scene' && intent.target?.beatId) {
+    const episode = episodeEntryAt(doc, season, intent.target.episode)
+    if (!episode || !beatEntries(doc, episode.id).some(beat => beat.id === intent.target.beatId))
+      return { ok:false, code:'scene_deleted', message:'选中的场次已删除，请重新打开候选。' }
+  }
+  const status = episodeCandidateStatus(turn, { project, season, summaryRevision, mapRevision, mapOperation })
+  if (!status) return { ok:false, code:'stale_candidate', message:'当前没有可采用的集纲候选，请重新打开核对。' }
+  if (!status.adoptable) {
+    let code = 'not_adoptable'
+    if (status.adopted) code = 'adopted'
+    else if (turn.state !== 'written') code = 'not_written'
+    else if (turn.base?.number !== mapRevision) code = 'edited'
+    else if ((turn.dependencies ?? []).some(dep => dep?.target?.document === 'summary' &&
+        dep.target.season === season && dep.revision?.number !== summaryRevision)) code = 'stale_inputs'
+    return { ok:false, code, message:status.reason }
+  }
+  if (intent.mode === 'scene') {
+    const parsed = parseSceneCandidate(turn.body, { episode:turn.scene.episode })
+    if (!parsed.ok) return { ok:false, code:'invalid_candidate', message:'这版候选格式无法核对，请手动整理。' }
+    if (!episodeEntryAt(doc, season, intent.target.episode))
+      return { ok:false, code:'episode_missing', message:'请先保存这一集的集纲，再补写场次。' }
+    try {
+      const next = applySceneCandidate(doc, season, intent.target, parsed.scene, { operation:turn.operation })
+      return { ok:true, doc:next }
+    } catch (error) {
+      return { ok:false, code:'scene_changed', message:error.message }
+    }
+  }
+  const parsed = parseEpisodePlanCandidate(turn.body, { episodes:turn.episodes })
+  if (!parsed.ok) return { ok:false, code:'invalid_candidate', message:'这版候选格式无法核对，请手动整理。' }
+  const allowed = new Set(parsed.episodes.map(item => item.episode))
+  if (intent.selected.some(episode => !allowed.has(episode)))
+    return { ok:false, code:'selection_out_of_range', message:'所选集不在这次候选范围内，请重新勾选。' }
+  try {
+    const next = applyEpisodeSelection(doc, season, parsed.episodes, intent.selected, { operation:turn.operation })
+    return { ok:true, doc:next }
+  } catch (error) {
+    return { ok:false, code:'apply_failed', message:error.message }
+  }
+}
+
+// Verify a stored receipt against the original candidate and this selection without
+// rebuilding anything: the saved text is parsed, and only this operation's entries are checked.
+export function episodeAdoptionStored(saved, turn, intent, { project, season }) {
+  if (!saved || saved.status !== 'saved' || typeof saved.text !== 'string' || !turn || !intent) return { match:false }
+  if (saved.receipt?.operation && saved.receipt.operation !== turn.operation) return { match:false }
+  let doc
+  try { doc = parseMap(saved.text, project) } catch { return { match:false } }
+  if (intent.mode === 'scene') {
+    const parsed = parseSceneCandidate(turn.body, { episode:turn.scene.episode })
+    if (!parsed.ok) return { match:false }
+    const episode = episodeEntryAt(doc, season, intent.target.episode)
+    if (!episode || episode.source?.operation === turn.operation) return { match:false }
+    const touched = doc.entries.filter(entry => entry.layer === 'beat' && entry.kind === 'beat' &&
+      entry.source?.operation === turn.operation)
+    if (intent.target.beatId) {
+      const beat = beatEntries(doc, episode.id).find(entry => entry.id === intent.target.beatId)
+      if (!beat || beat.source?.operation !== turn.operation) return { match:false }
+      if (touched.length !== 1 || touched[0].id !== beat.id) return { match:false }
+      if (JSON.stringify(beatFields(beat)) !== JSON.stringify(parsed.scene)) return { match:false }
+      return { match:true }
+    }
+    if (touched.length !== 1 || touched[0].parent !== episode.id) return { match:false }
+    if (JSON.stringify(beatFields(touched[0])) !== JSON.stringify(parsed.scene)) return { match:false }
+    return { match:true }
+  }
+  const parsed = parseEpisodePlanCandidate(turn.body, { episodes:turn.episodes })
+  if (!parsed.ok) return { match:false }
+  const selected = new Set(intent.selected)
+  const byEpisode = new Map(parsed.episodes.map(item => [item.episode, item]))
+  const touchedEpisodes = new Set()
+  const touchedBeats = []
+  for (const entry of doc.entries) {
+    if (entry.source?.operation !== turn.operation) continue
+    if (entry.layer === 'episode' && entry.kind === 'episode') {
+      if (entry.position?.season !== season || !selected.has(entry.position?.episode)) return { match:false }
+      touchedEpisodes.add(entry.position.episode)
+    } else if (entry.layer === 'beat' && entry.kind === 'beat') touchedBeats.push(entry)
+  }
+  if (touchedEpisodes.size !== selected.size) return { match:false }
+  const parents = new Set()
+  for (const episode of intent.selected) {
+    const entry = episodeEntryAt(doc, season, episode)
+    const candidate = byEpisode.get(episode)
+    if (!entry || !candidate || entry.source?.operation !== turn.operation) return { match:false }
+    const fields = episodeFields(entry)
+    if (!fields || fields.blank) return { match:false }
+    for (const def of EPISODE_FIELDS)
+      if ((fields[def.key] ?? '') !== (candidate.fields[def.key] ?? '')) return { match:false }
+    const beats = beatEntries(doc, entry.id)
+    if (beats.length !== candidate.scenes.length) return { match:false }
+    for (let index = 0; index < beats.length; index++) {
+      const beat = beats[index]
+      if (beat.source?.operation !== turn.operation) return { match:false }
+      if (JSON.stringify(beatFields(beat)) !== JSON.stringify(candidate.scenes[index])) return { match:false }
+    }
+    parents.add(entry.id)
+  }
+  if (touchedBeats.some(beat => !parents.has(beat.parent))) return { match:false }
+  return { match:true }
+}
+
 export function episodeState(entry, manuscriptSaved = false) {
   const labels = []
   if (entry) {

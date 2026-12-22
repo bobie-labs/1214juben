@@ -9,7 +9,8 @@ import {
   parseEpisodePlanCandidate, parseSceneCandidate, removeEpisodePlan, reorderBeats, resolveEpisodeDependencies,
   setEpisodePlan, updateBeat,
 } from '../../apps/desktop/planning/episode-plan-core.mjs'
-import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
+import { applyDirection, emptyMap, fieldEntry, parseMap, parsePremiseCandidate, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
+import { startPreview } from '../../ops/preview/host.mjs'
 function setup(t, { file = ':memory:', title = '欠条' } = {}) {
   const usage = { input:210, output:90 }
   const candidate = {
@@ -49,8 +50,8 @@ function candidateFrom(body, episodes = [5, 6, 7]) {
   return parsed
 }
 
-function selectionFixture(t, state = '待定') {
-  const env = setup(t)
+function selectionFixture(t, state = '待定', options = {}) {
+  const env = setup(t, options)
   const p = env.project
   const other = randomUUID()
   env.addBook(other)
@@ -66,13 +67,40 @@ function selectionFixture(t, state = '待定') {
   if (state === '留白') doc = setEpisodePlan(doc, { season:1, episode:6, blank:true })
   const before = env.seed(env.mapTarget(), serializeMap(doc))
   const request = planReq(p)
-  function selection() {
+  function selection(selected = [5, 7]) {
     const turn = env.room().turns.at(-1)
-    const parsed = candidateFrom(turn.body, turn.episodes)
-    const next = applyEpisodeSelection(parseMap(before.text, p), 1, parsed.episodes, [5, 7], { operation:turn.operation })
-    return { project:p, season:1, part:'map', operation:turn.operation, text:serializeMap(next) }
+    return { project:p, season:1, part:'map', operation:turn.operation, selected }
   }
   return { env, request, before, selection, other, untouched }
+}
+
+function longMapDoc(project, count) {
+  let doc = setField(setField(emptyMap(project), 'core', '一张欠条决定一家人的住处'),
+    'endpoint', '最后一集拿回租约', { position:{ season:1, episode:count } })
+  for (let episode = 1; episode <= count; episode++)
+    doc = setEpisodePlan(doc, { season:1, episode, fields:{
+      from:'接上集', action:'递欠条', result:'保住', defer:'', constraint:'下集',
+    }, source:{ kind:'author' } })
+  return doc
+}
+
+function longFixture(t, count) {
+  const candidate = { episodes:[{
+    episode:5, from:'第4集结尾欠条被房东收走', action:'姐姐把欠条递给房东，换三天宽限',
+    result:'房东收下欠条，答应三天后再来', defer:'妹妹还不知道欠条内容',
+    constraint:'第6集前欠条在房东手里', dependsOn:[],
+    scenes:[{ content:'姐姐把欠条推到桌上，手指压着纸角。', audience:'观众看见欠条上的金额',
+      known:'房东知道，妹妹不知道', choice:'姐姐选择先保住住处' }],
+  }] }
+  const env = planningBook(t, { title:`长剧${count}`, response:candidate, usage:{ input:210, output:90 } })
+  const p = env.project
+  env.seed(env.summaryTarget(), '姐姐必须保住住处。')
+  const before = env.seed(env.mapTarget(), serializeMap(longMapDoc(p, count), p))
+  const request = { project:p, season:1, part:'map', operation:randomUUID(), kind:'episode-plan',
+    prompt:'只排第5集：姐姐把欠条递给房东，换三天宽限。', after:null, episodes:[5], annotate:true }
+  const selection = () => ({ project:p, season:1, part:'map',
+    operation:env.room().turns.at(-1).operation, selected:[5] })
+  return { env, project:p, before, request, selection }
 }
 
 for (const state of ['手稿', '留白', '待定']) {
@@ -80,22 +108,111 @@ for (const state of ['手稿', '留白', '待定']) {
     const { env, request, before, selection, other, untouched } = selectionFixture(t, state)
     await env.agent.run(request, () => {})
     const input = selection()
+    assert.equal(Object.hasOwn(input, 'text'), false, '页面只交选择意图，不手拼地图')
     const saved = await env.agent.accept(input)
     assert.equal(saved.ok, true)
     assert.equal(saved.value.revision.number, before.revision.number + 1)
     assert.equal(saved.value.receipt.operation, request.operation)
-    assert.equal(saved.value.text, input.text)
+    assert.equal(saved.value.adoption.state, 'saved')
+    assert.equal(saved.value.text, env.readMap().text)
     const after = parseMap(env.readMap().text, env.project)
     for (const entry of parseMap(before.text, env.project).entries) {
       assert.deepEqual(after.entries.find(item => item.id === entry.id), entry)
     }
     if (state === '待定') assert.equal(episodeEntryAt(after, 1, 6), null)
-    for (const ep of [5, 7]) assert.ok(episodeEntryAt(after, 1, ep))
+    if (state === '留白') assert.equal(episodeFields(episodeEntryAt(after, 1, 6)).blank, true)
+    if (state === '手稿') {
+      assert.equal(episodeFields(episodeEntryAt(after, 1, 6)).action, '手写原稿')
+      assert.equal(beatFields(beatEntries(after, episodeEntryAt(after, 1, 6).id)[0]).content, '原有场次')
+    }
+    for (const ep of [5, 7]) {
+      assert.ok(episodeEntryAt(after, 1, ep))
+      assert.equal(episodeEntryAt(after, 1, ep).source.operation, request.operation)
+    }
     assert.deepEqual(env.readMap(other), untouched)
     assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
     assert.equal(env.modelCalls.length, 1)
   })
 }
+
+test('200 集长地图只采用第5集经原保存入口落一次，重放不另存', async t => {
+  const { env, project, before, request, selection } = longFixture(t, 200)
+  assert.ok(before.text.length > 48_000, '200 集地图应超过外部正文 48,000 码元上限')
+  await env.agent.run(request, () => {})
+  const saves = () => env.actions.filter(a => a.action === 'save').length
+  const saved = await env.agent.accept(selection())
+  assert.equal(saved.ok, true)
+  assert.equal(saved.value.adoption.state, 'saved')
+  assert.equal(saved.value.revision.number, before.revision.number + 1)
+  assert.equal(saved.value.receipt.operation, request.operation)
+  assert.ok(saved.value.text.length > 48_000)
+  assert.equal(saved.value.text, env.readMap().text)
+  const after = parseMap(saved.value.text, project)
+  assert.equal(episodeEntries(after, 1).length, 200)
+  const adopted = episodeEntryAt(after, 1, 5)
+  assert.equal(adopted.source.operation, request.operation)
+  assert.match(episodeFields(adopted).action, /换三天宽限/)
+  assert.equal(beatEntries(after, adopted.id).length, 1)
+  assert.ok(episodeEntryAt(after, 1, 200))
+  assert.equal(saves(), 1)
+  assert.equal((await env.shelf({ action:'history', target:env.mapTarget() })).value.length, 2)
+
+  const replay = await env.agent.accept(selection())
+  assert.equal(replay.ok, true)
+  assert.equal(replay.value.adoption.state, 'replayed')
+  assert.equal(replay.value.revision.number, saved.value.revision.number)
+  assert.equal(replay.value.text, saved.value.text)
+  assert.equal(saves(), 1)
+  assert.equal(env.modelCalls.length, 1)
+})
+
+test('20 集地图仍按原入口保存一次', async t => {
+  const { env, before, request, selection } = longFixture(t, 20)
+  assert.ok(before.text.length < 48_000)
+  await env.agent.run(request, () => {})
+  const saved = await env.agent.accept(selection())
+  assert.equal(saved.ok, true)
+  assert.equal(saved.value.adoption.state, 'saved')
+  assert.equal(saved.value.revision.number, before.revision.number + 1)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(episodeEntries(parseMap(saved.value.text, env.project), 1).length, 20)
+})
+
+test('双击同一选择只落库一次，顺序重放不重拼，换选择明确拒绝', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const lookups = () => env.actions.filter(a => a.action === 'lookup').length
+  const slow = env.make({ storage: async command => {
+    if (command.action === 'save' && command.operation === request.operation)
+      await new Promise(resolve => setImmediate(resolve))
+    return env.shelf(command)
+  } })
+  const [one, two] = await Promise.all([slow.accept(selection()), slow.accept(selection())])
+  assert.equal(one.ok, true)
+  assert.equal(two.ok, true)
+  assert.equal(one.value.text, two.value.text)
+  assert.equal(one.value.revision.number, before.revision.number + 1)
+  assert.equal(one.value.receipt.operation, request.operation)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(lookups(), 1)
+
+  const savedText = one.value.text
+  const replay = await slow.accept(selection())
+  assert.equal(replay.ok, true)
+  assert.equal(replay.value.adoption.state, 'replayed')
+  assert.equal(replay.value.text, savedText)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(lookups(), 2, '正式保存后由落库记录核对，内存不保留整张地图')
+
+  const changed = await slow.accept(selection([5]))
+  assert.equal(changed.ok, false)
+  assert.equal(changed.value.code, 'selection_conflict')
+  assert.equal(env.readMap().text, savedText)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(lookups(), 3, '换选择重新查落库后拒绝，不依赖内存副本')
+  assert.equal((await env.shelf({ action:'history', target:env.mapTarget() })).value.length, 2)
+  assert.equal(env.modelCalls.length, 1)
+})
 
 test('生成中手改地图，旧选择无法覆盖新稿', async t => {
   const { env, request, before, selection } = selectionFixture(t)
@@ -112,31 +229,205 @@ test('生成中手改地图，旧选择无法覆盖新稿', async t => {
   const response = await env.agent.accept(selection())
   assert.equal(response.ok, false)
   assert.equal(response.value.code, 'edited')
+  assert.match(response.value.message, /故事地图已有更新/)
   assert.deepEqual(env.readMap(), manual)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 0)
   assert.equal(env.room().turns.at(-1).operation, request.operation)
   assert.equal(env.modelCalls.length, 1)
 })
 
-test('地图已落库但读回失败，不报采用成功，按操作号查到唯一版本', async t => {
+test('读回中断按原操作号核对落库确认已存，不重拼不重写', async t => {
   const { env, request, before, selection } = selectionFixture(t)
   await env.agent.run(request, () => {})
   let written = false
+  let failedRead = false
   const agent = env.make({ storage:async command => {
-    if (written && command.action === 'read') return { ok:false, value:{ code:'offline' } }
+    if (command.action === 'read' && command.target?.document === 'map' && written && !failedRead) {
+      failedRead = true
+      return { ok:false, value:{ code:'offline' } }
+    }
     const result = await env.shelf(command)
-    if (command.action === 'save' && result.ok) written = true
+    if (command.action === 'save' && command.operation === request.operation && result.ok) written = true
     return result
   } })
-  const input = selection()
-  await assert.rejects(agent.accept(input), /作品库读取失败/)
+  const baseActions = env.actions.length
+  const saved = await agent.accept(selection())
+  assert.equal(saved.ok, true)
+  assert.equal(saved.value.adoption.state, 'verified')
+  assert.match(saved.value.adoption.message, /核对|读回/)
+  const used = env.actions.slice(baseActions)
   const receipt = await env.shelf({ action:'lookup', target:env.mapTarget(), operation:request.operation })
   assert.equal(receipt.ok, true)
-  assert.equal(receipt.value.text, input.text)
+  assert.equal(receipt.value.text, saved.value.text)
   assert.equal(receipt.value.revision.number, before.revision.number + 1)
   assert.deepEqual(receipt.value, env.readMap())
-  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(used.filter(a => a.action === 'save').length, 1)
+  assert.equal(used.filter(a => a.action === 'lookup').length, 2)
+  assert.equal(failedRead, true)
   assert.equal(env.modelCalls.length, 1)
   assert.deepEqual(env.room().turns.at(-1).meta.usage, { input:210, output:90 })
+})
+
+test('读回中断且查不清时保留候选待核，恢复后核对落库不重拼不重写', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  let offline = false
+  const agent = env.make({ storage:async command => {
+    if (offline && ['read', 'lookup'].includes(command.action))
+      return { ok:false, value:{ code:'offline' } }
+    const result = await env.shelf(command)
+    if (command.action === 'save' && command.operation === request.operation && result.ok) offline = true
+    return result
+  } })
+  const first = await agent.accept(selection())
+  assert.equal(first.ok, false)
+  assert.equal(first.value.code, 'verify')
+  assert.match(first.value.message, /核对|重新打开|待核/)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(env.room().turns.at(-1).operation, request.operation)
+  const receipt = await env.shelf({ action:'lookup', target:env.mapTarget(), operation:request.operation })
+  assert.equal(receipt.ok, true)
+  assert.equal(receipt.value.revision.number, before.revision.number + 1)
+
+  const changed = await agent.accept(selection([5]))
+  assert.equal(changed.ok, false)
+  assert.equal(changed.value.code, 'selection_conflict')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+
+  offline = false
+  const retried = await agent.accept(selection())
+  assert.equal(retried.ok, true)
+  assert.equal(retried.value.text, receipt.value.text)
+  assert.equal(retried.value.revision.number, receipt.value.revision.number)
+  assert.equal(retried.value.adoption.state, 'replayed')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(env.readMap().text, receipt.value.text)
+  assert.equal(env.modelCalls.length, 1)
+})
+
+test('未发布副本显示未正式入库冲突，手改后重开仍立即拦住且零重复写入', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const map = env.mapTarget()
+  let lookups = 0
+  const agent = env.make({ storage: async command => {
+    if (command.action === 'lookup' && command.operation === request.operation) {
+      lookups++
+      return { ok:true, value:{ status:'candidate', text:before.text, revision:before.revision,
+        receipt:{ operation:request.operation, target:map } } }
+    }
+    return env.shelf(command)
+  } })
+  const savesBefore = env.actions.filter(a => a.action === 'save').length
+  const response = await agent.accept(selection())
+  assert.equal(response.ok, false)
+  assert.equal(response.value.code, 'edited')
+  assert.equal(response.value.storedStatus, 'candidate')
+  assert.match(response.value.message, /未正式入库/)
+  assert.match(response.value.message, /冲突副本/)
+  assert.equal(lookups, 1)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, savesBefore)
+  assert.equal(env.readMap().text, before.text)
+  assert.equal(env.room().turns.at(-1).operation, request.operation)
+
+  const reopenedFixture = selectionFixture(t, '待定', { file:'reopen' })
+  await reopenedFixture.env.agent.run(reopenedFixture.request, () => {})
+  const authorDoc = setField(parseMap(reopenedFixture.before.text, reopenedFixture.env.project), 'core', '作者手改')
+  const author = reopenedFixture.env.seed(reopenedFixture.env.mapTarget(), serializeMap(authorDoc))
+  const savesBeforeReopen = reopenedFixture.env.actions.filter(a => a.action === 'save').length
+  const first = await reopenedFixture.env.agent.accept(reopenedFixture.selection())
+  assert.equal(first.ok, false)
+  assert.equal(first.value.code, 'edited')
+  const reopened = reopenedFixture.env.reopen()
+  const again = await reopened.accept(reopenedFixture.selection())
+  assert.equal(again.ok, false)
+  assert.equal(again.value.code, 'edited')
+  assert.equal(reopenedFixture.env.actions.filter(a => a.action === 'save').length, savesBeforeReopen)
+  assert.equal(reopenedFixture.env.readMap().text, author.text)
+  assert.equal(reopenedFixture.env.modelCalls.length, 1)
+})
+
+test('采用按会话候选类型收敛：集纲带地图文本不保存，前提仍可改后采用', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const savesBefore = env.actions.filter(a => a.action === 'save').length
+  const readsBefore = env.actions.filter(a => a.action === 'read').length
+  const withText = await env.agent.accept({ ...selection(), text:before.text })
+  assert.equal(withText.ok, false)
+  assert.equal(withText.value.code, 'selection_invalid')
+  assert.match(withText.value.message, /集号|地图文本/)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, savesBefore)
+  assert.equal(env.actions.filter(a => a.action === 'read').length, readsBefore)
+  assert.equal(env.readMap().text, before.text)
+  assert.equal(env.room().turns.at(-1).operation, request.operation)
+
+  const premiseEnv = planningBook(t, {
+    title:'末班车',
+    response:{ directions:[{ choice:'姐姐先藏借条', premise:'靠借条暂住', world:'到期搬走',
+      characters:'姐妹查账', conflict:'明天必须有人签新借条' }] },
+    usage:{ input:60, output:30 },
+  })
+  const pp = premiseEnv.project
+  premiseEnv.seed(premiseEnv.summaryTarget(pp), '借条决定住处。')
+  const premiseRequest = { project:pp, season:1, part:'map', operation:randomUUID(), kind:'premise',
+    prompt:'整理前提，给具体人物选择。', after:null }
+  await premiseEnv.agent.run(premiseRequest, () => {})
+  const turn = premiseEnv.room(1, 'map').turns.at(-1)
+  const parsed = parsePremiseCandidate(turn.body)
+  assert.equal(parsed.ok, true)
+  const doc = setField(applyDirection(parseMap(premiseEnv.readMap(pp).text, pp), parsed.directions[0], {
+    operation:turn.operation, source:{ summary:{ season:1, revision:1 } }, dependencies:turn.dependencies,
+  }), 'conflict', '作者改写：明早房东来收房')
+  const huge = serializeMap(setField(doc, 'conflict', '字'.repeat(48_001)), pp)
+  assert.ok(huge.length > 48_000)
+  await assert.rejects(premiseEnv.agent.accept({ project:pp, season:1, part:'map',
+    operation:turn.operation, text:huge }), /操作与当前作品不一致/)
+  assert.equal(premiseEnv.actions.filter(a => a.action === 'save').length, 0)
+  const accepted = await premiseEnv.agent.accept({ project:pp, season:1, part:'map',
+    operation:turn.operation, text:serializeMap(doc) })
+  assert.equal(accepted.ok, true)
+  assert.equal(accepted.value.status, 'saved')
+  assert.equal(fieldEntry(parseMap(accepted.value.text, pp), 'conflict').body, '作者改写：明早房东来收房')
+  assert.equal(premiseEnv.actions.filter(a => a.action === 'save').length, 1)
+})
+
+test('跨重开重复采用不重拼，后改新版提示已存不覆盖，换选择可区分', async t => {
+  const { env, request, before, selection } = selectionFixture(t, '待定', { file:'reopen' })
+  await env.agent.run(request, () => {})
+  const saved = await env.agent.accept(selection())
+  assert.equal(saved.ok, true)
+  const receiptText = saved.value.text
+  assert.equal(saved.value.revision.number, before.revision.number + 1)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+
+  const reopened = env.reopen()
+  const replay = await reopened.accept(selection())
+  assert.equal(replay.ok, true)
+  assert.equal(replay.value.text, receiptText)
+  assert.equal(replay.value.adoption.state, 'replayed')
+  assert.equal(replay.value.adoption.via, 'stored')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+
+  const changed = await reopened.accept(selection([5]))
+  assert.equal(changed.ok, false)
+  assert.equal(changed.value.code, 'selection_conflict')
+  assert.equal(env.readMap().text, receiptText)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+
+  const current = parseMap(env.readMap().text, env.project)
+  const edited = setEpisodePlan(current, { season:1, episode:6, fields:{ action:'作者后补的第6集' }, source:{ kind:'author' } })
+  const author = await env.shelf({ action:'save', target:env.mapTarget(), operation:randomUUID(),
+    base:env.readMap().revision, text:serializeMap(edited) })
+  assert.equal(author.ok, true)
+  const savesAfterAuthor = env.actions.filter(a => a.action === 'save').length
+  const superseded = await reopened.accept(selection())
+  assert.equal(superseded.ok, true)
+  assert.equal(superseded.value.adoption.state, 'superseded')
+  assert.match(superseded.value.adoption.message, /新版/)
+  assert.equal(superseded.value.text, receiptText)
+  assert.equal(env.readMap().text, author.value.text)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, savesAfterAuthor)
+  assert.equal(env.modelCalls.length, 1)
 })
 
 test('集纲按季集位置定位，五字段与关键场次独立修订，留白、重开与同号跨季不串', () => {
@@ -435,11 +726,8 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
   assert.equal(env.readMap(p).revision.number, mapBefore.revision.number)
 
   // 部分采用：只勾 5、7 集；同一次采用只写一次地图版本，6 仍待定。
-  const adoptedDoc = applyEpisodeSelection(parseMap(env.readMap(p).text, p), 1, parsed.episodes, [5, 7], {
-    operation:turn.operation, source:{ summary:{ season:1, revision:1 } },
-  })
   const adopted = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
-    text:serializeMap(adoptedDoc) })
+    selected:[5, 7] })
   assert.equal(adopted.ok, true)
   assert.equal(adopted.value.revision.number, 2)
   assert.equal(adopted.value.receipt.operation, turn.operation)
@@ -452,10 +740,11 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
   assert.deepEqual((await env.shelf({ action:'history', target:map })).value.length, 2)
   assert.equal(env.readMap(p).text, adopted.value.text)
 
-  // 同一操作同文重放返回原写入，不重复推进版本。
+  // 同一操作同一选择重放返回原写入，不重复推进版本。
   const replayed = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
-    text:adopted.value.text })
+    selected:[7, 5] })
   assert.equal(replayed.ok, true)
+  assert.equal(replayed.value.adoption.state, 'replayed')
   assert.equal(replayed.value.text, adopted.value.text)
   assert.equal((await env.shelf({ action:'history', target:map })).value.length, 2)
 
@@ -481,12 +770,11 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
     dep.target.document === 'summary'), false, '读过的总结不算集纲剧情依赖')
   assert.equal((await env.shelf({ action:'history', target:map })).value.length, 3)
 
-  // 同一候选操作换成另一份文字仍是 operation_conflict，不会覆盖作者新稿。
+  // 同一候选操作换成另一组选择不能冒充同一次成功，也不会覆盖作者新稿。
   const conflict = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
-    text:serializeMap(applyEpisodeSelection(parseMap(env.readMap(p).text, p), 1, parsed.episodes, [6],
-      { operation:turn.operation })) })
+    selected:[6] })
   assert.equal(conflict.ok, false)
-  assert.equal(conflict.value.code, 'operation_conflict')
+  assert.equal(conflict.value.code, 'selection_conflict')
   assert.equal(env.readMap(p).text, saved6.value.text)
 
   // 地图又更新后，未采用的后端候选因 base 不匹配被拦住，也不覆盖作者新稿。
@@ -502,12 +790,11 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
   const authorEditSaved = await env.shelf({ action:'save', target:map, operation:randomUUID(),
     base:env.readMap(p).revision, text:serializeMap(authorEdit) })
   assert.equal(authorEditSaved.ok, true)
-  const staleBaseDoc = applyEpisodeSelection(parseMap(env.readMap(p).text, p), 1,
-    parseEpisodePlanCandidate(staleBaseTurn.body, { episodes:[6] }).episodes, [6], { operation:staleBaseTurn.operation })
-  const staleByBase = await env.agent.accept({ project:p, season:1, part:'map', operation:staleBaseTurn.operation,
-    text:serializeMap(staleBaseDoc) })
-  assert.equal(staleByBase.ok, false)
-  assert.equal(staleByBase.value.code, 'edited')
+  const staleBase = await env.agent.accept({ project:p, season:1, part:'map',
+    operation:staleBaseTurn.operation, selected:[6] })
+  assert.equal(staleBase.ok, false)
+  assert.equal(staleBase.value.code, 'edited')
+  assert.match(staleBase.value.message, /故事地图已有更新/)
   assert.equal(env.readMap(p).text, authorEditSaved.value.text)
   assert.equal(episodeFields(episodeEntryAt(parseMap(env.readMap(p).text, p), 1, 6)).action,
     '作者手改：妹妹举起火柴，暂不烧毁')
@@ -521,12 +808,11 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
     after:staleBaseTurn.operation }), () => {})
   const freshTurn = env.room(1, 'map').turns.at(-1)
   env.seed(env.summaryTarget(p), '欠条决定一家人能不能留下，妹妹已经知道欠条是假的。')
-  const staleSummaryDoc = applyEpisodeSelection(parseMap(env.readMap(p).text, p), 1,
-    parseEpisodePlanCandidate(freshTurn.body, { episodes:[6] }).episodes, [6], { operation:freshTurn.operation })
-  const staleSummary = await env.agent.accept({ project:p, season:1, part:'map', operation:freshTurn.operation,
-    text:serializeMap(staleSummaryDoc) })
+  const staleSummary = await env.agent.accept({ project:p, season:1, part:'map',
+    operation:freshTurn.operation, selected:[6] })
   assert.equal(staleSummary.ok, false)
   assert.equal(staleSummary.value.code, 'stale_inputs')
+  assert.match(staleSummary.value.message, /灵感总结已有更新/)
   assert.equal(env.readMap(p).text, authorEditSaved.value.text)
   assert.equal(episodeCandidateStatus(freshTurn, { project:p, season:1, summaryRevision:2,
     mapRevision:env.readMap(p).revision.number }).adoptable, false)
@@ -563,8 +849,16 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
   const stopped = env.room(1, 'map').turns.at(-1)
   assert.equal(stopped.state, 'stopped')
   const savesBeforeStopAccept = env.actions.filter(a => a.action === 'save').length
-  await assert.rejects(env.agent.accept({ project:p, season:1, part:'map', operation:stopped.operation,
-    text:env.readMap().text }), /操作与当前作品不一致/)
+  const stoppedWithText = await env.agent.accept({ project:p, season:1, part:'map', operation:stopped.operation,
+    text:env.readMap().text })
+  assert.equal(stoppedWithText.ok, false)
+  assert.equal(stoppedWithText.value.code, 'selection_invalid')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, savesBeforeStopAccept)
+  const stoppedSelection = await env.agent.accept({ project:p, season:1, part:'map',
+    operation:stopped.operation, selected:[6] })
+  assert.equal(stoppedSelection.ok, false)
+  assert.equal(stoppedSelection.value.code, 'not_written')
+  assert.match(stoppedSelection.value.message, /已停止|保留片段/)
   assert.equal(env.actions.filter(a => a.action === 'save').length, savesBeforeStopAccept)
   assert.equal(stopped.body, '{"episodes":[{"episode":6,"action":"中断前片段')
   assert.deepEqual(stopped.meta.usage, { input:42, output:11 })
@@ -583,6 +877,12 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
   assert.equal(interrupted.body, '{"episodes":[{"episode":6,')
   assert.equal(episodeCandidateStatus(interrupted, { project:p, season:1, summaryRevision:2,
     mapRevision:env.readMap(p).revision.number }).adoptable, false)
+  const interruptedSaves = env.actions.filter(a => a.action === 'save').length
+  const interruptedSelection = await env.agent.accept({ project:p, season:1, part:'map',
+    operation:interrupted.operation, selected:[6] })
+  assert.equal(interruptedSelection.ok, false)
+  assert.equal(interruptedSelection.value.code, 'not_written')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, interruptedSaves)
   assert.equal(env.readMap(p).text, manualSaved.value.text)
   const callsBeforeReopen = env.modelCalls.length
   const reopened = env.reopen()
@@ -649,11 +949,23 @@ test('主动补写选中场只读目标集和该场，采用后其他场、其�
   assert.equal(env.readMap(p).text, before.text)
   const parsed = parseSceneCandidate(turn.body, { episode:6 })
   assert.equal(parsed.ok, true)
-  const next = applySceneCandidate(parseMap(env.readMap(p).text, p), 1,
-    { episode:6, beatId:first.beat.id }, parsed.scene, { operation:turn.operation })
-  const saved = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
-    text:serializeMap(next) })
+  const saved = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation })
   assert.equal(saved.ok, true)
+  assert.equal(saved.value.adoption.state, 'saved')
+  const replay = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation })
+  assert.equal(replay.ok, true)
+  assert.equal(replay.value.adoption.state, 'replayed')
+  assert.equal(replay.value.text, saved.value.text)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  const wrongTarget = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
+    scene:{ episode:6, beatId:'不是这一场' } })
+  assert.equal(wrongTarget.ok, false)
+  assert.equal(wrongTarget.value.code, 'scene_mismatch')
+  const wrongSelection = await env.agent.accept({ project:p, season:1, part:'map', operation:turn.operation,
+    selected:[6] })
+  assert.equal(wrongSelection.ok, false)
+  assert.equal(wrongSelection.value.code, 'selection_invalid')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
   const stored = parseMap(saved.value.text, p)
   const storedSix = episodeEntryAt(stored, 1, 6)
   const storedBeats = beatEntries(stored, storedSix.id)
@@ -666,6 +978,52 @@ test('主动补写选中场只读目标集和该场，采用后其他场、其�
   assert.equal(storedSix.revision, episodeEntryAt(doc, 1, 6).revision)
   assert.equal(storedBeats[0].revision, 2)
   assert.equal(storedBeats[1].revision, 1)
+})
+
+test('未选、越界选择不写；单场只认原候选定位，目标场已删不写', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const saves = () => env.actions.filter(a => a.action === 'save').length
+  const none = await env.agent.accept(selection([]))
+  assert.equal(none.ok, false)
+  assert.equal(none.value.code, 'selection_empty')
+  const outside = await env.agent.accept(selection([5, 8]))
+  assert.equal(outside.ok, false)
+  assert.equal(outside.value.code, 'selection_out_of_range')
+  assert.equal(saves(), 0)
+  assert.equal(env.readMap().text, before.text)
+  const accepted = await env.agent.accept(selection([5, 7]))
+  assert.equal(accepted.ok, true)
+  assert.equal(saves(), 1)
+
+  const sceneEnv = setup(t)
+  const p = sceneEnv.project
+  sceneEnv.seed(sceneEnv.summaryTarget(p), '欠条决定一家人能不能留下。')
+  let doc = setEpisodePlan(emptyMap(p), { season:1, episode:6,
+    fields:{ action:'妹妹盯着欠条' }, source:{ kind:'author' } })
+  const one = addBeat(doc, episodeEntryAt(doc, 1, 6).id, { content:'原有场一' }, { source:{ kind:'author' } })
+  doc = one.doc
+  const two = addBeat(doc, episodeEntryAt(doc, 1, 6).id, { content:'原有场二' }, { source:{ kind:'author' } })
+  doc = two.doc
+  sceneEnv.seed(sceneEnv.mapTarget(p), serializeMap(doc))
+  sceneEnv.setReply(async (_, emit) => {
+    emit(json({ episode:6, scene:{ content:'补写后的动作' } }))
+    return { status:'written', usage:{ input:20, output:10 }, reported:'fixture' }
+  })
+  const sceneRequest = { project:p, season:1, part:'map', operation:randomUUID(), kind:'episode-plan',
+    prompt:'只补写这一场。', after:null, scene:{ episode:6, beatId:one.beat.id, content:'原有场一' } }
+  await sceneEnv.agent.run(sceneRequest, () => {})
+  const deleted = deleteBeat(parseMap(sceneEnv.readMap().text, p), one.beat.id)
+  const author = await sceneEnv.shelf({ action:'save', target:sceneEnv.mapTarget(), operation:randomUUID(),
+    base:sceneEnv.readMap().revision, text:serializeMap(deleted) })
+  assert.equal(author.ok, true)
+  const savesBefore = sceneEnv.actions.filter(a => a.action === 'save').length
+  const response = await sceneEnv.agent.accept({ project:p, season:1, part:'map', operation:sceneRequest.operation })
+  assert.equal(response.ok, false)
+  assert.equal(response.value.code, 'scene_deleted')
+  assert.equal(sceneEnv.actions.filter(a => a.action === 'save').length, savesBefore)
+  assert.equal(sceneEnv.readMap().text, author.value.text)
+  assert.equal(sceneEnv.modelCalls.length, 1)
 })
 
 test('只有前提、终点和手写第5集也能保存重开；同名作品与跨季同号集互不串版', async t => {
@@ -719,4 +1077,40 @@ test('只有前提、终点和手写第5集也能保存重开；同名作品与�
   assert.equal(episodeEntries(cross, 2).length, 1)
   assert.equal(EPISODE_FIELDS.length, 5)
   assert.equal(BEAT_FIELDS.length, 4)
+})
+class FakeEvent {
+  constructor(type, bubbles = false) { this.type = type; this.bubbles = bubbles }
+}
+
+test('真实应用入口 /api/accept 接收选择意图，同选择重放不重拼，换选择可区分', async t => {
+  const { env, request, before } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  const ui = await startPreview({ shelf: env.shelf, agent: env.agent })
+  t.after(() => ui.close())
+  const headers = { 'Content-Type':'application/json', 'X-Studio-Request':'desktop', Origin: ui.origin }
+  const post = async (path, body) => {
+    const response = await fetch(ui.origin + path, { method:'POST', headers, body:JSON.stringify(body) })
+    return { status:response.status, body:await response.json() }
+  }
+  const room = await post('/api/room', { project:env.project, season:1, part:'map' })
+  assert.equal(room.status, 200)
+  assert.equal(room.body.turns.at(-1).operation, request.operation)
+  const intent = { project:env.project, season:1, part:'map', operation:request.operation, selected:[5, 7] }
+  const first = await post('/api/accept', intent)
+  assert.equal(first.status, 200)
+  assert.equal(first.body.revision.number, before.revision.number + 1)
+  assert.equal(first.body.adoption.state, 'saved')
+  const second = await post('/api/accept', { ...intent, selected:[7, 5] })
+  assert.equal(second.status, 200)
+  assert.equal(second.body.adoption.state, 'replayed')
+  assert.equal(second.body.text, first.body.text)
+  const changed = await post('/api/accept', { ...intent, selected:[5] })
+  assert.equal(changed.status, 409)
+  assert.equal(changed.body.code, 'selection_conflict')
+  const bypass = await post('/api/accept', { ...intent, text:env.readMap().text })
+  assert.equal(bypass.status, 409)
+  assert.equal(bypass.body.code, 'selection_invalid')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(env.readMap().revision.number, before.revision.number + 1)
+  assert.equal(env.modelCalls.length, 1)
 })

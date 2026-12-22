@@ -239,26 +239,6 @@ export function parsePremiseCandidate(body) {
   return { ok:true, raw:body, directions }
 }
 
-export function summaryDependency(turn, project, season) {
-  return (turn?.dependencies ?? []).find(dep => dep?.target?.project === project &&
-    dep.target.season === season && dep.target.document === 'summary')
-}
-
-export function candidateStatus(turn, { project, season, summaryRevision, mapRevision, mapOperation }) {
-  if (!turn || turn.kind !== 'premise') return null
-  if (turn.state === 'running') return { adoptable:false, adopted:false, reason:'正在构思候选。' }
-  if (turn.state !== 'written')
-    return { adoptable:false, adopted:false, reason:turn.state === 'stopped' ? '已停止 · 保留片段' : '上次没有收全 · 保留片段' }
-  if (mapOperation && turn.operation === mapOperation)
-    return { adoptable:false, adopted:true, reason:'已采用' }
-  if (turn.base?.number !== mapRevision)
-    return { adoptable:false, adopted:false, reason:'故事地图已有更新，这版候选仅供回看。' }
-  const dep = summaryDependency(turn, project, season)
-  if (dep && dep.revision?.number !== summaryRevision)
-    return { adoptable:false, adopted:false, reason:'灵感总结已有更新，这版候选仅供回看。' }
-  return { adoptable:true, adopted:false, reason:'' }
-}
-
 export function mapHistoryText(value, project) {
   try {
     const doc = parseMap(value, project)

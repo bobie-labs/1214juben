@@ -1,10 +1,11 @@
+import { candidateStatus } from '../../apps/desktop/planning/candidate-core.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
 import { setEpisodePlan, episodeWritingPlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
 import {
-  applyStageSelection, parseStageBody, parseStageCandidate, removeStage, setStage, stageCandidateStatus,
+  applyStageSelection, parseStageBody, parseStageCandidate, removeStage, setStage,
   stageCoverage, stageEntries, stageLookup, stageName,
 } from '../../apps/desktop/planning/structure-core.mjs'
 import { prepareConversation } from '../../apps/desktop/agent/conversation.mjs'
@@ -271,11 +272,11 @@ test('阶段候选格式可核对，异常保留原文，采用只加勾选阶�
 
   const base = { kind:'structure', state:'written', operation:'candidate-op', base:{ number:0 },
     dependencies:[depOf(p, 1, 2)] }
-  assert.equal(stageCandidateStatus(base, { project:p, season:1, summaryRevision:2, mapRevision:0 }).adoptable, true)
-  assert.match(stageCandidateStatus(base, { project:p, season:1, summaryRevision:2, mapRevision:1 }).reason, /故事地图已有更新/)
-  assert.match(stageCandidateStatus(base, { project:p, season:1, summaryRevision:3, mapRevision:0 }).reason, /灵感总结已有更新/)
-  assert.equal(stageCandidateStatus({ ...base, state:'stopped' }, { project:p, season:1, summaryRevision:2, mapRevision:0 }).adoptable, false)
-  assert.equal(stageCandidateStatus({ ...base, kind:'premise' }, { project:p, season:1, summaryRevision:2, mapRevision:0 }), null)
+  assert.equal(candidateStatus(base, { project:p, season:1, summaryRevision:2, mapRevision:0 }).adoptable, true)
+  assert.match(candidateStatus(base, { project:p, season:1, summaryRevision:2, mapRevision:1 }).reason, /故事地图已有更新/)
+  assert.match(candidateStatus(base, { project:p, season:1, summaryRevision:3, mapRevision:0 }).reason, /灵感总结已有更新/)
+  assert.equal(candidateStatus({ ...base, state:'stopped' }, { project:p, season:1, summaryRevision:2, mapRevision:0 }).adoptable, false)
+  assert.equal(candidateStatus({ ...base, kind:'talk' }, { project:p, season:1, summaryRevision:2, mapRevision:0 }), null)
 })
 
 test('构思阶段请求只读总结与地图前提/结构，地图损坏如实注明且不抛错', async () => {

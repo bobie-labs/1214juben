@@ -1,9 +1,10 @@
-import { accept, room, stream } from '../bridge/assistant.mjs'
+import { candidateStatus, summaryDependency } from '../../planning/candidate-core.mjs'
+import { accept, room, streamPlanning } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
 import {
-  FIELD_DEFS, applyDirection, candidateStatus, fieldEntry, fieldValue,
-  parseMap, parsePremiseCandidate, serializeMap, setField, summaryDependency,
+  FIELD_DEFS, applyDirection, fieldEntry, fieldValue,
+  parseMap, parsePremiseCandidate, setField,
 } from '../../planning/story-map-core.mjs'
 import { episodePlan } from './episode-plan.mjs'
 import { structureView } from './structure.mjs'
@@ -119,7 +120,6 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     notice('故事地图原文件格式无法核对，已保留原文件；请先备份或核对后再改。')
   let summaryPage = { status:'empty', revision:{ number:0 }, text:'' }
   let turns = []
-  let lastTurn = null
   let running = null
   let liveText = ''
   const dismissed = new Set()
@@ -242,8 +242,8 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     })
   }
   function setView(view, initial = false) {
-    if ((view === 'plan' || view === 'arc' || view === 'legacy') && draft.turn) {
-      showProblem('先采用或取消手里的候选，再去排集纲或篇章。')
+    if (['structure','plan','arc','legacy'].includes(view) && draft.turn) {
+      showProblem('先采用或取消手里的候选，再编辑地图的其他部分。')
       view = 'premise'
     }
     activeView = view
@@ -334,13 +334,13 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     const dep = summaryDependency(turn, project, season)
     return { summary:{ season, revision:dep?.revision?.number ?? 0 } }
   }
-  function loadCandidate(turn, direction) {
+  function loadCandidate(turn, direction, index) {
     if (dirty()) return showProblem('请先保存或取消手里的修改，再载入候选。')
     const source = sourceOf(turn)
     const next = applyDirection(parseMap(page.text, project), direction, {
       operation:turn.operation, source, dependencies:turn.dependencies ?? [],
     })
-    draft.loadCandidate(next, turn)
+    draft.loadCandidate(next, { ...turn, direction:index })
     renderFields()
     changed()
     renderDraftBar()
@@ -373,24 +373,28 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     } catch {}
     if (!root.isConnected) return
     updateBasis()
-    lastTurn = turns.at(-1) ?? null
     renderDraftBar()
     renderCandidates()
   }
-  async function adopt(turn, direction, edited) {
+  async function adopt(turn, index, edited) {
     if (running || locked()) return
     if (dirty() && !edited) return showProblem('请先保存或取消手里的修改，再采用候选。')
     if (dirty() && edited && !draft.turn) return showProblem('请先保存或取消手里的修改，再采用候选。')
     return perform(async () => {
       showProblem('')
       try {
-        const base = edited ? draft.doc : applyDirection(parseMap(page.text, project), direction, {
-          operation:turn.operation, source:sourceOf(turn), dependencies:turn.dependencies ?? [],
-        })
-        const text = serializeMap(base)
-        const saved = await accept({ project, season, part:'map', operation:turn.operation, text })
+        const doc = draft.doc
+        const endpoint = fieldEntry(doc, 'endpoint')
+        const edits = edited ? Object.fromEntries(FIELD_DEFS.filter(def => def.layer === 'premise')
+          .map(def => [def.kind, fieldValue(doc, def.kind)])) : undefined
+        const saved = await accept({ project, season, part:'map', operation:turn.operation, direction:index, edits,
+          endpoint:{ body:endpoint?.body ?? '', position:endpoint?.position ?? null } })
         if (!root.isConnected) return
-        notice('故事前提已保存，已从本机读回。')
+        notice(saved.adoption?.message ?? '故事前提已保存，已从本机读回。')
+        if (saved.adoption?.state === 'superseded') {
+          update(await shelf('read', { target:{ project, document:'map' } }))
+          return
+        }
         update(saved)
       } catch (error) {
         if (!root.isConnected) return
@@ -431,9 +435,8 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     let outcome = 'stopped'
     try {
       operation = crypto.randomUUID()
-      const request = { project, season, part:'map', operation, kind:'premise', prompt,
-        after:lastTurn?.operation ?? null }
-      outcome = await stream(request, delta => {
+      const request = { project, season, operation, kind:'premise', prompt }
+      outcome = await streamPlanning(request, delta => {
         if (!root.isConnected) return
         liveText += delta
         if (live) live.textContent = liveText
@@ -481,12 +484,11 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     const turn = operation ? findTurn(operation) : null
     if (button.hasAttribute('data-map-edit') && turn) {
       const direction = candidateDirection(turn, button.dataset.mapEdit)
-      if (direction) loadCandidate(turn, direction)
+      if (direction) loadCandidate(turn, direction, Number(button.dataset.mapEdit))
       return
     }
     if (button.hasAttribute('data-map-adopt') && turn) {
-      const direction = candidateDirection(turn, button.dataset.mapAdopt)
-      if (direction) adopt(turn, direction, false)
+      adopt(turn, Number(button.dataset.mapAdopt), false)
       return
     }
     if (button.hasAttribute('data-map-drop') && operation) {
@@ -496,7 +498,7 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
       return
     }
     if (button.hasAttribute('data-map-save-candidate') && draft.turn) {
-      adopt(draft.turn, null, true)
+      adopt(draft.turn, draft.turn.direction, true)
       return
     }
     if (button.hasAttribute('data-map-cancel-draft')) {

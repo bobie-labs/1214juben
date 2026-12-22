@@ -1,10 +1,11 @@
-import { accept, room, stream } from '../bridge/assistant.mjs'
+import { candidateStatus } from '../../planning/candidate-core.mjs'
+import { accept, room, streamPlanning } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
 import { parseMap } from '../../planning/story-map-core.mjs'
 import {
   BEAT_FIELDS, EPISODE_FIELDS, addBeat, beatEntries,
-  beatFields, deleteBeat, episodeCandidateStatus, episodeEntries, episodeEntryAt, episodeFields,
+  beatFields, deleteBeat, episodeEntries, episodeEntryAt, episodeFields,
   episodeState, moveBeat, parseEpisodePlanCandidate, parseSceneCandidate, removeEpisodePlan,
   resolveEpisodeDependencies, setEpisodePlan, updateBeat,
 } from '../../planning/episode-plan-core.mjs'
@@ -62,7 +63,6 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, p
   let summaryPage = { status:'empty', text:'', revision:{ number:0 } }
   let running = null
   let liveText = ''
-  let lastTurn = null
   const dismissed = new Set()
 
   const doc0 = getDoc()
@@ -213,7 +213,7 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, p
     else node.textContent = `本季还没有已保存的灵感总结；这次只读本作品已保存的地图条目和你的补充。`
   }
   function turnGate(turn) {
-    return episodeCandidateStatus(turn, { project, season, summaryRevision:summaryPage.revision?.number ?? 0,
+    return candidateStatus(turn, { project, season, summaryRevision:summaryPage.revision?.number ?? 0,
       mapRevision:page.revision?.number ?? 0, mapOperation:page.receipt?.operation })
   }
   function episodeCandidateHtml(turn, parsed, status) {
@@ -289,7 +289,6 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, p
       if (!host.isConnected) return false
       if (session.offline) notice(session.offline)
       turns = session.turns ?? []
-      lastTurn = turns.at(-1) ?? null
     } catch {
       roomOk = false
       if (host.isConnected) showProblem('暂时没能连接编剧。集纲仍可手写保存。')
@@ -323,15 +322,15 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, p
     else if (!prompt) prompt = '请按选中的集排集纲。'
     let request
     if (scene) {
-      request = { project, season, part:'map', operation:crypto.randomUUID(), kind:'episode-plan', prompt,
-        after:lastTurn?.operation ?? null, scene:{ episode:scene.episode, beatId:scene.beatId, content:scene.content } }
+      request = { project, season, operation:crypto.randomUUID(), kind:'episode-plan', prompt,
+        scene:{ episode:scene.episode, beatId:scene.beatId, content:scene.content } }
     } else {
       const range = selectedRange()
       if (!range) return
       const episodes = []
       for (let n = range.start; n <= range.end; n++) episodes.push(n)
-      request = { project, season, part:'map', operation:crypto.randomUUID(), kind:'episode-plan', prompt,
-        after:lastTurn?.operation ?? null, episodes, annotate:Boolean($('#plan-annotate')?.checked) }
+      request = { project, season, operation:crypto.randomUUID(), kind:'episode-plan', prompt,
+        episodes, annotate:Boolean($('#plan-annotate')?.checked) }
     }
     showProblem('')
     const controller = new AbortController()
@@ -342,7 +341,7 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, p
     if (live) live.textContent = '正在构思候选…'
     let outcome = 'stopped'
     try {
-      outcome = await stream(request, delta => {
+      outcome = await streamPlanning(request, delta => {
         if (!host.isConnected) return
         liveText += delta
         if (live) live.textContent = liveText

@@ -1,3 +1,4 @@
+import { candidateStatus } from '../../apps/desktop/planning/candidate-core.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -5,7 +6,7 @@ import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../ap
 import { episodeEntryAt, setEpisodePlan as saveEpisode, episodeWritingPlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
 import { parseStageBody, setStage, stageEntries } from '../../apps/desktop/planning/structure-core.mjs'
 import {
-  ARC_FIELDS, applyArcSelection, arcCandidateStatus, arcConflicts, arcLensView, arcLookup, arcName,
+  ARC_FIELDS, applyArcSelection, arcConflicts, arcLensView, arcLookup, arcName,
   arcRangeText, mergeArcs, parseArcBody, parseArcCandidate, removeArc, setArc, setEpisodeArc, splitArc,
 } from '../../apps/desktop/planning/arc-core.mjs'
 import { prepareConversation } from '../../apps/desktop/agent/conversation.mjs'
@@ -422,11 +423,11 @@ test('候选只展开选中阶段：请求范围只含选中阶段、其他阶�
 
   const baseTurn = { kind:'arc', state:'written', operation:'arc-candidate-op', base:{ number:0 },
     dependencies:[depOf(p, 1, 2)] }
-  assert.equal(arcCandidateStatus(baseTurn, { project:p, season:1, summaryRevision:2, mapRevision:0 }).adoptable, true)
-  assert.match(arcCandidateStatus(baseTurn, { project:p, season:1, summaryRevision:2, mapRevision:1 }).reason, /故事地图已有更新/)
-  assert.match(arcCandidateStatus(baseTurn, { project:p, season:1, summaryRevision:3, mapRevision:0 }).reason, /灵感总结已有更新/)
-  assert.equal(arcCandidateStatus({ ...baseTurn, state:'stopped' }, { project:p, season:1, summaryRevision:2, mapRevision:0 }).adoptable, false)
-  assert.equal(arcCandidateStatus({ ...baseTurn, kind:'structure' }, { project:p, season:1, summaryRevision:2, mapRevision:0 }), null)
+  assert.equal(candidateStatus(baseTurn, { project:p, season:1, summaryRevision:2, mapRevision:0 }).adoptable, true)
+  assert.match(candidateStatus(baseTurn, { project:p, season:1, summaryRevision:2, mapRevision:1 }).reason, /故事地图已有更新/)
+  assert.match(candidateStatus(baseTurn, { project:p, season:1, summaryRevision:3, mapRevision:0 }).reason, /灵感总结已有更新/)
+  assert.equal(candidateStatus({ ...baseTurn, state:'stopped' }, { project:p, season:1, summaryRevision:2, mapRevision:0 }).adoptable, false)
+  assert.equal(candidateStatus({ ...baseTurn, kind:'talk' }, { project:p, season:1, summaryRevision:2, mapRevision:0 }), null)
 
   pages.map = { status:'saved', text:'{损坏的地图', revision:{ project:p, season:'series', entry:'map', number:5 } }
   const damaged = await prepareConversation({

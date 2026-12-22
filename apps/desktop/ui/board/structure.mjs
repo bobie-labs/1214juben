@@ -1,11 +1,12 @@
-import { accept, room, stream } from '../bridge/assistant.mjs'
+import { candidateStatus, summaryDependency } from '../../planning/candidate-core.mjs'
+import { accept, room, streamPlanning } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
-import { fieldEntry, parseMap, serializeMap, setField } from '../../planning/story-map-core.mjs'
+import { fieldEntry, setField } from '../../planning/story-map-core.mjs'
 import {
-  MILESTONE_FIELDS, PROGRESS_OPTIONS, STAGE_FIELDS, applyStageSelection, parseStageBody, parseStageCandidate,
-  removeStage, setStage, stageCandidateStatus, stageCoverage, stageEntries, stageLookup, stageName,
-  stageRangeText, stageSummaryDependency,
+  MILESTONE_FIELDS, PROGRESS_OPTIONS, STAGE_FIELDS, parseStageBody, parseStageCandidate,
+  removeStage, setStage, stageCoverage, stageEntries, stageLookup, stageName,
+  stageRangeText,
 } from '../../planning/structure-core.mjs'
 
 const progressLabel = key => PROGRESS_OPTIONS.find(option => option.key === key)?.label ?? key
@@ -91,7 +92,6 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
   let summaryPage = { status:'empty', text:'', revision:{ number:0 } }
   let running = null
   let liveText = ''
-  let lastTurn = null
   const dismissed = new Set()
 
   const endpoint = fieldEntry(getDoc(), 'endpoint')
@@ -229,13 +229,13 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
       node.textContent = '本季还没有已保存的灵感总结。生成时只读地图里的前提、终点、已有阶段和你下面的补充。'
   }
   function candidateHtml(turn) {
-    const status = stageCandidateStatus(turn, { project, season,
+    const status = candidateStatus(turn, { project, season,
       summaryRevision:summaryPage.revision?.number ?? 0, mapRevision:page.revision?.number ?? 0,
       mapOperation:page.receipt?.operation })
     const warning = status.reason && status.reason !== '已采用'
       ? `<p class="map-warning" role="status">${esc(status.reason)}</p>` : ''
     const adopted = status.adopted ? '<span class="map-chip">已采用</span>' : ''
-    const dep = stageSummaryDependency(turn, project, season)
+    const dep = summaryDependency(turn, project, season)
     const depRev = dep?.revision?.number ?? 0
     const summaryNow = summaryPage.revision?.number ?? 0
     const basis = `依据：第 ${season} 季灵感总结生成时第 ${depRev} 版 · 当前第 ${summaryNow} 版${depRev !== summaryNow ? ' · 已过期' : ''}`
@@ -291,7 +291,6 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
       if (!host.isConnected) return
       if (session.offline) notice(session.offline)
       turns = session.turns ?? []
-      lastTurn = turns.at(-1) ?? null
     } catch {
       if (host.isConnected) showProblem('暂时没能连接编剧。全剧结构仍可手写保存。')
     }
@@ -330,9 +329,8 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
     let outcome = 'stopped'
     try {
       operation = crypto.randomUUID()
-      const request = { project, season, part:'map', operation, kind:'structure', prompt,
-        after:lastTurn?.operation ?? null }
-      outcome = await stream(request, delta => {
+      const request = { project, season, operation, kind:'structure', prompt }
+      outcome = await streamPlanning(request, delta => {
         if (!host.isConnected) return
         liveText += delta
         if (live) live.textContent = liveText
@@ -349,39 +347,38 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
         promptBox.value = ''
     }
   }
-  async function refreshMapPage() {
+  async function refreshMapPage(message) {
     try {
       const fresh = await shelf('read', { target:mapTarget })
       if (!host.isConnected) return
-      if (fresh.status === 'saved') update(fresh)
-      await refreshRemote()
-    } catch {}
+      if (fresh.status !== 'saved') throw new Error('未读到已保存版本。')
+      update(fresh)
+    } catch (error) {
+      if (host.isConnected) showProblem(message + ' 刷新最新地图失败：' + error.message)
+    }
   }
   async function adopt(turn) {
     if (running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再采用候选。')
-    const parsed = parseStageCandidate(turn.body)
-    if (!parsed.ok) return showProblem('这版候选格式无法核对，请手动整理。')
     const box = host.querySelector(`[data-str-candidate="${turn.operation}"]`)
     const picked = [...(box?.querySelectorAll('[data-str-pick]:checked') ?? [])].map(input => Number(input.value))
     if (!picked.length) return showProblem('先勾选要采用的阶段，再点采用。')
-    let base
-    try { base = parseMap(page.text, project) } catch { base = getDoc() }
-    let next
-    try {
-      next = applyStageSelection(base, parsed.stages, picked, { operation:turn.operation, dependencies:turn.dependencies ?? [] })
-    } catch (error) { return showProblem(error.message) }
     showProblem('')
     return perform(async () => {
       try {
-        const saved = await accept({ project, season, part:'map', operation:turn.operation, text:serializeMap(next, project) })
+        const saved = await accept({ project, season, part:'map', operation:turn.operation, selected:picked })
         if (!host.isConnected) return
-        notice('阶段已保存，已从本机读回。')
+        notice(saved.adoption?.message ?? '阶段已保存，已从本机读回。')
+        if (saved.adoption?.state === 'superseded') return refreshMapPage(saved.adoption.message)
         update(saved)
       } catch (error) {
         if (!host.isConnected) return
         showProblem(error.message)
-        if (error.code === 'stale_inputs' || error.code === 'edited') await refreshMapPage()
+        if (error.code === 'edited') await refreshMapPage(error.message)
+        else if (error.code === 'stale_inputs') {
+          await refreshRemote()
+          showProblem(error.message)
+        }
         else await refreshRemote()
       }
     })

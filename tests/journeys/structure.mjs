@@ -38,6 +38,8 @@ export async function structureJourney(page, shelf, shot, deviceDir) {
       assert.equal(user['作者补充'], '格式坏一点，也要留原文。')
       output('这不是阶段 JSON')
       return { status:'written', usage:{ input:44, output:9 }, reported:'fixture' }
+    } else if (calls.length === 3) {
+      output(JSON.stringify({ directions:[{ choice:'沿车票找父亲', premise:'姐姐凭车票找父亲。' }] }))
     } else {
       throw new Error('不应追加第 ' + calls.length + ' 次调用')
     }
@@ -199,6 +201,36 @@ export async function structureJourney(page, shelf, shot, deviceDir) {
     assert.equal(calls.length, 2)
     assert.equal((await readShelf({ action:'read', target:mapTarget })).revision.number, 2)
     await shot(page, 'structure-candidate-bad')
+
+    await page.locator('.map-tab[data-map-tab="premise"]').click()
+    await page.locator('#map-prompt').fill('试写故事前提。')
+    const lastStage = agent.room({ project:project.id, season:1, part:'map' }).turns.at(-1)
+    assert.equal(lastStage.kind, 'structure')
+    const [premiseRequest] = await Promise.all([
+      page.waitForRequest('**/api/write'),
+      page.locator('#map-generate').click(),
+    ])
+    assert.equal(premiseRequest.postDataJSON().after, lastStage.operation)
+    await page.locator('[data-map-edit]').click()
+    await page.locator('#map-core').fill('作者修改：妹妹凭车票找到父亲。')
+    assert.equal(await page.locator('#save').isDisabled(), true)
+    await page.locator('#map-core').press('Control+s')
+    assert.equal((await readShelf({ action:'read', target:mapTarget })).revision.number, 2)
+    const [accepted] = await Promise.all([
+      page.waitForResponse('**/api/accept'),
+      page.locator('[data-map-save-candidate]').click(),
+    ])
+    assert.equal(accepted.ok(), true)
+    const intent = accepted.request().postDataJSON()
+    assert.equal(intent.direction, 0)
+    assert.equal(intent.edits.core, '作者修改：妹妹凭车票找到父亲。')
+    assert.equal(Object.hasOwn(intent, 'text'), false)
+    const premise = await readShelf({ action:'read', target:mapTarget })
+    assert.equal(premise.revision.number, 3)
+    assert.equal(premise.receipt.operation, intent.operation)
+    const planned = parseMap(premise.text, project.id)
+    assert.deepEqual(planned.entries.filter(entry => entry.kind !== 'core'), adoptedDoc.entries)
+    assert.equal(calls.length, 3)
     console.log('Journey verified: hand arrange uneven stages, 199/200/201 lookup, endpoint edit keeps boundaries, candidate adopt only selected and bad format keeps raw with no extra call')
   } finally {
     await host.close()

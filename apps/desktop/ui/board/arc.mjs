@@ -1,11 +1,11 @@
-import { accept, room, stream } from '../bridge/assistant.mjs'
+import { candidateStatus, summaryDependency } from '../../planning/candidate-core.mjs'
+import { accept, room, streamPlanning } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
-import { parseMap, serializeMap } from '../../planning/story-map-core.mjs'
 import { parseStageBody, stageEntries, stageName, stageRangeText } from '../../planning/structure-core.mjs'
 import {
-  ARC_FIELDS, ARC_LENSES, applyArcSelection, arcCandidateStatus, arcChildren, arcConflicts, arcEpisodes,
-  arcLensView, arcLookup, arcName, arcRangeText, arcSummaryDependency, mergeArcs, parseArcBody,
+  ARC_FIELDS, ARC_LENSES, arcChildren, arcConflicts, arcEpisodes,
+  arcLensView, arcLookup, arcName, arcRangeText, mergeArcs, parseArcBody,
   parseArcCandidate, removeArc, setArc, setEpisodeArc, splitArc,
 } from '../../planning/arc-core.mjs'
 
@@ -113,7 +113,6 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
   let summaryPage = { status:'empty', text:'', revision:{ number:0 } }
   let running = null
   let liveText = ''
-  let lastTurn = null
   let lens = 'all'
   const dismissed = new Set()
   const key = project + ':' + season
@@ -343,13 +342,13 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
     node.textContent = `依据：本季灵感总结 ${summary}，以及作品前提、指定终点和选中阶段「${stageText}」；不读取其他阶段全文。`
   }
   function candidateHtml(turn) {
-    const status = arcCandidateStatus(turn, { project, season,
+    const status = candidateStatus(turn, { project, season,
       summaryRevision:summaryPage.revision?.number ?? 0, mapRevision:page.revision?.number ?? 0,
       mapOperation:page.receipt?.operation })
     const warning = status.reason && status.reason !== '已采用'
       ? `<p class="map-warning" role="status">${esc(status.reason)}</p>` : ''
     const adopted = status.adopted ? '<span class="map-chip">已采用</span>' : ''
-    const dep = arcSummaryDependency(turn, project, season)
+    const dep = summaryDependency(turn, project, season)
     const depRev = dep?.revision?.number ?? 0
     const summaryNow = summaryPage.revision?.number ?? 0
     const basis = `依据：第 ${season} 季灵感总结生成时第 ${depRev} 版 · 当前第 ${summaryNow} 版${depRev !== summaryNow ? ' · 已过期' : ''}`
@@ -401,7 +400,6 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
       if (!host.isConnected) return
       if (session.offline) notice(session.offline)
       turns = session.turns ?? []
-      lastTurn = turns.at(-1) ?? null
     } catch {
       if (host.isConnected) showProblem('暂时没能连接编剧。篇章安排仍可手写保存。')
     }
@@ -442,9 +440,8 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
     let outcome = 'stopped'
     try {
       operation = crypto.randomUUID()
-      const request = { project, season, part:'map', operation, kind:'arc', stageId, prompt,
-        after:lastTurn?.operation ?? null }
-      outcome = await stream(request, delta => {
+      const request = { project, season, operation, kind:'arc', stageId, prompt }
+      outcome = await streamPlanning(request, delta => {
         if (!host.isConnected) return
         liveText += delta
         if (live) live.textContent = liveText
@@ -461,42 +458,41 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
         promptBox.value = ''
     }
   }
-  async function refreshMapPage() {
+  async function refreshMapPage(message) {
     try {
       const fresh = await shelf('read', { target:mapTarget })
       if (!host.isConnected) return
-      if (fresh.status === 'saved') update(fresh)
-      await refreshRemote()
-    } catch {}
+      if (fresh.status !== 'saved') throw new Error('未读到已保存版本。')
+      update(fresh)
+    } catch (error) {
+      if (host.isConnected) showProblem(message + ' 刷新最新地图失败：' + error.message)
+    }
   }
   async function adopt(turn) {
     if (running) return
     if (dirty()) return showProblem('请先保存或取消手里的修改，再采用候选。')
-    const parsed = parseArcCandidate(turn.body)
-    if (!parsed.ok) return showProblem('这版候选格式无法核对，请手动整理。')
     const box = host.querySelector(`[data-arc-candidate="${turn.operation}"]`)
     const picked = [...(box?.querySelectorAll('[data-arc-pick]:checked') ?? [])].map(input => Number(input.value))
     if (!picked.length) return showProblem('先勾选要采用的篇章，再点采用。')
     const stageId = turn.stageId
     if (!stageId) return showProblem('这版候选没有所属阶段，无法采用。')
-    let base
-    try { base = parseMap(page.text, project) } catch { base = getDoc() }
-    let next
-    try {
-      next = applyArcSelection(base, stageId, parsed.arcs, picked, { operation:turn.operation, dependencies:turn.dependencies ?? [] })
-    } catch (error) { return showProblem(error.message) }
     showProblem('')
     return perform(async () => {
       try {
-        const saved = await accept({ project, season, part:'map', operation:turn.operation, text:serializeMap(next, project) })
+        const saved = await accept({ project, season, part:'map', operation:turn.operation, selected:picked })
         if (!host.isConnected) return
-        notice('篇章已保存，已从本机读回。')
+        notice(saved.adoption?.message ?? '篇章已保存，已从本机读回。')
+        if (saved.adoption?.state === 'superseded') return refreshMapPage(saved.adoption.message)
         preferredStage = stageId
         update(saved)
       } catch (error) {
         if (!host.isConnected) return
         showProblem(error.message)
-        if (error.code === 'stale_inputs' || error.code === 'edited') await refreshMapPage()
+        if (error.code === 'edited') await refreshMapPage(error.message)
+        else if (error.code === 'stale_inputs') {
+          await refreshRemote()
+          showProblem(error.message)
+        }
         else await refreshRemote()
       }
     })

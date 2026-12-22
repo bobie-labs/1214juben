@@ -1,5 +1,5 @@
 import { candidateStatus, summaryDependency } from '../../planning/candidate-core.mjs'
-import { accept, room, stream } from '../bridge/assistant.mjs'
+import { accept, room, streamPlanning } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
 import { parseStageBody, stageEntries, stageName, stageRangeText } from '../../planning/structure-core.mjs'
@@ -113,7 +113,6 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
   let summaryPage = { status:'empty', text:'', revision:{ number:0 } }
   let running = null
   let liveText = ''
-  let lastTurn = null
   let lens = 'all'
   const dismissed = new Set()
   const key = project + ':' + season
@@ -401,7 +400,6 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
       if (!host.isConnected) return
       if (session.offline) notice(session.offline)
       turns = session.turns ?? []
-      lastTurn = turns.at(-1) ?? null
     } catch {
       if (host.isConnected) showProblem('暂时没能连接编剧。篇章安排仍可手写保存。')
     }
@@ -442,9 +440,8 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
     let outcome = 'stopped'
     try {
       operation = crypto.randomUUID()
-      const request = { project, season, part:'map', operation, kind:'arc', stageId, prompt,
-        after:lastTurn?.operation ?? null }
-      outcome = await stream(request, delta => {
+      const request = { project, season, operation, kind:'arc', stageId, prompt }
+      outcome = await streamPlanning(request, delta => {
         if (!host.isConnected) return
         liveText += delta
         if (live) live.textContent = liveText

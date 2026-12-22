@@ -1,5 +1,5 @@
 import { candidateStatus, summaryDependency } from '../../planning/candidate-core.mjs'
-import { accept, room, stream } from '../bridge/assistant.mjs'
+import { accept, room, streamPlanning } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
 import {
@@ -120,7 +120,6 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     notice('故事地图原文件格式无法核对，已保留原文件；请先备份或核对后再改。')
   let summaryPage = { status:'empty', revision:{ number:0 }, text:'' }
   let turns = []
-  let lastTurn = null
   let running = null
   let liveText = ''
   const dismissed = new Set()
@@ -374,7 +373,6 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     } catch {}
     if (!root.isConnected) return
     updateBasis()
-    lastTurn = turns.at(-1) ?? null
     renderDraftBar()
     renderCandidates()
   }
@@ -437,9 +435,8 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     let outcome = 'stopped'
     try {
       operation = crypto.randomUUID()
-      const request = { project, season, part:'map', operation, kind:'premise', prompt,
-        after:lastTurn?.operation ?? null }
-      outcome = await stream(request, delta => {
+      const request = { project, season, operation, kind:'premise', prompt }
+      outcome = await streamPlanning(request, delta => {
         if (!root.isConnected) return
         liveText += delta
         if (live) live.textContent = liveText

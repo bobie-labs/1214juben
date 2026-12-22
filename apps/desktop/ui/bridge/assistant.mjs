@@ -14,12 +14,19 @@ async function request(path, data, signal) {
 
 export const research = async refresh => (await request('research',{refresh})).json()
 export const comparison = async data => (await request('comparison',data)).json()
-export const room = async data => (await request('room',data)).json()
+export const room = async (data, signal) => (await request('room',data,signal)).json()
 export const goal = async data => (await request('goal',data)).json()
 export const linked = async (data,signal) => (await request('linked',data,signal)).json()
 export const remember = async data => (await request('memory',data)).json()
 export const credits = async voucher => (await request('credits',{voucher})).json()
 export const accept = async data => (await request('accept',data)).json()
+
+export async function streamPlanning(input, onText, signal) {
+  const scope = { project:input.project, season:input.season, part:'map' }
+  const session = await room(scope, signal)
+  const after = session.turns.at(-1)?.operation ?? null
+  return stream({ ...input, ...scope, after }, onText, signal)
+}
 
 export async function stream(input, onText, signal, send = request) {
   const response = await send('write',input,signal)

@@ -1,5 +1,5 @@
 import { candidateStatus, summaryDependency } from '../../planning/candidate-core.mjs'
-import { accept, room, stream } from '../bridge/assistant.mjs'
+import { accept, room, streamPlanning } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
 import { fieldEntry, setField } from '../../planning/story-map-core.mjs'
@@ -92,7 +92,6 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
   let summaryPage = { status:'empty', text:'', revision:{ number:0 } }
   let running = null
   let liveText = ''
-  let lastTurn = null
   const dismissed = new Set()
 
   const endpoint = fieldEntry(getDoc(), 'endpoint')
@@ -292,7 +291,6 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
       if (!host.isConnected) return
       if (session.offline) notice(session.offline)
       turns = session.turns ?? []
-      lastTurn = turns.at(-1) ?? null
     } catch {
       if (host.isConnected) showProblem('暂时没能连接编剧。全剧结构仍可手写保存。')
     }
@@ -331,9 +329,8 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
     let outcome = 'stopped'
     try {
       operation = crypto.randomUUID()
-      const request = { project, season, part:'map', operation, kind:'structure', prompt,
-        after:lastTurn?.operation ?? null }
-      outcome = await stream(request, delta => {
+      const request = { project, season, operation, kind:'structure', prompt }
+      outcome = await streamPlanning(request, delta => {
         if (!host.isConnected) return
         liveText += delta
         if (live) live.textContent = liveText

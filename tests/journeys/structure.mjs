@@ -204,7 +204,13 @@ export async function structureJourney(page, shelf, shot, deviceDir) {
 
     await page.locator('.map-tab[data-map-tab="premise"]').click()
     await page.locator('#map-prompt').fill('试写故事前提。')
-    await page.locator('#map-generate').click()
+    const lastStage = agent.room({ project:project.id, season:1, part:'map' }).turns.at(-1)
+    assert.equal(lastStage.kind, 'structure')
+    const [premiseRequest] = await Promise.all([
+      page.waitForRequest('**/api/write'),
+      page.locator('#map-generate').click(),
+    ])
+    assert.equal(premiseRequest.postDataJSON().after, lastStage.operation)
     await page.locator('[data-map-edit]').click()
     await page.locator('#map-core').fill('作者修改：妹妹凭车票找到父亲。')
     assert.equal(await page.locator('#save').isDisabled(), true)

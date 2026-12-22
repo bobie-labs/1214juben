@@ -12,7 +12,7 @@ import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { fixture } from './goal-book.mjs'
 import { emptyMap, setField, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
-import { setEpisodePlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
+import { resolveEpisodeDependencies, setEpisodePlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
 
 const author = '让她念出铜铃刻字。'
 const answer = '听潮'
@@ -21,6 +21,7 @@ function openBook(t) {
   const pages = new Map()
   const project = randomUUID()
   const reads = []
+  const originals = []
   const digest = text => createHash('sha256').update(text).digest('hex')
   function add(episode, text, season = 1, id = project) {
     const target = { project: id, season, episode }
@@ -50,6 +51,7 @@ function openBook(t) {
     if (request.action === 'sources') {
       assert.ok(request.operations.length <= 32)
       reads.push(request.operations.length)
+      originals.push(...request.operations)
       return { ok: true, value: request.operations.map(operation => {
         const page = rows.find(row => row.receipt.operation === operation)
         return page && { ...page, receipt: { ...page.receipt, sha256: digest(page.text) } }
@@ -77,12 +79,13 @@ function openBook(t) {
     if (target.document === 'map') return { ok: true, value: pages.get('map:' + target.project) ||
       { status: 'empty', text: '', revision: { project: target.project, season: 'series', entry: 'map', number: 0 } } }
     const name = target.episode === undefined ? null : JSON.stringify({ project: target.project, season: target.season, episode: target.episode })
+    if (name && pages.has(name)) originals.push(pages.get(name).receipt.operation)
     return { ok: true, value: name && pages.get(name) ||
       { status: 'empty', text: '', revision: { project: target.project, season: 's' + target.season, number: 0 } } }
   }
   const index = openIndex(':memory:', shelf)
   t.after(() => index.close())
-  return { project, add, setMap, shelf, index, reads, digest }
+  return { project, add, setMap, shelf, index, reads, originals, digest }
 }
 
 function seed(book, episode30 = `铜铃上刻的两个字是「${answer}」。`) {
@@ -488,6 +491,89 @@ test('P05 旧事实手改后新原文进入依赖，跨季与另一作品不混�
   assert.ok(fresh.dependencies.some(dep => dep.target?.season === 1 && dep.target.episode === 30 &&
     dep.revision?.season === 's1' && dep.revision?.entry === 'ep30' && dep.revision.number === 2))
   assert.ok(fresh.dependencies.every(dep => dep.target.project === book.project && dep.target.season === 1))
+})
+
+test('同集纲承接与索引命中在写作中只供一次原稿，审稿可引用同一出处', async t => {
+  const book = openBook(t)
+  const old = '铜铃刻着听潮。妹妹只听见铃声。'
+  const revised = '铜铃刻着观澜。'
+  let fifth
+  for (let episode = 1; episode <= 200; episode++) {
+    if (episode === 4 || episode === 7) continue
+    const operation = book.add(episode, episode === 5 ? old : episode === 9 ? '妹妹说她见过刻字。' : '外面下雨。')
+    if (episode === 5) fifth = operation
+  }
+  book.add(5, '下一季的铜铃刻着逆浪。', 2)
+  let doc = emptyMap(book.project)
+  for (const episode of [4,5,6]) doc = setEpisodePlan(doc, { season:1, episode, fields:{ action:'让妹妹走出门。' } })
+  doc = setEpisodePlan(doc, { season:1, episode:9, fields:{ action:'核对铜铃。' },
+    dependencies:resolveEpisodeDependencies(doc,1,[4,5,6],9) })
+  book.setMap(serializeMap(doc,book.project))
+  const { agent, calls, memory } = openWriting(t, book, { provider(request) {
+    if (!request.messages[1].content.startsWith('{')) return '妹妹侧耳听铜铃。'
+    const { 本集及参考原文: sources } = JSON.parse(request.messages[1].content)
+    const proof = sources.find(source=>source.season===1 && source.part===5)?.text.match(/【([^】]+)】铜铃刻着观澜。/)?.[1]
+    assert.ok(proof)
+    assert.equal(sources.filter(source=>source.season===1 && source.part===5).length,1)
+    assert.ok(!sources.some(source=>source.part===4 || source.part===7 || source.season===2))
+    return JSON.stringify({ edits:[{ change:'0-1', proof, reason:'核对原刻字。', after:'妹妹只听见铜铃响。' }] })
+  } })
+  await memory.remember(book.project,[{ operation:fifth, recap:'铜铃留在台上。', facts:[{
+    about:'铜铃', matter:'刻字', change:'妹妹没有看见刻字',
+    knowledge:'妹妹只听见铃声。', quote:'妹妹只听见铃声。',
+    knows:[{who:'妹妹',state:'unknown',via:'只听见铜铃'}],
+  }] }])
+  const [fact] = (await memory.lookup({ project:book.project, query:'铜铃' })).facts
+  await memory.correct(book.project, { season:1, episode:5, revision:1, sourceKey:fact.id,
+    decision:'corrected', fields:{change:'作者核实：妹妹没有看见刻字'}, basis:'只听到铃声' })
+  const prompt = '写妹妹和铜铃的这一场。'
+  const run = { project:book.project, season:1, part:9, revision:1, prompt, after:null }
+  book.originals.length=0
+  const compose = { ...run, operation:randomUUID(), kind:'compose' }
+  await agent.run(compose,()=>{})
+  const draft = parseContext(calls[0].messages)
+  assert.deepEqual(draft.material.filter(row=>Number.isInteger(row.name)).map(row=>row.name),[6,8])
+  assert.deepEqual(draft.plan.fromText,[{season:1,episode:5,revision:1,text:old}])
+  assert.equal(book.originals.filter(operation=>operation===fifth).length,1)
+  const hit = draft.memory.sources.find(source=>source.episode===5)
+  assert.equal(hit.text,undefined)
+  assert.equal(hit.facts[0].knows[0].state,'unknown')
+  assert.equal(hit.facts[0].status,'corrected')
+  assert.equal(draft.memory.overview.flatMap(group=>group.sample).find(sample=>sample.episode===5).excerpt,undefined)
+  const turn = agent.room(run).turns.at(-1)
+  assert.equal(turn.dependencies.filter(dep=>dep.target.episode===5).length,1)
+  const newFifth = book.add(5,revised)
+  assert.equal((await agent.accept({...compose,text:turn.body})).value.code,'stale_inputs')
+  const review = { ...run, prompt:'核对本集前情。', operation:randomUUID(), kind:'review', after:compose.operation }
+  await agent.run(review,()=>{})
+  const verdict = agent.room(run).turns.at(-1)
+  assert.equal(verdict.body,'妹妹只听见铜铃响。')
+  assert.equal(verdict.dependencies.find(dep=>dep.target.episode===5).revision.number,2)
+  assert.ok(book.originals.includes(newFifth))
+})
+
+test('续季首集同时承接上季末集时共用原稿和季末依赖', async t => {
+  const book = openBook(t)
+  const ending = '她把铜铃留在案上。'
+  const finale = book.add(9,ending)
+  book.add(1,'她去拿案上的铜铃。',2)
+  let doc = setEpisodePlan(emptyMap(book.project),{ season:1, episode:9, fields:{action:ending} })
+  doc = setEpisodePlan(doc,{ season:2, episode:1, fields:{action:'接住上季。'},
+    dependencies:resolveEpisodeDependencies(doc,1,[9]) })
+  book.setMap(serializeMap(doc,book.project))
+  const { agent, calls } = openWriting(t,book)
+  await book.index.pages(book.project)
+  book.originals.length=0
+  const request = { project:book.project, season:2, part:1, revision:1, kind:'compose',
+    operation:randomUUID(), prompt:'接续铜铃。', after:null }
+  await agent.run(request,()=>{})
+  const draft = parseContext(calls[0].messages)
+  assert.deepEqual(draft.plan.fromText,[{season:1,episode:9,revision:1,text:ending}])
+  assert.deepEqual(draft.memory.closing,{season:1,episode:9,revision:1,fromPlan:true})
+  assert.equal(book.originals.filter(operation=>operation===finale).length,1)
+  const dependencies = agent.room(request).turns.at(-1).dependencies.filter(dep=>dep.target.episode===9)
+  assert.equal(dependencies.length,1)
+  assert.equal(dependencies[0].season_end,true)
 })
 
 test('J61 选段另写从明确要求和选区两端取证，弃句独有关键词不能召回，改稿后取新版', async t => {

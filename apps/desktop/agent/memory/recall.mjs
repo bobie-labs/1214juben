@@ -1,4 +1,5 @@
 import { completeText, uncoveredText } from '../shots.mjs'
+import { recentEpisodeStart } from './scope.mjs'
 
 const normalize = text => text.normalize('NFKC').toLowerCase()
 const ref = p => ({ season:p.season, episode:p.episode, revision:p.revision })
@@ -142,8 +143,9 @@ export function search(pages, query) {
   }))
 }
 
-export function recall(pages, { season, episode, prompt, recent, current = '', quotesOnly = false, olderChars = 0, closing, completeQuotes = false }) {
-  const older = pages.filter(p=>before(p,season,episode) && (p.season!==season || !episode || p.episode<episode-3))
+export function recall(pages, { season, episode, prompt, recent, current = '', quotesOnly = false, olderChars = 0, closing, completeQuotes = false, explicitOperations = new Set() }) {
+  const firstRecent = recentEpisodeStart(episode)
+  const older = pages.filter(p=>before(p,season,episode) && (p.season!==season || !episode || p.episode<firstRecent))
   if (!older.length) return
   const used = new Map()
   function mark(p) {
@@ -165,9 +167,12 @@ export function recall(pages, { season, episode, prompt, recent, current = '', q
     if (!completeQuotes) {
       mark(page)
       const source=cite(page,term,via,page.season<season ? olderChars : 0)
-      sources.push(quotesOnly ? source : {...source, facts:page.note?.facts})
+      if (explicitOperations.has(page.operation)) {
+        if (page.note?.facts?.length) sources.push({ ...ref(page), facts:page.note.facts })
+      } else sources.push(quotesOnly ? source : {...source, facts:page.note?.facts})
       continue
     }
+    if (explicitOperations.has(page.operation)) continue
     const covered=closing?.text && page.season===closing.season && page.episode===closing.episode ? closing.text : ''
     const source=cite(page,term,via,reviewLimits.chars)
     if (covered) source.text=uncoveredText(source.text,covered)
@@ -204,7 +209,9 @@ export function recall(pages, { season, episode, prompt, recent, current = '', q
   const overview = spread.map(list=>{
     const start = list[0], end = list.at(-1)
     const sample = [...new Set([start,end])].map(p=>({
-      ...mark(p), ...(p.note ? { recap:p.note.recap } : { excerpt:excerpt(p.body,p===end ? p.body.length-50 : 0,96) }),
+...mark(p), ...(p.note ? { recap:p.note.recap }
+        : explicitOperations.has(p.operation) ? {}
+        : { excerpt:excerpt(p.body,p===end ? p.body.length-50 : 0,96) }),
     }))
     return {season:start.season,from:start.episode,to:end.episode,sample}
   })

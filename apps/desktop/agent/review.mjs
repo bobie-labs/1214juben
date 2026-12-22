@@ -1,4 +1,4 @@
-import { indexShots, independentShots, proofsUnchanged, shotId } from './shots.mjs'
+import { closingText, indexShots, independentShots, proofsUnchanged, shotId } from './shots.mjs'
 
 function checked(ok) {
   if (!ok) throw new RangeError('建议与原文无法对齐')
@@ -48,6 +48,9 @@ function sourcesOf({current,material,memory,season,part,requirement,plan}) {
   const items = [{season,part,text:current},...material.map(m=>({
     part:m.name, season:m.name==='前季灵感总结'?season-1:season, text:m.text,
   }))]
+  for (const source of plan?.fromText ?? []) {
+    items.push({ season:source.season, part:source.episode, text:source.text })
+  }
   const closing=memory?.closing
   if (closing?.text) items.push({season:closing.season,part:closing.episode,text:closing.text})
   for (const s of memory?.sources ?? []) {
@@ -165,7 +168,11 @@ export function pairsFor(current, previous) {
 export const perspective = '先按原稿和设定还原现场。哪些信息只有观众知道？按人物的位置、感官和沟通方式，检查每句反应所需的线索是否真的能传到他那里。线索支持猜测就保留，能解释得通就别改，更不必替已有设定补说明。无途径却准确描述细节才算穿帮。改时先舍掉对方根本无从获悉的信息，不许换种感官继续猜中。沿用原场已有动作或让他主动说出自己的意愿。不能虚构新的声音、气味、动作、能力或前史替他找证据。'
 
 function prompts(context,prompt) {
-  const previous = context.material.find(m=>m.name===context.part-1)?.text ?? context.memory?.closing?.text
+  const closing = context.memory?.closing
+  const closingOriginal = closing?.fromPlan ? context.plan?.fromText?.find(source=>
+    source.season===closing.season && source.episode===closing.episode)?.text : undefined
+  const previous = context.material.find(m=>m.name===context.part-1)?.text ??
+    (closingOriginal ? closingText(closingOriginal) : closing?.text)
   const pairs = pairsFor(context.current,previous)
   const review = '逐对查道具交接，也查本集人物的感知。照设定验证每个受限人物的反应，能证实的冲突才给改法。按约定仅返回 JSON。'
   const requirementReview = context.requirement

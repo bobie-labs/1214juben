@@ -46,14 +46,21 @@ export function openIndex(file, shelf) {
     return result.value
   }
   async function confirm(project, pages) {
+    const confirmed = []
     for (let i = 0; i < pages.length; i += 24) {
       const batch = pages.slice(i, i + 24)
       const originals = await read({ action: 'sources', project, operations: batch.map(p => p.operation) })
       for (const [j, page] of batch.entries()) {
-        validate(originals[j], project, page.operation)
-        if (originals[j].text !== page.body) throw new Error('前文索引与原文不符，请重建本机索引。')
+        const original = originals[j]
+        validate(original, project, page.operation)
+        const { season, episode } = original.receipt.target
+        if (season !== page.season || episode !== page.episode ||
+            original.revision.number !== page.revision || original.text !== page.body)
+          throw new Error('前文索引与原文不符，请重建本机索引。')
+        confirmed.push(original)
       }
     }
+    return confirmed
   }
   const queues = new Map()
   async function synchronize(project) {

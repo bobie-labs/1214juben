@@ -1,9 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
-import { openJournal } from '../../apps/desktop/agent/journal.mjs'
-import { studioAgent } from '../../apps/desktop/agent/session.mjs'
+import { planningBook, episodeTarget, seasonDoc, seriesDoc } from './planning-book.mjs'
 import {
   BEAT_FIELDS, EPISODE_FIELDS, addBeat, applyEpisodeCandidate, applyEpisodeSelection, applySceneCandidate,
   beatEntries, beatFields, deleteBeat, episodeCandidateStatus, episodeEntries, episodeEntryAt, episodeFields,
@@ -12,23 +10,7 @@ import {
   setEpisodePlan, updateBeat,
 } from '../../apps/desktop/planning/episode-plan-core.mjs'
 import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
-import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
-
-const episodeTarget = (project, season, episode) => ({ project, season, episode })
-const seasonDoc = (project, season, document) => ({ project, season, document })
-const seriesDoc = (project, document) => ({ project, document })
-const json = value => JSON.stringify(value)
-
 function setup(t, { file = ':memory:', title = '欠条' } = {}) {
-  const dir = file === ':memory:' ? null : createTempDirectory(workspaceRoot, 'episode-plan-')
-  const journalFile = file === ':memory:' ? file : join(dir, 'journal.sqlite')
-  let journal = openJournal(journalFile)
-  const pages = new Map()
-  const operations = new Map()
-  const histories = new Map()
-  const books = new Map()
-  const actions = []
-  const modelCalls = []
   const usage = { input:210, output:90 }
   const candidate = {
     episodes:[
@@ -51,115 +33,10 @@ function setup(t, { file = ':memory:', title = '欠条' } = {}) {
           choice:'姐姐决定先拖一天' }] },
     ],
   }
-  let reply = async ({ messages }, emit) => {
-    emit(json(candidate))
-    return { status:'written', usage, reported:'fixture' }
-  }
-  const keyOf = target => JSON.stringify([target.project, target.season ?? null, target.episode ?? null, target.document ?? null])
-  const blank = target => ({
-    status:'empty', text:'',
-    revision:{
-      project:target.project,
-      season:target.episode !== undefined ? 's'+target.season : target.season === undefined ? 'series' : 's'+target.season,
-      entry:target.episode !== undefined ? 'ep'+target.episode : target.document,
-      number:0,
-    },
-  })
-  const pageOf = target => pages.get(keyOf(target)) ?? blank(target)
-  function addBook(id, name = title) {
-    books.set(id, { id, title:name, market:'CN' })
-    return { id, title:name, market:'CN' }
-  }
-  const project = randomUUID()
-  addBook(project, title)
-  function saveRaw(target, text, { operation = randomUUID() } = {}) {
-    const current = pageOf(target)
-    const page = {
-      status:'saved', text,
-      revision:{ ...current.revision, number:current.revision.number + 1 },
-      receipt:{ operation, target },
-    }
-    pages.set(keyOf(target), page)
-    operations.set(operation, { target, page, text })
-    const list = histories.get(keyOf(target)) ?? []
-    list.push({ operation, target, base:current.revision.number, sha256:'fixture' })
-    histories.set(keyOf(target), list)
-    return page
-  }
-  function seed(target, text) { return saveRaw(target, text) }
-  async function shelf(command) {
-    actions.push(command)
-    const ok = value => ({ ok:true, value })
-    const fail = (code, message) => ({ ok:false, value:{ code, message } })
-    if (command.action === 'list') return ok([...books.values()])
-    if (command.action === 'catalog') return ok([...books.values()].map(book => ({
-      project:{ ...book }, updated_ms:0,
-      entries:[...pages.values()].flatMap(page => page.receipt?.target?.project === book.id
-        ? [page.receipt.target] : []),
-    })))
-    if (command.action === 'read') return ok(pageOf(command.target))
-    if (command.action === 'history') return ok([...(histories.get(keyOf(command.target)) ?? [])])
-    if (command.action === 'lookup') {
-      const old = operations.get(command.operation)
-      if (!old || keyOf(old.target) !== keyOf(command.target))
-        return fail('unknown', '没有找到这次操作记录')
-      return ok(old.page)
-    }
-    if (command.action === 'save') {
-      const { target, operation, base, text, dependencies = [] } = command
-      if (operations.has(operation)) {
-        const old = operations.get(operation)
-        if (keyOf(old.target) === keyOf(target) && old.text === text) return ok(old.page)
-        return fail('operation_conflict', '同一操作号对应不同写入')
-      }
-      const current = pageOf(target)
-      if (base.number !== current.revision.number)
-        return fail('edited', '原稿已经更新。本次文字另存为候选，请对照最新版本。')
-      for (const dep of dependencies) {
-        if (!dep?.target || dep.target.project !== target.project) return fail('stale_inputs', '创作依据已有更新，保留候选。')
-        const page = pageOf(dep.target)
-        if (page.revision.number !== dep.revision.number ||
-            page.revision.project !== dep.revision.project ||
-            page.revision.season !== dep.revision.season ||
-            page.revision.entry !== dep.revision.entry)
-          return fail('stale_inputs', '创作依据已有更新，保留候选。')
-      }
-      if (!text.trim()) return fail('empty', '空白内容未覆盖原稿')
-      return ok(saveRaw(target, text, { operation }))
-    }
-    throw new Error('unexpected shelf action ' + command.action)
-  }
-  async function write(request, emit) {
-    modelCalls.push(request)
-    return await reply(request, emit, modelCalls.length)
-  }
-  function make(model = write) {
-    return studioAgent({ shelf, journal, write:model })
-  }
-  let agent = make()
-  t.after(() => {
-    try { journal.close() } catch {}
-    if (dir) removeTempDirectory(workspaceRoot, dir)
-  })
-  return {
-    project, candidate, shelf, actions, modelCalls, pages, journalFile,
-    get agent() { return agent },
-    setReply(fn) { reply = fn },
-    addBook, seed, pageOf, make,
-    readMap(id = project) { return pageOf(seriesDoc(id, 'map')) },
-    readSummary(id = project, season = 1) { return pageOf(seasonDoc(id, season, 'summary')) },
-    mapTarget(id = project) { return seriesDoc(id, 'map') },
-    summaryTarget(id = project, season = 1) { return seasonDoc(id, season, 'summary') },
-    reopen() {
-      journal.close()
-      journal = openJournal(journalFile)
-      agent = make()
-      return agent
-    },
-    room(season = 1, part = 'map', extra = {}) { return agent.room({ project, season, part, ...extra }) },
-  }
+  return planningBook(t, { file, title, response:candidate, usage })
 }
 
+const json = value => JSON.stringify(value)
 const planReq = (project, extra = {}) => ({
   project, season:1, part:'map', operation:randomUUID(), kind:'episode-plan',
   prompt:'只排第5到7集：5交欠条，6烧毁（可先举起火柴暂不烧毁），7房东追租。',
@@ -171,6 +48,96 @@ function candidateFrom(body, episodes = [5, 6, 7]) {
   assert.equal(parsed.ok, true)
   return parsed
 }
+
+function selectionFixture(t, state = '待定') {
+  const env = setup(t)
+  const p = env.project
+  const other = randomUUID()
+  env.addBook(other)
+  env.seed(env.mapTarget(other), serializeMap(setField(emptyMap(other), 'core', '同名另一本')))
+  const untouched = env.readMap(other)
+  env.seed(env.summaryTarget(), '姐姐必须保住住处。')
+  let doc = setField(emptyMap(p), 'core', '一张欠条决定住处')
+  doc = setEpisodePlan(doc, { season:2, episode:5, fields:{ action:'次季原稿' } })
+  if (state === '手稿') {
+    doc = setEpisodePlan(doc, { season:1, episode:6, fields:{ action:'手写原稿' } })
+    doc = addBeat(doc, episodeEntryAt(doc, 1, 6).id, { content:'原有场次' }).doc
+  }
+  if (state === '留白') doc = setEpisodePlan(doc, { season:1, episode:6, blank:true })
+  const before = env.seed(env.mapTarget(), serializeMap(doc))
+  const request = planReq(p)
+  function selection() {
+    const turn = env.room().turns.at(-1)
+    const parsed = candidateFrom(turn.body, turn.episodes)
+    const next = applyEpisodeSelection(parseMap(before.text, p), 1, parsed.episodes, [5, 7], { operation:turn.operation })
+    return { project:p, season:1, part:'map', operation:turn.operation, text:serializeMap(next) }
+  }
+  return { env, request, before, selection, other, untouched }
+}
+
+for (const state of ['手稿', '留白', '待定']) {
+  test('会话只采用 5 和 7，保留第 6 集' + state, async t => {
+    const { env, request, before, selection, other, untouched } = selectionFixture(t, state)
+    await env.agent.run(request, () => {})
+    const input = selection()
+    const saved = await env.agent.accept(input)
+    assert.equal(saved.ok, true)
+    assert.equal(saved.value.revision.number, before.revision.number + 1)
+    assert.equal(saved.value.receipt.operation, request.operation)
+    assert.equal(saved.value.text, input.text)
+    const after = parseMap(env.readMap().text, env.project)
+    for (const entry of parseMap(before.text, env.project).entries) {
+      assert.deepEqual(after.entries.find(item => item.id === entry.id), entry)
+    }
+    if (state === '待定') assert.equal(episodeEntryAt(after, 1, 6), null)
+    for (const ep of [5, 7]) assert.ok(episodeEntryAt(after, 1, ep))
+    assert.deepEqual(env.readMap(other), untouched)
+    assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+    assert.equal(env.modelCalls.length, 1)
+  })
+}
+
+test('生成中手改地图，旧选择无法覆盖新稿', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  let manual
+  env.setReply(async (_, emit) => {
+    const changed = setField(parseMap(before.text, env.project), 'core', '作者手改')
+    manual = env.seed(env.mapTarget(), serializeMap(changed))
+    emit(JSON.stringify({ episodes:[5,6,7].map(episode => ({
+      episode, from:'', action:'追租', result:'', defer:'', constraint:'', dependsOn:[], scenes:[],
+    })) }))
+    return { status:'written', usage:{ input:20, output:10 }, reported:'fixture' }
+  })
+  await env.agent.run(request, () => {})
+  const response = await env.agent.accept(selection())
+  assert.equal(response.ok, false)
+  assert.equal(response.value.code, 'edited')
+  assert.deepEqual(env.readMap(), manual)
+  assert.equal(env.room().turns.at(-1).operation, request.operation)
+  assert.equal(env.modelCalls.length, 1)
+})
+
+test('地图已落库但读回失败，不报采用成功，按操作号查到唯一版本', async t => {
+  const { env, request, before, selection } = selectionFixture(t)
+  await env.agent.run(request, () => {})
+  let written = false
+  const agent = env.make({ storage:async command => {
+    if (written && command.action === 'read') return { ok:false, value:{ code:'offline' } }
+    const result = await env.shelf(command)
+    if (command.action === 'save' && result.ok) written = true
+    return result
+  } })
+  const input = selection()
+  await assert.rejects(agent.accept(input), /作品库读取失败/)
+  const receipt = await env.shelf({ action:'lookup', target:env.mapTarget(), operation:request.operation })
+  assert.equal(receipt.ok, true)
+  assert.equal(receipt.value.text, input.text)
+  assert.equal(receipt.value.revision.number, before.revision.number + 1)
+  assert.deepEqual(receipt.value, env.readMap())
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(env.modelCalls.length, 1)
+  assert.deepEqual(env.room().turns.at(-1).meta.usage, { input:210, output:90 })
+})
 
 test('集纲按季集位置定位，五字段与关键场次独立修订，留白、重开与同号跨季不串', () => {
   const project = randomUUID()
@@ -426,7 +393,7 @@ test('受控请求只带指定范围材料，有无附注两种提示都不设�
   assert.equal(env.actions.length > catalogBefore, true)
 
   // 同一请求重放不再调模型。
-  await env.make(async () => { throw new Error('重放不应再调模型') }).run(request, () => {})
+  await env.make({ model:async () => { throw new Error('重放不应再调模型') } }).run(request, () => {})
   assert.equal(env.modelCalls.length, 1)
 
   // 不带附注的对照请求：仍提示期待/回报/人物变化且非必填，但输出格式不加 scenes。
@@ -595,6 +562,10 @@ test('部分采用、取消、重开与恢复保留作者稿；旧候选不覆�
     after:badTurn.operation }), () => {}, stop.signal)
   const stopped = env.room(1, 'map').turns.at(-1)
   assert.equal(stopped.state, 'stopped')
+  const savesBeforeStopAccept = env.actions.filter(a => a.action === 'save').length
+  await assert.rejects(env.agent.accept({ project:p, season:1, part:'map', operation:stopped.operation,
+    text:env.readMap().text }), /操作与当前作品不一致/)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, savesBeforeStopAccept)
   assert.equal(stopped.body, '{"episodes":[{"episode":6,"action":"中断前片段')
   assert.deepEqual(stopped.meta.usage, { input:42, output:11 })
   assert.equal(episodeCandidateStatus(stopped, { project:p, season:1, summaryRevision:2,

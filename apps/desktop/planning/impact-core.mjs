@@ -2,6 +2,7 @@ import {
   FIELD_DEFS, entryMeaning, parseMap, serializeMap, setEntryDependencies,
 } from './story-map-core.mjs'
 import { episodeEntryAt, beatEntries } from './episode-plan-core.mjs'
+import { inRange } from './structure-core.mjs'
 
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 const positive = value => Number.isSafeInteger(value) && value > 0
@@ -53,13 +54,6 @@ export function manuscriptLabel(target = {}) {
   return target.season ? `第 ${target.season} 季文稿` : '作品文稿'
 }
 
-function covers(range, season, episode) {
-  if (!range?.start || !range?.end || !positive(season) || !positive(episode)) return false
-  const at = value => value.season * 1_000_000 + value.episode
-  const point = season * 1_000_000 + episode
-  return at(range.start) <= point && point <= at(range.end)
-}
-
 export function entryRef(project, season, entry) {
   return {
     target:{ project, season, document:'map', entry:entry.id },
@@ -70,7 +64,7 @@ export function entryRef(project, season, entry) {
   }
 }
 
-// The explicit story-map entries a single episode plan actually reads.
+// The episode’s recorded map references include its ownership chain.
 export function planReferences(doc, season, episode) {
   if (!doc?.entries?.length || !positive(season) || !positive(episode)) return []
   const byId = new Map(doc.entries.map(entry => [entry.id, entry]))
@@ -99,7 +93,8 @@ export function planReferences(doc, season, episode) {
     }
   }
   for (const entry of doc.entries) {
-    if (entry.layer === 'structure' && entry.kind === 'stage' && covers(entry.range, season, episode)) add(entry)
+    if (entry.layer === 'structure' && entry.kind === 'stage' && entry.range &&
+        inRange(entry.range, { season, episode })) add(entry)
   }
   return [...picked.values()].map(entry => entryRef(doc.project, season, entry))
 }

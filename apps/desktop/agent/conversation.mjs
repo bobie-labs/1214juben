@@ -1,9 +1,7 @@
 import { closingText } from './shots.mjs'
 import { currentSources, currentBasis, recordedDependencies, citesSource, sameTarget } from './writing.mjs'
-import { FIELD_DEFS, fieldEntry, parseMap } from '../planning/story-map-core.mjs'
-import { beatFields, episodeFields } from '../planning/episode-plan-core.mjs'
-import { parseStageBody, stageEntries, stageRangeText } from '../planning/structure-core.mjs'
-import { arcChildren, parseArcBody } from '../planning/arc-core.mjs'
+import { parseMap } from '../planning/story-map-core.mjs'
+import { arcMaterial, episodePlanMaterial, structureMaterial } from '../planning/material.mjs'
 
 const jobs = {
   talk: '和作者聊故事。先接住刚说的具体细节，给一个可想象的动作。只追问当下最有启发的一件事。作者问你问题就先回答，别发调查表。没想法时给两三种真正不同的走向供选，也可以都不选。',
@@ -142,50 +140,6 @@ async function preparePremise({ request, key, read }) {
   }
 }
 
-function planMaterial(mapPage, key, request) {
-  let doc
-  try { doc = parseMap(mapPage.text, key.project) }
-  catch { return { mapError:'已保存的故事地图格式无法核对，本次没有把它作为材料。', entries:[] } }
-  const scene = request.scene
-  const selected = request.episodes ?? (scene ? [scene.episode] : [])
-  const maxEpisode = selected.length ? Math.max(...selected) : 0
-  const episodeOf = entry => doc.entries.find(item => item.id === entry.parent)
-  const entries = doc.entries.filter(entry => {
-    if (entry.layer === 'premise' || entry.layer === 'structure') return true
-    if (entry.layer === 'episode' && entry.kind === 'episode') {
-      if (entry.position?.season !== key.season) return false
-      return scene ? entry.position.episode === scene.episode : entry.position.episode <= maxEpisode
-    }
-    if (entry.layer === 'beat' && entry.kind === 'beat') {
-      if (scene) {
-        const episode = episodeOf(entry)
-        return entry.id === scene.beatId && episode?.position?.season === key.season &&
-          episode.position.episode === scene.episode
-      }
-      const episode = episodeOf(entry)
-      return episode?.position?.season === key.season && episode.position.episode <= maxEpisode
-    }
-    if ((entry.layer === 'arc' || entry.layer === 'episode') && entry.position?.season === key.season)
-      return entry.position.episode <= maxEpisode
-    return false
-  }).map(entry => {
-    if (entry.layer === 'episode' && entry.kind === 'episode') {
-      const fields = episodeFields(entry)
-      return { id:entry.id, revision:entry.revision, layer:'episode', season:entry.position.season,
-        episode:entry.position.episode, ...(fields ?? { raw:entry.body }) }
-    }
-    if (entry.layer === 'beat' && entry.kind === 'beat') {
-      const fields = beatFields(entry)
-      const episode = episodeOf(entry)
-      return { id:entry.id, revision:entry.revision, layer:'beat', season:episode?.position?.season,
-        episode:episode?.position?.episode, ...(fields ?? { raw:entry.body }) }
-    }
-    return { layer:entry.layer, kind:entry.kind, position:entry.position, body:entry.body,
-      revision:entry.revision, id:entry.id }
-  })
-  return { entries }
-}
-
 async function prepareEpisodePlan({ request, key, read, project }) {
   const summaryTarget = { project:key.project, season:key.season, document:'summary' }
   const mapTarget = { project:key.project, document:'map' }
@@ -194,7 +148,11 @@ async function prepareEpisodePlan({ request, key, read, project }) {
     read({ action:'read', target:mapTarget }),
   ])
   const summary = summaryPage.status === 'saved' && summaryPage.text.trim() ? summaryPage.text : null
-  const material = planMaterial(mapPage, key, request)
+  let doc
+  try { doc = parseMap(mapPage.text, key.project) }
+  catch { doc = null }
+  const material = doc ? episodePlanMaterial(doc, key.season, request) :
+    { mapError:'已保存的故事地图格式无法核对，本次没有把它作为材料。', entries:[] }
   const scene = request.scene
   const episodes = request.episodes ?? (scene ? [scene.episode] : [])
   const label = episodes.length === 1 ? `第 ${episodes[0]} 集` : `第 ${episodes[0]}–${episodes[episodes.length - 1]} 集`
@@ -240,13 +198,7 @@ async function prepareStructure({ request, key, read, project }) {
   let mapError
   try {
     const doc = parseMap(mapPage.text, key.project)
-    entries = doc.entries.filter(entry => entry.layer === 'premise' ||
-      (entry.layer === 'structure' && ['endpoint', 'stage'].includes(entry.kind))).map(entry => ({
-        id:entry.id, revision:entry.revision, layer:entry.layer, kind:entry.kind,
-        ...(entry.position ? { position:entry.position } : {}),
-        ...(entry.range ? { range:entry.range } : {}),
-        body:entry.body,
-      }))
+    entries = structureMaterial(doc)
   } catch {
     mapError = '已保存的故事地图格式无法核对，本次没有把它作为材料。'
   }
@@ -283,38 +235,8 @@ async function prepareArc({ request, key, read, project }) {
   let mapError
   try { doc = parseMap(mapPage.text, key.project) }
   catch { mapError = '已保存的故事地图格式无法核对，本次没有把它作为材料。' }
-  let selectedStage = null
-  let existingArcs = []
-  let premise = []
-  let endpoint = null
-  if (doc) {
-    const stage = stageEntries(doc).find(entry => entry.id === request.stageId)
-    if (!stage) throw new RangeError('选中的阶段已经改动，请重新选择阶段。')
-    const values = parseStageBody(stage.body)
-    selectedStage = {
-      id:stage.id, revision:stage.revision,
-      ...(stage.range ? { range:stage.range } : {}),
-      ...(values ?? { raw:stage.body }),
-      ...(stage.range ? { rangeText:stageRangeText(stage.range) } : {}),
-      ...(values ? { name:values.name } : {}),
-    }
-    existingArcs = arcChildren(doc, stage.id).map(entry => {
-      const fields = parseArcBody(entry.body)
-      return {
-        id:entry.id, revision:entry.revision,
-        ...(entry.range ? { range:entry.range } : {}),
-        ...(fields ?? { raw:entry.body }),
-      }
-    })
-    premise = FIELD_DEFS.filter(def => def.layer === 'premise').flatMap(def => {
-      const body = fieldEntry(doc, def.kind)?.body
-      return body?.trim() ? [{ label:def.label, text:body }] : []
-    })
-    const endpointEntry = fieldEntry(doc, 'endpoint')
-    endpoint = endpointEntry?.body?.trim() ? {
-      body:endpointEntry.body, ...(endpointEntry.position ? { position:endpointEntry.position } : {}),
-    } : null
-  }
+  const { selectedStage, existingArcs, premise, endpoint } = doc ? arcMaterial(doc, request.stageId) :
+    { selectedStage:null, existingArcs:[], premise:[], endpoint:null }
   const guide = [
     '你在帮助作者为选中阶段展开篇章候选。只使用提供的作品前提、指定终点、选中阶段、该阶段已有篇章、本季已保存的灵感总结和作者这次的补充；不要读取或改写其他阶段，不要为其他阶段生成篇章全文，也不要假装读过正文、人物卡、其他季或未提供材料。',
     '每篇写 name（篇章名）、start 和 end（各含 season、episode，区间含两端，落在选中阶段内或按作者补充调整）、goal（局部目标或难题）、turn（转折）、result（结果）、cost（代价）、promise（兑现或延续的承诺）、reveal（当前揭露的部分）、later（留待后续的答案）、impact（对后篇的影响）、character（人物或关系变化）、emotion（独立情感价值）；没有把握的字段留空字符串，不写“待定”占位。',

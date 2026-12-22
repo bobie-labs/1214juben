@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
-import { emptyMap, setField, serializeMap } from '../../apps/desktop/ui/board/story-map-core.mjs'
+import { emptyMap, setField, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
 import {
   addBeat, episodeEntryAt, resolveEpisodeDependencies, setEpisodePlan,
-} from '../../apps/desktop/ui/board/episode-plan-core.mjs'
-import { setStage } from '../../apps/desktop/ui/board/structure-core.mjs'
-import { setArc, setEpisodeArc } from '../../apps/desktop/ui/board/arc-core.mjs'
+} from '../../apps/desktop/planning/episode-plan-core.mjs'
+import { setStage } from '../../apps/desktop/planning/structure-core.mjs'
+import { setArc, setEpisodeArc } from '../../apps/desktop/planning/arc-core.mjs'
 
 const reply = (body, usage = { input:20, output:6 }, extra = {}) =>
   async (input, output) => {

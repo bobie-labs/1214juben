@@ -1,13 +1,13 @@
 import { accept, room, stream } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
-import { parseMap, serializeMap } from './story-map-core.mjs'
+import { parseMap, serializeMap } from '../../planning/story-map-core.mjs'
 import {
   BEAT_FIELDS, EPISODE_FIELDS, addBeat, applyEpisodeSelection, applySceneCandidate, beatEntries,
   beatFields, deleteBeat, episodeCandidateStatus, episodeEntries, episodeEntryAt, episodeFields,
   episodeState, moveBeat, parseEpisodePlanCandidate, parseSceneCandidate, removeEpisodePlan,
   resolveEpisodeDependencies, setEpisodePlan, updateBeat,
-} from './episode-plan-core.mjs'
+} from '../../planning/episode-plan-core.mjs'
 
 const rangeMemory = { project:null, season:null, start:null, end:null }
 

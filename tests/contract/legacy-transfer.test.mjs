@@ -1,15 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { emptyMap, serializeMap, parseMap, setField } from '../../apps/desktop/ui/board/story-map-core.mjs'
+import { emptyMap, serializeMap, parseMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
 import {
   legacySource, pickLegacyQuote, sourceUnchanged, checkLegacyTransfer,
   applyLegacyTransfer, createLegacyTransferFlow, legacyRecords, LEGACY_DOCUMENTS,
   prepareDraftDependencies, rememberLegacyConfirmation, findLegacyConfirmation,
-} from '../../apps/desktop/ui/board/legacy-core.mjs'
-import { stageEntries, parseStageBody } from '../../apps/desktop/ui/board/structure-core.mjs'
-import { arcEntries, parseArcBody } from '../../apps/desktop/ui/board/arc-core.mjs'
-import { episodeEntryAt, parseEpisodeBody } from '../../apps/desktop/ui/board/episode-plan-core.mjs'
+} from '../../apps/desktop/planning/legacy-core.mjs'
+import { stageEntries, parseStageBody } from '../../apps/desktop/planning/structure-core.mjs'
+import { arcEntries, parseArcBody } from '../../apps/desktop/planning/arc-core.mjs'
+import { episodeEntryAt, parseEpisodeBody } from '../../apps/desktop/planning/episode-plan-core.mjs'
 
 const page = (text, number = 1, operation = randomUUID()) => ({
   status:'saved', text, revision:{ number }, receipt:{ operation },

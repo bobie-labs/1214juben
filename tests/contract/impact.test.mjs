@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseMap, serializeMap, entryMeaning, setEntryDependencies } from '../../apps/desktop/ui/board/story-map-core.mjs'
+import { parseMap, serializeMap, entryMeaning, setEntryDependencies } from '../../apps/desktop/planning/story-map-core.mjs'
 import {
   addEntryReference, analyzeImpact, decideReference, entryRef, planReferences,
   referenceState, removeEntryReference,
-} from '../../apps/desktop/ui/board/impact-core.mjs'
+} from '../../apps/desktop/planning/impact-core.mjs'
 
 const project = '11111111-1111-4111-8111-111111111111'
 const otherProject = '22222222-2222-4222-8222-222222222222'

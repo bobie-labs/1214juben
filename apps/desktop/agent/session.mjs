@@ -4,7 +4,7 @@ import { inspectScene } from './review.mjs'
 import { prepareWriting, manuscript, recordedDependencies, sameTarget } from './writing.mjs'
 import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
-import { parseMap } from '../ui/board/story-map-core.mjs'
+import { parseMap } from '../planning/story-map-core.mjs'
 
 function requireThat(valid) {
   if (!valid) throw new RangeError('操作与当前作品不一致')

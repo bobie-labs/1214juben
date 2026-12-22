@@ -11,7 +11,7 @@ import { goalPanel } from './goal.mjs'
 import { polishPanel } from './polish.mjs'
 import { linkedEdit } from './linked.mjs'
 import { deliver } from './delivery.mjs'
-import { prepareDraftDependencies } from './legacy-core.mjs'
+import { prepareDraftDependencies } from '../../planning/legacy-core.mjs'
 import { storyMap } from './story-map.mjs'
 
 const same = (a,b) => a.season === b.season && a.episode === b.episode && a.document === b.document

@@ -1,13 +1,13 @@
 import { accept, room, stream } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
-import { parseMap, serializeMap } from './story-map-core.mjs'
-import { parseStageBody, stageEntries, stageName, stageRangeText } from './structure-core.mjs'
+import { parseMap, serializeMap } from '../../planning/story-map-core.mjs'
+import { parseStageBody, stageEntries, stageName, stageRangeText } from '../../planning/structure-core.mjs'
 import {
   ARC_FIELDS, ARC_LENSES, applyArcSelection, arcCandidateStatus, arcChildren, arcConflicts, arcEpisodes,
   arcLensView, arcLookup, arcName, arcRangeText, arcSummaryDependency, mergeArcs, parseArcBody,
   parseArcCandidate, removeArc, setArc, setEpisodeArc, splitArc,
-} from './arc-core.mjs'
+} from '../../planning/arc-core.mjs'
 
 let preferredStage = null
 let viewKey = null

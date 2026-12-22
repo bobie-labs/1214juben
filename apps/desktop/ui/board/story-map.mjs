@@ -4,13 +4,13 @@ import { esc, notice } from '../shell/common.mjs'
 import {
   FIELD_DEFS, applyDirection, candidateStatus, emptyMap, fieldEntry, fieldValue,
   parseMap, parsePremiseCandidate, serializeMap, setField, summaryDependency,
-} from './story-map-core.mjs'
+} from '../../planning/story-map-core.mjs'
 import { episodePlan } from './episode-plan.mjs'
 import { structureView } from './structure.mjs'
 import { arcView } from './arc.mjs'
 import { impactView } from './impact.mjs'
 import { legacyView } from './legacy.mjs'
-import { rememberLegacyConfirmation } from './legacy-core.mjs'
+import { rememberLegacyConfirmation } from '../../planning/legacy-core.mjs'
 
 let activeView = 'premise'
 let viewProject = null

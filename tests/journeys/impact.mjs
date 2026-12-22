@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import {
   entryMeaning, parseMap, serializeMap,
-} from '../../apps/desktop/ui/board/story-map-core.mjs'
-import { entryRef } from '../../apps/desktop/ui/board/impact-core.mjs'
+} from '../../apps/desktop/planning/story-map-core.mjs'
+import { entryRef } from '../../apps/desktop/planning/impact-core.mjs'
 
 function entry(project, id, layer, kind, overrides = {}) {
   return {

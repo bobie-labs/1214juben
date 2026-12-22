@@ -7,8 +7,8 @@ import { compareDrafts } from './comparison.mjs'
 import { anotherTake } from './retake.mjs'
 import { paperRange, markedRange } from '../board/selection.mjs'
 import { highlight } from '../board/difference.mjs'
-import { EPISODE_FIELDS, BEAT_FIELDS, episodeWritingPlan } from '../board/episode-plan-core.mjs'
-import { parseMap } from '../board/story-map-core.mjs'
+import { EPISODE_FIELDS, BEAT_FIELDS, episodeWritingPlan } from '../../planning/episode-plan-core.mjs'
+import { parseMap } from '../../planning/story-map-core.mjs'
 import { creditNotice, notSent } from '../settings/credits.mjs'
 
 function summaryLinks(book, season) {

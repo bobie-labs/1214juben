@@ -5,6 +5,31 @@ import { setImmediate } from 'node:timers/promises'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { shelfFailure } from '../../ops/preview/shelf.mjs'
 
+test('工作台按浏览器相对路径加载规划模块，不公开本机服务或旧入口', async t => {
+  const host = await startPreview({})
+  t.after(() => host.close())
+  const seen = new Set()
+  async function load(url) {
+    if (seen.has(url.href)) return
+    seen.add(url.href)
+    const response = await fetch(url)
+    assert.equal(response.status, 200, url.href)
+    assert.match(response.headers.get('content-type'), /javascript/)
+    const source = await response.text()
+    for (const [, path] of source.matchAll(/from ['"](\.[^'"]+\.mjs)['"]/g)) {
+      await load(new URL(path, url))
+    }
+  }
+  await load(new URL('/board/story-map.mjs', host.origin))
+  assert.ok(seen.has(host.origin + '/planning/episode-plan-core.mjs'))
+  for (const path of ['/agent/session.mjs', '/planning/agent/session.mjs',
+    '/board/story-map-core.mjs', '/planning/%2e%2e%2fagent%2fsession.mjs']) {
+    const response = await fetch(host.origin + path)
+    assert.equal(response.status, 404, path)
+    await response.text()
+  }
+})
+
 test('跨季备份与散稿导入可超过单次稿纸限制，普通保存仍使用较小的上限',async()=>{
   const received=[]
   const host=await startPreview({shelf:async({action})=>{

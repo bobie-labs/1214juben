@@ -1,4 +1,4 @@
-import { comparePosition, parseStageBody, stageEntries, stageLookup, stageName, stageRangeText } from './structure-core.mjs'
+import { comparePosition, inRange, parseStageBody, stageEntries, stageLookup, stageName, stageRangeText } from './structure-core.mjs'
 
 export const ARC_FIELDS = [
   { key:'goal', label:'局部目标或难题', lens:'plot' },
@@ -87,10 +87,6 @@ export function arcFields(entry) {
 
 export function arcChildren(doc, stageId) {
   return arcEntries(doc).filter(entry => entry.parent === stageId)
-}
-
-function inRange(range, position) {
-  return comparePosition(position, range.start) >= 0 && comparePosition(position, range.end) <= 0
 }
 
 export function arcRangeText(range) {

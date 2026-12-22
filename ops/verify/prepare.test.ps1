@@ -8,7 +8,7 @@ try {
     git -C $fixture init -q -b main
     if ($LASTEXITCODE) { throw 'fixture init' }
     git -C $fixture config --local core.autocrlf false
-    foreach ($folder in 'apps/desktop/ui','apps/desktop/agent','apps/desktop/local','apps/gateway/src','apps/research') {
+    foreach ($folder in 'apps/desktop/ui','apps/desktop/planning','apps/desktop/agent','apps/desktop/local','apps/gateway/src','apps/research') {
         $path = Join-Path $fixture $folder
         [void][IO.Directory]::CreateDirectory($path)
         Set-Content -LiteralPath (Join-Path $path 'empty.mjs') -Value 'export {}'
@@ -33,6 +33,7 @@ try {
     $config = Join-Path $fixture 'private/本机工坊/workshop.json'
     & $prepare -Commit $head -Sha256 $hash
     if (!(Test-Path -LiteralPath $config -PathType Leaf)) { throw 'first setup' }
+    if (!(Test-Path -LiteralPath (Join-Path $fixture "private/本机工坊/版本/$head/apps/desktop/planning/empty.mjs"))) { throw 'missing planning modules' }
     $expected = (Get-FileHash -LiteralPath $config).Hash
     & $prepare -Commit $head -Sha256 $hash -Models $sample
     if ($expected -ne (Get-FileHash -LiteralPath $config).Hash) { throw 'settings changed' }

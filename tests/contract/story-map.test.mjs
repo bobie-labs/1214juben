@@ -7,7 +7,7 @@ import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import {
   applyDirection, candidateStatus, emptyMap, fieldEntry, fieldValue, parseMap, parsePremiseCandidate,
   serializeMap, setField, summaryDependency,
-} from '../../apps/desktop/ui/board/story-map-core.mjs'
+} from '../../apps/desktop/planning/story-map-core.mjs'
 import { pointer } from '../../apps/desktop/ui/shell/catalog.mjs'
 import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 

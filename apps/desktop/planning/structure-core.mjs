@@ -156,7 +156,7 @@ export function removeStage(doc, id) {
   return { ...doc, entries }
 }
 
-function inRange(range, position) {
+export function inRange(range, position) {
   const { start, end } = range
   return comparePosition(position, start) >= 0 && comparePosition(position, end) <= 0
 }

@@ -1,13 +1,13 @@
 import { esc, modal, notice } from '../shell/common.mjs'
 import { shelf } from '../bridge/api.mjs'
-import { FIELD_DEFS } from './story-map-core.mjs'
-import { stageEntries, parseStageBody, stageRangeText } from './structure-core.mjs'
-import { arcEntries, arcName, parseArcBody } from './arc-core.mjs'
-import { episodeEntryAt } from './episode-plan-core.mjs'
+import { FIELD_DEFS } from '../../planning/story-map-core.mjs'
+import { stageEntries, parseStageBody, stageRangeText } from '../../planning/structure-core.mjs'
+import { arcEntries, arcName, parseArcBody } from '../../planning/arc-core.mjs'
+import { episodeEntryAt } from '../../planning/episode-plan-core.mjs'
 import {
   LEGACY_DOCUMENTS, legacySource, pickLegacyQuote, createLegacyTransferFlow, legacyRecords,
   findLegacyConfirmation,
-} from './legacy-core.mjs'
+} from '../../planning/legacy-core.mjs'
 
 const pointText = range => range ? stageRangeText(range) : '区间待定'
 

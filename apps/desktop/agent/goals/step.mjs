@@ -1,7 +1,7 @@
 import { attempt } from './store.mjs'
 import { balanceOf } from './section.mjs'
-import { parseMap } from '../../ui/board/story-map-core.mjs'
-import { episodePlanGap, reviewRequired, seasonUsesPlan } from '../../ui/board/continuous-core.mjs'
+import { parseMap } from '../../planning/story-map-core.mjs'
+import { episodePlanGap, reviewRequired, seasonUsesPlan } from '../../planning/continuous-core.mjs'
 
 const blocked = {
   exhausted:'积分已用完。兑换后可以继续。',

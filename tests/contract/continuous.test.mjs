@@ -8,15 +8,15 @@ import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.mjs'
 import {
   emptyMap, setField, serializeMap,
-} from '../../apps/desktop/ui/board/story-map-core.mjs'
+} from '../../apps/desktop/planning/story-map-core.mjs'
 import {
   setEpisodePlan, resolveEpisodeDependencies,
-} from '../../apps/desktop/ui/board/episode-plan-core.mjs'
-import { setStage } from '../../apps/desktop/ui/board/structure-core.mjs'
-import { planReferences } from '../../apps/desktop/ui/board/impact-core.mjs'
+} from '../../apps/desktop/planning/episode-plan-core.mjs'
+import { setStage } from '../../apps/desktop/planning/structure-core.mjs'
+import { planReferences } from '../../apps/desktop/planning/impact-core.mjs'
 import {
   episodePlanGap, mapRangeHint, reviewRequired, seasonUsesPlan,
-} from '../../apps/desktop/ui/board/continuous-core.mjs'
+} from '../../apps/desktop/planning/continuous-core.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 

@@ -1,11 +1,11 @@
 import { shelf } from '../bridge/api.mjs'
 import { room } from '../bridge/assistant.mjs'
 import { esc, notice } from '../shell/common.mjs'
-import { setEntryDependencies } from './story-map-core.mjs'
+import { setEntryDependencies } from '../../planning/story-map-core.mjs'
 import {
   addEntryReference, analyzeImpact, decideReference, entryLabel, manuscriptLabel,
   referenceLabel, removeEntryReference,
-} from './impact-core.mjs'
+} from '../../planning/impact-core.mjs'
 
 const targetKey = target => JSON.stringify(target ?? {})
 

@@ -1,9 +1,9 @@
 import { closingText } from './shots.mjs'
 import { currentSources, currentBasis, recordedDependencies, citesSource, sameTarget } from './writing.mjs'
-import { FIELD_DEFS, fieldEntry, parseMap } from '../ui/board/story-map-core.mjs'
-import { beatFields, episodeFields } from '../ui/board/episode-plan-core.mjs'
-import { parseStageBody, stageEntries, stageRangeText } from '../ui/board/structure-core.mjs'
-import { arcChildren, parseArcBody } from '../ui/board/arc-core.mjs'
+import { FIELD_DEFS, fieldEntry, parseMap } from '../planning/story-map-core.mjs'
+import { beatFields, episodeFields } from '../planning/episode-plan-core.mjs'
+import { parseStageBody, stageEntries, stageRangeText } from '../planning/structure-core.mjs'
+import { arcChildren, parseArcBody } from '../planning/arc-core.mjs'
 
 const jobs = {
   talk: '和作者聊故事。先接住刚说的具体细节，给一个可想象的动作。只追问当下最有启发的一件事。作者问你问题就先回答，别发调查表。没想法时给两三种真正不同的走向供选，也可以都不选。',

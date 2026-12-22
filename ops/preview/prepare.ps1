@@ -23,7 +23,7 @@ if ($Models) { $Models = (Resolve-Path -LiteralPath $Models).Path }
 [void][IO.Directory]::CreateDirectory($versions)
 $scratch = Join-Path $versions ([guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $scratch)
-$sources = @('apps/desktop/ui','apps/desktop/agent','apps/desktop/local','apps/gateway/src','apps/research','ops/preview')
+$sources = @('apps/desktop/ui','apps/desktop/planning','apps/desktop/agent','apps/desktop/local','apps/gateway/src','apps/research','ops/preview')
 if (Test-Path -LiteralPath $snapshot) {
     $build = Get-Content -LiteralPath (Join-Path $snapshot 'build.json') -Raw | ConvertFrom-Json
     if ($build.commit -cne $Commit -or $build.sha256 -ne $Sha256 -or

@@ -18,12 +18,15 @@ function reply(res, status, data, type = 'application/json') {
   res.end(type === 'application/json' ? JSON.stringify(data) : data)
 }
 
-async function asset(req, res, root) {
+async function asset(req, res, roots) {
   const path = req.url === '/' ? '/index.html' : req.url
+  const shared = path.startsWith('/planning/')
+  if (shared && !/^\/planning\/[a-z-]+-core\.mjs$/.test(path)) return reply(res, 404, {})
+  const root = shared ? roots.planning : roots.ui
   const type = types[extname(path)]
   if (type && /^\/(?:[a-z-]+\/)*[a-z-]+\.(html|mjs|css)$/.test(path)) {
     try {
-      const file = await realpath(join(root, path))
+      const file = await realpath(join(root, shared ? path.slice('/planning/'.length) : path))
       if (file.startsWith(root + sep)) return reply(res, 200, await readFile(file), type)
     } catch (e) {
       if (e.code !== 'ENOENT') throw e
@@ -49,6 +52,7 @@ async function receive(req) {
 
 export async function startPreview({ shelf, agent, credits }) {
   const root = await realpath(ui)
+  const roots = { ui:root, planning:join(root, '..', 'planning') }
   let host
   async function route(req, res) {
     res.setHeader('Cache-Control', 'no-store')
@@ -57,7 +61,7 @@ export async function startPreview({ shelf, agent, credits }) {
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
     res.setHeader('Content-Security-Policy', "default-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'")
     if (req.headers.host !== host) return reply(res, 403, {})
-    if (req.method === 'GET') return asset(req, res, root)
+    if (req.method === 'GET') return asset(req, res, roots)
     if (req.method !== 'POST' || req.headers.origin !== 'http://' + host ||
         req.headers['x-studio-request'] !== 'desktop' ||
         req.headers['content-type']?.split(';')[0] !== 'application/json') return reply(res, 403, {})

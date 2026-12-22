@@ -10,6 +10,19 @@ test('G05 允许同一应用内引用，拒绝从桌面直接加载网关源码'
   assert.throws(() => local.resolve('../../gateway/src/usage/receipts.mjs'), /G05/)
 })
 
+test('G05 页面与 Agent 共用规划规则，规划不依赖页面、本机服务或 Node', () => {
+  const at = path => createRequire(new URL('../../apps/desktop/' + path, import.meta.url))
+  const ui = at('ui/board/story-map.mjs')
+  const agent = at('agent/session.mjs')
+  const plan = at('planning/story-map-core.mjs')
+  assert.equal(ui.resolve('../../planning/story-map-core.mjs'), agent.resolve('../planning/story-map-core.mjs'))
+  assert.throws(() => agent.resolve('../ui/board/story-map.mjs'), /G05/)
+  assert.throws(() => ui.resolve('../../agent/session.mjs'), /G05/)
+  assert.throws(() => plan.resolve('../ui/board/story-map.mjs'), /G05/)
+  assert.throws(() => plan.resolve('../agent/session.mjs'), /G05/)
+  assert.throws(() => plan.resolve('node:fs'), /G05/)
+})
+
 const current = ['docs/PRD.md', 'spec/产品行为.md', 'docs/设计/架构与目录.md',
   'docs/项目协作.md', 'docs/总计划.md', 'docs/检查表.md']
 const retired = '[旧入口](https://github.com/bobie-labs/agentxinjuben)'

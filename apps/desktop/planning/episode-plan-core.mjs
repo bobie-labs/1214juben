@@ -1,5 +1,5 @@
 import { FIELD_DEFS, fieldEntry, parseMap } from './story-map-core.mjs'
-import { comparePosition, stageLookup } from './structure-core.mjs'
+import { comparePosition, inRange, stageLookup } from './structure-core.mjs'
 import { ARC_FIELDS, arcName, parseArcBody } from './arc-core.mjs'
 
 export const EPISODE_FIELDS = [
@@ -165,8 +165,7 @@ export function episodeWritingPlan(doc, season, episode) {
   if (entry && fields && !fields.blank && entry.parent) {
     const arcEntry = doc.entries.find(item => item.id === entry.parent && item.layer === 'arc' && item.kind === 'arc')
     const values = arcEntry ? parseArcBody(arcEntry.body) : null
-    if (arcEntry && values && arcEntry.range &&
-        comparePosition(pos, arcEntry.range.start) >= 0 && comparePosition(pos, arcEntry.range.end) <= 0) {
+    if (arcEntry && values && arcEntry.range && inRange(arcEntry.range, pos)) {
       const atEnd = comparePosition(pos, arcEntry.range.end) === 0
       const picked = {
         ...(values.name.trim() ? { name:values.name.trim() } : {}),

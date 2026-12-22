@@ -1,12 +1,12 @@
 import { accept, room, stream } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { esc, notice } from '../shell/common.mjs'
-import { fieldEntry, parseMap, serializeMap, setField } from './story-map-core.mjs'
+import { fieldEntry, parseMap, serializeMap, setField } from '../../planning/story-map-core.mjs'
 import {
   MILESTONE_FIELDS, PROGRESS_OPTIONS, STAGE_FIELDS, applyStageSelection, parseStageBody, parseStageCandidate,
   removeStage, setStage, stageCandidateStatus, stageCoverage, stageEntries, stageLookup, stageName,
   stageRangeText, stageSummaryDependency,
-} from './structure-core.mjs'
+} from '../../planning/structure-core.mjs'
 
 const progressLabel = key => PROGRESS_OPTIONS.find(option => option.key === key)?.label ?? key
 

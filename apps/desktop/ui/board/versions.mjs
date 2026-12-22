@@ -1,8 +1,8 @@
 import { dialog, esc, modal, targetLabel } from '../shell/common.mjs'
 import { shelf } from '../bridge/api.mjs'
-import { mapHistoryText, parseMap } from './story-map-core.mjs'
-import { mapDisplayText } from './episode-plan-core.mjs'
-import { analyzeImpact } from './impact-core.mjs'
+import { mapHistoryText, parseMap } from '../../planning/story-map-core.mjs'
+import { mapDisplayText } from '../../planning/episode-plan-core.mjs'
+import { analyzeImpact } from '../../planning/impact-core.mjs'
 
 export async function versions(target, revision, apply, focus, currentText) {
   const history = await shelf('history', { target })

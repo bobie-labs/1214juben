@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/ui/board/story-map-core.mjs'
-import { setEpisodePlan, episodeWritingPlan } from '../../apps/desktop/ui/board/episode-plan-core.mjs'
+import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
+import { setEpisodePlan, episodeWritingPlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
 import {
   applyStageSelection, parseStageBody, parseStageCandidate, removeStage, setStage, stageCandidateStatus,
   stageCoverage, stageEntries, stageLookup, stageName,
-} from '../../apps/desktop/ui/board/structure-core.mjs'
+} from '../../apps/desktop/planning/structure-core.mjs'
 import { prepareConversation } from '../../apps/desktop/agent/conversation.mjs'
 
 const at = (season, episode) => ({ season, episode })

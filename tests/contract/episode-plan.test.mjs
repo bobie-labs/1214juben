@@ -10,8 +10,8 @@ import {
   episodePlanText, episodeState, mapDisplayText, moveBeat, parseBeatBody, parseEpisodeBody,
   parseEpisodePlanCandidate, parseSceneCandidate, removeEpisodePlan, reorderBeats, resolveEpisodeDependencies,
   setEpisodePlan, updateBeat,
-} from '../../apps/desktop/ui/board/episode-plan-core.mjs'
-import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/ui/board/story-map-core.mjs'
+} from '../../apps/desktop/planning/episode-plan-core.mjs'
+import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
 import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 
 const episodeTarget = (project, season, episode) => ({ project, season, episode })

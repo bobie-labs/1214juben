@@ -8,7 +8,7 @@ import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
-import { emptyMap, serializeMap } from '../../apps/desktop/ui/board/story-map-core.mjs'
+import { emptyMap, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
 
 function polishPayload(req) {
   try {

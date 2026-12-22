@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { compareReview, inspectScene, planText, reviewPlanSummary } from '../../apps/desktop/agent/review.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
-import { emptyMap, serializeMap } from '../../apps/desktop/ui/board/story-map-core.mjs'
-import { setEpisodePlan } from '../../apps/desktop/ui/board/episode-plan-core.mjs'
+import { emptyMap, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
+import { setEpisodePlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
 
 const plan = {
   status:'planned', season:1, episode:6,

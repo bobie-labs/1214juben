@@ -10,10 +10,10 @@ import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import {
   emptyMap, setField, serializeMap, parseMap,
-} from '../../apps/desktop/ui/board/story-map-core.mjs'
+} from '../../apps/desktop/planning/story-map-core.mjs'
 import {
   setEpisodePlan, resolveEpisodeDependencies,
-} from '../../apps/desktop/ui/board/episode-plan-core.mjs'
+} from '../../apps/desktop/planning/episode-plan-core.mjs'
 
 function contextOf(messages) {
   const raw = messages?.[1]?.content ?? ''

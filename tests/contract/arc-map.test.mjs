@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/ui/board/story-map-core.mjs'
-import { episodeEntryAt, setEpisodePlan as saveEpisode, episodeWritingPlan } from '../../apps/desktop/ui/board/episode-plan-core.mjs'
-import { parseStageBody, setStage, stageEntries } from '../../apps/desktop/ui/board/structure-core.mjs'
+import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
+import { episodeEntryAt, setEpisodePlan as saveEpisode, episodeWritingPlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
+import { parseStageBody, setStage, stageEntries } from '../../apps/desktop/planning/structure-core.mjs'
 import {
   ARC_FIELDS, applyArcSelection, arcCandidateStatus, arcConflicts, arcLensView, arcLookup, arcName,
   arcRangeText, mergeArcs, parseArcBody, parseArcCandidate, removeArc, setArc, setEpisodeArc, splitArc,
-} from '../../apps/desktop/ui/board/arc-core.mjs'
+} from '../../apps/desktop/planning/arc-core.mjs'
 import { prepareConversation } from '../../apps/desktop/agent/conversation.mjs'
 
 const at = (season, episode) => ({ season, episode })

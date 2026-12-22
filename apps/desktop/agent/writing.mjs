@@ -1,7 +1,7 @@
 import { retained, retake } from './retake.mjs'
-import { parseMap } from '../ui/board/story-map-core.mjs'
-import { episodeWritingPlan } from '../ui/board/episode-plan-core.mjs'
-import { planReferences as planEntryReferences } from '../ui/board/impact-core.mjs'
+import { parseMap } from '../planning/story-map-core.mjs'
+import { episodeWritingPlan } from '../planning/episode-plan-core.mjs'
+import { planReferences as planEntryReferences } from '../planning/impact-core.mjs'
 
 const pages = {
   characters:'全剧人物。只写真正推动戏的人。各自想得到什么、特殊说话习惯、关键关系、知情边界、遇到两难会怎么做。别按集数凑人。',

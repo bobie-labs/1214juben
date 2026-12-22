@@ -5,7 +5,7 @@ import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
-import { parseMap } from '../../apps/desktop/ui/board/story-map-core.mjs'
+import { parseMap } from '../../apps/desktop/planning/story-map-core.mjs'
 
 export async function structureJourney(page, shelf, shot, deviceDir) {
   const journal = openJournal(':memory:')

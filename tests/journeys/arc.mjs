@@ -5,9 +5,9 @@ import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
-import { parseMap } from '../../apps/desktop/ui/board/story-map-core.mjs'
-import { parseArcBody } from '../../apps/desktop/ui/board/arc-core.mjs'
-import { episodeEntryAt } from '../../apps/desktop/ui/board/episode-plan-core.mjs'
+import { parseMap } from '../../apps/desktop/planning/story-map-core.mjs'
+import { parseArcBody } from '../../apps/desktop/planning/arc-core.mjs'
+import { episodeEntryAt } from '../../apps/desktop/planning/episode-plan-core.mjs'
 
 export async function arcJourney(page, shelf, shot, deviceDir) {
   const journal = openJournal(':memory:')

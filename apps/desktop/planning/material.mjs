@@ -43,8 +43,10 @@ export function arcMaterial(doc, stageId) {
   return { selectedStage, existingArcs, premise, endpoint }
 }
 
-function planStageMaterial(entry) {
+function planStageMaterial(entry, { season, episodes, atEnd }) {
   const values = parseStageBody(entry.body)
+  const milestones = values?.milestones.filter(item =>
+    !item.at || item.at.season === season && episodes.includes(item.at.episode)) ?? []
   return {
     id:entry.id, revision:entry.revision, layer:'structure', kind:'stage',
     range:entry.range, rangeText:stageRangeText(entry.range),
@@ -52,6 +54,8 @@ function planStageMaterial(entry) {
       ...(values.name.trim() ? { name:values.name } : {}),
       ...(values.goal.trim() ? { goal:values.goal } : {}),
       ...(values.turns.trim() ? { turns:values.turns } : {}),
+      ...(atEnd && values.completion.trim() ? { completion:values.completion } : {}),
+      ...(milestones.length ? { milestones } : {}),
     } : { raw:entry.body }),
   }
 }
@@ -74,8 +78,11 @@ export function episodePlanMaterial(doc, season, { scene, episodes }) {
   const episodeOf = entry => doc.entries.find(item => item.id === entry.parent)
   const applicableStages = new Map()
   for (const episode of selectedEpisodes) {
-    for (const match of stageLookup(doc, season, episode).matches)
-      applicableStages.set(match.entry.id, match.entry)
+    for (const match of stageLookup(doc, season, episode).matches) {
+      const found = applicableStages.get(match.entry.id)
+      if (found) found.atEnd ||= match.atEnd
+      else applicableStages.set(match.entry.id, { entry:match.entry, atEnd:match.atEnd })
+    }
   }
   const boundArcs = new Map()
   if (!scene) {
@@ -112,7 +119,8 @@ export function episodePlanMaterial(doc, season, { scene, episodes }) {
     }
     return false
   }).map(entry => {
-    if (entry.layer === 'structure' && entry.kind === 'stage') return planStageMaterial(entry)
+    if (entry.layer === 'structure' && entry.kind === 'stage')
+      return planStageMaterial(entry, { season, episodes:selectedEpisodes, atEnd:applicableStages.get(entry.id).atEnd })
     if (entry.layer === 'arc' && entry.kind === 'arc') return planArcMaterial(boundArcs.get(entry.id))
     if (entry.layer === 'episode' && entry.kind === 'episode') {
       const fields = episodeFields(entry)

@@ -1634,7 +1634,17 @@ function materialFixture(t) {
   let doc = setField(emptyMap(p), 'core', '一句前提：一张欠条。')
   doc = setField(doc, 'endpoint', '作者终点原话：第50集拿回住处。', { position:{ season:1, episode:50 } })
   const firstFields = stageFieldsFor('第一篇章')
-  doc = setStage(doc, { range:materialRange(1, 1, 1, 10), name:'第一篇章阶段', fields:firstFields })
+  doc = setStage(doc, { range:materialRange(1, 1, 1, 10), name:'第一篇章阶段', fields:firstFields,
+    milestones:[
+      { event:'第5集唯一里程碑行动', character:'第5集人物变化', emotion:'第5集情感变化',
+        actual:'done', actualNote:'第5集实绩已兑现', at:{ season:1, episode:5 } },
+      { event:'第9集里程碑行动', character:'第9集人物计划', emotion:'第9集情感',
+        actual:'pending', actualNote:'第9集尚未发生', at:{ season:1, episode:9 } },
+      { event:'无集位里程碑上下文', character:'', emotion:'',
+        actual:'unmet', actualNote:'无集位实绩尚未兑现', at:null },
+      { event:'第二季里程碑行动', character:'', emotion:'',
+        actual:'pending', actualNote:'', at:{ season:2, episode:5 } },
+    ] })
   for (let index = 2; index <= 5; index++)
     doc = setStage(doc, { range:materialRange(1, (index - 1) * 10 + 1, 1, index * 10),
       name:`第${index}阶段`, fields:stageFieldsFor(`第${index}阶段`) })
@@ -1706,6 +1716,13 @@ test('集纲请求按选定集投影适用阶段与明确篇章，目标和阶�
   assert.equal(stages[0].goal, '第一篇章目标')
   assert.equal(stages[0].turns, '第一篇章转折动机')
   assert.equal('completion' in stages[0], false)
+  assert.deepEqual(stages[0].milestones.map(item => item.event), ['第5集唯一里程碑行动', '无集位里程碑上下文'])
+  assert.deepEqual(stages[0].milestones[0].at, { season:1, episode:5 })
+  assert.equal(stages[0].milestones[0].event, '第5集唯一里程碑行动')
+  assert.equal(stages[0].milestones[0].actual, 'done')
+  assert.equal(stages[0].milestones[0].actualNote, '第5集实绩已兑现')
+  assert.equal(stages[0].milestones[1].at, null)
+  assert.equal(stages[0].milestones[1].actual, 'unmet')
   const arcs = entries.filter(entry => entry.kind === 'arc')
   assert.equal(arcs.length, 1)
   assert.equal(arcs[0].id, f.homeArc.id)
@@ -1715,6 +1732,7 @@ test('集纲请求按选定集投影适用阶段与明确篇章，目标和阶�
   assert.equal(arcs[0].goal, '目标A：先解决今晚住处。')
   const wireA = JSON.stringify(A)
   for (const hidden of ['第2阶段目标', '第5阶段转折动机', '第一篇章完成秘密', '第一篇章承诺秘密',
+    '第9集里程碑行动', '第二季里程碑行动',
     '第二季阶段目标', '第二季篇章目标秘密', '第二季第5集行动秘密', '第二季第5集场次秘密',
     '重叠副线目标不应进入', '副线后续秘密', '债主背后是谁秘密', '父亲在哪秘密',
     '房东掏出欠条秘密', '拿到钥匙秘密', '父亲把欠条交给谁秘密', '第9集筹备债务', '第10集查父亲下落'])
@@ -1760,6 +1778,17 @@ test('集纲取材不补猜归属：混窗、未绑定重叠越界留白、旧�
     [[f.debtArc.id, 9, [9]], [f.searchArc.id, 10, [10]]].sort())
   assert.equal(JSON.stringify(mixed).includes('住处篇'), false)
   assert.equal(JSON.stringify(mixed).includes('重叠副线篇'), false)
+  const mixedStage = mixed.故事地图.entries.find(entry => entry.kind === 'stage')
+  assert.equal(mixedStage.completion, '第一篇章完成秘密')
+  assert.deepEqual(mixedStage.milestones.map(item => item.event),
+    ['第9集里程碑行动', '无集位里程碑上下文'])
+  assert.equal(JSON.stringify(mixed).includes('第5集唯一里程碑行动'), false)
+  assert.equal(JSON.stringify(mixed).includes('第二季里程碑行动'), false)
+  const both = await f.runPlan([5, 9])
+  const bothStage = both.故事地图.entries.find(entry => entry.kind === 'stage')
+  assert.deepEqual(bothStage.milestones.map(item => item.event),
+    ['第5集唯一里程碑行动', '第9集里程碑行动', '无集位里程碑上下文'])
+  assert.equal('completion' in bothStage, false)
   assert.deepEqual(mixed.故事地图.entries.filter(entry => entry.layer === 'episode').map(entry => entry.episode),
     [5, 9, 10])
   assert.equal(mixed.故事地图.entries.filter(entry => entry.layer === 'beat').length, 2)
@@ -1787,6 +1816,7 @@ test('集纲取材不补猜归属：混窗、未绑定重叠越界留白、旧�
     ['第二季第5集行动秘密。'])
   assert.equal(JSON.stringify(seasonTwo).includes('第一篇章目标'), false)
   assert.equal(JSON.stringify(seasonTwo).includes('第5集去借钥匙'), false)
+  assert.equal(JSON.stringify(seasonTwo).includes('第5集唯一里程碑行动'), false)
 
   const scene = await f.runPlan(null, { scene:{
     episode:5, beatId:f.one.beat.id, content:'第5集场一：妹妹举起火柴。',
@@ -1796,9 +1826,13 @@ test('集纲取材不补猜归属：混窗、未绑定重叠越界留白、旧�
   assert.equal(scene.故事地图.entries.find(entry => entry.layer === 'beat').content, '第5集场一：妹妹举起火柴。')
   assert.deepEqual(scene.故事地图.entries.filter(entry => entry.layer === 'episode').map(entry => entry.episode), [5])
   assert.ok(scene.故事地图.entries.some(entry => entry.kind === 'stage' && entry.name === '第一篇章阶段'))
+  const sceneStage = scene.故事地图.entries.find(entry => entry.kind === 'stage')
+  assert.deepEqual(sceneStage.milestones.map(item => item.event),
+    ['第5集唯一里程碑行动', '无集位里程碑上下文'])
+  assert.equal('completion' in sceneStage, false)
   const sceneWire = JSON.stringify(scene)
   for (const hidden of ['住处篇', '目标A：先解决今晚住处。', '第5集场二：门外铃响。',
-    '第9集筹备债务', '第10集查父亲下落', '第二季'])
+    '第9集里程碑行动', '第9集筹备债务', '第10集查父亲下落', '第二季'])
     assert.equal(sceneWire.includes(hidden), false, hidden)
 
   const legacyBase = setField(emptyMap(f.p), 'core', '旧图前提。')

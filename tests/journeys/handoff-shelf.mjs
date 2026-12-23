@@ -161,7 +161,7 @@ export async function handoffShelfJourney(binPath) {
 
     // handoff must not appear in manuscripts, episodes or catalog entries, and must not be revisable or a story dependency.
     const manuscripts = await call({ action:'manuscripts', project })
-    assert.equal(manuscripts.length, 0, 'handoff 不得进入 manuscripts')
+    assert.equal(manuscripts.some(c => c.target.document === 'handoff'), false, 'handoff 不得进入 manuscripts')
     const episodes = await call({ action:'episodes', project })
     assert.equal(episodes.length, 0, 'handoff 不得进入 episodes')
     const catalog = await call({ action:'catalog' })

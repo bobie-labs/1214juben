@@ -30,6 +30,7 @@ pub enum SeasonDocument {
     Brief,
     Summary,
     Outline,
+    Handoff,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
@@ -53,7 +54,10 @@ impl Target {
         !matches!(
             self,
             Self::Season {
-                document: SeasonDocument::Inspiration | SeasonDocument::Brief,
+                document:
+                    SeasonDocument::Inspiration
+                    | SeasonDocument::Brief
+                    | SeasonDocument::Handoff,
                 ..
             } | Self::Series {
                 document: SeriesDocument::Map,
@@ -75,6 +79,7 @@ impl Target {
                     SeasonDocument::Brief => "brief",
                     SeasonDocument::Summary => "summary",
                     SeasonDocument::Outline => "outline",
+                    SeasonDocument::Handoff => "handoff",
                 };
                 (format!("s{season}"), name.to_owned())
             }
@@ -208,5 +213,30 @@ mod tests {
         ] {
             assert_eq!(current.prepare(&draft), Err(Conflict::DifferentEntry));
         }
+    }
+
+    #[test]
+    fn handoff_target_is_season_scoped_and_not_a_manuscript() {
+        let project = Uuid::new_v4();
+        let target = Target::Season {
+            project,
+            season: NonZeroU32::new(3).unwrap(),
+            document: SeasonDocument::Handoff,
+        };
+        assert!(!target.is_manuscript());
+        assert_eq!(
+            target.at(0),
+            Revision {
+                project: project.to_string(),
+                season: "s3".into(),
+                entry: "handoff".into(),
+                number: 0,
+            }
+        );
+        let encoded = serde_json::to_string(&target).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Target>(&encoded).unwrap(),
+            target
+        );
     }
 }

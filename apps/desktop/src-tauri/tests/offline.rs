@@ -168,6 +168,80 @@ fn episode_plan_map_saves_restores_and_keeps_out_of_manuscripts() {
 }
 
 #[test]
+fn handoff_records_live_in_formal_shelf_without_entering_manuscripts_or_catalog() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let handoff1 = json!({"project":id,"season":1,"document":"handoff"});
+    let handoff2 = json!({"project":id,"season":2,"document":"handoff"});
+    let s1 = shelf.run(shelf.edit(&handoff1, "{\"handoffs\":[\"h1\"]}"));
+    let s2 = shelf.run(shelf.edit(&handoff2, "{\"handoffs\":[\"h2\"]}"));
+    assert_eq!(s1["revision"]["entry"], "handoff");
+    assert_eq!(s1["revision"]["season"], "s1");
+    assert_eq!(s2["revision"]["season"], "s2");
+
+    let manuscripts = shelf.run(json!({"action":"manuscripts","project":id}));
+    assert!(manuscripts.as_array().unwrap().is_empty());
+    let catalog = shelf.run(json!({"action":"catalog"}));
+    assert!(catalog[0]["entries"].as_array().unwrap().is_empty());
+
+    let op = Uuid::new_v4();
+    let lookup = shelf.run(json!({"action":"lookup","target":handoff1,"operation":s1["receipt"]["operation"]}));
+    assert_eq!(lookup["text"], "{\"handoffs\":[\"h1\"]}");
+    assert_eq!(lookup["status"], "saved");
+
+    let mut edit = shelf.edit(&handoff1, "{\"handoffs\":[\"h1\",\"h1b\"]}");
+    edit["operation"] = json!(op);
+    shelf.run(edit);
+    let revised = shelf.run(json!({"action":"lookup","target":handoff1,"operation":op}));
+    assert_eq!(revised["revision"]["number"], 2);
+
+    let bad_revise = json!({
+        "action":"revise", "project":id,
+        "edits":[{"target":handoff1,"operation":Uuid::new_v4(),"base":revised["revision"],"replacement":{"text":"x"}}]
+    });
+    assert_eq!(shelf.call(bad_revise, false)["code"], "different_entry");
+
+    let blocked = json!({
+        "action":"save", "target":first, "operation":Uuid::new_v4(),
+        "base":shelf.read(&first)["revision"], "text":"引用旧交接页",
+        "dependencies":[{"target":handoff1,"revision":s1["revision"]}]
+    });
+    assert_eq!(shelf.call(blocked, false)["code"], "stale_inputs");
+}
+
+#[test]
+fn map_page_dependencies_lock_inside_shelf_and_references_roundtrip() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let map = json!({"project":id,"document":"map"});
+    let map1 = shelf.run(shelf.edit(&map, "{\"format\":1,\"entries\":[]}"));
+    let entry_ref = json!({
+        "target":{"project":id,"season":1,"document":"map","entry":"ep9-entry"},
+        "revision":{"project":id.to_string(),"season":"s1","entry":"ep9-entry","number":1,"meaning":"{}"}
+    });
+    let mut save_ep = shelf.edit(&first, "基于地图第 1 版正文");
+    save_ep["dependencies"] = json!([{"target":map,"revision":map1["revision"]}]);
+    save_ep["references"] = json!([entry_ref]);
+    let saved_ep = shelf.run(save_ep);
+    let looked_up = shelf.run(json!({"action":"lookup","target":first,"operation":saved_ep["receipt"]["operation"]}));
+    assert_eq!(looked_up["receipt"]["references"][0]["target"]["entry"], "ep9-entry");
+    assert_eq!(looked_up["receipt"]["references"][0]["revision"]["number"], 1);
+
+    // Page-level lock: any map change (even an unrelated entry) advances map revision.
+    let map2 = shelf.run(shelf.edit(&map, "{\"format\":1,\"entries\":[{\"id\":\"other\"}]}"));
+    let mut ep2 = shelf.edit(&json!({"project":id,"season":1,"episode":2}), "基于旧地图版本");
+    ep2["dependencies"] = json!([{"target":map,"revision":map1["revision"]}]);
+    ep2["references"] = json!([entry_ref]);
+    assert_eq!(shelf.call(ep2, false)["code"], "stale_inputs");
+
+    let mut ep2_fresh = shelf.edit(&json!({"project":id,"season":1,"episode":2}), "基于新地图版本");
+    ep2_fresh["dependencies"] = json!([{"target":map,"revision":map2["revision"]}]);
+    shelf.run(ep2_fresh);
+}
+
+#[test]
 fn independent_book_copy_keeps_seasons_history_and_not_the_conflict() {
     let shelf = Shelf::new();
     let first = shelf.create();

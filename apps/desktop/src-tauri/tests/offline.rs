@@ -894,6 +894,62 @@ fn writing_depends_on_the_same_saved_versions_until_publication() {
 }
 
 #[test]
+fn creating_missing_summary_invalidates_old_dependency_and_preserves_original() {
+    let shelf = Shelf::new();
+    let target = shelf.create();
+    let id = target["project"].clone();
+    let inspiration = json!({"project": id.clone(), "season": 1, "document": "inspiration"});
+    let summary = json!({"project": id.clone(), "season": 1, "document": "summary"});
+
+    let inspiration_saved = shelf.run(shelf.edit(&inspiration, "灵感原稿：雨夜末班车。"));
+    let missing_summary = shelf.read(&summary);
+    assert_eq!(missing_summary["status"], "empty");
+    assert_eq!(missing_summary["revision"]["project"], id);
+    assert_eq!(missing_summary["revision"]["season"], "s1");
+    assert_eq!(missing_summary["revision"]["entry"], "summary");
+    assert_eq!(missing_summary["revision"]["number"], 0);
+    assert_eq!(missing_summary["text"], "");
+    assert!(missing_summary["receipt"].is_null());
+
+    let dependencies = json!([
+        {"target": inspiration, "revision": inspiration_saved["revision"]},
+        {"target": summary, "revision": missing_summary["revision"]}
+    ]);
+    let original_text = "第一集原稿：她把票夹进书里。";
+    let mut unchanged = shelf.edit(&target, original_text);
+    unchanged["dependencies"] = dependencies.clone();
+    // 对照：来源未变化时，真实缺失总结的 rev0 依赖可以保存并由新进程读回。
+    let original = shelf.run(unchanged);
+    assert_eq!(original["revision"]["number"], 1);
+    assert_eq!(original["text"], original_text);
+    assert_eq!(shelf.read(&target), original);
+    let lookup = shelf.run(json!({
+        "action": "lookup",
+        "target": target,
+        "operation": original["receipt"]["operation"]
+    }));
+    assert_eq!(lookup, original);
+    let history = || shelf.run(json!({"action": "history", "target": target}));
+    assert_eq!(history().as_array().unwrap().len(), 1);
+
+    let mut pending = shelf.edit(&target, "第二稿：等总结补上后再写。");
+    pending["dependencies"] = dependencies;
+    let summary_saved = shelf.run(shelf.edit(&summary, "作者后来新建的总结。"));
+    assert_eq!(summary_saved["revision"]["number"], 1);
+
+    let history_before = history();
+    // 作者新建总结后，旧 rev0 依赖失效；原稿和历史不被覆盖。
+    let rejected = shelf.call(pending, false);
+    assert_eq!(rejected["code"], "stale_inputs");
+    assert_eq!(shelf.read(&target), original);
+    assert_eq!(shelf.read(&target)["text"], original_text);
+    assert_eq!(shelf.read(&target)["revision"]["number"], 1);
+    assert_eq!(history(), history_before);
+    assert_eq!(shelf.read(&inspiration), inspiration_saved);
+    assert_eq!(shelf.read(&summary), summary_saved);
+}
+
+#[test]
 fn reopen_restore_and_recover_the_edit_in_separate_processes() {
     let shelf = Shelf::new();
     let target = shelf.create();

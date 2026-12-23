@@ -46,7 +46,7 @@ node ops/verify/source.mjs
 
 这是**源码包验收**，不是 Git 检查：它不运行依赖 Git 索引的 G01/G02，也不读取 `private`、模型配置或已有作品。它先在仓内 `tmp/source-build-*` 新建隔离构建工作区，不复用旧程序；`cargo`/`rustc` 的 `--version` 探测与后续合成测试、`cargo fetch --locked`、`cargo test --offline --locked --jobs 1`、按锁离线编译本平台 `studio-local`、空库核验的子进程都在同一次受控目录内显式使用其中的 `temp` 作 `TEMP`、`TMP`、`TMPDIR`，Cargo 的 `CARGO_TARGET_DIR`、`CARGO_BUILD_TARGET_DIR`、`CARGO_BUILD_BUILD_DIR` 统一指向其中的 `cargo-target` 并清除继承的外部改向与 `CARGO_BUILD_TARGET`；缺工具保留缺少 `cargo`/`rustc` 的原始原因。产物 SHA256、`Cargo.lock` 摘要和工具版本会打印并写入 `provenance.json`。成功后把程序、`provenance.json` 与 `workshop` 移入新的 `tmp/source-*` 交付目录，整个构建工作区回收，交付目录移出清理登记、不再可清理；任一步（包括版本核对）失败立即停止并只回收本次构建或交付目录，同处旧物保留。
 
-通过后，它在仓内 `tmp/portable-*` 独立目录用现有 [portable.mjs](ops/verify/portable.mjs) 对刚编译的程序做空库核验，并创建一个全新的空作品目录 `tmp/source-*/workshop`，最后打印可直接运行的手写预览命令，形如（Windows 程序名带 `.exe`）：
+通过后，它在仓内 `tmp/portable-*` 独立目录用现有 [portable.mjs](ops/verify/portable.mjs) 对刚编译的程序做空库核验，再串行运行 [handoff-shelf.mjs](tests/journeys/handoff-shelf.mjs) 在同版真实 Rust 作品库上验证显式委派的 handoff 隔离、跨进程回报读回与地图页级锁（`stale_inputs`），并创建一个全新的空作品目录 `tmp/source-*/workshop`，最后打印可直接运行的手写预览命令，形如（Windows 程序名带 `.exe`）：
 
 ```sh
 node ops/verify/preview.mjs tmp/source-XXXXXX/studio-local.exe tmp/source-XXXXXX/workshop

@@ -279,7 +279,8 @@ export async function handoffShelfJourney(binPath) {
       episode:9, cardRefs:[ep9Ref, ep12Ref], commission:'按第9集与第12集地图卡写第9集筹备，终点不外泄', decisionRef:'d1',
     })).value
     const mapRevAtRun = (await call({ action:'read', target:{ project, document:'map' } })).revision.number
-    await s1.agent.run({ project, season:1, part:9, kind:'preview', operation:randomUUID(),
+    const ep9Revision = (await call({ action:'read', target:{ project, season:1, episode:9 } })).revision.number
+    await s1.agent.run({ project, season:1, part:9, kind:'preview', operation:randomUUID(), revision:ep9Revision,
       delegation:{ handoffId:hMap.handoffId, handoffRevision:1 } }, () => {})
     const turnMapOp = modelCalls.at(-1).operation
     const turnMapBody = journal.find(turnMapOp).turn.body
@@ -301,7 +302,7 @@ export async function handoffShelfJourney(binPath) {
     nextDoc = setEpisodePlan(curMapDoc2, { season:1, episode:12, fields:{ from:'末集前', action:'末集终点已改', result:'', defer:'', constraint:'' } })
     const mapCur2 = await call({ action:'read', target:{ project, document:'map' } })
     await saveDirect({ project, document:'map' }, serializeMap(nextDoc, project), { base:mapCur2.revision })
-    const staleRun = await s1.agent.run({ project, season:1, part:9, kind:'preview', operation:randomUUID(),
+    const staleRun = await s1.agent.run({ project, season:1, part:9, kind:'preview', operation:randomUUID(), revision:ep9Revision,
       delegation:{ handoffId:hMap.handoffId, handoffRevision:1 } }, () => {}).then(() => 'unexpected-ok', err => String(err.message))
     assert.match(staleRun, /CARD_ENTRY_REVISION_STALE/, '已选 map 条目改版必须拒绝出站：' + staleRun)
 

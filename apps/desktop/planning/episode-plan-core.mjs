@@ -342,30 +342,36 @@ export function resolveEpisodeDependencies(doc, season, dependsOn, excludeEpisod
   return deps
 }
 
-export function applyEpisodeCandidate(doc, season, candidate, options = {}) {
-  if (!isObject(candidate) || !positive(candidate.episode)) throw new RangeError('集纲候选无法核对')
-  const entry = episodeEntryAt(doc, season, candidate.episode)
-  const source = { ...(options.source ?? {}), kind:'ai', operation:options.operation ?? options.source?.operation }
-  const deps = options.dependencies !== undefined
-    ? options.dependencies
-    : resolveEpisodeDependencies(doc, season, candidate.dependsOn, candidate.episode)
-  const next = setEpisodePlan(doc, { season, episode:candidate.episode, fields:candidate.fields, source, dependencies:deps })
-  if (!Array.isArray(candidate.scenes) || !candidate.scenes.length) return next
-  const saved = episodeEntryAt(next, season, candidate.episode)
-  let result = clearBeats(next, saved.id)
-  for (const scene of candidate.scenes)
-    result = addBeat(result, saved.id, scene, { source }).doc
-  return result
-}
-
 export function applyEpisodeSelection(doc, season, episodes, selected, options = {}) {
   const allowed = new Set(selected.map(Number))
+  const picked = episodes.filter(candidate => allowed.has(candidate.episode))
   let next = doc
-  for (const candidate of episodes) {
-    if (!allowed.has(candidate.episode)) continue
-    next = applyEpisodeCandidate(next, season, candidate, options)
+  for (const candidate of picked) {
+    if (!isObject(candidate) || !positive(candidate.episode)) throw new RangeError('集纲候选无法核对')
+    const source = { ...(options.source ?? {}), kind:'ai', operation:options.operation ?? options.source?.operation }
+    next = setEpisodePlan(next, { season, episode:candidate.episode, fields:candidate.fields, source })
+    if (!Array.isArray(candidate.scenes) || !candidate.scenes.length) continue
+    const saved = episodeEntryAt(next, season, candidate.episode)
+    let result = clearBeats(next, saved.id)
+    for (const scene of candidate.scenes)
+      result = addBeat(result, saved.id, scene, { source }).doc
+    next = result
+  }
+  // Bind explicit upstream against the final map of this batch, without bumping revisions again.
+  for (const candidate of picked) {
+    const entry = episodeEntryAt(next, season, candidate.episode)
+    const deps = options.dependencies !== undefined
+      ? options.dependencies
+      : resolveEpisodeDependencies(next, season, candidate.dependsOn, candidate.episode)
+    if (JSON.stringify(deps) === JSON.stringify(entry.dependencies)) continue
+    next = { ...next, entries:next.entries.map(item => item === entry ? { ...entry, dependencies:deps } : item) }
   }
   return next
+}
+
+export function applyEpisodeCandidate(doc, season, candidate, options = {}) {
+  if (!isObject(candidate) || !positive(candidate.episode)) throw new RangeError('集纲候选无法核对')
+  return applyEpisodeSelection(doc, season, [candidate], [candidate.episode], options)
 }
 
 export function applySceneCandidate(doc, season, target, scene, options = {}) {

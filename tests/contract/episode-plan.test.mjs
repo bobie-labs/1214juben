@@ -6,10 +6,11 @@ import { planningBook, episodeTarget, seasonDoc, seriesDoc } from './planning-bo
 import {
   BEAT_FIELDS, EPISODE_FIELDS, addBeat, applyEpisodeCandidate, applyEpisodeSelection, applySceneCandidate,
   beatEntries, beatFields, deleteBeat, episodeEntries, episodeEntryAt, episodeFields,
-  episodePlanText, episodeState, mapDisplayText, moveBeat, parseBeatBody, parseEpisodeBody,
+  episodePlanText, episodeState, episodeWritingPlan, mapDisplayText, moveBeat, parseBeatBody, parseEpisodeBody,
   parseEpisodePlanCandidate, parseSceneCandidate, removeEpisodePlan, reorderBeats, resolveEpisodeDependencies,
   setEpisodePlan, updateBeat,
 } from '../../apps/desktop/planning/episode-plan-core.mjs'
+import { analyzeImpact } from '../../apps/desktop/planning/impact-core.mjs'
 import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
 import { setStage } from '../../apps/desktop/planning/structure-core.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
@@ -692,6 +693,151 @@ test('只采用第5、7集时第6集仍是待定，明确承接记录上游版�
   assert.equal(parseSceneCandidate('乱写', { episode:6 }).ok, false)
   assert.equal(parseSceneCandidate(json({ episode:7, scene:{ content:'收尾' } }), { episode:6 }).ok, false)
   assert.equal(parseSceneCandidate('```json\n' + json({ episode:6, scene:{ content:'只靠声音收尾', audience:'' } }) + '\n```', { episode:6 }).ok, true)
+})
+
+test('只采用第5、6集时正序倒序都指向同批最终修订，重放与正文取材一致', async t => {
+  async function adoptBatch({ reversed, existingFive }) {
+    const env = setup(t)
+    const p = env.project
+    env.seed(env.summaryTarget(p), '欠条决定一家人能不能留下。')
+    let base = setField(emptyMap(p), 'core', '一张欠条决定住处')
+    if (existingFive)
+      base = setEpisodePlan(base, { season:1, episode:5,
+        fields:{ action:'第5集第1版旧任务' }, source:{ kind:'author' } })
+    const fiveBefore = existingFive ? episodeEntryAt(base, 1, 5) : null
+    const before = env.seed(env.mapTarget(p), serializeMap(base))
+    const candidate = [
+      { episode:5, from:'第4集', action:'同批第5集新任务', result:'欠条换了三天宽限',
+        defer:'', constraint:'', dependsOn:[], scenes:[] },
+      { episode:6, from:'第5集', action:'同批第6集新任务', result:'妹妹暂不烧欠条',
+        defer:'', constraint:'', dependsOn:[5], scenes:[] },
+    ]
+    env.setReply(async (_, emit) => {
+      emit(json({ episodes:reversed ? [...candidate].reverse() : candidate }))
+      return { status:'written', usage:{ input:20, output:10 }, reported:'fixture' }
+    })
+    const request = planReq(p, { episodes:[5, 6], prompt:'同批排第5、6集。' })
+    await env.agent.run(request, () => {})
+    assert.equal(env.modelCalls.length, 1)
+    const saved = await env.agent.accept({ project:p, season:1, part:'map',
+      operation:request.operation, selected:[6, 5] })
+    assert.equal(saved.ok, true)
+    assert.equal(saved.value.adoption.state, 'saved')
+    assert.equal(saved.value.revision.number, before.revision.number + 1)
+    assert.equal(saved.value.receipt.operation, request.operation)
+    assert.equal(saved.value.text, env.readMap(p).text)
+    assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+    assert.equal((await env.shelf({ action:'history', target:env.mapTarget(p) })).value.length, 2)
+
+    const expectedRev = existingFive ? 2 : 1
+    const after = parseMap(saved.value.text, p)
+    const five = episodeEntryAt(after, 1, 5)
+    const six = episodeEntryAt(after, 1, 6)
+    assert.equal(five.revision, expectedRev, '第5集只生成一次新修订')
+    assert.equal(episodeFields(five).action, '同批第5集新任务')
+    if (existingFive) assert.equal(five.id, fiveBefore.id)
+    assert.equal(six.revision, 1)
+    assert.equal(episodeFields(six).action, '同批第6集新任务')
+    assert.equal(six.dependencies.length, 1)
+    const dep = six.dependencies[0]
+    assert.equal(dep.target.project, p)
+    assert.equal(dep.target.season, 1)
+    assert.equal(dep.target.episode, 5)
+    assert.equal(dep.target.document, 'map')
+    assert.equal(dep.target.entry, five.id)
+    assert.equal(dep.revision.entry, five.id)
+    assert.equal(dep.revision.number, expectedRev, '第6集承接同批第5集的最终修订')
+    assert.deepEqual(episodeWritingPlan(after, 1, 6).upstream, [{ season:1, episode:5 }])
+
+    const replay = await env.agent.accept({ project:p, season:1, part:'map',
+      operation:request.operation, selected:[5, 6] })
+    assert.equal(replay.ok, true)
+    assert.equal(replay.value.adoption.state, 'replayed')
+    assert.equal(replay.value.text, saved.value.text)
+    assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+    const conflict = await env.agent.accept({ project:p, season:1, part:'map',
+      operation:request.operation, selected:[6] })
+    assert.equal(conflict.ok, false)
+    assert.equal(conflict.value.code, 'selection_conflict')
+    assert.equal(env.readMap(p).text, saved.value.text)
+
+    // 改上游后再看影响：第6集按同批最终引用被提示，不因旧版或缺失引用漏报。
+    const edited = setEpisodePlan(after, { season:1, episode:5,
+      fields:{ ...episodeFields(five), action:'第5集再次改稿' }, source:{ kind:'author' } })
+    const impact = analyzeImpact({ project:p, season:1, beforeText:saved.value.text, afterDoc:edited })
+    assert.ok(impact.staleEntries.some(item => item.sourceEntryId === six.id && item.entryId === five.id))
+    assert.ok(impact.affected.some(item => item.id === six.id))
+
+    // 正文取材读回采用后的地图与正式第5集原文。
+    env.seed(episodeTarget(p, 1, 5), '第5集正式正文：姐姐把欠条递给房东。')
+    env.setReply(async ({ messages }, emit) => {
+      const sent = json(messages)
+      assert.ok(sent.includes('同批第6集新任务'))
+      assert.ok(sent.includes('第5集正式正文：姐姐把欠条递给房东。'))
+      emit('第6集正式正文。')
+      return { status:'written', usage:{ input:30, output:10 }, reported:'fixture' }
+    })
+    const composeOp = randomUUID()
+    await env.agent.run({ project:p, season:1, part:6, kind:'compose', revision:0,
+      operation:composeOp, prompt:'按集纲写第6集。' }, () => {})
+    const turn = env.room(1, 6).turns.find(item => item.operation === composeOp)
+    assert.ok(turn.dependencies.some(item => item.target?.document === 'map' &&
+      item.target?.project === p && item.revision?.number === saved.value.revision.number))
+    assert.ok(Array.isArray(turn.planReferences) && turn.planReferences.some(ref =>
+      ref.target?.entry === five.id && ref.revision?.number === expectedRev))
+  }
+  for (const existingFive of [false, true])
+    for (const reversed of [false, true]) await adoptBatch({ reversed, existingFive })
+})
+
+test('只选第6集只引用正式已有第5集，自引重复非相邻与无来源按最终图核对', () => {
+  const project = randomUUID()
+  let base = setField(emptyMap(project), 'core', '一张欠条')
+  base = setEpisodePlan(base, { season:1, episode:2,
+    fields:{ action:'第2集正式旧版' }, source:{ kind:'author' } })
+  base = setEpisodePlan(base, { season:2, episode:5,
+    fields:{ action:'第二季第5集正式稿' }, source:{ kind:'author' } })
+  const original2 = episodeEntryAt(base, 1, 2)
+  const originalSeason2Five = episodeEntryAt(base, 2, 5)
+  const parsed = parseEpisodePlanCandidate(json({ episodes:[
+    { episode:5, from:'', action:'未选中的候选第5集', result:'', defer:'', constraint:'', dependsOn:[], scenes:[] },
+    { episode:6, from:'', action:'只采用第6集', result:'', defer:'', constraint:'',
+      dependsOn:[6, 6, 5, 5, 99], scenes:[] },
+    { episode:7, from:'第2集', action:'非相邻承接第2集', result:'', defer:'', constraint:'',
+      dependsOn:[2, 2, 7, 5], scenes:[] },
+  ] }), { episodes:[5, 6, 7] })
+  assert.equal(parsed.ok, true)
+  const out = applyEpisodeSelection(base, 1, parsed.episodes, [6, 7], { operation:'op-final-map' })
+  assert.equal(episodeEntryAt(out, 1, 5), null, '未选且不存在的候选不成为已保存事实')
+  const six = episodeEntryAt(out, 1, 6)
+  const seven = episodeEntryAt(out, 1, 7)
+  assert.equal(six.revision, 1)
+  assert.deepEqual(six.dependencies, [], '自引与本季无有效来源不产生承接')
+  assert.equal(seven.dependencies.length, 1)
+  assert.equal(seven.dependencies[0].target.entry, original2.id)
+  assert.equal(seven.dependencies[0].target.episode, 2)
+  assert.equal(seven.dependencies[0].revision.number, original2.revision)
+  assert.equal(seven.dependencies[0].revision.entry, original2.id)
+  assert.equal(JSON.stringify(episodeEntryAt(out, 1, 2)), JSON.stringify(original2))
+  assert.equal(JSON.stringify(episodeEntryAt(out, 2, 5)), JSON.stringify(originalSeason2Five))
+
+  let withFive = setEpisodePlan(base, { season:1, episode:5,
+    fields:{ action:'第5集正式第1版' }, source:{ kind:'author' } })
+  const five = episodeEntryAt(withFive, 1, 5)
+  const onlySix = parseEpisodePlanCandidate(json({ episodes:[
+    { episode:5, action:'候选第5集不应写入', dependsOn:[], scenes:[] },
+    { episode:6, from:'第5集', action:'只选第6集', dependsOn:[5, 5], scenes:[] },
+  ] }), { episodes:[5, 6] })
+  assert.equal(onlySix.ok, true)
+  const bound = applyEpisodeSelection(withFive, 1, [...onlySix.episodes].reverse(), [6], { operation:'op-six' })
+  const sixBound = episodeEntryAt(bound, 1, 6)
+  assert.equal(sixBound.dependencies.length, 1, '重复承接只记一次')
+  assert.equal(sixBound.dependencies[0].target.entry, five.id)
+  assert.equal(sixBound.dependencies[0].revision.number, 1)
+  assert.equal(JSON.stringify(episodeEntryAt(bound, 1, 5)), JSON.stringify(five),
+    '未选中的已有第5集保持原稿，不被候选覆盖')
+  const reread = parseMap(serializeMap(bound), project)
+  assert.equal(JSON.stringify(episodeEntryAt(reread, 1, 6).dependencies), JSON.stringify(sixBound.dependencies))
 })
 
 test('受控请求只带指定范围材料，有无附注两种提示都不设必填，生成不写正文也不进剧情事实', async t => {

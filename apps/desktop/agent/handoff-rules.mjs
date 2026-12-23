@@ -130,6 +130,47 @@ export function lateReportCode(handoff, input) {
   return null
 }
 
+export const REPORT_CLAIM_TYPES = ['character_claim', 'pending_evidence']
+
+function normalizeClaim(item, fallbackType = 'character_claim') {
+  if (!isObject(item)) return null
+  const type = item.type ?? fallbackType
+  if (!REPORT_CLAIM_TYPES.includes(type) || !nonEmpty(item.claim) || !nonEmpty(item.speaker)) return null
+  const claim = { type, speaker:item.speaker.trim(), claim:item.claim.trim() }
+  for (const key of ['listener', 'object', 'time', 'source']) {
+    if (item[key] !== undefined) {
+      if (!nonEmpty(item[key])) return null
+      claim[key] = item[key].trim()
+    }
+  }
+  return claim
+}
+
+export function formatClaimText(claim) {
+  const details = [
+    claim.object ? `对象：${claim.object}` : '',
+    claim.time ? `时点：${claim.time}` : '',
+    claim.source ? `来源：${claim.source}` : '',
+    claim.listener ? `听者：${claim.listener}` : '',
+    `类型：${claim.type}`,
+  ].filter(Boolean).join('；')
+  return `${claim.speaker}：「${claim.claim}」${details ? `（${details}）` : ''}`
+}
+
+// Single projection of a report's fact vs claim/conflict sections. Never drops conflicts or labels claims as facts.
+export function reportFactSections(report) {
+  const rawHappened = Array.isArray(report.happened) ? report.happened : []
+  const embeddedClaims = rawHappened.filter(item => isObject(item))
+    .map(item => normalizeClaim(item)).filter(Boolean)
+  const claims = [...(Array.isArray(report.claims) ? report.claims : []), ...embeddedClaims]
+  const happened = rawHappened.filter(nonEmpty)
+  const conflicts = Array.isArray(report.conflicts) ? report.conflicts.filter(nonEmpty) : []
+  const isCoordination = report.kind === 'coordination' || report.scope === 'cross_arc'
+  const formalOnly = !isCoordination && claims.length === 0 && conflicts.length === 0 &&
+    rawHappened.every(nonEmpty) && happened.length > 0
+  return { formalOnly, isCoordination, happened, claims, conflicts }
+}
+
 // Pure report shape, decision and text-origin checks. Receipt anchoring data is passed in.
 export function checkReportSubmission({ state, handoff, input, lookupPage, readPage, journalTurn }) {
   if (!handoff) return fail('STALE_HANDOFF', '交接记录不存在')
@@ -138,18 +179,33 @@ export function checkReportSubmission({ state, handoff, input, lookupPage, readP
   if (handoff.decisionRef !== input.decisionRef) return fail('STALE_DECISION', '回报 decisionRef 不是当前交接决定')
 
   const kind = input.kind ?? 'result'
-  const happened = input.happened ?? []
+  const rawHappened = input.happened ?? []
+  const rawClaims = input.claims ?? []
+  if (!['result','coordination'].includes(kind)) return fail('INVALID_REPORT_KIND')
+  if (!Array.isArray(rawHappened)) return fail('INVALID_REPORT', 'happened 须为数组')
+  if (!Array.isArray(rawClaims)) return fail('INVALID_REPORT', 'claims 须为对象数组')
+  const embeddedClaims = []
+  for (const item of rawHappened) {
+    if (nonEmpty(item)) continue
+    const claim = isObject(item) ? normalizeClaim(item, item.type ?? 'character_claim') : null
+    // Structured claims belong in claims, never silently promoted into happened.
+    if (!claim) return fail('INVALID_REPORT', 'happened 只收已发生事实文字；人物主张须用 claims 且带 speaker/claim/type')
+    embeddedClaims.push(claim)
+  }
+  const explicitClaims = rawClaims.map(item => normalizeClaim(item))
+  if (explicitClaims.some(c => !c))
+    return fail('INVALID_CLAIM', '人物主张须为对象并带非空 speaker、claim，type 限 character_claim/pending_evidence')
+  const happened = rawHappened.filter(nonEmpty)
+  const claims = [...explicitClaims, ...embeddedClaims]
   const conflicts = [...(Array.isArray(input.conflicts) ? input.conflicts : []),
     ...(Array.isArray(input.blockers) ? input.blockers : [])]
-  if (!['result','coordination'].includes(kind)) return fail('INVALID_REPORT_KIND')
-  if (!Array.isArray(happened) || happened.some(x => !nonEmpty(x))) return fail('INVALID_REPORT', 'happened 须为文字数组')
-  if (conflicts.some(x => !nonEmpty(x))) return fail('INVALID_REPORT', 'conflicts/blockers 须为文字数组')
-  if (kind === 'coordination' || !happened.length) {
-    if (!conflicts.length)
-      return fail('INVALID_REPORT', kind === 'coordination'
-        ? '跨篇协调上报必须携带 conflicts 或 blockers'
-        : '结果回报须列出 happened；跨篇冲突可留空 happened 但须带 conflicts/blockers')
-  }
+  if (!Array.isArray(input.conflicts ?? []) || !Array.isArray(input.blockers ?? []) ||
+      conflicts.some(x => !nonEmpty(x)))
+    return fail('INVALID_REPORT', 'conflicts/blockers 须为文字数组')
+  if ((kind === 'coordination' || !happened.length) && !conflicts.length)
+    return fail('INVALID_REPORT', kind === 'coordination'
+      ? '跨篇协调上报必须携带 conflicts 或 blockers'
+      : '结果回报须列出 happened；跨篇冲突或人物主张可留空 happened 但须带 conflicts/blockers')
   const textOrigin = input.textOrigin ?? 'model'
   if (!['model','author_edit'].includes(textOrigin)) return fail('INVALID_TEXT_ORIGIN')
 
@@ -160,7 +216,7 @@ export function checkReportSubmission({ state, handoff, input, lookupPage, readP
 
   if (effectiveKind === 'coordination' && !input.target && !input.receiptOperation) {
     return ok({
-      kind:effectiveKind, happened, conflicts, textOrigin, effectiveOrigin:textOrigin,
+      kind:effectiveKind, happened, claims, conflicts, textOrigin, effectiveOrigin:textOrigin,
       target:null, receiptOperation:null, savedRevision:null, supervisorId, scope,
     })
   }
@@ -181,8 +237,13 @@ export function checkReportSubmission({ state, handoff, input, lookupPage, readP
     return fail('RECEIPT_TEXT_MISMATCH', '保存正文 sha256 与回报正文不一致')
   if (!readPage?.ok || !readPage.value?.revision ||
       !Number.isSafeInteger(lookup.revision?.number) ||
-      readPage.value.revision.number < lookup.revision.number)
+      !Number.isSafeInteger(readPage.value.revision.number))
     return fail('RECEIPT_READBACK_FAILED', '作品库 read 未能核对保存 revision')
+  if (readPage.value.revision.number !== lookup.revision.number ||
+      !sameRevision(readPage.value.revision, lookup.revision) ||
+      readPage.value.text !== lookup.text)
+    return fail('REPORT_SOURCE_REVISION_STALE',
+      `回报钉住 revision ${lookup.revision.number}，但当前正式稿已是 revision ${readPage.value.revision.number}，须按当前正式稿重新核对回报`)
 
   let effectiveOrigin = textOrigin
   if (journalTurn) {
@@ -199,7 +260,7 @@ export function checkReportSubmission({ state, handoff, input, lookupPage, readP
   }
 
   return ok({
-    kind:effectiveKind, happened, conflicts, textOrigin:effectiveOrigin, effectiveOrigin,
+    kind:effectiveKind, happened, claims, conflicts, textOrigin:effectiveOrigin, effectiveOrigin,
     target:{ ...input.target }, receiptOperation:input.receiptOperation,
     savedRevision:lookup.revision.number, supervisorId, scope,
   })
@@ -240,11 +301,19 @@ export function selectCurrentVerifiedReports(state, handoffId) {
 export function renderVerifiedReportPrompt(state, handoffId) {
   const selected = selectCurrentVerifiedReports(state, handoffId)
   if (!selected.ok) return selected
-  const lines = selected.value.flatMap(r => [
-    ...(r.kind === 'coordination'
-      ? [`【跨篇协调上报】${r.conflicts.join('；')}`]
-      : r.happened.map(item => `【已发生结果】${item}`)),
-  ])
+  const lines = selected.value.flatMap(r => {
+    const sections = reportFactSections(r)
+    if (sections.formalOnly) return sections.happened.map(item => `【已发生结果】${item}`)
+    const out = []
+    if (sections.isCoordination)
+      out.push(`【跨篇协调上报（非已发生结果）】${sections.conflicts.join('；')}`)
+    else if (sections.happened.length)
+      out.push(...sections.happened.map(item => `【结果申报（待核，未确认为正式事实）】${item}`))
+    out.push(...sections.claims.map(item => `【人物主张/待核（非已发生结果）】${formatClaimText(item)}`))
+    if (!sections.isCoordination)
+      out.push(...sections.conflicts.map(item => `【未解决冲突】${item}`))
+    return out
+  })
   return ok({ text:lines.join('\n'), reportIds:selected.value.map(r => r.reportId) })
 }
 

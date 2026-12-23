@@ -17,7 +17,7 @@ import * as handoffRules from '../../apps/desktop/agent/handoff-rules.mjs'
 import * as handoffCards from '../../apps/desktop/agent/handoff-cards.mjs'
 import { emptyMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
 import { setArc } from '../../apps/desktop/planning/arc-core.mjs'
-import { setEpisodePlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
+import { setEpisodePlan, addBeat } from '../../apps/desktop/planning/episode-plan-core.mjs'
 
 const S = {
   ep2Secret: 'SECRET-EP2-PURPLE-9921',
@@ -398,17 +398,29 @@ test('受委派正文出站只含授权卡与已核已发生结果；caller 的 
   assert.equal(honestAuthor.ok, true)
   assert.equal(honestAuthor.value.textOrigin, 'author_edit')
 
-  // Downstream handoff for ep10 gets ONLY explicitly assigned verified reports; stale/unverified excluded.
-  const h10 = (await store.registerHandoff({
+  // Downstream handoff: reportId belongs to superseded rev 1 of ep9 (now rev 2 authorText), so it must NOT pass downstream.
+  const h10Stale = await store.registerHandoff({
     project, season:1, role:'episode-writer', sessionId:'writer-10', supervisorId:'arc-b-session', chiefId:'chief-editor',
     cardRefs:[], inputReportIds:[reportId], commission:'承接第9集已发生结果写第10集筹备', decisionRef:'d1',
+  })
+  assert.equal(h10Stale.ok, true)
+  const callsBeforeStale = modelCalls.length
+  await assert.rejects(agent.run({ project, season:1, part:10, kind:'compose', operation:randomUUID(), revision:0,
+    delegation:{ handoffId:h10Stale.value.handoffId, handoffRevision:1 } }, () => {}), /UPSTREAM_REPORT_STALE/)
+  assert.equal(modelCalls.length, callsBeforeStale)
+
+  // Current-revision verified report (honestAuthor, rev 2) passes and stale/unverified are excluded.
+  assert.equal((await store.reviewReport({ project, season:1, reportId:honestAuthor.value.reportId, reviewerId:'arc-b-session' })).ok, true)
+  const h10 = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'writer-10b', supervisorId:'arc-b-session', chiefId:'chief-editor',
+    cardRefs:[], inputReportIds:[honestAuthor.value.reportId], commission:'承接第9集当前正式稿写第10集筹备', decisionRef:'d1',
   })).value
   env.setReply('第10集正文')
   await agent.run({ project, season:1, part:10, kind:'compose', operation:randomUUID(), revision:0,
     delegation:{ handoffId:h10.handoffId, handoffRevision:1 } }, () => {})
   const out10 = modelCalls.at(-1)
-  assert.ok(JSON.stringify(out10.messages).includes('第9集已整理听证材料'))
-  assert.ok(!JSON.stringify(out10.messages).includes(authorText))
+  assert.ok(JSON.stringify(out10.messages).includes('作者改稿'))
+  assert.ok(!JSON.stringify(out10.messages).includes('第9集已整理听证材料'), '被后改覆盖的旧版回报事实不得出站')
 })
 
 test('旧交接迟到回报、决定升版、旧候选采用与跨篇协调上报边界', async t => {
@@ -650,4 +662,249 @@ test('边界：纯规则模块零 Shelf/session/journal 依赖，脱离存储直
   })
   assert.equal(plan.episode.action, '第9集整理听证材料')
   assert.equal(plan.endpoint, null)
+})
+
+// ---------------------------------------------------------------------------
+// #193 F1-F3: fact/claim boundary, current-revision report anchor, map card projection.
+// ---------------------------------------------------------------------------
+
+test('F1：人物主张与未解决冲突不投影为已发生结果，结构化来源字段与 conflicts 不丢，合法事实不误伤', async t => {
+  const env = await makeEnv(t)
+  const { project, store, agent } = env
+  const body = '第9集正文：叶惊鸿把封存袋放到桌上，没有签字。'
+  const saved = await env.seed({ project, season:1, episode:9 }, body)
+  const op = saved.receipt.operation
+
+  const h1 = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'w-f1', supervisorId:'arc-b', chiefId:'chief',
+    episode:9, cardRefs:[], commission:'写第9集核验', decisionRef:'d1',
+  })).value
+
+  // Anonymous or unstructured claim objects cannot hide inside happened as formal facts.
+  const badHappenedClaim = await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:1, decisionRef:'d1',
+    happened:[{ type:'character_claim', claim:'第六格是宁昭亲签的' }],
+    text:body, target:{ project, season:1, episode:9 }, receiptOperation:op, textOrigin:'author_edit',
+  })
+  assert.equal(badHappenedClaim.ok, false, 'happened 里的人物主张对象不得直接当正式事实通过')
+  const missingSpeaker = await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:1, decisionRef:'d1',
+    happened:['叶把袋子放到桌上'], claims:[{ claim:'第六格是宁昭亲签的' }],
+    text:body, target:{ project, season:1, episode:9 }, receiptOperation:op, textOrigin:'author_edit',
+  })
+  assert.equal(missingSpeaker.ok, false, '人物主张缺说话人须拒绝')
+
+  const mixed = await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:1, decisionRef:'d1',
+    happened:[
+      '叶惊鸿把封存袋放到桌上',
+      { type:'character_claim', speaker:'来人', claim:'第六格是宁昭亲签的，昨天刚补进系统', object:'第六格授权', time:'昨天', source:'门外转述' },
+    ],
+    claims:[{ speaker:'灰夹克男人', claim:'宁昭另立授权，第六格，补件', object:'补件', time:'第9集当场', source:'申报标签' }],
+    conflicts:['补件编号与档案不符，待原件比对'],
+    text:body, target:{ project, season:1, episode:9 }, receiptOperation:op, textOrigin:'author_edit',
+  })
+  assert.equal(mixed.ok, true, JSON.stringify(mixed))
+  assert.equal(mixed.value.happened.includes('第六格是宁昭亲签的，昨天刚补进系统'), false)
+  assert.equal(mixed.value.claims.length, 2)
+  assert.ok(mixed.value.conflicts.includes('补件编号与档案不符，待原件比对'))
+  assert.equal((await store.reviewReport({ project, season:1, reportId:mixed.value.reportId, reviewerId:'arc-b' })).ok, true)
+
+  const h2 = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'w-f1-next', supervisorId:'arc-b', chiefId:'chief',
+    episode:10, cardRefs:[], inputReportIds:[mixed.value.reportId], commission:'写第10集承接', decisionRef:'d1',
+  })).value
+  await agent.run({ project, season:1, part:10, kind:'compose', operation:randomUUID(), revision:0,
+    delegation:{ handoffId:h2.handoffId, handoffRevision:1 } }, () => {})
+  const out = modelCallsPayload(env)
+  const reportCards = out.material.filter(m => m.card?.reportId === mixed.value.reportId)
+  assert.equal(reportCards.length, 1)
+  const card = reportCards[0]
+  assert.notEqual(card.card.kind, 'formal-result', '带主张/未决冲突的回报卡不得标为 formal-result 已发生结果卡')
+  assert.ok(card.text.includes('补件编号与档案不符，待原件比对'), 'conflicts 不得静默丢失')
+  assert.ok(card.text.includes('来人') && card.text.includes('第六格是宁昭亲签的'), '主张与说话人须保留在卡内')
+  assert.ok(card.claims.some(c => c.speaker === '来人' && c.object === '第六格授权' && c.time === '昨天'))
+  assert.ok(card.claims.some(c => c.speaker === '灰夹克男人' && c.source === '申报标签'))
+  const happenedSection = card.text.split('【').find(s => s.startsWith('已发生结果'))
+  assert.ok(!happenedSection || !happenedSection.includes('宁昭亲签'), '人物主张不得出现在【已发生结果】段')
+
+  // Clean formal fact report stays a formal-result card without claim/conflict noise.
+  const clean = await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:1, decisionRef:'d1',
+    happened:['第9集叶惊鸿把封存袋放到桌上，未签字'],
+    text:body, target:{ project, season:1, episode:9 }, receiptOperation:op, textOrigin:'author_edit',
+  })
+  assert.equal(clean.ok, true, JSON.stringify(clean))
+  assert.equal((await store.reviewReport({ project, season:1, reportId:clean.value.reportId, reviewerId:'arc-b' })).ok, true)
+  const pureCard = handoffCards.formalResultCard(clean.value)
+  assert.equal(pureCard.kind, 'formal-result')
+  assert.equal(pureCard.name, '已发生结果（上级已核验回报）')
+  assert.equal(pureCard.text, '第9集叶惊鸿把封存袋放到桌上，未签字')
+  const rendered = handoffRules.renderVerifiedReportPrompt(
+    { handoffs:[{ handoffId:'h', handoffRevision:1, decisionRef:'d1' }], reports:[{ ...mixed.value, handoffId:'h', status:'verified' }] }, 'h')
+  assert.ok(rendered.value.text.includes('未解决冲突') && rendered.value.text.includes('补件编号与档案不符'))
+  const claimLine = rendered.value.text.split('\n').find(l => l.includes('第六格是宁昭亲签的'))
+  assert.ok(claimLine && !claimLine.startsWith('【已发生结果】'), 'prompt 渲染不得把主张标成【已发生结果】')
+})
+
+function modelCallsPayload(env) {
+  const content = env.modelCalls.at(-1).messages[1].content
+  return JSON.parse(content.split('\n').slice(1).join('\n'))
+}
+
+test('F2：回报绑定当前正式稿 revision；源稿变版拒提交/拒出站/拒采用，源稿 revision 纳入保存依赖', async t => {
+  const env = await makeEnv(t)
+  const { project, store, agent, shelf } = env
+  const srcTarget = { project, season:1, episode:181 }
+  const bodyV1 = '第181集正式稿：叶在门外听见来人说六格公证章全在，未开门收材料。'
+  const savedV1 = await env.seed(srcTarget, bodyV1)
+  const opV1 = savedV1.receipt.operation
+  const srcRev1 = savedV1.revision
+
+  const hSrc = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'w181', supervisorId:'arc-b', chiefId:'chief',
+    episode:181, cardRefs:[], commission:'写第181集', decisionRef:'d1',
+  })).value
+  const rep = await store.submitReport({
+    project, season:1, handoffId:hSrc.handoffId, handoffRevision:1, decisionRef:'d1',
+    happened:['叶未开门收材料'], text:bodyV1, target:srcTarget, receiptOperation:opV1, textOrigin:'author_edit',
+  })
+  assert.equal(rep.ok, true, JSON.stringify(rep))
+  assert.equal(rep.value.savedRevision, srcRev1.number)
+  const reportId = rep.value.reportId
+  assert.equal((await store.reviewReport({ project, season:1, reportId, reviewerId:'arc-b' })).ok, true)
+
+  const makeDownstream = async episode => (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'w' + episode, supervisorId:'arc-b', chiefId:'chief',
+    episode, cardRefs:[], inputReportIds:[reportId], commission:'承接上游结果写第' + episode + '集', decisionRef:'d1',
+  })).value
+
+  // Positive: current revision report passes and its source page revision is in dependencies.
+  const h182 = await makeDownstream(182)
+  const opDown = randomUUID()
+  await agent.run({ project, season:1, part:182, kind:'compose', operation:opDown, revision:0,
+    delegation:{ handoffId:h182.handoffId, handoffRevision:1 } }, () => {})
+  const turnDown = env.journal.find(opDown).turn
+  const sourceDep = turnDown.dependencies.find(d => d.target?.episode === 181 && d.target?.season === 1)
+  assert.ok(sourceDep, '上游回报对应源稿页 revision 必须进入 turn.dependencies 保存锁')
+  assert.equal(sourceDep.revision.number, srcRev1.number)
+
+  // Source page advances to rev 2 (author edit elsewhere).
+  const bodyV2 = '作者后改：第六格从未由宁昭亲签，前稿作废。'
+  await env.seed(srcTarget, bodyV2)
+  assert.equal(env.pageOf(srcTarget).revision.number, srcRev1.number + 1)
+
+  // Already-drafted downstream candidate cannot be adopted after source revision changed.
+  const staleAdopt = await agent.accept({ project, season:1, part:182, operation:opDown, text:turnDown.body })
+  assert.equal(staleAdopt.ok, false, '源稿变版后，引用旧回报的下游候选不得继续保存成功')
+  assert.equal(staleAdopt.value.code, 'stale_inputs')
+  assert.ok(staleAdopt.value.message.includes('UPSTREAM_REPORT_STALE'), '错误归属须指向源稿版本过期而非模型问题: ' + JSON.stringify(staleAdopt.value))
+  const adoptDecision = await store.verifyHandoffAdoption({ key:{ project, season:1 }, turn:turnDown })
+  assert.equal(adoptDecision.ok, false)
+  assert.equal(adoptDecision.code, 'stale_inputs')
+  assert.equal(env.pageOf({ project, season:1, episode:182 }).status, 'empty')
+
+  // Unrelated downstream handoff without inputReportIds is NOT affected by ep181 source change.
+  const hUnrelated = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'w-unrelated', supervisorId:'arc-b', chiefId:'chief',
+    episode:184, cardRefs:[], commission:'不引用181回报的独立筹备', decisionRef:'d1',
+  })).value
+  const opUnrelated = randomUUID()
+  await agent.run({ project, season:1, part:184, kind:'compose', operation:opUnrelated, revision:0,
+    delegation:{ handoffId:hUnrelated.handoffId, handoffRevision:1 } }, () => {})
+  assert.equal((await agent.accept({ project, season:1, part:184, operation:opUnrelated })).ok, true)
+
+  // New downstream resolution/outbound is rejected before any model call.
+  const callsBefore = env.modelCalls.length
+  await assert.rejects(agent.run({ project, season:1, part:182, kind:'compose', operation:randomUUID(), revision:0,
+    delegation:{ handoffId:h182.handoffId, handoffRevision:1 } }, () => {}), /UPSTREAM_REPORT_STALE|UPSTREAM_RECEIPT_STALE|REPORT_SOURCE_REVISION_STALE/)
+  assert.equal(env.modelCalls.length, callsBefore, '源稿已变版的旧回报不得出站调用模型')
+
+  // Submitting a new report pinned to the old receipt while current read is rev 2 is rejected with explicit attribution.
+  const staleSubmit = await store.submitReport({
+    project, season:1, handoffId:hSrc.handoffId, handoffRevision:1, decisionRef:'d1',
+    happened:['沿用旧版事实'], text:bodyV1, target:srcTarget, receiptOperation:opV1, textOrigin:'author_edit',
+  })
+  assert.equal(staleSubmit.ok, false)
+  assert.match(staleSubmit.code, /REPORT_SOURCE_REVISION_STALE|STALE_REVISION|RECEIPT/)
+
+  // Direct Shelf save with pinned old dependency is refused by dependency lock (check_inputs semantics).
+  const depSave = await shelf({ action:'save', target:{ project, season:1, episode:183 }, operation:randomUUID(),
+    base:env.pageOf({ project, season:1, episode:183 }).revision, text:'手测依赖锁',
+    dependencies:[{ target:srcTarget, revision:srcRev1 }] })
+  assert.equal(depSave.ok, false)
+  assert.equal(depSave.value.code, 'stale_inputs')
+})
+
+test('F3：地图条目卡出站保留 position/range/层级标签/entryId，正文用可读标签口径；缺元数据拒绝', async t => {
+  const env = await makeEnv(t)
+  const { project, store, agent } = env
+  let doc = env.getDoc()
+  doc = setEpisodePlan(doc, { season:1, episode:177, fields:{
+    from:'前情177', action:'他集第177集计划动作', result:'他集结果', defer:'', constraint:'别提前揭谜',
+  } })
+  doc = setArc(doc, { id:ARC_B_ID, stageId:null, range:{ start:{ season:1, episode:7 }, end:{ season:2, episode:3 } },
+    name:'跨季乙篇', fields:{ goal:'跨季目标' } })
+  doc = addBeat(doc, epEntryId(doc), { content:'第9集核对封存袋', audience:'观众看见袋号', known:'叶不知道内层信', choice:'叶决定暂存' }).doc
+  await env.setDoc(doc)
+  const ep177 = doc.entries.find(e => e.layer === 'episode' && e.position?.episode === 177)
+  const arcB = env.docEntry(ARC_B_ID)
+  const ep9 = env.docEntry(epEntryId(doc))
+  const beat9 = doc.entries.find(e => e.layer === 'beat')
+
+  const refs = [ep177, arcB, ep9, beat9].map(e => mapEntryCardRef(e))
+  const h = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'w-map-meta', supervisorId:'arc-b', chiefId:'chief',
+    episode:9, cardRefs:refs, commission:'参考他集与跨季篇章卡写第9集', decisionRef:'d1',
+  })).value
+  await agent.run({ project, season:1, part:9, kind:'compose', operation:randomUUID(), revision:0,
+    delegation:{ handoffId:h.handoffId, handoffRevision:1 } }, () => {})
+  const payload = modelCallsPayload(env)
+  const mapRows = payload.material.filter(m => m.card?.kind === 'map-entry')
+  assert.equal(mapRows.length, 4)
+  for (const row of mapRows) {
+    assert.equal(typeof row.text.startsWith, 'function')
+    assert.equal(row.text.trim().startsWith('{'), false, '出站地图条目正文不得是裸 JSON: ' + row.text)
+    assert.ok(!['episode','beat','arc','arc-card','stage'].includes(row.name), '地图卡出站 name 不得只是英文裸 kind: ' + row.name)
+    assert.ok(row.card.entryId, '出站卡须保留 entry 标识')
+  }
+  const row177 = mapRows.find(r => r.card.entryId === ep177.id)
+  assert.deepEqual(row177.position ?? row177.card.position, ep177.position)
+  assert.equal((row177.text + JSON.stringify(row177)).includes('177'), true)
+  assert.ok(row177.text.includes('【本集行动】') && row177.text.includes('他集第177集计划动作'), '集纲正文须带中文字段标签')
+  const rowArc = mapRows.find(r => r.card.entryId === arcB.id)
+  const arcRange = rowArc.range ?? rowArc.card.range
+  assert.deepEqual(arcRange, arcB.range)
+  assert.ok(JSON.stringify(rowArc).includes('第 1 季第 7 集') && JSON.stringify(rowArc).includes('第 2 季第 3 集'),
+    '跨季篇章卡须能辨认季/集区间: ' + JSON.stringify(rowArc))
+  assert.ok(rowArc.text.includes('【篇章】') && rowArc.text.includes('跨季乙篇'))
+  const rowBeat = mapRows.find(r => r.card.entryId === beat9.id)
+  assert.deepEqual(rowBeat.position ?? rowBeat.card.position, beat9.position)
+  assert.ok(rowBeat.text.includes('【动作与反应】'))
+
+  // Missing required position/range metadata is explicitly rejected, never guessed.
+  const badEpCard = { kind:'map-entry', entryId:'bad-ep', entryRevision:1, quoteHash:'a'.repeat(64),
+    name:'episode', text:ep177.body, layer:'episode', entryKind:'episode', position:null, range:null }
+  assert.equal(checkPinnedCard(mapEntryCardRef(ep177), project, {
+    mapPage:{ revision:{ number:1 } }, entry:{ ...ep177, position:null },
+  }).ok, false, '缺 position 的集纲条目钉卡即拒绝')
+  await assert.rejects(prepareWriting({
+    key:{ project, season:1 }, project:{ id:project, title:'合成听证剧', market:'CN' },
+    request:{ part:9, kind:'compose', prompt:'x', revision:0 },
+    read:async () => ({ revision:{ number:0 }, text:'' }), history:[], memory:null,
+    handoff:{
+      handoffId:randomUUID(), handoffRevision:1, commission:'c', cards:[badEpCard],
+      dependencies:[], planReferences:[], plan:null,
+    },
+  }), /MAP_CARD_|位置|区间/)
+  const badArcCard = { ...badEpCard, entryId:'bad-arc', layer:'arc', entryKind:'arc', text:arcB.body, range:null }
+  await assert.rejects(prepareWriting({
+    key:{ project, season:1 }, project:{ id:project, title:'合成听证剧', market:'CN' },
+    request:{ part:9, kind:'compose', prompt:'x', revision:0 },
+    read:async () => ({ revision:{ number:0 }, text:'' }), history:[], memory:null,
+    handoff:{
+      handoffId:randomUUID(), handoffRevision:1, commission:'c', cards:[badArcCard],
+      dependencies:[], planReferences:[], plan:null,
+    },
+  }), /MAP_CARD_|位置|区间/)
 })

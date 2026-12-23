@@ -87,7 +87,13 @@ export function createHandoffStore({ shelf, journal = null, chiefSupervisorId = 
     const lk = await shelf({ action:'lookup', target:report.target, operation:report.receiptOperation })
     if (!lk.ok || lk.value?.status !== 'saved' || hashText(lk.value.text) !== hashText(report.text))
       return fail('UPSTREAM_RECEIPT_STALE', '上游回报的正文回执已无法在作品库核对')
-    return ok(true)
+    const current = await shelf({ action:'read', target:report.target })
+    if (!current.ok || current.value?.status !== 'saved' || !Number.isSafeInteger(report.savedRevision))
+      return fail('UPSTREAM_REPORT_READ_FAILED', '上游回报对应的当前正式稿不可读')
+    if (current.value.revision?.number !== report.savedRevision)
+      return fail('UPSTREAM_REPORT_STALE',
+        `上游回报钉住源稿 revision=${report.savedRevision}，当前正式稿 revision=${current.value.revision?.number}，旧回报拒绝下发`)
+    return ok({ target:{ ...report.target }, revision:{ ...current.value.revision } })
   }
 
   async function registerHandoff(input) {
@@ -168,6 +174,8 @@ export function createHandoffStore({ shelf, journal = null, chiefSupervisorId = 
       if (!source.ok) throw new RangeError(source.code + ': ' + source.message)
       const anchored = await anchorUpstreamReport(report)
       if (!anchored.ok) throw new RangeError(anchored.code + ': ' + anchored.message)
+      if (!dependencies.some(d => sameTarget(d.target, anchored.value.target)))
+        dependencies.push(anchored.value)
       cards.push(formalResultCard(report))
     }
 
@@ -194,6 +202,16 @@ export function createHandoffStore({ shelf, journal = null, chiefSupervisorId = 
       for (const ref of handoff.cardRefs) {
         const resolved = checkPinnedCard(ref, key.project, await resolveLive(ref, key.project, mapCache))
         if (!resolved.ok) { staleCardCode = resolved.code; break }
+      }
+      if (!staleCardCode) {
+        const upstream = checkUpstreamReports({ state, inputReportIds:handoff.inputReportIds })
+        if (!upstream.ok) staleCardCode = upstream.code
+        else {
+          for (const report of upstream.value) {
+            const anchored = await anchorUpstreamReport(report)
+            if (!anchored.ok) { staleCardCode = anchored.code; break }
+          }
+        }
       }
     }
     return checkDelegatedCommit({ turn, text, authorEdit, handoff, staleCardCode })

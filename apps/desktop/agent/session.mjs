@@ -7,6 +7,7 @@ import { eventsFor } from './events.mjs'
 import { planningLabel } from '../planning/candidate-core.mjs'
 import { mapAdoption, mapAdoptionMatches, mapSelectionOf } from '../planning/adoption.mjs'
 import { parseMap, serializeMap } from '../planning/story-map-core.mjs'
+import { createHandoffStore, checkDelegationRequest } from './handoff.mjs'
 
 function requireThat(valid) {
   if (!valid) throw new RangeError('操作与当前作品不一致')
@@ -35,9 +36,11 @@ function internalMapText(text, project) {
 
 const writing = ['compose','preview','discuss','review','retake']
 
-export function studioAgent({ shelf, journal, write, research, methods, memory, taskUsage }) {
+export function studioAgent({ shelf, journal, write, research, methods, memory, taskUsage, handoffs, chiefSupervisorId }) {
   const active = new Map()
   const adoptions = new Map()
+  let handoffStore = handoffs ?? null
+  const getHandoffStore = () => handoffStore ??= createHandoffStore({ shelf, journal, chiefSupervisorId })
   const running = session => session.project + '/' + session.season
   function enter(channel, id) {
     let settle
@@ -112,8 +115,19 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     const key = scope(input)
     const { kind } = input
     requireThat(['talk','ideas','brief','summary','premise','structure','arc','episode-plan','compare',...writing].includes(kind))
-    const request = { ...key, operation:operation(input.operation), kind, prompt:authorText(input.prompt),
-      after:input.after == null ? null : operation(input.after) }
+    let delegation = null
+    if (input.delegation !== undefined) {
+      const checked = checkDelegationRequest(input.delegation, {
+        kind, task,
+        forbiddenFields:[input.cards, input.role, input.sessionId],
+      })
+      if (!checked.ok) throw new RangeError(checked.code + ': ' + checked.message)
+      delegation = checked.value
+    }
+    const promptText = delegation && input.prompt == null ? '' : authorText(input.prompt)
+    const request = { ...key, operation:operation(input.operation), kind, prompt:promptText,
+      after:input.after == null ? null : operation(input.after),
+      ...(delegation ? { delegation } : {}) }
     if (kind === 'premise' || kind === 'structure') request.part = 'map'
     if (kind === 'arc') {
       request.part = 'map'
@@ -190,7 +204,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     try {
       const history = journal.page(key,request.part)
       const last = history.at(-1)
-      requireThat((last?.operation ?? null) === request.after)
+      if (!delegation) requireThat((last?.operation ?? null) === request.after)
       let project, entries
       if (kind === 'talk') {
         const book = (await read({ action:'catalog' })).find(item => item?.project?.id === key.project)
@@ -205,18 +219,24 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       if (!source && (kind === 'compose' || kind === 'preview'))
         requireThat(!journal.page(key, null).some(t => t.state === 'proposed' && t.meta?.draftOperation === request.operation))
       const conversation = source ? journal.page(key, null) : []
+      let delegationContext
+      if (delegation) {
+        delegationContext = await getHandoffStore().resolveHandoff({ key, request, delegation, read })
+      }
       const prepare = isWriting ? prepareWriting : prepareConversation
       const { target, base, briefBase, dependencies, handoffDependencies = dependencies, chatClosing,
         planReferences = [],
         context, messages, assemble, boards = [], references = [], discussion = [], episodeDraft = false } =
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory,
           entries, range:task?.range, fragment:task?.fragment,
-          ...(source ? { proposal:source, conversation } : {}) })
+          ...(source ? { proposal:source, conversation } : {}),
+          ...(delegationContext ? { handoff:delegationContext } : {}) })
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
       const exists = journal.begin({ ...request, target, base, dependencies:handoffDependencies,
         ...(Array.isArray(planReferences) && planReferences.length ? { planReferences } : {}),
         ...(chatClosing ? { chatClosing } : {}),
-        prompt:task ? task.title : request.prompt, input:JSON.stringify(request) })
+        prompt:delegationContext ? delegationContext.commission : (task ? task.title : request.prompt),
+        input:JSON.stringify(request) })
       requireThat(!exists)
       events.start()
       let body = ''
@@ -280,6 +300,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         ...(state === 'written' && kind === 'discuss' ? { discussion } : {}),
         boards, references, fragment, edits:result.edits, findings:result.findings, reviewPlan:result.reviewPlan, notSent:result.notSent, usage:result.usage,
         route:result.slot, requested:result.requested, model:result.reported, elapsed:Date.now()-began,
+        ...(delegation ? { delegation:{ ...delegation, decisionRef:delegationContext.decisionRef } } : {}),
       })
       events.end(state, state === 'proposed' ? { proposal, draftOperation } : undefined)
     } finally {
@@ -296,10 +317,21 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     const { operation:id } = turn
     const target = asBrief ? { ...key, document:'brief' } : turn.target
     const base = asBrief ? turn.meta.briefBase : turn.base
+    const isDelegated = Boolean(turn.meta?.delegation)
     if (internalMap !== undefined)
-      requireThat(planningLabel(turn.kind) && target?.project===key.project && target?.document==='map')
-    const text = internalMap === undefined ? authorText(input.text) : internalMapText(internalMap, key.project)
-    if (internalMap === undefined) requireThat(!planningLabel(turn.kind))
+      requireThat(!isDelegated && planningLabel(turn.kind) && target?.project===key.project && target?.document==='map')
+    let text, delegatedOrigin = null
+    if (isDelegated) {
+      const decision = await getHandoffStore().verifyHandoffAdoption({
+        key, turn, text:input.text, authorEdit:input.author_edit === true,
+      })
+      if (!decision.ok) return refusal(decision.code ?? 'stale_inputs', decision.message ?? '交接核验未通过')
+      text = decision.value.text
+      delegatedOrigin = decision.value.textOrigin
+    } else {
+      text = internalMap === undefined ? authorText(input.text) : internalMapText(internalMap, key.project)
+      if (internalMap === undefined) requireThat(!planningLabel(turn.kind))
+    }
     if (turn.kind==='review') requireThat(!!turn.meta?.edits?.length && text===turn.body)
     if (turn.kind==='retake') requireThat(text===turn.body)
     const dependencies = recordedDependencies(key, turn.dependencies)
@@ -316,6 +348,12 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     if (!result.ok) return result
     const saved = await read({ action:'read', target })
     requireThat(saved.status === 'saved' && saved.receipt.operation === id && saved.text === text)
+    if (isDelegated) {
+      return { ok:true, value:{ ...saved, handoffReceipt:{
+        handoffId:turn.meta.delegation.handoffId, handoffRevision:turn.meta.delegation.handoffRevision,
+        receiptOperation:id, savedRevision:saved.revision.number, textOrigin:delegatedOrigin,
+      } } }
+    }
     return { ok:true, value:saved }
   }
 

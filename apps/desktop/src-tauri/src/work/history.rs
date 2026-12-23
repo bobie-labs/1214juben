@@ -1,4 +1,4 @@
-use super::{Conflict, Draft, Reference, Revision, Target};
+use super::{Conflict, Draft, Reference, Revision, SeasonDocument, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -108,7 +108,18 @@ impl History {
     }
 
     pub fn recent_entries(&self) -> Vec<Target> {
-        self.latest().map(|c| c.target).collect()
+        self.latest()
+            .map(|c| c.target)
+            .filter(|target| {
+                !matches!(
+                    target,
+                    Target::Season {
+                        document: SeasonDocument::Handoff,
+                        ..
+                    }
+                )
+            })
+            .collect()
     }
 
     pub fn prepare(

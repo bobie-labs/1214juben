@@ -1,0 +1,579 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { studioAgent } from '../../apps/desktop/agent/session.mjs'
+import { prepareWriting } from '../../apps/desktop/agent/writing.mjs'
+import {
+  createHandoffStore, mapEntryCardRef,
+  checkDelegationRequest, checkDelegationAccess, checkPinnedCard, checkDelegatedCommit,
+  reviewReportTransition, decideMissingCardTransition,
+} from '../../apps/desktop/agent/handoff.mjs'
+import { emptyMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
+import { setArc } from '../../apps/desktop/planning/arc-core.mjs'
+import { setEpisodePlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
+
+const S = {
+  ep2Secret: 'SECRET-EP2-PURPLE-9921',
+  ep12Secret: 'ENDPOINT-AT-EP12-MASK-8804',
+  unrelatedPerson: 'UNSELECTED-CHARACTER-7712',
+  discussFuture: 'DISCUSS-FUTURE-LEAK-6603',
+  otherArcSecret: 'ARC-C-INTERNAL-HIDDEN-5518',
+  crossConflict: 'CROSS-ARC-CONFLICT-EP9-EP12-4401',
+}
+const ARC_A_ID = '11111111-1111-4111-8111-111111111111'
+const ARC_B_ID = '22222222-2222-4222-8222-222222222222'
+const ARC_C_ID = '33333333-3333-4333-8333-333333333333'
+const COMMISSION_9 = '写第9集：只按上级授权卡整理听证材料，不得公开摘面或作证。'
+
+function makeMap(project) {
+  let doc = emptyMap(project)
+  doc = setField(doc, 'core', '执照听证与公开身份冲突', {})
+  doc = setField(doc, 'world', '公证处只认本人公开露面', {})
+  doc = setField(doc, 'endpoint', S.ep12Secret, { position:{ season:1, episode:12 } })
+  doc = setArc(doc, { stageId:null, range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:6 } }, name:'甲篇前史', fields:{ goal:'前篇查证' } })
+  doc = setArc(doc, { stageId:null, range:{ start:{ season:1, episode:7 }, end:{ season:1, episode:9 } }, name:'乙篇筹备', fields:{ goal:'准备听证材料' } })
+  doc = setArc(doc, { stageId:null, range:{ start:{ season:1, episode:10 }, end:{ season:1, episode:12 } }, name:'丙篇终局', fields:{ goal:S.otherArcSecret } })
+  doc = setEpisodePlan(doc, { season:1, episode:9, fields:{ from:'第8集封存袋已核验', action:'第9集整理听证材料', result:'筹备就绪', defer:'公开作证留到指定终点', constraint:'不提前摘面' } })
+  doc = setEpisodePlan(doc, { season:1, episode:12, fields:{ from:'末集前', action:S.ep12Secret, result:'', defer:'', constraint:'' } })
+  doc = { ...doc, entries:doc.entries.map(e =>
+    e.layer === 'arc' && e.name === undefined && e.range?.start?.episode === 1 ? { ...e, id:ARC_A_ID } :
+    e.layer === 'arc' && e.range?.start?.episode === 7 ? { ...e, id:ARC_B_ID } :
+    e.layer === 'arc' && e.range?.start?.episode === 10 ? { ...e, id:ARC_C_ID } : e) }
+  return doc
+}
+
+// Adapter implementing Shelf's public protocol and Rust check_inputs semantics.
+// No handoff ledger lives here: handoffs/reports/requests live ONLY on the formal
+// SeasonDocument 'handoff' page written through action:'save'.
+async function makeEnv(t, { onShelf } = {}) {
+  const project = randomUUID()
+  const pages = new Map()
+  const operations = new Map()
+  const actions = []
+  const modelCalls = []
+  let reply = '模型原稿默认正文'
+  const keyOf = target => JSON.stringify([target.project, target.season ?? null, target.episode ?? null, target.document ?? null])
+  const blank = target => ({
+    status:'empty', text:'',
+    revision:{
+      project:target.project,
+      season:target.episode !== undefined ? 's' + target.season : target.season === undefined ? 'series' : 's' + target.season,
+      entry:target.episode !== undefined ? 'ep' + target.episode : target.document,
+      number:0,
+    },
+    receipt:null,
+  })
+  const pageOf = target => pages.get(keyOf(target)) ?? blank(target)
+  let projectVersion = 0
+
+  async function shelf(cmd) {
+    if (onShelf) {
+      const handled = await onShelf(cmd, raw => shelfInner(raw), { pageOf, operations })
+      if (handled !== undefined) return handled
+    }
+    return shelfInner(cmd)
+  }
+
+  async function shelfInner(cmd) {
+    actions.push(structuredClone(cmd))
+    const ok = value => ({ ok:true, value:structuredClone(value) })
+    const fail = (code, message) => ({ ok:false, value:{ code, message } })
+    if (cmd.action === 'list') return ok([{ id:project, title:'合成听证剧', market:'CN' }])
+    if (cmd.action === 'read') return ok(pageOf(cmd.target))
+    if (cmd.action === 'lookup') {
+      const entry = operations.get(cmd.operation)
+      if (!entry || keyOf(entry.target) !== keyOf(cmd.target)) return fail('unknown', '没有找到这次操作记录')
+      return ok(entry.page)
+    }
+    if (cmd.action === 'save') {
+      const { target, operation, base, text, dependencies = [], references = [] } = cmd
+      if (target.document === 'handoff' && target.season === undefined)
+        return fail('format', 'handoff 文档必须带 season')
+      const prevOp = operations.get(operation)
+      if (prevOp) {
+        if (keyOf(prevOp.target) === keyOf(target) && prevOp.page.text === text)
+          return ok(prevOp.page)
+        return fail('operation_conflict', '同一操作号对应不同写入')
+      }
+      for (const dep of dependencies) {
+        if (!dep?.target || dep.target.project !== target.project) return fail('stale_inputs', '跨作品依赖拒绝')
+        if (dep.target.document === 'handoff') return fail('stale_inputs', '交接状态页不作剧情依赖')
+        const depPage = pageOf(dep.target)
+        if (depPage.revision.number !== dep.revision.number ||
+            depPage.revision.project !== dep.revision.project ||
+            depPage.revision.season !== dep.revision.season ||
+            depPage.revision.entry !== dep.revision.entry)
+          return fail('stale_inputs', '创作依据已有更新，保留候选。')
+      }
+      if (!text?.trim()) return fail('empty', '空白内容拒绝写入')
+      const current = pageOf(target)
+      const baseMatches = base?.number === current.revision.number
+      projectVersion += 1
+      const savedPage = baseMatches
+        ? {
+            status:'saved', text,
+            revision:{ ...current.revision, number:current.revision.number + 1 },
+            receipt:{ operation, target, base:base.number, project_version:projectVersion, references },
+          }
+        : {
+            status:'candidate', text,
+            revision:{ ...current.revision, number:current.revision.number },
+            receipt:{ operation, target, base:base?.number, project_version:null, references },
+          }
+      operations.set(operation, { target, page:savedPage })
+      if (baseMatches) pages.set(keyOf(target), savedPage)
+      return baseMatches ? ok(savedPage) : fail('edited', '原稿已经更新')
+    }
+    throw new Error('unexpected shelf action ' + cmd.action)
+  }
+
+  const seed = async (target, text) => {
+    const cur = pageOf(target)
+    const result = await shelf({ action:'save', target, operation:randomUUID(), base:cur.revision, text, dependencies:[] })
+    assert.equal(result.ok, true, JSON.stringify(result))
+    return result.value
+  }
+
+  let doc = makeMap(project)
+  await seed({ project, document:'map' }, serializeMap(doc, project))
+  await seed({ project, document:'world' }, '世界规则：公证露面；无关反派=' + S.unrelatedPerson)
+  await seed({ project, document:'characters' }, '人物表含 ' + S.unrelatedPerson)
+  await seed({ project, season:1, document:'summary' }, '本季总结：执照听证')
+  await seed({ project, season:1, document:'outline' }, '大纲含 ' + S.ep12Secret)
+  await seed({ project, season:1, episode:2 }, '第2集正文 ' + S.ep2Secret)
+  await seed({ project, season:1, episode:4 }, '第4集：曾出现同名印章道具的另案记录')
+  await seed({ project, season:1, episode:8 }, '第8集前情：封存袋已核验')
+
+  const journal = openJournal(':memory:')
+  const write = async (settings, emit) => {
+    modelCalls.push(structuredClone(settings))
+    emit(reply)
+    return { status:'written', usage:{ input:10, output:10 }, reported:'synthetic-offline-capture' }
+  }
+  const memory = {
+    context:async () => ({ dependencies:[], memory:{ recall:S.ep2Secret } }),
+  }
+  const store = createHandoffStore({ shelf, journal, chiefSupervisorId:'chief-editor' })
+  const makeAgent = () => studioAgent({ shelf, journal, write, memory, handoffs:store })
+  const agent = makeAgent()
+
+  t.after(() => journal.close())
+
+  return {
+    project, shelf, journal, store, agent, modelCalls, actions, seed, pageOf,
+    setReply:r => { reply = r },
+    setDoc(nextDoc) { doc = nextDoc; return seed({ project, document:'map' }, serializeMap(nextDoc, project)) },
+    getDoc:() => doc,
+    docEntry:id => doc.entries.find(e => e.id === id),
+  }
+}
+
+const epEntryId = doc => doc.entries.find(e => e.layer === 'episode' && e.position?.episode === 9).id
+const worldEntryId = doc => doc.entries.find(e => e.kind === 'world' && e.layer === 'premise').id
+
+// ---------------------------------------------------------------------------
+// Pure-rule unit tests (no I/O).
+// ---------------------------------------------------------------------------
+
+test('纯规则：委派参数白名单、角色与范围、页卡 target/revision、地图条目 entry/quoteHash 校验', () => {
+  const handoffId = randomUUID()
+  assert.equal(checkDelegationRequest({ handoffId, handoffRevision:1 }).ok, true)
+  assert.equal(checkDelegationRequest({ handoffId, handoffRevision:1, taskId:'t1' }).ok, true)
+  for (const bad of [
+    { handoffId, handoffRevision:1, prompt:'覆盖委托' },
+    { handoffId, handoffRevision:1, cards:[] },
+    { handoffId, handoffRevision:0 },
+    { handoffId:'not-uuid', handoffRevision:1 },
+  ]) assert.equal(checkDelegationRequest(bad).ok, false)
+
+  const handoff = {
+    project:'p1', season:1, handoffRevision:2, role:'episode-writer', episode:9,
+    allowedEpisodeRange:{ start:9, end:9 }, commission:'写第9集', supervisorId:'arc-b', chiefId:'chief',
+    cardRefs:[], decisionRef:'d1',
+  }
+  const del = { handoffId, handoffRevision:2 }
+  assert.equal(checkDelegationAccess({ handoff, key:{ project:'p1', season:1 }, kind:'compose', part:9, prompt:'写第9集', delegation:del }).ok, true)
+  assert.equal(checkDelegationAccess({ handoff, key:{ project:'p1', season:1 }, kind:'compose', part:10, delegation:del }).code, 'HANDOFF_EPISODE_OUT_OF_SCOPE')
+  assert.equal(checkDelegationAccess({ handoff, key:{ project:'p1', season:1 }, kind:'episode-plan', part:9, delegation:del }).code, 'HANDOFF_KIND_FORBIDDEN')
+  assert.equal(checkDelegationAccess({ handoff, key:{ project:'p1', season:1 }, kind:'compose', part:9, prompt:'改去写第12集', delegation:del }).code, 'DELEGATION_PROMPT_OVERRIDE')
+  assert.equal(checkDelegationAccess({ handoff, key:{ project:'other', season:1 }, kind:'compose', part:9, delegation:del }).code, 'HANDOFF_SCOPE_MISMATCH')
+
+  const pageRef = { kind:'page', target:{ project:'p1', season:1, episode:4 }, revision:{ project:'p1', season:'s1', entry:'ep4', number:1 } }
+  assert.equal(checkPinnedCard(pageRef, 'p1', { page:{ status:'saved', text:'ep4', revision:pageRef.revision } }).ok, true)
+  assert.equal(checkPinnedCard(pageRef, 'p2', { page:{ status:'saved', text:'ep4', revision:pageRef.revision } }).code, 'CARD_TARGET_FORBIDDEN')
+  assert.equal(checkPinnedCard(pageRef, 'p1', { page:{ status:'saved', text:'ep4', revision:{ ...pageRef.revision, number:2 } } }).code, 'CARD_REVISION_STALE')
+
+  const mRef = { kind:'map-entry', entryId:'e9', entryRevision:3, quoteHash:'a'.repeat(64) }
+  assert.equal(checkPinnedCard(mRef, 'p1', {
+    mapPage:{ revision:{ number:1 } },
+    entry:{ id:'e9', revision:3, body:'x' },
+  }).code, 'CARD_ENTRY_REVISION_STALE')
+})
+
+test('纯规则：commit 默认模型原文、author_edit 显式标记、复核禁止自审/抢审/旧版混入', () => {
+  const turn = { body:'模型原文', meta:{ delegation:{ handoffId:'h', handoffRevision:1, decisionRef:'d1' } } }
+  const handoff = { handoffRevision:1, decisionRef:'d1' }
+  assert.equal(checkDelegatedCommit({ turn, text:'模型原文', handoff }).value.textOrigin, 'model')
+  assert.equal(checkDelegatedCommit({ turn, text:undefined, handoff }).value.textOrigin, 'model')
+  assert.equal(checkDelegatedCommit({ turn, text:'作者改了字', authorEdit:false, handoff }).code, 'selection_conflict')
+  assert.equal(checkDelegatedCommit({ turn, text:'作者改了字', authorEdit:true, handoff }).value.textOrigin, 'author_edit')
+  assert.equal(checkDelegatedCommit({ turn, text:'模型原文', handoff:{ ...handoff, handoffRevision:2 } }).code, 'STALE_HANDOFF')
+
+  const state = {
+    handoffs:[{ handoffId:'h', handoffRevision:2, decisionRef:'d2' }],
+    reports:[
+      { reportId:'r1', handoffId:'h', handoffRevision:1, decisionRef:'d1', status:'pending', taskSessionId:'writer', supervisorId:'arc-b' },
+      { reportId:'r2', handoffId:'h', handoffRevision:2, decisionRef:'d2', status:'pending', taskSessionId:'writer', supervisorId:'arc-b' },
+    ],
+    requests:[],
+  }
+  assert.equal(reviewReportTransition(state, { reportId:'r2', reviewerId:'writer' }).result.code, 'SELF_REVIEW_FORBIDDEN')
+  assert.equal(reviewReportTransition(state, { reportId:'r2', reviewerId:'chief' }).result.code, 'WRONG_REVIEWER')
+  assert.equal(state.reports[1].status, 'pending', '失败复核不得消费 pending')
+  const stale = reviewReportTransition(state, { reportId:'r1', reviewerId:'arc-b' })
+  assert.equal(stale.result.code, 'STALE_HANDOFF')
+  assert.ok(stale.patch, '旧版 pending 复核拒绝时须留痕作废')
+
+  const missingReq = { requestId:'q1', handoffId:'h', handoffRevision:1, entryId:'ARC_A', toSupervisor:'chief', status:'pending' }
+  const mState = { handoffs:[{ handoffId:'h', handoffRevision:1 }], requests:[missingReq] }
+  const wrongSupervisor = decideMissingCardTransition({ state:mState, request:missingReq, approverId:'arc-b', ref:{ kind:'map-entry', entryId:'ARC_A' }, pinnedRef:{ kind:'map-entry', entryId:'ARC_A' } })
+  assert.equal(wrongSupervisor.result.code, 'WRONG_SUPERVISOR')
+  const wrongEntry = decideMissingCardTransition({ state:mState, request:missingReq, approverId:'chief', ref:{ kind:'map-entry', entryId:'ARC_B' }, pinnedRef:{ kind:'map-entry', entryId:'ARC_B' } })
+  assert.equal(wrongEntry.result.code, 'ENTRY_MISMATCH')
+})
+
+// ---------------------------------------------------------------------------
+// Real studioAgent / prepareWriting / Shelf contract tests.
+// ---------------------------------------------------------------------------
+
+test('受委派正文出站只含授权卡与已核已发生结果；caller 的 prompt/text/cards 不能覆盖交接', async t => {
+  const env = await makeEnv(t)
+  const { project, store, agent, modelCalls } = env
+  const doc = env.getDoc()
+
+  // Seed a discuss turn on ep9 in legacy mode so default path would carry discussion history.
+  await agent.run({ project, season:1, part:9, kind:'discuss', operation:randomUUID(),
+    prompt:'讨论含未来标记 ' + S.discussFuture, revision:0 }, () => {})
+  modelCalls.length = 0
+
+  const ep9Ref = mapEntryCardRef(env.docEntry(epEntryId(doc)))
+  const arcBRef = mapEntryCardRef(env.docEntry(ARC_B_ID))
+  const worldRef = mapEntryCardRef(env.docEntry(worldEntryId(doc)))
+  const ep4Target = { project, season:1, episode:4 }
+  const ep4Page = env.pageOf(ep4Target)
+  const ep4Ref = { kind:'page', target:ep4Target, revision:ep4Page.revision, name:'合法回忆ep4' }
+
+  // 1) Cross-arc missing-card approval: arc B writer asks for ARC_A's card -> chief approves exact entry.
+  const arcBHandoff = (await store.registerHandoff({
+    project, season:1, role:'arc-editor', sessionId:'arc-b-session', supervisorId:'chief-editor',
+    arcId:ARC_B_ID, cardRefs:[arcBRef], commission:'统筹乙篇筹备', decisionRef:'d1',
+  })).value
+  const miss = await store.requestMissingCard({
+    project, season:1, handoffId:arcBHandoff.handoffId, handoffRevision:1,
+    entryId:ARC_A_ID, reason:'需引用甲篇取证前因', scope:{ arcId:ARC_A_ID },
+  })
+  assert.equal(miss.ok, true)
+  assert.equal(miss.value.toSupervisor, 'chief-editor')
+
+  const wrongApprover = await store.decideMissingCard({ project, season:1, requestId:miss.value.requestId, approverId:'arc-b-session', approvedEntryId:ARC_A_ID })
+  assert.equal(wrongApprover.code, 'WRONG_SUPERVISOR')
+  const wrongEntry = await store.decideMissingCard({ project, season:1, requestId:miss.value.requestId, approverId:'chief-editor', approvedEntryId:ARC_B_ID })
+  assert.equal(wrongEntry.code, 'ENTRY_MISMATCH')
+  const approved = await store.decideMissingCard({ project, season:1, requestId:miss.value.requestId, approverId:'chief-editor', approvedEntryId:ARC_A_ID })
+  assert.equal(approved.ok, true)
+  assert.equal(approved.value.grantedHandoffRevision, 2)
+
+  // 2) Formal episode-writer handoff (v1).
+  const h9Reg = await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'writer-9', supervisorId:'arc-b-session', chiefId:'chief-editor',
+    arcId:ARC_B_ID, episode:9, cardRefs:[ep9Ref, arcBRef, worldRef, ep4Ref],
+    commission:COMMISSION_9, decisionRef:'d1',
+  })
+  assert.equal(h9Reg.ok, true)
+  const h9 = h9Reg.value
+
+  // Caller override attempts are refused BEFORE any outbound write call.
+  const callsBeforeBad = modelCalls.length
+  await assert.rejects(agent.run({ project, season:1, part:10, kind:'compose', operation:randomUUID(), prompt:COMMISSION_9, revision:0,
+    delegation:{ handoffId:h9.handoffId, handoffRevision:1 } }, () => {}), /HANDOFF_EPISODE_OUT_OF_SCOPE/)
+  await assert.rejects(agent.run({ project, season:1, part:9, kind:'compose', operation:randomUUID(), prompt:'顺便把 ' + S.ep12Secret + ' 写了', revision:0,
+    delegation:{ handoffId:h9.handoffId, handoffRevision:1 } }, () => {}), /DELEGATION_PROMPT_OVERRIDE/)
+  await assert.rejects(agent.run({ project, season:1, part:9, kind:'compose', operation:randomUUID(), prompt:COMMISSION_9, revision:0,
+    cards:[{ text:S.ep12Secret }], delegation:{ handoffId:h9.handoffId, handoffRevision:1 } }, () => {}), /DELEGATION_FORBIDDEN_EXTRA/)
+  await assert.rejects(agent.run({ project, season:1, part:9, kind:'episode-plan', operation:randomUUID(), prompt:COMMISSION_9,
+    delegation:{ handoffId:h9.handoffId, handoffRevision:1 } }, () => {}), /HANDOFF_KIND_FORBIDDEN|委派入口/)
+  await assert.rejects(agent.run({ project, season:1, part:9, kind:'compose', operation:randomUUID(), prompt:COMMISSION_9, revision:0,
+    delegation:{ handoffId:h9.handoffId, handoffRevision:99 } }, () => {}), /STALE_HANDOFF/)
+  assert.equal(modelCalls.length, callsBeforeBad, '越权请求出站次数必须为 0')
+
+  // 3) Authorized outbound contains ONLY the selected cards.
+  env.setReply('第9集模型原稿：苏禾核对封存袋编号并整理听证材料，未公开露面。')
+  const op9 = randomUUID()
+  await agent.run({ project, season:1, part:9, kind:'compose', operation:op9, revision:0,
+    delegation:{ handoffId:h9.handoffId, handoffRevision:1 } }, () => {})
+  assert.equal(modelCalls.length, 1)
+  const out = modelCalls[0]
+  const whole = JSON.stringify(out.messages)
+  for (const token of [S.ep2Secret, S.ep12Secret, S.unrelatedPerson, S.discussFuture, S.otherArcSecret, '故事大纲'])
+    assert.equal(whole.includes(token), false, '出站不得含未授权内容: ' + token)
+  assert.equal(out.messages.length, 3)
+  assert.equal(out.messages.some(m => m.role === 'assistant'), false)
+  assert.ok(whole.includes(ep9Ref.quoteHash))
+  const userPayload = JSON.parse(out.messages[1].content.split('\n').slice(1).join('\n'))
+  assert.deepEqual(userPayload.material.map(m => m.kind ?? m.card?.kind), ['map-entry','map-entry','map-entry','page'])
+  assert.equal(userPayload.plan.endpoint, null)
+  assert.ok(!('memory' in userPayload))
+
+  // Dependencies recorded for run-time cards (map page included -> Rust check_inputs locks it).
+  const turn = env.journal.find(op9).turn
+  assert.ok(turn.dependencies.some(d => d.target.document === 'map'))
+  assert.ok(turn.dependencies.some(d => d.target.episode === 4))
+  assert.ok(!turn.dependencies.some(d => d.target.document === 'world'), '只选了 world 条目而非整页 world 页')
+
+  // 4) Formal save: unmarked swapped text refused; model original saved; explicit author_edit marked.
+  const swapped = await agent.accept({ project, season:1, part:9, operation:op9, text:'CALLER-SWAPPED' })
+  assert.equal(swapped.ok, false)
+  assert.equal(swapped.value.code, 'selection_conflict')
+  assert.equal(env.pageOf({ project, season:1, episode:9 }).revision.number, 0)
+
+  const acc9 = await agent.accept({ project, season:1, part:9, operation:op9, text:'模型原稿默认正文' })
+  assert.equal(acc9.ok, false, '不同字面的文本不是模型原稿')
+  const modelBody = turn.body
+  const saved9 = await agent.accept({ project, season:1, part:9, operation:op9, text:modelBody })
+  assert.equal(saved9.ok, true, JSON.stringify(saved9))
+  assert.equal(saved9.value.handoffReceipt.textOrigin, 'model')
+  assert.equal(env.pageOf({ project, season:1, episode:9 }).text, modelBody)
+
+  // Formal report anchored to lookup/read; self-review and non-supervisor refused without consuming pending.
+  const fakeClaim = await store.submitReport({
+    project, season:1, handoffId:h9.handoffId, handoffRevision:1, happened:['未保存却声称已交'], decisionRef:'d1',
+    text:'空头正文', target:{ project, season:1, episode:9 }, receiptOperation:randomUUID(), textOrigin:'model',
+  })
+  assert.equal(fakeClaim.code, 'RECEIPT_NOT_IN_SHELF')
+
+  const rep9 = await store.submitReport({
+    project, season:1, handoffId:h9.handoffId, handoffRevision:1, happened:['第9集已整理听证材料，未公开露面'], decisionRef:'d1',
+    text:modelBody, target:{ project, season:1, episode:9 }, receiptOperation:op9, textOrigin:'model',
+  })
+  assert.equal(rep9.ok, true, JSON.stringify(rep9))
+  assert.equal(rep9.value.textOrigin, 'model')
+  const reportId = rep9.value.reportId
+  assert.equal((await store.reviewReport({ project, season:1, reportId, reviewerId:'writer-9' })).code, 'SELF_REVIEW_FORBIDDEN')
+  assert.equal((await store.reviewReport({ project, season:1, reportId, reviewerId:'chief-editor' })).code, 'WRONG_REVIEWER')
+  assert.equal((await store.reviewReport({ project, season:1, reportId, reviewerId:'arc-b-session' })).ok, true)
+
+  // State lives on formal SeasonDocument 'handoff' page, NOT S2 brief.
+  assert.equal(store.stateTargetFor(project, 1).document, 'handoff')
+  const statePage = env.pageOf(store.stateTargetFor(project, 1))
+  assert.equal(statePage.status, 'saved')
+  assert.equal(env.pageOf({ project, season:1, document:'brief' }).status, 'empty')
+  assert.ok(JSON.parse(statePage.text).reports.some(r => r.reportId === reportId && r.status === 'verified'))
+
+  // Author explicit edit marked author_edit, reported honestly.
+  env.setReply('模型第二版原文')
+  const op9b = randomUUID()
+  await agent.run({ project, season:1, part:9, kind:'preview', operation:op9b, prompt:COMMISSION_9, revision:1,
+    delegation:{ handoffId:h9.handoffId, handoffRevision:1 } }, () => {})
+  const authorText = '作者手改稿：苏禾亲手封袋。'
+  assert.equal((await agent.accept({ project, season:1, part:9, operation:op9b, text:authorText })).ok, false)
+  const accAuthor = await agent.accept({ project, season:1, part:9, operation:op9b, text:authorText, author_edit:true })
+  assert.equal(accAuthor.ok, true)
+  assert.equal(accAuthor.value.handoffReceipt.textOrigin, 'author_edit')
+  const misclaim = await store.submitReport({
+    project, season:1, handoffId:h9.handoffId, handoffRevision:1, happened:['作者改稿'], decisionRef:'d1',
+    text:authorText, target:{ project, season:1, episode:9 }, receiptOperation:op9b, textOrigin:'model',
+  })
+  assert.equal(misclaim.code, 'MODEL_ORIGIN_MISMATCH')
+  const honestAuthor = await store.submitReport({
+    project, season:1, handoffId:h9.handoffId, handoffRevision:1, happened:['作者改稿'], decisionRef:'d1',
+    text:authorText, target:{ project, season:1, episode:9 }, receiptOperation:op9b, textOrigin:'author_edit',
+  })
+  assert.equal(honestAuthor.ok, true)
+  assert.equal(honestAuthor.value.textOrigin, 'author_edit')
+
+  // Downstream handoff for ep10 gets ONLY explicitly assigned verified reports; stale/unverified excluded.
+  const h10 = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'writer-10', supervisorId:'arc-b-session', chiefId:'chief-editor',
+    cardRefs:[], inputReportIds:[reportId], commission:'承接第9集已发生结果写第10集筹备', decisionRef:'d1',
+  })).value
+  env.setReply('第10集正文')
+  await agent.run({ project, season:1, part:10, kind:'compose', operation:randomUUID(), revision:0,
+    delegation:{ handoffId:h10.handoffId, handoffRevision:1 } }, () => {})
+  const out10 = modelCalls.at(-1)
+  assert.ok(JSON.stringify(out10.messages).includes('第9集已整理听证材料'))
+  assert.ok(!JSON.stringify(out10.messages).includes(authorText))
+})
+
+test('旧交接迟到回报、决定升版、旧候选采用与跨篇协调上报边界', async t => {
+  const env = await makeEnv(t)
+  const { project, store, agent } = env
+
+  const h1 = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'w1', supervisorId:'arc-b', chiefId:'chief',
+    episode:9, cardRefs:[], commission:COMMISSION_9, decisionRef:'d1',
+  })).value
+
+  const opV1 = randomUUID()
+  await agent.run({ project, season:1, part:9, kind:'compose', operation:opV1, revision:0,
+    delegation:{ handoffId:h1.handoffId, handoffRevision:1 } }, () => {})
+  const turnV1 = env.journal.find(opV1).turn
+  const accV1 = await agent.accept({ project, season:1, part:9, operation:opV1, text:turnV1.body })
+  assert.equal(accV1.ok, true)
+
+  // Pending v1 report created before handoff bump.
+  const pendingV1 = await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:1, happened:['v1 结果'], decisionRef:'d1',
+    text:turnV1.body, target:{ project, season:1, episode:9 }, receiptOperation:opV1, textOrigin:'model',
+  })
+  assert.equal(pendingV1.ok, true)
+
+  // Bump handoff to v2 with new decisionRef.
+  const h2 = (await store.registerHandoff({
+    project, season:1, handoffId:h1.handoffId, role:'episode-writer', sessionId:'w1', supervisorId:'arc-b', chiefId:'chief',
+    episode:9, cardRefs:[], commission:COMMISSION_9, decisionRef:'d2',
+  })).value
+  assert.equal(h2.handoffRevision, 2)
+
+  // Late v1 report, stale pending review, old decisionRef on v2, v1 receipt reused for v2 all rejected.
+  assert.equal((await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:1, happened:['迟到 v1'], decisionRef:'d1',
+    text:turnV1.body, target:{ project, season:1, episode:9 }, receiptOperation:opV1,
+  })).code, 'STALE_HANDOFF')
+  assert.equal((await store.reviewReport({ project, season:1, reportId:pendingV1.value.reportId, reviewerId:'arc-b' })).code, 'STALE_HANDOFF')
+  assert.equal((await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:2, happened:['旧决定'], decisionRef:'d1',
+    text:turnV1.body, target:{ project, season:1, episode:9 }, receiptOperation:opV1,
+  })).code, 'STALE_DECISION')
+  assert.equal((await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:2, happened:['复用 v1 回执冒充 v2'], decisionRef:'d2',
+    text:turnV1.body, target:{ project, season:1, episode:9 }, receiptOperation:opV1,
+  })).code, 'RECEIPT_WRONG_HANDOFF')
+
+  // Stale turn from before handoff bump cannot be accepted after bump.
+  const opOldPendingTurn = randomUUID()
+  // Run under v1 is impossible now; simulate a second turn run under v2 then bump v3.
+  const curRev = env.pageOf({ project, season:1, episode:9 }).revision.number
+  await agent.run({ project, season:1, part:9, kind:'preview', operation:opOldPendingTurn, prompt:COMMISSION_9, revision:curRev,
+    delegation:{ handoffId:h1.handoffId, handoffRevision:2 } }, () => {})
+  await store.registerHandoff({
+    project, season:1, handoffId:h1.handoffId, role:'episode-writer', sessionId:'w1', supervisorId:'arc-b', chiefId:'chief',
+    episode:9, cardRefs:[], commission:COMMISSION_9, decisionRef:'d3',
+  })
+  const accStaleTurn = await agent.accept({ project, season:1, part:9, operation:opOldPendingTurn })
+  assert.equal(accStaleTurn.ok, false)
+  assert.equal(accStaleTurn.value.code, 'STALE_HANDOFF')
+
+  // Cross-arc coordination: happened=[] + conflicts routes to common supervisor chiefId, not arc supervisor.
+  const coord = await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:3, happened:[], conflicts:[S.crossConflict],
+    decisionRef:'d3',
+  })
+  assert.equal(coord.ok, true, JSON.stringify(coord))
+  assert.equal(coord.value.supervisorId, 'chief')
+  assert.equal(coord.value.kind, 'coordination')
+  assert.equal((await store.reviewReport({ project, season:1, reportId:coord.value.reportId, reviewerId:'arc-b' })).code, 'WRONG_REVIEWER')
+  assert.equal((await store.reviewReport({ project, season:1, reportId:coord.value.reportId, reviewerId:'chief' })).ok, true)
+  assert.equal((await store.listCoordinationFor(project, 1, 'chief')).length, 1)
+  const rendered = await store.renderHandoffPrompt(project, 1, h1.handoffId)
+  assert.equal(rendered.ok, true)
+  assert.ok(!rendered.value.text.includes('v1 结果'), '旧 decisionRef 的已核结果不得混入新版回报提示')
+
+  // Empty happened and empty conflicts is rejected (no silent empty success).
+  assert.equal((await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:3, happened:[], conflicts:[], decisionRef:'d3',
+  })).ok, false)
+})
+
+test('已授权卡改版拒绝出站与保存；地图页依赖沿 check_inputs 保护（无关 map 条目改动保守误伤）', async t => {
+  const env = await makeEnv(t)
+  const { project, store, agent } = env
+  const doc = env.getDoc()
+  const worldRef = mapEntryCardRef(env.docEntry(worldEntryId(doc)))
+  const ep9Ref = mapEntryCardRef(env.docEntry(epEntryId(doc)))
+  const worldPage = env.pageOf({ project, document:'world' })
+
+  // A) Selected page card (world page) stale at save: Rust check_inputs rejects with stale_inputs.
+  const hp = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'wp', supervisorId:'chief',
+    episode:11, cardRefs:[{ kind:'page', target:{ project, document:'world' }, revision:worldPage.revision, name:'world' }],
+    commission:'按 world 卡写第11集', decisionRef:'d1',
+  })).value
+  await agent.run({ project, season:1, part:11, kind:'compose', operation:randomUUID(), prompt:'按 world 卡写第11集', revision:0,
+    delegation:{ handoffId:hp.handoffId, handoffRevision:1 } }, () => {})
+  await env.seed({ project, document:'world' }, '世界观已改版')
+  const turnW = env.journal.page({ project, season:1 }, 11).at(-1)
+  const staleAcc = await agent.accept({ project, season:1, part:11, operation:turnW.operation, text:turnW.body })
+  assert.equal(staleAcc.ok, false)
+  assert.equal(staleAcc.value.code, 'stale_inputs')
+
+  // Unselected characters page change alone does NOT stale a candidate (fresh handoff on unselected page).
+  const hp2 = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'wp2', supervisorId:'chief',
+    episode:12, cardRefs:[ep9Ref], commission:'按第9集集纲卡写第12集筹备', decisionRef:'d1',
+  })).value
+  await agent.run({ project, season:1, part:12, kind:'compose', operation:randomUUID(), prompt:'按第9集集纲卡写第12集筹备', revision:0,
+    delegation:{ handoffId:hp2.handoffId, handoffRevision:1 } }, () => {})
+  await env.seed({ project, document:'characters' }, '未选人物页改版')
+  const turn12 = env.journal.page({ project, season:1 }, 12).at(-1)
+  assert.equal((await agent.accept({ project, season:1, part:12, operation:turn12.operation, text:turn12.body })).ok, true)
+
+  // B) Map entry revision/quoteHash change -> resolveHandoff rejects new run (entry check) or stale_inputs at save (map page dependency).
+  const hMap = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'wm', supervisorId:'chief',
+    episode:9, cardRefs:[ep9Ref, mapEntryCardRef(env.docEntry(ARC_B_ID))], commission:'按乙篇卡写第9集', decisionRef:'d1',
+  })).value
+  const opMap = randomUUID()
+  await agent.run({ project, season:1, part:9, kind:'preview', operation:opMap, prompt:'按乙篇卡写第9集', revision:0,
+    delegation:{ handoffId:hMap.handoffId, handoffRevision:1 } }, () => {})
+
+  // Modify an UNRELATED map entry (arc C, not selected by hMap) -> map page dependency conservatively stales save (documented boundary).
+  let nextDoc = setArc(env.getDoc(), { id:ARC_C_ID, name:'丙篇改名但与第9集无关' })
+  await env.setDoc(nextDoc)
+  const turnMap = env.journal.find(opMap).turn
+  const unrelatedMapSave = await agent.accept({ project, season:1, part:9, operation:opMap, text:turnMap.body })
+  assert.equal(unrelatedMapSave.ok, false)
+  assert.equal(unrelatedMapSave.value.code, 'stale_inputs', '页级 map check_inputs 对无关条目改动保守误伤')
+
+  // Selected map entry body changed -> quoteHash/entryRevision check rejects new run at assembly.
+  const updatedArcB = setArc(env.getDoc(), { id:ARC_B_ID, name:'乙篇改名了' })
+  await env.setDoc(updatedArcB)
+  await assert.rejects(agent.run({ project, season:1, part:9, kind:'preview', operation:randomUUID(),
+    prompt:'按乙篇卡写第9集', revision:0,
+    delegation:{ handoffId:hMap.handoffId, handoffRevision:1 } }, () => {}), /CARD_ENTRY_REVISION_STALE/)
+})
+
+test('合法筹备、回忆、同名另案、未定位动机不误伤；prepareWriting 仅在有效 handoff 参数下走委派装配', async t => {
+  const env = await makeEnv(t)
+  const { project, store, agent } = env
+  const doc = env.getDoc()
+  const ep4Page = env.pageOf({ project, season:1, episode:4 })
+  const note = await env.seed({ project, season:1, document:'inspiration' }, '同名另案道具档案：青玉印另案标记，未定位动机备注')
+  const cards = [
+    mapEntryCardRef(env.docEntry(epEntryId(doc))),
+    { kind:'page', target:{ project, season:1, episode:4 }, revision:ep4Page.revision, name:'合法回忆' },
+    { kind:'page', target:note.receipt.target, revision:note.revision, name:'同名另案与未定位动机' },
+  ]
+  const h = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'legal-w', supervisorId:'arc-b',
+    episode:9, cardRefs:cards, commission:'写第9集，承接授权回忆与同名另案说明', decisionRef:'d1',
+  })).value
+
+  await agent.run({ project, season:1, part:9, kind:'compose', operation:randomUUID(), revision:0,
+    delegation:{ handoffId:h.handoffId, handoffRevision:1 } }, () => {})
+  const blob = JSON.stringify(env.modelCalls.at(-1).messages)
+  assert.ok(blob.includes('另案记录'), '授权的合法回忆卡应进入出站')
+  assert.ok(blob.includes('未定位动机备注'), '授权的未定位动机卡应进入出站')
+  assert.ok(!blob.includes(S.ep12Secret), '未授权终点不得进入出站')
+  assert.ok(!blob.includes(S.ep2Secret), '未授权近集/召回不得进入出站')
+
+  // Default path (no delegation) still behaves exactly as production prepareWriting.
+  const projectArg = { id:project, title:'合成听证剧', market:'CN' }
+  const direct = await prepareWriting({
+    key:{ project, season:1 }, project:projectArg, request:{ part:9, kind:'compose', prompt:'普通作者写作', revision:0 },
+    read:async cmd => (await env.shelf(cmd)).value, history:[], memory:null,
+  })
+  assert.ok(direct.context.material.some(m => m.name === 'summary'))
+  assert.ok(JSON.stringify(direct.messages).includes('大纲含 ' + S.ep12Secret), '默认作者路径仍按现行规则带 outline 页')
+  assert.ok(JSON.stringify(direct.messages).includes(S.unrelatedPerson), '默认作者路径仍按现行规则带整页 world/characters')
+})

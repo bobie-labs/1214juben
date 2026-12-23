@@ -27,9 +27,18 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const linkedNoBasisPrompt = '再核对一次票号，车次不变。'
   const calls = []
   let planCalls = 0
-  const planPrompt = '安排前两集和关键场次。'
+  const planPrompt = '安排前三集和关键场次。'
   const firstAction = '第1集交欠条：妹妹把欠条压在票箱下。'
   const firstScene = '妹妹把欠条压在票箱下。'
+  const oldArcGoal = '旧篇章目标：先守住票箱里的欠条。'
+  const newArcGoal = '新版篇章目标：把欠条交给站长，换回父亲留下的车票线索。'
+  const stageGoal = '阶段目标：在末班车上查清蓝漆票的来历。'
+  const oldEp1Action = '第1集旧纲：妹妹藏起蓝漆票。'
+  const oldEp2Action = '第2集烧掉车票并揭晓父亲还活着。'
+  const newSecondAction = '改用新候选：妹妹把欠条交给站长。'
+  const candidate3Action = '未选候选：第3集妹妹追上站长。'
+  const candidate3Scene = '妹妹在站台拦住站长。'
+  const handScene = '第2集手写场：妹妹把票箱塞到座位底下。'
   const planUsage = { input:20, output:6 }
   const planCost = planUsage.input + planUsage.output
   const expectedBalance = writingCalls => 200_000_000 - writingCalls * 26 - planCost
@@ -62,14 +71,31 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
       if (Object.hasOwn(material, '选中集')) {
         assert.equal(planCalls,0)
         assert.equal(material['作者补充'],planPrompt)
-        assert.deepEqual(material['选中集'],[1,2])
+        assert.deepEqual(material['选中集'],[1,2,3])
+        const mapEntries = material['故事地图'].entries
+        const arcEntry = mapEntries.find(entry=>entry.kind==='arc')
+        assert.ok(arcEntry)
+        assert.equal(arcEntry.name,'蓝漆票篇')
+        assert.equal(arcEntry.goal,newArcGoal)
+        assert.equal(arcEntry.revision,2)
+        assert.equal(JSON.stringify(material).includes(oldArcGoal),false)
+        assert.equal(mapEntries.find(entry=>entry.kind==='stage')?.goal,stageGoal)
+        const episodeTwo = mapEntries.find(entry=>entry.layer==='episode' && entry.episode===2)
+        assert.equal(episodeTwo.action,oldEp2Action)
+        assert.equal(mapEntries.find(entry=>entry.layer==='beat' && entry.episode===2)?.content,handScene)
         planCalls += 1
         output(JSON.stringify({episodes:[
+          {episode:3, from:'第2集妹妹交出欠条。', action:candidate3Action,
+            result:'站长收起欠条。', defer:'父亲下落先不说。', constraint:'第4集再交代站长知道的事。',
+            dependsOn:[2], scenes:[{content:candidate3Scene, audience:'观众看见站长收起欠条。',
+              known:'妹妹不知道站长认得父亲。', choice:'妹妹决定跟上去。'}]},
+          {episode:2, from:'第1集妹妹把欠条压在票箱下。', action:newSecondAction,
+            result:'站长认出了欠条上的字。', defer:'父亲下落先不说。', constraint:'下一集再交代站长认得父亲。',
+            dependsOn:[1], scenes:[]},
           {episode:1, from:'妹妹在票箱里发现蓝漆票。', action:firstAction,
             result:'姐姐看见欠条一角。', defer:'父亲下落先不说。', constraint:'第2集再揭开欠条另一半。',
             scenes:[{content:firstScene, audience:'观众看见欠条上的日期。',
               known:'姐姐不知道欠条内容。', choice:'妹妹决定留下欠条。'}]},
-          {episode:2, action:'改用新候选：妹妹把欠条交给站长。'},
         ]}))
         return { status:'written', usage:planUsage, reported:'fixture' }
       }
@@ -365,10 +391,26 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     const mapTarget={project:project.id,document:'map'}
     const baseMap=(await readShelf({action:'read',target:mapTarget})).revision
     const mapDoc={format:1,project:project.id,entries:[
+      {id:'stage-1',project:project.id,layer:'structure',kind:'stage',
+        body:JSON.stringify({name:'船上寻父',goal:stageGoal}),
+        parent:null,range:{start:{season:1,episode:1},end:{season:1,episode:10}},
+        position:null,status:'adopted',source:{kind:'author'},revision:1,dependencies:[]},
+      {id:'arc-1',project:project.id,layer:'arc',kind:'arc',
+        body:JSON.stringify({name:'蓝漆票篇',goal:oldArcGoal}),
+        parent:'stage-1',range:{start:{season:1,episode:1},end:{season:1,episode:10}},
+        position:null,status:'adopted',source:{kind:'author'},revision:1,dependencies:[]},
+      {id:'ep-1',project:project.id,layer:'episode',kind:'episode',
+        body:JSON.stringify({from:'',action:oldEp1Action,result:'',defer:'',constraint:''}),
+        parent:'arc-1',position:{season:1,episode:1},status:'adopted',source:{kind:'author'},revision:1,dependencies:[]},
       {id:'ep-2',project:project.id,layer:'episode',kind:'episode',
-        body:JSON.stringify({from:'第1集欠条已压在票箱下。',action:'第2集烧掉车票并揭晓父亲还活着。',
+        body:JSON.stringify({from:'第1集旧纲：妹妹藏起蓝漆票。',action:oldEp2Action,
           result:'妹妹烧掉车票。',defer:'',constraint:''}),
-        parent:null,position:{season:1,episode:2},status:'adopted',source:{kind:'author'},revision:1,dependencies:[]},
+        parent:'arc-1',position:{season:1,episode:2},status:'adopted',source:{kind:'author'},revision:1,
+        dependencies:[{target:{project:project.id,season:1,episode:1,document:'map',entry:'ep-1'},
+          revision:{project:project.id,season:'s1',entry:'ep-1',number:1}}]},
+      {id:'beat-2-hand',project:project.id,layer:'beat',kind:'beat',
+        body:JSON.stringify({content:handScene}),
+        parent:'ep-2',position:{season:1,episode:2},status:'adopted',source:{kind:'author'},revision:1,dependencies:[]},
       {id:'ep-3',project:project.id,layer:'episode',kind:'episode',
         body:JSON.stringify({from:'第2集烧掉车票。',action:'第3集在末班车上寻找父亲留下的线索。',
           result:'听见报站声突然停住。',defer:'',constraint:''}),
@@ -390,12 +432,33 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
       text:JSON.stringify(mapDoc),dependencies:[]})
     assert.equal(savedMap.status,'saved')
     const seededMap = await readShelf({action:'read',target:mapTarget})
-    const unchangedEntries = parseMap(seededMap.text,project.id).entries
 
     await page.locator('#directory [data-doc="map"]').click()
+    await page.locator('[data-map-tab="arc"]').click()
+    const arcCard = page.locator('[data-arc-card="arc-1"]')
+    await arcCard.waitFor()
+    await arcCard.locator('[data-arc-field="goal"]').fill(newArcGoal)
+    await page.locator('#save').click()
+    await page.getByText('已保存 · 第 '+(seededMap.revision.number+1)+' 版', { exact:true }).waitFor()
+    const arcEditedMap = await readShelf({action:'read',target:mapTarget})
+    assert.equal(arcEditedMap.revision.number,seededMap.revision.number+1)
+    const beforePlanEntries = parseMap(arcEditedMap.text,project.id).entries
+    const editedArc = beforePlanEntries.find(entry=>entry.id==='arc-1')
+    assert.equal(JSON.parse(editedArc.body).goal,newArcGoal)
+    assert.equal(editedArc.revision,2)
+    assert.equal(editedArc.body.includes(oldArcGoal),false)
+    const oldEp1Before = beforePlanEntries.find(entry=>entry.id==='ep-1')
+    const oldEp2Before = beforePlanEntries.find(entry=>entry.id==='ep-2')
+    const handBeatBefore = beforePlanEntries.find(entry=>entry.id==='beat-2-hand')
+    const ep3Before = beforePlanEntries.find(entry=>entry.id==='ep-3')
+    assert.equal(JSON.parse(oldEp1Before.body).action,oldEp1Action)
+    assert.equal(JSON.parse(oldEp2Before.body).action,oldEp2Action)
+    assert.equal(oldEp2Before.dependencies[0].revision.number,oldEp1Before.revision)
+    assert.equal(JSON.parse(handBeatBefore.body).content,handScene)
+
     await page.locator('[data-map-tab="plan"]').click()
     await page.locator('#plan-start').fill('1')
-    await page.locator('#plan-end').fill('2')
+    await page.locator('#plan-end').fill('3')
     await page.locator('#plan-show').click()
     await page.locator('#plan-prompt').fill(planPrompt)
     const planStarted = performance.now()
@@ -406,31 +469,100 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     const candidateVisible = performance.now()
     assert.equal(planCalls,1)
     assert.equal(calls.length,3)
-    assert.deepEqual((await readShelf({action:'read',target:mapTarget})).revision,seededMap.revision)
+    assert.deepEqual((await readShelf({action:'read',target:mapTarget})).revision,arcEditedMap.revision)
+    const pickOrder = await planCandidate.locator('[data-plan-pick-ep]').evaluateAll(inputs=>inputs.map(input=>Number(input.value)))
+    assert.deepEqual(pickOrder,[3,2,1])
     assert.equal(await planCandidate.locator('[data-plan-pick-ep="1"]').isChecked(),true)
-    await planCandidate.locator('[data-plan-pick-ep="2"]').uncheck()
+    assert.equal(await planCandidate.locator('[data-plan-pick-ep="2"]').isChecked(),true)
+    assert.equal(await planCandidate.locator('[data-plan-pick-ep="3"]').isChecked(),true)
+    const cardOf = episode => planCandidate.locator('.plan-candidate-episode').filter({hasText:'采用第 '+episode+' 集这一版'})
+    assert.match(await cardOf(2).innerText(),/明确承接：第 1 集/)
+    assert.equal(await cardOf(1).locator('.plan-candidate-scenes').count(),1)
+    assert.equal(await cardOf(2).locator('.plan-candidate-scenes').count(),0)
+    await planCandidate.locator('[data-plan-pick-ep="3"]').uncheck()
     const adoptStarted = performance.now()
     const [response] = await Promise.all([page.waitForResponse('**/api/accept'),adopt.click()])
     assert.equal(response.ok(),true)
     const intent = response.request().postDataJSON()
     assert.deepEqual(Object.keys(intent).sort(),['operation','part','project','season','selected'])
-    assert.deepEqual(intent.selected,[1])
-    await page.getByText('已保存 · 第 '+(seededMap.revision.number+1)+' 版', { exact:true }).waitFor()
+    assert.deepEqual(intent.selected,[2,1])
+    await page.getByText('已保存 · 第 '+(arcEditedMap.revision.number+1)+' 版', { exact:true }).waitFor()
     const adoptedMap = await readShelf({action:'read',target:mapTarget})
-    assert.equal(adoptedMap.revision.number,seededMap.revision.number+1)
+    assert.equal(adoptedMap.revision.number,arcEditedMap.revision.number+1)
     assert.equal(adoptedMap.receipt.operation,intent.operation)
     const entries = parseMap(adoptedMap.text,project.id).entries
-    const first = entries.find(entry=>entry.kind==='episode' && entry.position?.season===1 && entry.position.episode===1)
-    assert.ok(first)
-    const scenes = entries.filter(entry=>entry.kind==='beat' && entry.parent===first.id)
+    const first = entries.find(entry=>entry.id==='ep-1')
+    const second = entries.find(entry=>entry.id==='ep-2')
+    assert.ok(first && second)
+    assert.equal(first.revision,oldEp1Before.revision+1)
     assert.equal(JSON.parse(first.body).action,firstAction)
+    assert.deepEqual(first.source,{kind:'ai',operation:intent.operation})
+    const scenes = entries.filter(entry=>entry.kind==='beat' && entry.parent===first.id)
     assert.deepEqual(scenes.map(entry=>JSON.parse(entry.body).content),[firstScene])
-    const addedIds = new Set([first.id,...scenes.map(entry=>entry.id)])
-    assert.deepEqual(entries.filter(entry=>!addedIds.has(entry.id)),unchangedEntries)
+    assert.equal(scenes[0].source.operation,intent.operation)
+    assert.equal(second.revision,oldEp2Before.revision+1)
+    assert.equal(JSON.parse(second.body).action,newSecondAction)
+    assert.deepEqual(second.source,{kind:'ai',operation:intent.operation})
+    assert.equal(second.dependencies.length,1)
+    const dependency = second.dependencies[0]
+    assert.equal(dependency.target.project,project.id)
+    assert.equal(dependency.target.season,1)
+    assert.equal(dependency.target.episode,1)
+    assert.equal(dependency.target.document,'map')
+    assert.equal(dependency.target.entry,first.id)
+    assert.equal(dependency.revision.entry,first.id)
+    assert.equal(dependency.revision.number,first.revision)
+    const secondBeats = entries.filter(entry=>entry.kind==='beat' && entry.parent===second.id)
+    assert.equal(secondBeats.length,1)
+    assert.deepEqual(secondBeats[0],handBeatBefore)
+    assert.deepEqual(entries.find(entry=>entry.id==='ep-3'),ep3Before)
+    const untouchedBefore = beforePlanEntries.filter(entry=>!['ep-1','ep-2'].includes(entry.id))
+    const touchedAfter = new Set([first.id,second.id,...scenes.map(entry=>entry.id)])
+    assert.deepEqual(entries.filter(entry=>!touchedAfter.has(entry.id)),untouchedBefore)
+    assert.equal(JSON.stringify(entries).includes(candidate3Action),false)
+    assert.equal(JSON.stringify(entries).includes(candidate3Scene),false)
     assert.equal(planCalls,1)
     assert.equal(calls.length,3)
     assert.equal(credits.balance().balance,expectedBalance(3))
-    console.log('Journey verified: one planning call and one map revision; unselected entries unchanged. ' +
+
+    await page.reload()
+    await page.locator('.cover').filter({hasText:'车票上的海'}).click()
+    await page.locator('button[data-move="map"], button[data-doc="map"]').first().click()
+    await page.getByText('已保存 · 第 '+adoptedMap.revision.number+' 版', { exact:true }).waitFor()
+    await page.locator('[data-map-tab="plan"]').click()
+    await page.locator('[data-plan-candidate]').filter({hasText:planPrompt}).getByText('已采用').waitFor()
+    const room = await page.evaluate(async ({project,season})=>{
+      const reply = await fetch('/api/room',{method:'POST',
+        headers:{'Content-Type':'application/json','X-Studio-Request':'desktop'},
+        body:JSON.stringify({project,season,part:'map'})})
+      return await reply.json()
+    },{project:project.id,season:1})
+    const planTurn = room.turns.filter(turn=>turn.kind==='episode-plan').at(-1)
+    assert.equal(planTurn.operation,intent.operation)
+    assert.equal(planTurn.state,'written')
+    const historyBeforeReplay = await readShelf({action:'history',target:mapTarget})
+    assert.equal(historyBeforeReplay.length,3)
+    const balanceBeforeReplay = credits.balance().balance
+    const replay = await page.evaluate(async intent=>{
+      const reply = await fetch('/api/accept',{method:'POST',
+        headers:{'Content-Type':'application/json','X-Studio-Request':'desktop'},
+        body:JSON.stringify(intent)})
+      return { status:reply.status, body:await reply.json() }
+    },intent)
+    assert.equal(replay.status,200)
+    assert.equal(replay.body.adoption.state,'replayed')
+    assert.equal(replay.body.receipt.operation,intent.operation)
+    assert.equal(replay.body.revision.number,adoptedMap.revision.number)
+    assert.equal(replay.body.text,adoptedMap.text)
+    const afterReplay = await readShelf({action:'read',target:mapTarget})
+    const historyAfterReplay = await readShelf({action:'history',target:mapTarget})
+    assert.equal(afterReplay.text,adoptedMap.text)
+    assert.equal(afterReplay.revision.number,adoptedMap.revision.number)
+    assert.equal(afterReplay.receipt.operation,intent.operation)
+    assert.deepEqual(historyAfterReplay,historyBeforeReplay)
+    assert.equal(credits.balance().balance,balanceBeforeReplay)
+    assert.equal(planCalls,1)
+    console.log('Journey verified: one planning call, arc edit and adoption revisions; reverse partial adopt keeps final dependency, handwriting, unselected entries and replay billing. ' +
       'Candidate visible in '+Math.round(candidateVisible-planStarted)+' ms; adopt and readback in '+Math.round(performance.now()-adoptStarted)+' ms')
     await page.locator('#directory [data-ep="1"]').click()
     await page.locator('.episode-basis').filter({hasText:'第1集交欠条'}).waitFor()
@@ -487,7 +619,11 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(secondTurn.meta.typed,true)
     assert.equal(secondTurn.prompt,direction)
     const secondPayload=JSON.parse(calls[6][1].content.split('\n').slice(1).join('\n'))
-    assert.equal(secondPayload.plan.episode.action,'第2集烧掉车票并揭晓父亲还活着。')
+    assert.equal(secondPayload.plan.entryRevision,second.revision)
+    assert.equal(secondPayload.plan.episode.action,newSecondAction)
+    assert.equal(secondPayload.plan.arc.goal,newArcGoal)
+    assert.equal(JSON.stringify(secondPayload.plan).includes(oldArcGoal),false)
+    assert.deepEqual(secondPayload.plan.scenes.map(scene=>scene.content),[handScene])
     assert.ok(secondPayload.material.find(row=>row.name===1).text.includes('71 号'))
     assert.equal(JSON.stringify(secondPayload.plan).includes('第3集'),false)
     console.log('Journey verified: saved episode 1 compose records no typed flag, saved episode 2 records typed:true with prompt equal to the author direction')

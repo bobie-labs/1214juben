@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerHooks } from 'node:module'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
@@ -611,7 +612,8 @@ test('边界：纯规则模块零 Shelf/session/journal 依赖，脱离存储直
       const result = next(specifier, context)
       if (context.parentURL && /handoff-(?:rules|cards)\.mjs(?:\?|$)/.test(context.parentURL)) {
         visited.push(result.url)
-        if (/(?:shelf|session|journal)/i.test(result.url)) violations.push(context.parentURL + ' -> ' + result.url)
+        const moduleFile = result.url.startsWith('file:') ? basename(fileURLToPath(result.url)) : result.url
+        if (/(?:shelf|session|journal)/i.test(moduleFile)) violations.push(context.parentURL + ' -> ' + result.url)
       }
       return result
     },

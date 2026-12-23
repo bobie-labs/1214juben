@@ -16,6 +16,8 @@ function fixture() {
   mkdirSync(join(dir, 'ops/verify'), { recursive: true })
   mkdirSync(join(dir, 'ops/preview'), { recursive: true })
   writeFileSync(join(dir, 'ops/verify/portable.mjs'), '// fixture\n')
+  mkdirSync(join(dir, 'tests/journeys'), { recursive: true })
+  writeFileSync(join(dir, 'tests/journeys/handoff-shelf.mjs'), '// fixture\n')
   writeFileSync(join(dir, 'ops/verify/preview.mjs'), '// fixture\n')
   writeFileSync(join(dir, 'ops/preview/studio.mjs'), '// fixture\n')
   return dir
@@ -82,14 +84,18 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
     const portable = calls.find(call => call.args[0] === 'ops/verify/portable.mjs')
     assert.equal(portable.command, process.execPath)
     assert.deepEqual(portable.args, ['ops/verify/portable.mjs', join(workDir, basename(result.binary))])
+    const handoffRun = calls.find(call => call.args[0] === 'tests/journeys/handoff-shelf.mjs')
+    assert.equal(handoffRun.command, process.execPath)
+    assert.deepEqual(handoffRun.args, ['tests/journeys/handoff-shelf.mjs', join(workDir, basename(result.binary))])
+    assert.ok(calls.indexOf(portable) < calls.indexOf(handoffRun), '显式委派真实库核验须在空库核验之后、交付目录生成之前执行')
     const deliverDir = dirname(result.binary)
     const temp = join(workDir, 'temp')
-    assert.ok([...versions, synthetic, ...cargo, portable].every(call => call.options.cwd === cwd &&
+    assert.ok([...versions, synthetic, ...cargo, portable, handoffRun].every(call => call.options.cwd === cwd &&
       call.options.env.TEMP === temp && call.options.env.TMP === temp && call.options.env.TMPDIR === temp))
     assert.ok(versions.every(call => call.options.env.CARGO_TARGET_DIR === undefined &&
       call.options.env.CARGO_BUILD_TARGET_DIR === undefined && call.options.env.CARGO_BUILD_BUILD_DIR === undefined &&
       call.options.env.CARGO_BUILD_TARGET === undefined))
-    assert.ok([synthetic, portable].every(call => call.options.env.CARGO_TARGET_DIR === undefined &&
+    assert.ok([synthetic, portable, handoffRun].every(call => call.options.env.CARGO_TARGET_DIR === undefined &&
       call.options.env.CARGO_BUILD_TARGET_DIR === undefined && call.options.env.CARGO_BUILD_BUILD_DIR === undefined &&
       call.options.env.CARGO_BUILD_TARGET === undefined))
     for (const key of keys) assert.equal(existsSync(join(cwd, 'external-' + key.toLowerCase())), false)
@@ -146,6 +152,7 @@ test('空库核验失败时停止并回收本次程序与目录，不打印预�
         portable = true
         throw new Error('empty catalog rejected')
       }
+      assert.notEqual(args[0], 'tests/journeys/handoff-shelf.mjs', '空库核验失败不得继续跑真实库委派核验')
     }
     assert.throws(() => verifySource({ cwd, runCommand: fakeRun, log: line => lines.push(line) }), /empty catalog rejected/)
     assert.equal(build, true)
@@ -154,6 +161,31 @@ test('空库核验失败时停止并回收本次程序与目录，不打印预�
     assert.deepEqual(readdirSync(join(cwd, 'tmp')), ['source-old'])
     assert.equal(readFileSync(join(old, 'keep.txt'), 'utf8'), 'old bytes')
     assert.equal(lines.some(line => line.includes('node ops/verify/preview.mjs')), false)
+  } finally {
+    removeTempDirectory(root, cwd)
+  }
+})
+
+test('显式委派真实库核验失败时停止并回收本次构建与交付目录', () => {
+  const cwd = fixture()
+  try {
+    let handoffTried = false
+    const fakeRun = (command, args, options = {}) => {
+      if (command === 'cargo' && args[0] === '--version') return 'cargo 1.96.0'
+      if (command === 'rustc' && args[0] === '--version') return 'rustc 1.96.0'
+      if (command === 'cargo' && args[0] === 'build') {
+        const file = builtBinary(options.env.CARGO_TARGET_DIR)
+        mkdirSync(dirname(file), { recursive: true })
+        writeFileSync(file, 'bytes')
+      }
+      if (command === process.execPath && args[0] === 'tests/journeys/handoff-shelf.mjs') {
+        handoffTried = true
+        throw new Error('stale_inputs missing on real shelf')
+      }
+    }
+    assert.throws(() => verifySource({ cwd, runCommand: fakeRun, log: () => {} }), /stale_inputs missing on real shelf/)
+    assert.equal(handoffTried, true)
+    assert.deepEqual(readdirSync(join(cwd, 'tmp')), [])
   } finally {
     removeTempDirectory(root, cwd)
   }

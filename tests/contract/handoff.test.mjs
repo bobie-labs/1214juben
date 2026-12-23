@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { registerHooks } from 'node:module'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { prepareWriting } from '../../apps/desktop/agent/writing.mjs'
@@ -9,6 +12,8 @@ import {
   checkDelegationRequest, checkDelegationAccess, checkPinnedCard, checkDelegatedCommit,
   reviewReportTransition, decideMissingCardTransition,
 } from '../../apps/desktop/agent/handoff.mjs'
+import * as handoffRules from '../../apps/desktop/agent/handoff-rules.mjs'
+import * as handoffCards from '../../apps/desktop/agent/handoff-cards.mjs'
 import { emptyMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
 import { setArc } from '../../apps/desktop/planning/arc-core.mjs'
 import { setEpisodePlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
@@ -576,4 +581,71 @@ test('合法筹备、回忆、同名另案、未定位动机不误伤；prepareW
   assert.ok(direct.context.material.some(m => m.name === 'summary'))
   assert.ok(JSON.stringify(direct.messages).includes('大纲含 ' + S.ep12Secret), '默认作者路径仍按现行规则带 outline 页')
   assert.ok(JSON.stringify(direct.messages).includes(S.unrelatedPerson), '默认作者路径仍按现行规则带整页 world/characters')
+
+  // Default session.run path without delegation stays intact and never touches the handoff ledger page.
+  const handoffPageBefore = env.pageOf({ project, season:1, document:'handoff' })
+  const handoffReadsBefore = env.actions.filter(a => a.action === 'read' && a.target?.document === 'handoff').length
+  const ep9Rev = env.pageOf({ project, season:1, episode:9 }).revision.number
+  const after = env.journal.page({ project, season:1 }, 9).at(-1)?.operation ?? null
+  await agent.run({ project, season:1, part:9, kind:'compose', operation:randomUUID(),
+    prompt:'普通作者写第9集', revision:ep9Rev, after }, () => {})
+  const defaultOut = JSON.stringify(env.modelCalls.at(-1).messages)
+  assert.ok(defaultOut.includes(S.unrelatedPerson) && defaultOut.includes(S.ep12Secret), '默认 agent.run compose 仍按现行规则装配整页材料')
+  assert.equal(env.pageOf({ project, season:1, document:'handoff' }).revision.number, handoffPageBefore.revision.number, '默认作者路径不改写 handoff 状态页')
+  assert.equal(env.actions.filter(a => a.action === 'read' && a.target?.document === 'handoff').length, handoffReadsBefore, '默认作者路径不读取 handoff 状态页')
+})
+
+test('边界：纯规则模块零 Shelf/session/journal 依赖，脱离存储直接校验报告与选卡计划', async () => {
+  for (const name of ['handoff-rules.mjs', 'handoff-cards.mjs']) {
+    const source = readFileSync(fileURLToPath(new URL('../../apps/desktop/agent/' + name, import.meta.url)), 'utf8')
+    const specifiers = [...source.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)].map(m => m[1])
+    for (const spec of specifiers) {
+      assert.ok(!/(?:shelf|session|journal|handoff\.mjs)/i.test(spec), name + ' 不得导入存储/会话依赖: ' + spec)
+    }
+  }
+
+  const visited = []
+  const violations = []
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      const result = next(specifier, context)
+      if (context.parentURL && /handoff-(?:rules|cards)\.mjs(?:\?|$)/.test(context.parentURL)) {
+        visited.push(result.url)
+        if (/(?:shelf|session|journal)/i.test(result.url)) violations.push(context.parentURL + ' -> ' + result.url)
+      }
+      return result
+    },
+  })
+  try {
+    // Load fresh instances of the pure modules through the resolver hook.
+    await import(new URL('../../apps/desktop/agent/handoff-rules.mjs?boundary=1', import.meta.url).href)
+    await import(new URL('../../apps/desktop/agent/handoff-cards.mjs?boundary=1', import.meta.url).href)
+  } finally {
+    hooks.deregister()
+  }
+  assert.equal(violations.length, 0, '纯规则模块实际加载图不得触及 Shelf/session/journal: ' + violations.join(', '))
+  assert.ok(visited.length >= 2, '须实际捕获纯规则模块的依赖解析')
+
+  const state = { handoffs:[{ handoffId:'h', handoffRevision:1, decisionRef:'d1', chiefId:'chief', supervisorId:'arc-b' }], reports:[], requests:[] }
+  const coordination = handoffRules.checkReportSubmission({
+    state, handoff:state.handoffs[0],
+    input:{ handoffRevision:1, decisionRef:'d1', happened:[], conflicts:['两篇章冲突'] },
+  })
+  assert.equal(coordination.ok, true)
+  assert.equal(coordination.value.supervisorId, 'chief')
+  assert.equal(handoffRules.renderVerifiedReportPrompt(state, 'missing').code, 'UNKNOWN_HANDOFF')
+
+  const handoffId = randomUUID()
+  const project = randomUUID()
+  const doc = makeMap(project)
+  const ep9 = doc.entries.find(e => e.layer === 'episode' && e.position?.episode === 9)
+  const epCard = handoffCards.checkPinnedCard(handoffCards.mapEntryCardRef(ep9), project, {
+    entry:ep9, mapPage:{ revision:{ number:1 } },
+  })
+  assert.equal(epCard.ok, true)
+  const plan = handoffCards.delegatedPlanFromCards({
+    cards:[epCard.value.card], handoff:{ handoffId, arcId:null }, season:1, part:9,
+  })
+  assert.equal(plan.episode.action, '第9集整理听证材料')
+  assert.equal(plan.endpoint, null)
 })

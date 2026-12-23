@@ -325,6 +325,11 @@ function clearBeats(doc, episodeId) {
   return { ...doc, entries:doc.entries.filter(entry => !(entry.layer === 'beat' && entry.kind === 'beat' && entry.parent === episodeId)) }
 }
 
+// A candidate only replaces the episode's scenes when it actually carries new ones.
+function replacesScenes(candidate) {
+  return Array.isArray(candidate?.scenes) && candidate.scenes.length > 0
+}
+
 export function resolveEpisodeDependencies(doc, season, dependsOn, excludeEpisode) {
   if (!Array.isArray(dependsOn)) return []
   const deps = []
@@ -350,7 +355,7 @@ export function applyEpisodeSelection(doc, season, episodes, selected, options =
     if (!isObject(candidate) || !positive(candidate.episode)) throw new RangeError('集纲候选无法核对')
     const source = { ...(options.source ?? {}), kind:'ai', operation:options.operation ?? options.source?.operation }
     next = setEpisodePlan(next, { season, episode:candidate.episode, fields:candidate.fields, source })
-    if (!Array.isArray(candidate.scenes) || !candidate.scenes.length) continue
+    if (!replacesScenes(candidate)) continue
     const saved = episodeEntryAt(next, season, candidate.episode)
     let result = clearBeats(next, saved.id)
     for (const scene of candidate.scenes)
@@ -571,11 +576,17 @@ export function episodeAdoptionStored(saved, turn, intent, { project, season }) 
     for (const def of EPISODE_FIELDS)
       if ((fields[def.key] ?? '') !== (candidate.fields[def.key] ?? '')) return { match:false }
     const beats = beatEntries(doc, entry.id)
-    if (beats.length !== candidate.scenes.length) return { match:false }
-    for (let index = 0; index < beats.length; index++) {
-      const beat = beats[index]
-      if (beat.source?.operation !== turn.operation) return { match:false }
-      if (JSON.stringify(beatFields(beat)) !== JSON.stringify(candidate.scenes[index])) return { match:false }
+    if (replacesScenes(candidate)) {
+      if (beats.length !== candidate.scenes.length) return { match:false }
+      for (let index = 0; index < beats.length; index++) {
+        const beat = beats[index]
+        if (beat.source?.operation !== turn.operation) return { match:false }
+        if (beat.parent !== entry.id || beat.position?.season !== season || beat.position?.episode !== episode)
+          return { match:false }
+        if (JSON.stringify(beatFields(beat)) !== JSON.stringify(candidate.scenes[index])) return { match:false }
+      }
+    } else if (beats.some(beat => beat.source?.operation === turn.operation)) {
+      return { match:false }
     }
     parents.add(entry.id)
   }

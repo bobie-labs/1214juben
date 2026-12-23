@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { planningBook, episodeTarget, seasonDoc, seriesDoc } from './planning-book.mjs'
 import {
   BEAT_FIELDS, EPISODE_FIELDS, addBeat, applyEpisodeCandidate, applyEpisodeSelection, applySceneCandidate,
-  beatEntries, beatFields, deleteBeat, episodeEntries, episodeEntryAt, episodeFields,
+  beatEntries, beatFields, deleteBeat, episodeAdoptionStored, episodeEntries, episodeEntryAt, episodeFields,
   episodePlanText, episodeState, episodeWritingPlan, mapDisplayText, moveBeat, parseBeatBody, parseEpisodeBody,
   parseEpisodePlanCandidate, parseSceneCandidate, removeEpisodePlan, reorderBeats, resolveEpisodeDependencies,
   setEpisodePlan, updateBeat,
@@ -499,6 +499,286 @@ test('跨重开重复采用不重拼，后改新版提示已存不覆盖，换�
   assert.equal(superseded.value.text, receiptText)
   assert.equal(env.readMap().text, author.value.text)
   assert.equal(env.actions.filter(a => a.action === 'save').length, savesAfterAuthor)
+  assert.equal(env.modelCalls.length, 1)
+})
+
+for (const state of ['待定', '手稿']) {
+  test('无场次候选保留手写' + state + '：生成、采用、同会话与重开核对只保存一次', async t => {
+    const candidate = { episodes:[
+      { episode:5, from:'第4集', action:'采用第5集新纲', result:'', defer:'', constraint:'', dependsOn:[],
+        scenes:[{ content:'第5集新场次', audience:'', known:'', choice:'' }] },
+      { episode:6, from:'第5集', action:'采用第6集不换场', result:'', defer:'', constraint:'', dependsOn:[], scenes:[] },
+    ] }
+    const env = planningBook(t, { file:'reopen', title:'保留旧场', response:candidate, usage:{ input:80, output:30 } })
+    const p = env.project
+    env.seed(env.summaryTarget(p), '姐姐必须保住住处。')
+    let doc = setField(emptyMap(p), 'core', '一张欠条决定住处')
+    let oldEntry = null
+    let oldBeat = null
+    if (state === '手稿') {
+      doc = setEpisodePlan(doc, { season:1, episode:6,
+        fields:{ from:'', action:'手写第6集旧纲', result:'', defer:'', constraint:'' }, source:{ kind:'author' } })
+      oldEntry = episodeEntryAt(doc, 1, 6)
+      doc = addBeat(doc, oldEntry.id, { content:'手写第6集原有场次', audience:'观众看见欠条', known:'', choice:'' },
+        { source:{ kind:'author' } }).doc
+      oldBeat = beatEntries(doc, oldEntry.id)[0]
+      oldEntry = episodeEntryAt(doc, 1, 6)
+    }
+    const before = env.seed(env.mapTarget(p), serializeMap(doc))
+    const request = { project:p, season:1, part:'map', operation:randomUUID(), kind:'episode-plan',
+      prompt:'只排第5、6集，第6集不附新场次。', after:null, episodes:[5, 6], annotate:true }
+    await env.agent.run(request, () => {})
+    const selection = () => ({ project:p, season:1, part:'map', operation:request.operation, selected:[5, 6] })
+    const saves = () => env.actions.filter(a => a.action === 'save').length
+    const saved = await env.agent.accept(selection())
+    assert.equal(saved.ok, true, JSON.stringify(saved.value))
+    assert.equal(saved.value.adoption.state, 'saved')
+    assert.equal(saved.value.revision.number, before.revision.number + 1)
+    assert.equal(saved.value.receipt.operation, request.operation)
+    assert.equal(saves(), 1)
+    assert.equal(env.modelCalls.length, 1)
+    const after = parseMap(saved.value.text, p)
+    assert.equal(episodeFields(episodeEntryAt(after, 1, 5)).action, '采用第5集新纲')
+    assert.equal(beatFields(beatEntries(after, episodeEntryAt(after, 1, 5).id)[0]).content, '第5集新场次')
+    const six = episodeEntryAt(after, 1, 6)
+    assert.equal(episodeFields(six).action, '采用第6集不换场')
+    if (state === '手稿') {
+      assert.equal(six.id, oldEntry.id)
+      assert.equal(six.revision, oldEntry.revision + 1)
+      const kept = beatEntries(after, six.id)
+      assert.equal(kept.length, 1)
+      assert.equal(kept[0].id, oldBeat.id)
+      assert.equal(beatFields(kept[0]).content, '手写第6集原有场次')
+      assert.deepEqual(kept[0].source, oldBeat.source)
+      assert.equal(kept[0].revision, oldBeat.revision)
+    } else {
+      assert.equal(beatEntries(after, six.id).length, 0)
+    }
+    const replay = await env.agent.accept(selection())
+    assert.equal(replay.ok, true, JSON.stringify(replay.value))
+    assert.equal(replay.value.adoption.state, 'replayed')
+    assert.match(replay.value.adoption.message, /核对本机记录/)
+    assert.equal(replay.value.text, saved.value.text)
+    assert.equal(replay.value.revision.number, saved.value.revision.number)
+    assert.equal(saves(), 1)
+    assert.equal(env.modelCalls.length, 1)
+    const reopened = env.reopen()
+    assert.equal(reopened.room({ project:p, season:1, part:'map' }).turns.at(-1).operation, request.operation)
+    const reopenedReplay = await reopened.accept(selection())
+    assert.equal(reopenedReplay.ok, true, JSON.stringify(reopenedReplay.value))
+    assert.equal(reopenedReplay.value.adoption.state, 'replayed')
+    assert.equal(reopenedReplay.value.text, saved.value.text)
+    assert.equal(saves(), 1)
+    assert.equal(env.modelCalls.length, 1)
+    const changed = await reopened.accept({ ...selection(), selected:[5] })
+    assert.equal(changed.ok, false)
+    assert.equal(changed.value.code, 'selection_conflict')
+    assert.equal(env.readMap(p).text, saved.value.text)
+    assert.equal(saves(), 1)
+  })
+}
+
+test('无新场采用后作者后改只标已存，旧场采用上补写单场重开核对仍只认原场', async t => {
+  const planResponse = { episodes:[
+    { episode:6, from:'', action:'采用第6集不换场', result:'', defer:'', constraint:'', dependsOn:[], scenes:[] },
+  ] }
+  const env = planningBook(t, { file:'reopen', title:'后改补写', response:planResponse, usage:{ input:70, output:20 } })
+  const p = env.project
+  env.seed(env.summaryTarget(p), '姐姐必须保住住处。')
+  let doc = setField(emptyMap(p), 'core', '一张欠条决定住处')
+  doc = setEpisodePlan(doc, { season:1, episode:6, fields:{ action:'手写第6集旧纲' }, source:{ kind:'author' } })
+  const oldEntry = episodeEntryAt(doc, 1, 6)
+  doc = addBeat(doc, oldEntry.id, { content:'手写第6集原有场次' }, { source:{ kind:'author' } }).doc
+  const oldBeat = beatEntries(doc, oldEntry.id)[0]
+  env.seed(env.mapTarget(p), serializeMap(doc))
+  const request = planReq(p, { episodes:[6], prompt:'只排第6集，不附新场次。' })
+  await env.agent.run(request, () => {})
+  const intent = { project:p, season:1, part:'map', operation:request.operation, selected:[6] }
+  const saved = await env.agent.accept(intent)
+  assert.equal(saved.ok, true, JSON.stringify(saved.value))
+  const saves = () => env.actions.filter(a => a.action === 'save').length
+  assert.equal(saves(), 1)
+  const authorDoc = updateBeat(parseMap(saved.value.text, p), oldBeat.id,
+    { ...beatFields(oldBeat), content:'作者后改的手写场次' }, { source:{ kind:'author' } }).doc
+  const author = await env.shelf({ action:'save', target:env.mapTarget(p), operation:randomUUID(),
+    base:env.readMap(p).revision, text:serializeMap(authorDoc) })
+  assert.equal(author.ok, true)
+  const reopened = env.reopen()
+  const superseded = await reopened.accept(intent)
+  assert.equal(superseded.ok, true, JSON.stringify(superseded.value))
+  assert.equal(superseded.value.adoption.state, 'superseded')
+  assert.equal(superseded.value.text, saved.value.text)
+  assert.equal(env.readMap(p).text, author.value.text)
+  const authorMap = parseMap(env.readMap(p).text, p)
+  assert.equal(beatFields(beatEntries(authorMap, episodeEntryAt(authorMap, 1, 6).id)[0]).content, '作者后改的手写场次')
+  assert.equal(saves(), 2)
+  assert.equal(reopened.room({ project:p, season:1, part:'map' }).turns.at(-1).operation, request.operation)
+  assert.equal(reopened.room({ project:p, season:1, part:'map' }).turns.at(-1).state, 'written')
+
+  const sceneEnv = setup(t, { file:'reopen' })
+  const sp = sceneEnv.project
+  sceneEnv.seed(sceneEnv.summaryTarget(sp), '姐姐必须保住住处。')
+  let sdoc = setEpisodePlan(emptyMap(sp), { season:1, episode:6, fields:{ action:'妹妹盯着欠条' }, source:{ kind:'author' } })
+  const one = addBeat(sdoc, episodeEntryAt(sdoc, 1, 6).id, { content:'原有场一' }, { source:{ kind:'author' } })
+  sdoc = one.doc
+  const two = addBeat(sdoc, episodeEntryAt(sdoc, 1, 6).id, { content:'原有场二' }, { source:{ kind:'author' } })
+  sdoc = two.doc
+  sceneEnv.seed(sceneEnv.mapTarget(sp), serializeMap(sdoc))
+  sceneEnv.setReply(async (_, emit) => {
+    emit(json({ episode:6, scene:{ content:'补写后的动作', audience:'观众看见欠条完好' } }))
+    return { status:'written', usage:{ input:20, output:10 }, reported:'fixture' }
+  })
+  const sceneRequest = { project:sp, season:1, part:'map', operation:randomUUID(), kind:'episode-plan',
+    prompt:'只补写这一场。', after:null, scene:{ episode:6, beatId:one.beat.id, content:'原有场一' } }
+  await sceneEnv.agent.run(sceneRequest, () => {})
+  const sceneIntent = { project:sp, season:1, part:'map', operation:sceneRequest.operation }
+  const sceneSaved = await sceneEnv.agent.accept(sceneIntent)
+  assert.equal(sceneSaved.ok, true, JSON.stringify(sceneSaved.value))
+  assert.equal(sceneSaved.value.adoption.state, 'saved')
+  const sceneSaves = () => sceneEnv.actions.filter(a => a.action === 'save').length
+  assert.equal(sceneSaves(), 1)
+  const sceneReplay = await sceneEnv.agent.accept(sceneIntent)
+  assert.equal(sceneReplay.ok, true, JSON.stringify(sceneReplay.value))
+  assert.equal(sceneReplay.value.adoption.state, 'replayed')
+  const sceneReopened = sceneEnv.reopen()
+  const sceneAgain = await sceneReopened.accept(sceneIntent)
+  assert.equal(sceneAgain.ok, true, JSON.stringify(sceneAgain.value))
+  assert.equal(sceneAgain.value.adoption.state, 'replayed')
+  assert.equal(sceneAgain.value.text, sceneSaved.value.text)
+  assert.equal(sceneSaves(), 1)
+  assert.equal(sceneEnv.modelCalls.length, 1)
+  const wrongTarget = await sceneReopened.accept({ ...sceneIntent, scene:{ episode:6, beatId:'不是这一场' } })
+  assert.equal(wrongTarget.ok, false)
+  assert.equal(wrongTarget.value.code, 'scene_mismatch')
+  const stored = parseMap(sceneSaved.value.text, sp)
+  const beats = beatEntries(stored, episodeEntryAt(stored, 1, 6).id)
+  assert.equal(beats.length, 2)
+  assert.equal(beats[0].id, one.beat.id)
+  assert.equal(beats[0].revision, 2)
+  assert.equal(beatFields(beats[0]).content, '补写后的动作')
+  assert.equal(beats[1].id, two.beat.id)
+  assert.equal(beatFields(beats[1]).content, '原有场二')
+})
+
+test('有场次候选严格核数量顺序内容归属，无场次候选禁止本操作额外写场', () => {
+  const project = randomUUID()
+  let doc = setField(emptyMap(project), 'core', '一张欠条')
+  doc = setEpisodePlan(doc, { season:1, episode:6, fields:{ action:'手写第6集' }, source:{ kind:'author' } })
+  const oldSix = episodeEntryAt(doc, 1, 6)
+  doc = addBeat(doc, oldSix.id, { content:'旧场次' }, { source:{ kind:'author' } }).doc
+  const body = json({ episodes:[
+    { episode:5, action:'有场次第5集', dependsOn:[], scenes:[
+      { content:'第5集场一', audience:'观众一', known:'', choice:'选择一' },
+      { content:'第5集场二', audience:'观众二', known:'', choice:'选择二' },
+    ] },
+    { episode:6, action:'第6集无新场次', dependsOn:[], scenes:[] },
+  ] })
+  const parsed = parseEpisodePlanCandidate(body, { episodes:[5, 6] })
+  const op = 'op-strict-scenes'
+  const savedDoc = applyEpisodeSelection(doc, 1, parsed.episodes, [5, 6], { operation:op })
+  const turn = { kind:'episode-plan', operation:op, state:'written', body, episodes:[5, 6] }
+  const intent = { mode:'episodes', selected:[5, 6] }
+  const check = value => episodeAdoptionStored({ status:'saved', text:serializeMap(value), receipt:{ operation:op } },
+    turn, intent, { project, season:1 }).match
+  assert.equal(check(savedDoc), true)
+  const five = episodeEntryAt(savedDoc, 1, 5)
+  const six = episodeEntryAt(savedDoc, 1, 6)
+  const fiveBeats = beatEntries(savedDoc, five.id)
+  assert.equal(fiveBeats.length, 2)
+  assert.equal(beatEntries(savedDoc, six.id).length, 1, '无新场次保留旧场')
+  assert.equal(beatFields(beatEntries(savedDoc, six.id)[0]).content, '旧场次')
+  assert.equal(check(deleteBeat(savedDoc, fiveBeats[1].id)), false, '数量少不匹配')
+  const extra = addBeat(savedDoc, five.id, { content:'多写一场' }, { source:{ kind:'ai', operation:op } }).doc
+  assert.equal(check(extra), false, '数量多不匹配')
+  assert.equal(check(reorderBeats(savedDoc, five.id, [fiveBeats[1].id, fiveBeats[0].id])), false, '顺序不匹配')
+  const changedContent = updateBeat(savedDoc, fiveBeats[0].id,
+    { ...beatFields(fiveBeats[0]), content:'被改过的内容' }, { source:fiveBeats[0].source }).doc
+  assert.equal(check(changedContent), false, '内容不匹配')
+  const wrongOwner = { ...savedDoc, entries:savedDoc.entries.map(entry =>
+    entry.id === fiveBeats[0].id ? { ...entry, source:{ ...entry.source, operation:'op-other' } } : entry) }
+  assert.equal(check(wrongOwner), false, '操作归属不匹配')
+  const wrongParent = { ...savedDoc, entries:savedDoc.entries.map(entry =>
+    entry.id === fiveBeats[0].id ? { ...entry, parent:six.id } : entry) }
+  assert.equal(check(wrongParent), false, '所属集不匹配')
+  const wrongPosition = { ...savedDoc, entries:savedDoc.entries.map(entry =>
+    entry.id === fiveBeats[0].id ? { ...entry, position:{ season:1, episode:6 } } : entry) }
+  assert.equal(check(wrongPosition), false, '季集归属不匹配')
+  const extraOldScene = addBeat(savedDoc, six.id, { content:'本操作额外写场' }, { source:{ kind:'ai', operation:op } }).doc
+  assert.equal(check(extraOldScene), false, '无新场次时本操作不得额外写场')
+})
+
+test('真实应用入口保留手写旧场采用后可重放，本操作额外写场与换选择仍拒绝', async t => {
+  const candidate = { episodes:[
+    { episode:5, from:'', action:'采用第5集', result:'', defer:'', constraint:'', dependsOn:[],
+      scenes:[{ content:'第5集新场次' }] },
+    { episode:6, from:'', action:'采用第6集不换场', result:'', defer:'', constraint:'', dependsOn:[], scenes:[] },
+  ] }
+  const env = planningBook(t, { title:'入口保留旧场', response:candidate, usage:{ input:50, output:20 } })
+  const p = env.project
+  env.seed(env.summaryTarget(p), '姐姐必须保住住处。')
+  let doc = setField(emptyMap(p), 'core', '一张欠条决定住处')
+  doc = setEpisodePlan(doc, { season:1, episode:6, fields:{ action:'手写第6集旧纲' }, source:{ kind:'author' } })
+  const six = episodeEntryAt(doc, 1, 6)
+  const old = addBeat(doc, six.id, { content:'手写旧场' }, { source:{ kind:'author' } })
+  doc = old.doc
+  const oldBeat = old.beat
+  env.seed(env.mapTarget(p), serializeMap(doc))
+  const request = { project:p, season:1, part:'map', operation:randomUUID(), kind:'episode-plan',
+    prompt:'只排第5、6集，第6集不附场次。', after:null, episodes:[5, 6], annotate:true }
+  let tamper = false
+  const wrappedShelf = async command => {
+    const result = await env.shelf(command)
+    if (tamper && command.action === 'lookup' && command.operation === request.operation && result.ok && result.value?.text) {
+      const stored = parseMap(result.value.text, p)
+      const sixEntry = episodeEntryAt(stored, 1, 6)
+      const extra = addBeat(stored, sixEntry.id, { content:'本操作多写的场' },
+        { source:{ kind:'ai', operation:request.operation } }).doc
+      return { ok:true, value:{ ...result.value, text:serializeMap(extra) } }
+    }
+    return result
+  }
+  const agent = env.make({ storage:wrappedShelf })
+  await agent.run(request, () => {})
+  const ui = await startPreview({ shelf:env.shelf, agent })
+  t.after(() => ui.close())
+  const headers = { 'Content-Type':'application/json', 'X-Studio-Request':'desktop', Origin:ui.origin }
+  const post = async (path, body) => {
+    const response = await fetch(ui.origin + path, { method:'POST', headers, body:JSON.stringify(body) })
+    return { status:response.status, body:await response.json() }
+  }
+  const intent = { project:p, season:1, part:'map', operation:request.operation, selected:[5, 6] }
+  const first = await post('/api/accept', intent)
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  assert.equal(first.body.adoption.state, 'saved')
+  const replay = await post('/api/accept', intent)
+  assert.equal(replay.status, 200, JSON.stringify(replay.body))
+  assert.equal(replay.body.adoption.state, 'replayed')
+  assert.match(replay.body.adoption.message, /核对本机记录/)
+  assert.equal(replay.body.text, first.body.text)
+  const room = await post('/api/room', { project:p, season:1, part:'map' })
+  assert.equal(room.status, 200)
+  assert.ok(room.body.turns.some(turn => turn.operation === request.operation), '候选保留在工作台列表')
+  const stored = parseMap(first.body.text, p)
+  const beats = beatEntries(stored, episodeEntryAt(stored, 1, 6).id)
+  assert.equal(beats.length, 1)
+  assert.equal(beats[0].id, oldBeat.id)
+  assert.equal(beatFields(beats[0]).content, '手写旧场')
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+  assert.equal(env.modelCalls.length, 1)
+
+  tamper = true
+  const tooMany = await post('/api/accept', intent)
+  assert.equal(tooMany.status, 409)
+  assert.equal(tooMany.body.code, 'selection_conflict')
+  assert.equal(env.readMap(p).text, first.body.text)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
+
+  tamper = false
+  const changed = await post('/api/accept', { ...intent, selected:[5] })
+  assert.equal(changed.status, 409)
+  assert.equal(changed.body.code, 'selection_conflict')
+  assert.equal(env.readMap(p).text, first.body.text)
+  assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
   assert.equal(env.modelCalls.length, 1)
 })
 

@@ -221,6 +221,26 @@ function attachedArcEntry(doc, episodeEntry) {
   return arcEntries(doc).find(entry => entry.id === episodeEntry.parent) ?? null
 }
 
+function attachedArcAt(doc, season, episode) {
+  const position = { season, episode }
+  const entry = attachedArcEntry(doc, episodeEntryAtPosition(doc, season, episode))
+  if (!entry) return null
+  return {
+    entry,
+    fields:parseArcBody(entry.body),
+    range:entry.range ?? null,
+    covers:Boolean(entry.range && inRange(entry.range, position)),
+    atStart:Boolean(entry.range && comparePosition(position, entry.range.start) === 0),
+    atEnd:Boolean(entry.range && comparePosition(position, entry.range.end) === 0),
+  }
+}
+
+export function boundArcAt(doc, season, episode) {
+  if (!positive(season) || !positive(episode)) throw new RangeError('请填写有效的季号和集号')
+  const found = attachedArcAt(doc, season, episode)
+  return found?.covers ? found : null
+}
+
 export function setEpisodeArc(doc, season, episode, arcId) {
   if (!positive(season) || !positive(episode)) throw new RangeError('请填写有效的季号和集号')
   const existing = episodeEntryAtPosition(doc, season, episode)
@@ -248,7 +268,7 @@ export function arcLookup(doc, season, episode) {
   const position = { season, episode }
   const stage = stageLookup(doc, season, episode)
   const episodeEntry = episodeEntryAtPosition(doc, season, episode)
-  const attached = attachedArcEntry(doc, episodeEntry)
+  const found = attachedArcAt(doc, season, episode)
   const matches = arcEntries(doc).filter(entry => entry.range && inRange(entry.range, position)).map(entry => ({
     entry,
     fields:parseArcBody(entry.body),
@@ -260,11 +280,11 @@ export function arcLookup(doc, season, episode) {
   const previous = [...sorted].reverse().find(entry => comparePosition(entry.range.end, position) < 0) ?? null
   const next = sorted.find(entry => comparePosition(entry.range.start, position) > 0) ?? null
   const state = matches.length === 0 ? 'gap' : matches.length > 1 ? 'overlap' : 'covered'
-  const primary = attached ? {
-    entry:attached,
-    fields:parseArcBody(attached.body),
-    covers:Boolean(attached.range && inRange(attached.range, position)),
-    atEnd:Boolean(attached.range && comparePosition(position, attached.range.end) === 0),
+  const primary = found ? {
+    entry:found.entry,
+    fields:found.fields,
+    covers:found.covers,
+    atEnd:found.atEnd,
   } : null
   const warnings = []
   if (primary && !primary.covers)

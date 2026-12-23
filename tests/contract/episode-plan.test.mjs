@@ -13,6 +13,7 @@ import {
 import { analyzeImpact } from '../../apps/desktop/planning/impact-core.mjs'
 import { emptyMap, fieldEntry, parseMap, serializeMap, setField } from '../../apps/desktop/planning/story-map-core.mjs'
 import { setStage } from '../../apps/desktop/planning/structure-core.mjs'
+import { setArc, setEpisodeArc } from '../../apps/desktop/planning/arc-core.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 function setup(t, { file = ':memory:', title = '欠条' } = {}) {
   const usage = { input:210, output:90 }
@@ -1610,4 +1611,246 @@ test('真实应用入口 /api/accept 接收选择意图，同选择重放不重�
   assert.equal(env.actions.filter(a => a.action === 'save').length, 1)
   assert.equal(env.readMap().revision.number, before.revision.number + 1)
   assert.equal(env.modelCalls.length, 1)
+})
+
+const materialRange = (s1, e1, s2, e2) => ({ start:{ season:s1, episode:e1 }, end:{ season:s2, episode:e2 } })
+const stageFieldsFor = label => ({ goal:`${label}目标`, turns:`${label}转折动机`, completion:`${label}完成秘密`,
+  promise:`${label}承诺秘密`, unfinished:'', next:'' })
+
+function materialFixture(t) {
+  const env = planningBook(t, { title:'取材投影', response:{ episodes:[] }, usage:{ input:30, output:10 } })
+  const payloadOf = input => JSON.parse(input.messages[1].content.split('\n').slice(1).join('\n'))
+  env.setReply(async (input, emit) => {
+    const payload = payloadOf(input)
+    const scene = payload.选中场次
+    emit(JSON.stringify(scene
+      ? { episode:scene.episode, scene:{ content:'补写后的动作', audience:'', known:'', choice:'' } }
+      : { episodes:payload.选中集.map(episode => ({ episode, from:'', action:`候选第${episode}集`,
+        result:'', defer:'', constraint:'', dependsOn:[], scenes:[] })) }))
+    return { status:'written', usage:{ input:30, output:10 }, reported:'fixture' }
+  })
+  const p = env.project
+  env.seed(env.summaryTarget(p), '本季总结：欠条决定住处。')
+  let doc = setField(emptyMap(p), 'core', '一句前提：一张欠条。')
+  doc = setField(doc, 'endpoint', '作者终点原话：第50集拿回住处。', { position:{ season:1, episode:50 } })
+  const firstFields = stageFieldsFor('第一篇章')
+  doc = setStage(doc, { range:materialRange(1, 1, 1, 10), name:'第一篇章阶段', fields:firstFields,
+    milestones:[
+      { event:'第5集唯一里程碑行动', character:'第5集人物变化', emotion:'第5集情感变化',
+        actual:'done', actualNote:'第5集实绩已兑现', at:{ season:1, episode:5 } },
+      { event:'第9集里程碑行动', character:'第9集人物计划', emotion:'第9集情感',
+        actual:'pending', actualNote:'第9集尚未发生', at:{ season:1, episode:9 } },
+      { event:'无集位里程碑上下文', character:'', emotion:'',
+        actual:'unmet', actualNote:'无集位实绩尚未兑现', at:null },
+      { event:'第二季里程碑行动', character:'', emotion:'',
+        actual:'pending', actualNote:'', at:{ season:2, episode:5 } },
+    ] })
+  for (let index = 2; index <= 5; index++)
+    doc = setStage(doc, { range:materialRange(1, (index - 1) * 10 + 1, 1, index * 10),
+      name:`第${index}阶段`, fields:stageFieldsFor(`第${index}阶段`) })
+  const stage1 = doc.entries.find(entry => entry.kind === 'stage')
+  const homeFields = {
+    goal:'目标A：先解决今晚住处。', turn:'房东掏出欠条秘密。', result:'拿到钥匙秘密。',
+    cost:'欠条落名秘密。', promise:'欠条会兑现秘密。', reveal:'房东只是经手人秘密。',
+    later:'父亲把欠条交给谁秘密。', impact:'妹妹背着债务秘密。',
+    character:'妹妹从躲事转为交底秘密。', emotion:'紧张里带一点解脱。',
+  }
+  doc = setArc(doc, { stageId:stage1.id, range:materialRange(1, 1, 1, 6), name:'住处篇', fields:homeFields })
+  const homeArc = doc.entries.filter(entry => entry.kind === 'arc').at(-1)
+  doc = setArc(doc, { stageId:stage1.id, range:materialRange(1, 1, 1, 10), name:'重叠副线篇', fields:{
+    goal:'重叠副线目标不应进入。', later:'副线后续秘密。',
+  } })
+  const sideArc = doc.entries.filter(entry => entry.kind === 'arc').at(-1)
+  doc = setArc(doc, { stageId:stage1.id, range:materialRange(1, 8, 1, 12), name:'债务篇', fields:{
+    goal:'债务目标：撑过月底。', later:'债主背后是谁秘密。',
+  } })
+  const debtArc = doc.entries.filter(entry => entry.kind === 'arc').at(-1)
+  doc = setArc(doc, { stageId:stage1.id, range:materialRange(1, 10, 1, 20), name:'寻父篇', fields:{
+    goal:'寻父目标：查清下落。', later:'父亲在哪秘密。',
+  } })
+  const searchArc = doc.entries.filter(entry => entry.kind === 'arc').at(-1)
+  doc = setStage(doc, { range:materialRange(2, 1, 2, 10), name:'第二季阶段',
+    fields:stageFieldsFor('第二季阶段') })
+  const stageS2 = doc.entries.filter(entry => entry.kind === 'stage').at(-1)
+  doc = setArc(doc, { stageId:stageS2.id, range:materialRange(2, 1, 2, 10), name:'第二季篇章', fields:{
+    goal:'第二季篇章目标秘密。', later:'第二季后续秘密。',
+  } })
+  const arcS2 = doc.entries.filter(entry => entry.kind === 'arc').at(-1)
+  doc = setEpisodePlan(doc, { season:2, episode:5, fields:{ action:'第二季第5集行动秘密。' } })
+  doc = setEpisodeArc(doc, 2, 5, arcS2.id)
+  const episodeS2 = episodeEntryAt(doc, 2, 5)
+  doc = addBeat(doc, episodeS2.id, { content:'第二季第5集场次秘密。' }, { source:{ kind:'author' } }).doc
+  doc = setEpisodePlan(doc, { season:1, episode:5, fields:{ action:'第5集去借钥匙。', result:'先问房东。' } })
+  const episode5 = episodeEntryAt(doc, 1, 5)
+  const one = addBeat(doc, episode5.id, { content:'第5集场一：妹妹举起火柴。' }, { source:{ kind:'author' } })
+  doc = one.doc
+  doc = addBeat(doc, episode5.id, { content:'第5集场二：门外铃响。' }, { source:{ kind:'author' } }).doc
+  doc = setEpisodeArc(doc, 1, 5, homeArc.id)
+  for (const [episode, action] of [[9, '第9集筹备债务。'], [10, '第10集查父亲下落。'],
+    [11, '第11集未挂篇。'], [12, '第12集越界挂篇。']])
+    doc = setEpisodePlan(doc, { season:1, episode, fields:{ action } })
+  doc = setEpisodeArc(doc, 1, 9, debtArc.id)
+  doc = setEpisodeArc(doc, 1, 10, searchArc.id)
+  doc = setEpisodeArc(doc, 1, 12, homeArc.id)
+  doc = setEpisodePlan(doc, { season:1, episode:13, blank:true })
+  doc = setEpisodeArc(doc, 1, 13, searchArc.id)
+  env.seed(env.mapTarget(p), serializeMap(doc))
+  async function runPlan(episodes, { season = 1, ...extra } = {}) {
+    const operation = randomUUID()
+    const after = env.room(season, 'map').turns.at(-1)?.operation ?? null
+    await env.agent.run({ project:p, season, part:'map', operation, kind:'episode-plan',
+      prompt:'只排选中集。', after, ...(extra.scene ? {} : { episodes }), ...extra }, () => {})
+    return payloadOf(env.modelCalls.at(-1))
+  }
+  return { env, p, doc, firstFields, homeFields, stage1, homeArc, sideArc, debtArc, searchArc, arcS2, stageS2, episode5, one, runPlan }
+}
+
+test('集纲请求按选定集投影适用阶段与明确篇章，目标和阶段边界 A/B 都见新版', async t => {
+  const f = materialFixture(t)
+  const A = await f.runPlan([5])
+  const entries = A.故事地图.entries
+  const stages = entries.filter(entry => entry.kind === 'stage')
+  assert.equal(stages.length, 1)
+  assert.deepEqual(stages[0].range, materialRange(1, 1, 1, 10))
+  assert.match(stages[0].rangeText, /第 10 集/)
+  assert.equal(stages[0].goal, '第一篇章目标')
+  assert.equal(stages[0].turns, '第一篇章转折动机')
+  assert.equal('completion' in stages[0], false)
+  assert.deepEqual(stages[0].milestones.map(item => item.event), ['第5集唯一里程碑行动', '无集位里程碑上下文'])
+  assert.deepEqual(stages[0].milestones[0].at, { season:1, episode:5 })
+  assert.equal(stages[0].milestones[0].event, '第5集唯一里程碑行动')
+  assert.equal(stages[0].milestones[0].actual, 'done')
+  assert.equal(stages[0].milestones[0].actualNote, '第5集实绩已兑现')
+  assert.equal(stages[0].milestones[1].at, null)
+  assert.equal(stages[0].milestones[1].actual, 'unmet')
+  const arcs = entries.filter(entry => entry.kind === 'arc')
+  assert.equal(arcs.length, 1)
+  assert.equal(arcs[0].id, f.homeArc.id)
+  assert.equal(arcs[0].episode, 5)
+  assert.deepEqual(arcs[0].episodes, [5])
+  assert.deepEqual(arcs[0].range, materialRange(1, 1, 1, 6))
+  assert.equal(arcs[0].goal, '目标A：先解决今晚住处。')
+  const wireA = JSON.stringify(A)
+  for (const hidden of ['第2阶段目标', '第5阶段转折动机', '第一篇章完成秘密', '第一篇章承诺秘密',
+    '第9集里程碑行动', '第二季里程碑行动',
+    '第二季阶段目标', '第二季篇章目标秘密', '第二季第5集行动秘密', '第二季第5集场次秘密',
+    '重叠副线目标不应进入', '副线后续秘密', '债主背后是谁秘密', '父亲在哪秘密',
+    '房东掏出欠条秘密', '拿到钥匙秘密', '父亲把欠条交给谁秘密', '第9集筹备债务', '第10集查父亲下落'])
+    assert.equal(wireA.includes(hidden), false, hidden)
+  assert.ok(entries.some(entry => entry.layer === 'premise' && entry.body.includes('一张欠条')))
+  const endpoint = entries.find(entry => entry.kind === 'endpoint')
+  assert.equal(endpoint.body, '作者终点原话：第50集拿回住处。')
+  assert.deepEqual(endpoint.position, { season:1, episode:50 })
+  assert.deepEqual(entries.filter(entry => entry.layer === 'episode').map(entry => entry.episode), [5])
+  assert.equal(entries.filter(entry => entry.layer === 'beat').length, 2)
+
+  const docGoalB = setArc(f.doc, { id:f.homeArc.id, stageId:f.stage1.id,
+    range:materialRange(1, 1, 1, 6), name:'住处篇', fields:{ ...f.homeFields, goal:'目标B：先拿钥匙再还债。' } })
+  f.env.seed(f.env.mapTarget(f.p), serializeMap(docGoalB))
+  const goalB = await f.runPlan([5])
+  assert.notEqual(JSON.stringify(goalB), JSON.stringify(A))
+  assert.equal(goalB.故事地图.entries.find(entry => entry.kind === 'arc')?.goal, '目标B：先拿钥匙再还债。')
+  assert.equal(JSON.stringify(goalB).includes('目标A：先解决今晚住处。'), false)
+
+  const docRange6 = setStage(docGoalB, { id:f.stage1.id, range:materialRange(1, 1, 1, 6),
+    name:'第一篇章阶段', fields:f.firstFields })
+  f.env.seed(f.env.mapTarget(f.p), serializeMap(docRange6))
+  const range6 = await f.runPlan([5])
+  const moved = range6.故事地图.entries.find(entry => entry.kind === 'stage')
+  assert.deepEqual(moved.range, materialRange(1, 1, 1, 6))
+  assert.match(moved.rangeText, /第 6 集/)
+  assert.equal(moved.revision, stages[0].revision + 1)
+  assert.notEqual(JSON.stringify(moved), JSON.stringify(stages[0]))
+
+  const docRange4 = setStage(docRange6, { id:f.stage1.id, range:materialRange(1, 1, 1, 4),
+    name:'第一篇章阶段', fields:f.firstFields })
+  f.env.seed(f.env.mapTarget(f.p), serializeMap(docRange4))
+  const range4 = await f.runPlan([5])
+  assert.equal(range4.故事地图.entries.some(entry => entry.kind === 'stage'), false)
+  assert.equal(JSON.stringify(range4).includes('第一篇章目标'), false)
+})
+
+test('集纲取材不补猜归属：混窗、未绑定重叠越界留白、旧图、其他季与单场边界', async t => {
+  const f = materialFixture(t)
+  const mixed = await f.runPlan([9, 10])
+  const arcs = mixed.故事地图.entries.filter(entry => entry.kind === 'arc')
+  assert.deepEqual(arcs.map(entry => [entry.id, entry.episode, entry.episodes]).sort(),
+    [[f.debtArc.id, 9, [9]], [f.searchArc.id, 10, [10]]].sort())
+  assert.equal(JSON.stringify(mixed).includes('住处篇'), false)
+  assert.equal(JSON.stringify(mixed).includes('重叠副线篇'), false)
+  const mixedStage = mixed.故事地图.entries.find(entry => entry.kind === 'stage')
+  assert.equal(mixedStage.completion, '第一篇章完成秘密')
+  assert.deepEqual(mixedStage.milestones.map(item => item.event),
+    ['第9集里程碑行动', '无集位里程碑上下文'])
+  assert.equal(JSON.stringify(mixed).includes('第5集唯一里程碑行动'), false)
+  assert.equal(JSON.stringify(mixed).includes('第二季里程碑行动'), false)
+  const both = await f.runPlan([5, 9])
+  const bothStage = both.故事地图.entries.find(entry => entry.kind === 'stage')
+  assert.deepEqual(bothStage.milestones.map(item => item.event),
+    ['第5集唯一里程碑行动', '第9集里程碑行动', '无集位里程碑上下文'])
+  assert.equal('completion' in bothStage, false)
+  assert.deepEqual(mixed.故事地图.entries.filter(entry => entry.layer === 'episode').map(entry => entry.episode),
+    [5, 9, 10])
+  assert.equal(mixed.故事地图.entries.filter(entry => entry.layer === 'beat').length, 2)
+  assert.ok(JSON.stringify(mixed).includes('第5集去借钥匙。'))
+
+  const unbound = await f.runPlan([11])
+  assert.equal(unbound.故事地图.entries.filter(entry => entry.kind === 'arc').length, 0)
+  assert.ok(unbound.故事地图.entries.some(entry => entry.kind === 'stage' && entry.name === '第2阶段'))
+  assert.ok(JSON.stringify(unbound).includes('第11集未挂篇。'))
+
+  const outside = await f.runPlan([12])
+  assert.equal(outside.故事地图.entries.filter(entry => entry.kind === 'arc').length, 0)
+  assert.ok(JSON.stringify(outside).includes('第12集越界挂篇。'))
+
+  const blank = await f.runPlan([13])
+  assert.equal(blank.故事地图.entries.filter(entry => entry.kind === 'arc').length, 0)
+  assert.equal(blank.故事地图.entries.find(entry => entry.layer === 'episode' && entry.episode === 13).blank, true)
+
+  const seasonTwo = await f.runPlan([5], { season:2 })
+  assert.deepEqual(seasonTwo.故事地图.entries.filter(entry => entry.kind === 'stage').map(entry => entry.name),
+    ['第二季阶段'])
+  assert.deepEqual(seasonTwo.故事地图.entries.filter(entry => entry.kind === 'arc').map(entry => entry.goal),
+    ['第二季篇章目标秘密。'])
+  assert.deepEqual(seasonTwo.故事地图.entries.filter(entry => entry.layer === 'episode').map(entry => entry.action),
+    ['第二季第5集行动秘密。'])
+  assert.equal(JSON.stringify(seasonTwo).includes('第一篇章目标'), false)
+  assert.equal(JSON.stringify(seasonTwo).includes('第5集去借钥匙'), false)
+  assert.equal(JSON.stringify(seasonTwo).includes('第5集唯一里程碑行动'), false)
+
+  const scene = await f.runPlan(null, { scene:{
+    episode:5, beatId:f.one.beat.id, content:'第5集场一：妹妹举起火柴。',
+  } })
+  assert.equal(scene.故事地图.entries.filter(entry => entry.kind === 'arc').length, 0)
+  assert.equal(scene.故事地图.entries.filter(entry => entry.layer === 'beat').length, 1)
+  assert.equal(scene.故事地图.entries.find(entry => entry.layer === 'beat').content, '第5集场一：妹妹举起火柴。')
+  assert.deepEqual(scene.故事地图.entries.filter(entry => entry.layer === 'episode').map(entry => entry.episode), [5])
+  assert.ok(scene.故事地图.entries.some(entry => entry.kind === 'stage' && entry.name === '第一篇章阶段'))
+  const sceneStage = scene.故事地图.entries.find(entry => entry.kind === 'stage')
+  assert.deepEqual(sceneStage.milestones.map(item => item.event),
+    ['第5集唯一里程碑行动', '无集位里程碑上下文'])
+  assert.equal('completion' in sceneStage, false)
+  const sceneWire = JSON.stringify(scene)
+  for (const hidden of ['住处篇', '目标A：先解决今晚住处。', '第5集场二：门外铃响。',
+    '第9集里程碑行动', '第9集筹备债务', '第10集查父亲下落', '第二季'])
+    assert.equal(sceneWire.includes(hidden), false, hidden)
+
+  const legacyBase = setField(emptyMap(f.p), 'core', '旧图前提。')
+  const legacyDoc = { ...legacyBase, entries:[...legacyBase.entries,
+    { id:randomUUID(), project:f.p, layer:'structure', kind:'stage', body:'旧图阶段原文不是JSON',
+      parent:null, position:null, status:'adopted', source:{ kind:'author' }, revision:1, dependencies:[] },
+    { id:randomUUID(), project:f.p, layer:'arc', kind:'arc', body:JSON.stringify({
+      name:'旧图篇章', goal:'旧图目标', turn:'', result:'', cost:'', promise:'', reveal:'',
+      later:'旧图后续', impact:'', character:'', emotion:'',
+    }), parent:null, position:{ season:1, episode:5 }, status:'adopted',
+      source:{ kind:'author' }, revision:1, dependencies:[] },
+    ...setEpisodePlan(legacyBase, { season:1, episode:5, fields:{ action:'旧图第5集行动。' } })
+      .entries.filter(entry => entry.layer === 'episode')] }
+  f.env.seed(f.env.mapTarget(f.p), serializeMap(legacyDoc))
+  const legacy = await f.runPlan([5])
+  assert.equal(legacy.故事地图.entries.some(entry => entry.kind === 'stage' || entry.kind === 'arc'), false)
+  assert.ok(JSON.stringify(legacy).includes('旧图第5集行动。'))
+  assert.ok(JSON.stringify(legacy).includes('旧图前提。'))
+  assert.equal(JSON.stringify(legacy).includes('旧图篇章'), false)
+  assert.equal(JSON.stringify(legacy).includes('旧图阶段原文'), false)
 })

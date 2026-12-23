@@ -527,7 +527,8 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
 
     await page.reload()
     await page.locator('.cover').filter({hasText:'车票上的海'}).click()
-    await page.locator('button[data-move="map"], button[data-doc="map"]').first().click()
+    await page.locator('button[data-move="map"], #directory [data-doc="map"], [data-jump="map"]').first().click()
+    await page.locator('#story-map-root').waitFor()
     await page.getByText('已保存 · 第 '+adoptedMap.revision.number+' 版', { exact:true }).waitFor()
     await page.locator('[data-map-tab="plan"]').click()
     await page.locator('[data-plan-candidate]').filter({hasText:planPrompt}).getByText('已采用').waitFor()
@@ -542,6 +543,8 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(planTurn.state,'written')
     const historyBeforeReplay = await readShelf({action:'history',target:mapTarget})
     assert.equal(historyBeforeReplay.length,3)
+    assert.equal(historyBeforeReplay.at(-1).operation,intent.operation)
+    assert.equal(historyBeforeReplay.at(-1).base+1,adoptedMap.revision.number)
     const balanceBeforeReplay = credits.balance().balance
     const replay = await page.evaluate(async intent=>{
       const reply = await fetch('/api/accept',{method:'POST',

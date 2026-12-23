@@ -632,6 +632,72 @@ test('有篇无篇单集写作请求分开取料：明确归属才带篇章边�
   assert.equal(s.agent.room({ project:p, season:1, part:12 }).turns.at(-1).body, '第12集正文：按债务篇中段写。')
 })
 
+test('单集写作请求随篇章目标与阶段边界 A/B 更新，非末集仍不取完成信息', async t => {
+  const s = await setup(t)
+  const p = s.project
+  s.put(summaryOf(p), '本季约定：欠条有个去处。')
+  let doc = emptyMap(p)
+  doc = setField(doc, 'core', '妹妹要保住住处。')
+  doc = setField(doc, 'endpoint', '第15集拿到新租约。', { position:{ season:1, episode:15 } })
+  doc = setStage(doc, { range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:10 } },
+    name:'失去住处', fields:{
+      goal:'阶段目标A', turns:'阶段转折秘密', completion:'阶段完成秘密',
+      promise:'阶段承诺秘密', unfinished:'', next:'',
+    } })
+  const stageId = doc.entries.find(entry => entry.kind === 'stage').id
+  const arcFields = {
+    goal:'篇章目标A', turn:'篇章转折秘密', result:'结果秘密', cost:'代价秘密', promise:'承诺秘密',
+    reveal:'揭露秘密', later:'后续答案秘密', impact:'影响秘密', character:'人物变化秘密', emotion:'紧张',
+  }
+  doc = setArc(doc, { stageId, range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:6 } },
+    name:'住处篇', fields:arcFields })
+  const homeArc = doc.entries.find(entry => entry.kind === 'arc')
+  doc = setEpisodePlan(doc, { season:1, episode:5, fields:{ action:'第5集去借钥匙。' } })
+  doc = setEpisodeArc(doc, 1, 5, homeArc.id)
+  s.put(mapOf(p), serializeMap(doc, p))
+  let captured = null
+  s.setReply(async (input, output) => {
+    captured = payloadOf(input)
+    output('第5集正文。')
+    return { status:'written', usage:{ input:20, output:6 }, reported:'fixture' }
+  })
+  const request = { project:p, season:1, part:5, kind:'compose', revision:0,
+    operation:randomUUID(), prompt:'写第5集。' }
+  await s.agent.run(request, () => {})
+  const first = captured
+  assert.equal(first.plan.arc.goal, '篇章目标A')
+  assert.equal(first.plan.arc.emotion, '紧张')
+  assert.deepEqual(first.plan.arc.boundary, { start:{ season:1, episode:1 }, end:{ season:1, episode:6 } })
+  assert.deepEqual(first.plan.stages[0].boundary, { start:{ season:1, episode:1 }, end:{ season:1, episode:10 } })
+  const wireA = JSON.stringify(first)
+  for (const hidden of ['篇章转折秘密', '结果秘密', '代价秘密', '承诺秘密', '揭露秘密',
+    '后续答案秘密', '影响秘密', '人物变化秘密', '阶段完成秘密', '阶段转折秘密'])
+    assert.equal(wireA.includes(hidden), false, hidden)
+
+  const changedArc = { ...arcFields, goal:'篇章目标B' }
+  const docB = setStage(setArc(doc, { id:homeArc.id, stageId,
+    range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:6 } },
+    name:'住处篇', fields:changedArc }),
+  { id:stageId, range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:8 } },
+    name:'失去住处', fields:{
+      goal:'阶段目标A', turns:'阶段转折秘密', completion:'阶段完成秘密',
+      promise:'阶段承诺秘密', unfinished:'', next:'',
+    } })
+  s.put(mapOf(p), serializeMap(docB, p))
+  const partRoom = () => s.agent.room({ project:p, season:1, part:5 })
+  await s.agent.run({ ...request, operation:randomUUID(),
+    after:partRoom().turns.at(-1)?.operation ?? null }, () => {})
+  const second = captured
+  assert.notEqual(JSON.stringify(second), JSON.stringify(first))
+  assert.equal(second.plan.arc.goal, '篇章目标B')
+  assert.deepEqual(second.plan.arc.boundary, { start:{ season:1, episode:1 }, end:{ season:1, episode:6 } })
+  assert.deepEqual(second.plan.stages[0].boundary, { start:{ season:1, episode:1 }, end:{ season:1, episode:8 } })
+  const wireB = JSON.stringify(second)
+  assert.equal(wireB.includes('篇章目标A'), false)
+  for (const hidden of ['结果秘密', '阶段完成秘密', '后续答案秘密'])
+    assert.equal(wireB.includes(hidden), false, hidden)
+})
+
 test('写作生成记录明确条目引用，采用时随正式稿保存，重开仍可按版本核对', async t => {
   const s = await setup(t)
   const p = s.project

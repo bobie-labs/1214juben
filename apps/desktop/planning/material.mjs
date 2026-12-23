@@ -1,7 +1,7 @@
 import { FIELD_DEFS, fieldEntry } from './story-map-core.mjs'
-import { beatFields, episodeFields } from './episode-plan-core.mjs'
-import { parseStageBody, stageEntries, stageRangeText } from './structure-core.mjs'
-import { arcChildren, parseArcBody } from './arc-core.mjs'
+import { beatFields, episodeEntryAt, episodeFields } from './episode-plan-core.mjs'
+import { parseStageBody, stageEntries, stageLookup, stageRangeText } from './structure-core.mjs'
+import { arcChildren, arcRangeText, boundArcAt, parseArcBody } from './arc-core.mjs'
 
 export function structureMaterial(doc) {
   return doc.entries.filter(entry => entry.layer === 'premise' ||
@@ -43,12 +43,60 @@ export function arcMaterial(doc, stageId) {
   return { selectedStage, existingArcs, premise, endpoint }
 }
 
+function planStageMaterial(entry) {
+  const values = parseStageBody(entry.body)
+  return {
+    id:entry.id, revision:entry.revision, layer:'structure', kind:'stage',
+    range:entry.range, rangeText:stageRangeText(entry.range),
+    ...(values ? {
+      ...(values.name.trim() ? { name:values.name } : {}),
+      ...(values.goal.trim() ? { goal:values.goal } : {}),
+      ...(values.turns.trim() ? { turns:values.turns } : {}),
+    } : { raw:entry.body }),
+  }
+}
+
+function planArcMaterial({ entry, fields, episodes }) {
+  return {
+    id:entry.id, revision:entry.revision, layer:'arc', kind:'arc',
+    ...(episodes.length === 1 ? { episode:episodes[0] } : {}),
+    episodes:[...episodes],
+    range:entry.range, rangeText:arcRangeText(entry.range),
+    ...(fields.name.trim() ? { name:fields.name } : {}),
+    ...(fields.goal.trim() ? { goal:fields.goal } : {}),
+  }
+}
+
 export function episodePlanMaterial(doc, season, { scene, episodes }) {
   const selected = episodes ?? (scene ? [scene.episode] : [])
   const maxEpisode = selected.length ? Math.max(...selected) : 0
+  const selectedEpisodes = [...new Set(selected)].sort((a, b) => a - b)
   const episodeOf = entry => doc.entries.find(item => item.id === entry.parent)
+  const applicableStages = new Map()
+  for (const episode of selectedEpisodes) {
+    for (const match of stageLookup(doc, season, episode).matches)
+      applicableStages.set(match.entry.id, match.entry)
+  }
+  const boundArcs = new Map()
+  if (!scene) {
+    for (const episode of selectedEpisodes) {
+      const entry = episodeEntryAt(doc, season, episode)
+      const fields = entry ? episodeFields(entry) : null
+      if (!fields || fields.blank) continue
+      const bound = boundArcAt(doc, season, episode)
+      if (!bound?.fields || !bound.range) continue
+      const found = boundArcs.get(bound.entry.id)
+      if (found) found.episodes.push(episode)
+      else boundArcs.set(bound.entry.id, { entry:bound.entry, fields:bound.fields, episodes:[episode] })
+    }
+  }
   const entries = doc.entries.filter(entry => {
-    if (entry.layer === 'premise' || entry.layer === 'structure') return true
+    if (entry.layer === 'premise') return true
+    if (entry.layer === 'structure') {
+      if (entry.kind === 'endpoint') return true
+      return entry.kind === 'stage' && applicableStages.has(entry.id)
+    }
+    if (entry.layer === 'arc' && entry.kind === 'arc') return boundArcs.has(entry.id)
     if (entry.layer === 'episode' && entry.kind === 'episode') {
       if (entry.position?.season !== season) return false
       return scene ? entry.position.episode === scene.episode : entry.position.episode <= maxEpisode
@@ -62,10 +110,10 @@ export function episodePlanMaterial(doc, season, { scene, episodes }) {
       const episode = episodeOf(entry)
       return episode?.position?.season === season && episode.position.episode <= maxEpisode
     }
-    if ((entry.layer === 'arc' || entry.layer === 'episode') && entry.position?.season === season)
-      return entry.position.episode <= maxEpisode
     return false
   }).map(entry => {
+    if (entry.layer === 'structure' && entry.kind === 'stage') return planStageMaterial(entry)
+    if (entry.layer === 'arc' && entry.kind === 'arc') return planArcMaterial(boundArcs.get(entry.id))
     if (entry.layer === 'episode' && entry.kind === 'episode') {
       const fields = episodeFields(entry)
       return { id:entry.id, revision:entry.revision, layer:'episode', season:entry.position.season,

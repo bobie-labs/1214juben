@@ -1,7 +1,7 @@
 import { candidateStatus } from './candidate-core.mjs'
 import { FIELD_DEFS, fieldEntry, parseMap } from './story-map-core.mjs'
-import { comparePosition, inRange, stageLookup } from './structure-core.mjs'
-import { ARC_FIELDS, arcName, parseArcBody } from './arc-core.mjs'
+import { stageLookup } from './structure-core.mjs'
+import { ARC_FIELDS, arcName, boundArcAt, parseArcBody } from './arc-core.mjs'
 
 export const EPISODE_FIELDS = [
   { key:'from', label:'承接' },
@@ -163,23 +163,20 @@ export function episodeWritingPlan(doc, season, episode) {
     return [stage]
   })
   let arc = null
-  if (entry && fields && !fields.blank && entry.parent) {
-    const arcEntry = doc.entries.find(item => item.id === entry.parent && item.layer === 'arc' && item.kind === 'arc')
-    const values = arcEntry ? parseArcBody(arcEntry.body) : null
-    if (arcEntry && values && arcEntry.range && inRange(arcEntry.range, pos)) {
-      const atEnd = comparePosition(pos, arcEntry.range.end) === 0
-      const picked = {
-        ...(values.name.trim() ? { name:values.name.trim() } : {}),
-        ...(values.goal.trim() ? { goal:values.goal } : {}),
-        ...(values.emotion.trim() ? { emotion:values.emotion } : {}),
-        boundary:{ start:arcEntry.range.start, end:arcEntry.range.end },
-      }
-      if (atEnd) {
-        for (const key of ['turn', 'result', 'cost', 'promise', 'reveal', 'character', 'impact'])
-          if (values[key].trim()) picked[key] = values[key]
-      }
-      if (Object.keys(picked).length > 1) arc = picked
+  const bound = entry && fields && !fields.blank ? boundArcAt(doc, pos.season, pos.episode) : null
+  if (bound?.fields) {
+    const values = bound.fields
+    const picked = {
+      ...(values.name.trim() ? { name:values.name.trim() } : {}),
+      ...(values.goal.trim() ? { goal:values.goal } : {}),
+      ...(values.emotion.trim() ? { emotion:values.emotion } : {}),
+      boundary:{ start:bound.range.start, end:bound.range.end },
     }
+    if (bound.atEnd) {
+      for (const key of ['turn', 'result', 'cost', 'promise', 'reveal', 'character', 'impact'])
+        if (values[key].trim()) picked[key] = values[key]
+    }
+    if (Object.keys(picked).length > 1) arc = picked
   }
   return {
     status, season:pos.season, episode:pos.episode,

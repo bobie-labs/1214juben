@@ -1,13 +1,67 @@
 // Pure card and plan selection rules for delegated handoffs.
 // Live pages/entries are resolved by the storage adapter and passed in; no Shelf/journal/session I/O.
 
-import { entryMeaning } from '../planning/story-map-core.mjs'
-import { episodeFields } from '../planning/episode-plan-core.mjs'
-import { parseArcBody } from '../planning/arc-core.mjs'
+import { entryMeaning, FIELD_DEFS } from '../planning/story-map-core.mjs'
+import { episodeFields, episodePlanText, beatFields, BEAT_FIELDS } from '../planning/episode-plan-core.mjs'
+import { parseArcBody, arcName, arcRangeText, ARC_FIELDS } from '../planning/arc-core.mjs'
+import { parseStageBody, stageName, stageRangeText, STAGE_FIELDS } from '../planning/structure-core.mjs'
 import {
   HANDOFF_DOCUMENT, hashText, isObject, positiveInt, nonEmpty,
   sameTarget, sameRevision, validTarget, ok, fail,
+  reportFactSections, formatClaimText,
 } from './handoff-rules.mjs'
+
+const validPosition = p => isObject(p) && positiveInt(p.season) && positiveInt(p.episode)
+const validRange = r => isObject(r) && validPosition(r.start) && validPosition(r.end)
+const pointText = p => `第 ${p.season} 季第 ${p.episode} 集`
+
+export function hasMapEntryMetadata(card) {
+  if (card?.kind !== 'map-entry' || !nonEmpty(card.entryId) || !nonEmpty(card.layer) || !nonEmpty(card.entryKind))
+    return false
+  if (card.layer === 'episode' || card.layer === 'beat') return validPosition(card.position)
+  if (card.layer === 'arc' || (card.layer === 'structure' && card.entryKind === 'stage')) return validRange(card.range)
+  return true
+}
+
+// Single display projection for a pinned map entry: Chinese field labels, explicit scope, no raw JSON body.
+export function mapEntryPresentation(entry) {
+  const layer = entry.layer, kind = entry.kind
+  const pos = entry.position ?? null
+  const range = entry.range ?? null
+  const rangeText = range ? stageRangeText(range) : ''
+  const fieldLabel = FIELD_DEFS.find(def => def.layer === layer && def.kind === kind)?.label
+  const lines = []
+  let label = fieldLabel ?? kind
+  if (layer === 'episode' && kind === 'episode') {
+    label = `第 ${pos?.season} 季第 ${pos?.episode} 集集纲（计划）`
+    lines.push(episodePlanText(entry))
+  } else if (layer === 'beat' && kind === 'beat') {
+    label = `第 ${pos?.season} 季第 ${pos?.episode} 集关键场次（计划）`
+    const fields = beatFields(entry)
+    lines.push(fields
+      ? BEAT_FIELDS.filter(def => fields[def.key]?.trim()).map(def => `【${def.label}】${fields[def.key]}`).join('\n')
+      : entry.body)
+  } else if (layer === 'arc') {
+    const fields = parseArcBody(entry.body)
+    const head = `【篇章】${arcName(fields ?? {})}（${range ? arcRangeText(range) : '区间待定'}）`
+    label = head
+    const bodyText = fields
+      ? ARC_FIELDS.filter(def => fields[def.key]?.trim()).map(def => `【${def.label}】${fields[def.key]}`).join('\n') || '（空白篇章）'
+      : entry.body
+    lines.push(head, bodyText)
+  } else if (layer === 'structure' && kind === 'stage') {
+    const fields = parseStageBody(entry.body)
+    label = `阶段·${stageName(fields ?? {})}（${rangeText || '区间待定'}）`
+    lines.push(fields
+      ? STAGE_FIELDS.filter(def => fields[def.key]?.trim()).map(def => `【${def.label}】${fields[def.key]}`).join('\n') || '（空白阶段）'
+      : entry.body)
+  } else {
+    const scope = pos ? `（${pointText(pos)}）` : rangeText ? `（${rangeText}）` : ''
+    label = `【${fieldLabel ?? kind}】${scope}`
+    lines.push(entry.body)
+  }
+  return { label, displayText:lines.filter(Boolean).join('\n') }
+}
 
 export function checkCardRef(ref, project) {
   if (!isObject(ref)) return fail('INVALID_CARD_REF')
@@ -59,14 +113,17 @@ export function checkPinnedCard(ref, project, live) {
   if (entry.revision !== normalized.entryRevision || hashText(entry.body) !== normalized.quoteHash)
     return fail('CARD_ENTRY_REVISION_STALE',
       `地图条目 ${normalized.entryId} 已改版（当前 rev=${entry.revision}）`)
-  const entryName = entry.layer === 'arc' ? 'arc-card' : entry.kind
+  const pres = mapEntryPresentation(entry)
+  const card = {
+    kind:'map-entry', entryId:entry.id, entryRevision:entry.revision, quoteHash:hashText(entry.body),
+    name:pres.label, text:entry.body, layer:entry.layer, entryKind:entry.kind,
+    position:entry.position ?? null, range:entry.range ?? null,
+    target:{ project, document:'map' }, revision:{ ...mapPage.revision },
+  }
+  if (!hasMapEntryMetadata(card))
+    return fail('MAP_CARD_METADATA_MISSING', `地图条目 ${entry.id}（${entry.layer}/${entry.kind}）缺少位置 position 或区间 range 元数据，拒绝钉卡`)
   return ok({
-    card:{
-      kind:'map-entry', entryId:entry.id, entryRevision:entry.revision, quoteHash:hashText(entry.body),
-      name:entryName, text:entry.body, layer:entry.layer, entryKind:entry.kind,
-      position:entry.position ?? null, range:entry.range ?? null,
-      target:{ project, document:'map' }, revision:{ ...mapPage.revision },
-    },
+    card,
     // Page-level map dependency: Rust check_inputs guards map page atomically under lock.
     // Known boundary: an unrelated map entry change advances map page revision and conservatively stales this draft.
     dependency:{ target:{ project, document:'map' }, revision:{ ...mapPage.revision } },
@@ -124,11 +181,34 @@ export function collectCardMaterials(resolvedValues, { project, season }) {
 }
 
 export function formalResultCard(report) {
-  return {
-    kind:'formal-result', name:'已发生结果（上级已核验回报）',
-    text:report.kind === 'coordination' ? report.conflicts.join('\n') : report.happened.join('\n'),
+  const sections = reportFactSections(report)
+  const base = {
     reportId:report.reportId, sourceHandoffId:report.handoffId, sourceHandoffRevision:report.handoffRevision,
     textOrigin:report.textOrigin, receiptOperation:report.receiptOperation ?? null,
+    target:report.target ?? null, savedRevision:report.savedRevision ?? null,
+  }
+  if (sections.formalOnly) {
+    return {
+      ...base, kind:'formal-result', name:'已发生结果（上级已核验回报）',
+      text:sections.happened.join('\n'), happened:[...sections.happened], claims:[], conflicts:[],
+    }
+  }
+  const lines = []
+  if (sections.happened.length)
+    lines.push(`【结果申报（待核，未确认为正式事实）】${sections.happened.join('\n')}`)
+  if (sections.claims.length)
+    lines.push(sections.claims.map(c => `【人物主张/待核】${formatClaimText(c)}`).join('\n'))
+  if (sections.conflicts.length)
+    lines.push(sections.conflicts.map(c => `【未解决冲突】${c}`).join('\n'))
+  const label = sections.isCoordination
+    ? '跨篇协调上报（含未解决冲突，非已发生结果）'
+    : '待核事实与主张回报（非已发生结果，未解决冲突保留）'
+  return {
+    ...base, kind:sections.isCoordination ? 'coordination' : 'unverified-report', name:label,
+    text:lines.join('\n'),
+    happened:[...sections.happened],
+    claims:sections.claims.map(c => ({ ...c })),
+    conflicts:[...sections.conflicts],
   }
 }
 

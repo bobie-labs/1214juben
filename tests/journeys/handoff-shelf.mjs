@@ -313,7 +313,8 @@ export async function handoffShelfJourney(binPath) {
       episode:11, cardRefs:[{ kind:'page', target:{ project, document:'world' }, revision:worldPage.revision, name:'world' }],
       commission:'按 world 卡写第11集', decisionRef:'d1',
     })).value
-    await s1.agent.run({ project, season:1, part:11, kind:'compose', operation:randomUUID(),
+    const ep11Revision = (await call({ action:'read', target:{ project, season:1, episode:11 } })).revision.number
+    await s1.agent.run({ project, season:1, part:11, kind:'compose', operation:randomUUID(), revision:ep11Revision,
       delegation:{ handoffId:hp.handoffId, handoffRevision:1 } }, () => {})
     const opW = modelCalls.at(-1).operation
     await saveDirect({ project, document:'world' }, '世界观已改版')

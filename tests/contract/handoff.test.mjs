@@ -687,6 +687,20 @@ test('F1：人物主张与未解决冲突不投影为已发生结果，结构化
     text:body, target:{ project, season:1, episode:9 }, receiptOperation:op, textOrigin:'author_edit',
   })
   assert.equal(badHappenedClaim.ok, false, 'happened 里的人物主张对象不得直接当正式事实通过')
+  const fullObjectInHappened = await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:1, decisionRef:'d1',
+    happened:[{ type:'character_claim', speaker:'来人', claim:'第六格是宁昭亲签的' }],
+    text:body, target:{ project, season:1, episode:9 }, receiptOperation:op, textOrigin:'author_edit',
+  })
+  assert.equal(fullObjectInHappened.ok, false, 'happened 即使放完整 speaker+claim+type 对象也必须严格拒绝')
+  assert.equal(fullObjectInHappened.code, 'INVALID_REPORT')
+  const missingType = await store.submitReport({
+    project, season:1, handoffId:h1.handoffId, handoffRevision:1, decisionRef:'d1',
+    happened:['叶把袋子放到桌上'], claims:[{ speaker:'来人', claim:'第六格是宁昭亲签的' }],
+    text:body, target:{ project, season:1, episode:9 }, receiptOperation:op, textOrigin:'author_edit',
+  })
+  assert.equal(missingType.ok, false, 'claims 缺 type 须拒绝')
+  assert.equal(missingType.code, 'INVALID_CLAIM')
   const missingSpeaker = await store.submitReport({
     project, season:1, handoffId:h1.handoffId, handoffRevision:1, decisionRef:'d1',
     happened:['叶把袋子放到桌上'], claims:[{ claim:'第六格是宁昭亲签的' }],
@@ -696,11 +710,11 @@ test('F1：人物主张与未解决冲突不投影为已发生结果，结构化
 
   const mixed = await store.submitReport({
     project, season:1, handoffId:h1.handoffId, handoffRevision:1, decisionRef:'d1',
-    happened:[
-      '叶惊鸿把封存袋放到桌上',
+    happened:['叶惊鸿把封存袋放到桌上'],
+    claims:[
       { type:'character_claim', speaker:'来人', claim:'第六格是宁昭亲签的，昨天刚补进系统', object:'第六格授权', time:'昨天', source:'门外转述' },
+      { type:'character_claim', speaker:'灰夹克男人', claim:'宁昭另立授权，第六格，补件', object:'补件', time:'第9集当场', source:'申报标签' },
     ],
-    claims:[{ speaker:'灰夹克男人', claim:'宁昭另立授权，第六格，补件', object:'补件', time:'第9集当场', source:'申报标签' }],
     conflicts:['补件编号与档案不符，待原件比对'],
     text:body, target:{ project, season:1, episode:9 }, receiptOperation:op, textOrigin:'author_edit',
   })

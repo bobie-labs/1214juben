@@ -132,9 +132,9 @@ export function lateReportCode(handoff, input) {
 
 export const REPORT_CLAIM_TYPES = ['character_claim', 'pending_evidence']
 
-function normalizeClaim(item, fallbackType = 'character_claim') {
+function normalizeClaim(item) {
   if (!isObject(item)) return null
-  const type = item.type ?? fallbackType
+  const type = item.type
   if (!REPORT_CLAIM_TYPES.includes(type) || !nonEmpty(item.claim) || !nonEmpty(item.speaker)) return null
   const claim = { type, speaker:item.speaker.trim(), claim:item.claim.trim() }
   for (const key of ['listener', 'object', 'time', 'source']) {
@@ -160,9 +160,7 @@ export function formatClaimText(claim) {
 // Single projection of a report's fact vs claim/conflict sections. Never drops conflicts or labels claims as facts.
 export function reportFactSections(report) {
   const rawHappened = Array.isArray(report.happened) ? report.happened : []
-  const embeddedClaims = rawHappened.filter(item => isObject(item))
-    .map(item => normalizeClaim(item)).filter(Boolean)
-  const claims = [...(Array.isArray(report.claims) ? report.claims : []), ...embeddedClaims]
+  const claims = Array.isArray(report.claims) ? report.claims : []
   const happened = rawHappened.filter(nonEmpty)
   const conflicts = Array.isArray(report.conflicts) ? report.conflicts.filter(nonEmpty) : []
   const isCoordination = report.kind === 'coordination' || report.scope === 'cross_arc'
@@ -182,21 +180,13 @@ export function checkReportSubmission({ state, handoff, input, lookupPage, readP
   const rawHappened = input.happened ?? []
   const rawClaims = input.claims ?? []
   if (!['result','coordination'].includes(kind)) return fail('INVALID_REPORT_KIND')
-  if (!Array.isArray(rawHappened)) return fail('INVALID_REPORT', 'happened 须为数组')
+  if (!Array.isArray(rawHappened) || rawHappened.some(x => !nonEmpty(x)))
+    return fail('INVALID_REPORT', 'happened 只收非空事实文字字符串；人物主张只能放入 claims')
   if (!Array.isArray(rawClaims)) return fail('INVALID_REPORT', 'claims 须为对象数组')
-  const embeddedClaims = []
-  for (const item of rawHappened) {
-    if (nonEmpty(item)) continue
-    const claim = isObject(item) ? normalizeClaim(item, item.type ?? 'character_claim') : null
-    // Structured claims belong in claims, never silently promoted into happened.
-    if (!claim) return fail('INVALID_REPORT', 'happened 只收已发生事实文字；人物主张须用 claims 且带 speaker/claim/type')
-    embeddedClaims.push(claim)
-  }
-  const explicitClaims = rawClaims.map(item => normalizeClaim(item))
-  if (explicitClaims.some(c => !c))
-    return fail('INVALID_CLAIM', '人物主张须为对象并带非空 speaker、claim，type 限 character_claim/pending_evidence')
-  const happened = rawHappened.filter(nonEmpty)
-  const claims = [...explicitClaims, ...embeddedClaims]
+  const claims = rawClaims.map(item => normalizeClaim(item))
+  if (claims.some(c => !c))
+    return fail('INVALID_CLAIM', '人物主张须为对象并带非空 speaker、claim 和有效 type（character_claim/pending_evidence）')
+  const happened = [...rawHappened]
   const conflicts = [...(Array.isArray(input.conflicts) ? input.conflicts : []),
     ...(Array.isArray(input.blockers) ? input.blockers : [])]
   if (!Array.isArray(input.conflicts ?? []) || !Array.isArray(input.blockers ?? []) ||

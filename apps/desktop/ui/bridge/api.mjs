@@ -1,10 +1,10 @@
-export async function shelf(action, data = {}) {
+async function post(path, payload) {
   let response
   let result
   try {
-    response = await fetch('/api/shelf', {
+    response = await fetch(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Studio-Request': 'desktop' },
-      body: JSON.stringify({ ...data, action }),
+      body: JSON.stringify(payload),
     })
     result = await response.json()
   } catch {
@@ -16,4 +16,12 @@ export async function shelf(action, data = {}) {
     throw error
   }
   return result
+}
+
+export function shelf(action, data = {}) {
+  return post('/api/shelf', { ...data, action })
+}
+
+export function saveDraft(intent) {
+  return post('/api/save', intent)
 }

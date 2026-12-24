@@ -466,7 +466,7 @@ export async function legacyJourney(page, shelf, shot, origin) {
     }
     return route.continue()
   }
-  await page.route('**/api/shelf', saveFault)
+  await page.route('**/api/save', saveFault)
   await page.locator('#save').click()
   await waitFor(() => heldSave, '地图保存请求已拦截')
   assert.equal(await coreInput.evaluate(node => Boolean(node.closest('[inert]'))), true)
@@ -480,7 +480,7 @@ export async function legacyJourney(page, shelf, shot, origin) {
   assert.equal(mine.receipt.operation, heldSave.request.operation)
   assert.equal(mine.revision.number, theirs.revision.number + 1)
   assert.equal(JSON.parse(mine.text).entries.find(entry => entry.kind === 'core').body, '留在草稿中的手改')
-  await page.unroute('**/api/shelf', saveFault)
+  await page.unroute('**/api/save', saveFault)
 
   const later = await save(targetMap, formatOldMap('再一次外部新版'))
   await coreInput.fill('选择采用新版时放弃')

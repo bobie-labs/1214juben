@@ -9,6 +9,7 @@ import { paperRange, markedRange } from '../board/selection.mjs'
 import { highlight } from '../board/difference.mjs'
 import { EPISODE_FIELDS, BEAT_FIELDS, episodeWritingPlan } from '../../planning/episode-plan-core.mjs'
 import { parseMap } from '../../planning/story-map-core.mjs'
+import { candidateView } from './paper-state.mjs'
 import { creditNotice, notSent } from '../settings/credits.mjs'
 
 function summaryLinks(book, season) {
@@ -93,15 +94,8 @@ function evidence(turn,current,enabled,open) {
   }).join('')
 }
 
-function turnView(t, saved, current, enabled, open) {
-  const applied = t.operation === saved
-  const findingCount = t.meta?.findings?.length ?? 0
-  const tail = t.state==='unverified'?'建议没有对上原文，保留原稿':
-    t.kind==='review' && t.state==='truncated'?'审稿回复被截断，保留原稿':
-    t.state==='written' && t.kind==='review' && !t.body
-      ? (findingCount ? '已对照原文，有 '+findingCount+' 处待你看' : '这次没有可核实的改动建议') :
-    t.state === 'written' ? applied ? '已保存' : t.kind === 'discuss' ? '讨论' : '候选稿' :
-    t.state === 'stopped' ? '已停止 · 保留片段' : t.state === 'running' ? '正在写' : '未写完 · 未替换原稿'
+function turnView(t, page, current, enabled, open) {
+  const tail = candidateView(t, page).tail
   const timing = t.meta?.elapsed ? ' · '+Math.ceil(t.meta.elapsed/1000)+' 秒' : ''
   const usage = t.meta?.usage
   const charge = usage ? ' · '+(usage.input+usage.output).toLocaleString('zh-CN')+' Token' : ' · 用量待核'
@@ -226,14 +220,14 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   }
   function display(turns) {
     last = turns.at(-1)
-    feed.innerHTML = turns.length ? turns.map(t=>turnView(t,page.receipt?.operation,
+    feed.innerHTML = turns.length ? turns.map(t=>turnView(t,page,
       last===t && t.kind==='review' && t.base.number===page.revision.number,session.enabled,open)).join('') :
       `<div class="first"><h3>${page.text?'想听听我的看法？':'我们从哪里起笔？'}</h3>
         <p>${page.text?'可以找前后不一致的地方，也可以把这场戏换一种写法。':'你来定方向。我会先读这部作品已经写好的内容。'}</p></div>`
     feed.scrollTop = feed.scrollHeight
-    const ready = last && last.kind !== 'discuss' && last.body && last.operation !== page.receipt?.operation
-    show.hidden = !ready
-    use.hidden = !ready || last.state !== 'written' || last.body === page.text || last.base.number!==page.revision.number
+    const candidate = candidateView(last, page)
+    show.hidden = !candidate.ready
+    use.hidden = !candidate.adoptable
     preview.hidden = true
   }
   function fail(e) {
@@ -246,11 +240,11 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     accepting = true
     locks()
     try {
-      const saved = await accept({ ...key,operation:turn.operation,text:turn.body })
+      const saved = await accept({ ...key,operation:turn.operation })
       if (root.isConnected && !dirty()) {
         onDraft(false)
         update(saved,input.value)
-        notice(label+'已保存，已从本机读回。')
+        notice(label+(saved.adoption?.message ?? '已保存，已从本机读回。'))
       }
     } catch (e) { fail(e) }
     finally { accepting = false; locks() }
@@ -304,8 +298,8 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       if (last?.operation !== operation) return
       if (!selection && !notSent(last)) input.value = ''
       if (draft && last.body) showDraft()
-      if (draft && complete && !running.signal.aborted && last.state === 'written' &&
-        last.kind === 'compose' && page.status === 'empty') await adopt(last)
+      if (draft && complete && !running.signal.aborted &&
+        last?.kind === 'compose' && page.status === 'empty' && candidateView(last, page).adoptable) await adopt(last)
     } catch (e) { fail(e) }
     finally { running = null; locks() }
   }
@@ -333,7 +327,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   if ($('[data-review]')) $('[data-review]').onclick = () => ask('review')
   function showDraft() {
     const partial=last.state!=='written'
-    compare(last.body,partial?'保留的片段 · 未保存':'草稿 · 未采用',partial && last.kind==='retake')
+    compare(last.body,candidateView(last,page).title,partial && last.kind==='retake')
   }
   function rewrite(range) {
     if (dirty()) return fail(new Error('请先保存手上的修改，再选段另写。'))

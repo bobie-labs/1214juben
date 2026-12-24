@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { serveAssistant } from './assistant.mjs'
 import { serveCredits } from './credits.mjs'
 import { GatewayRejection, GatewayUnavailable } from './gateway-client.mjs'
+import { openAuthorFlow } from '../../apps/desktop/agent/author-flow.mjs'
 
 const creditsOffline = '积分服务暂时无法响应，本机稿件仍可读写。请稍后再试。'
 
@@ -53,6 +54,7 @@ async function receive(req) {
 export async function startPreview({ shelf, agent, credits }) {
   const root = await realpath(ui)
   const roots = { ui:root, planning:join(root, '..', 'planning') }
+  const offlineSave = agent ? null : openAuthorFlow({ shelf }).save
   let host
   async function route(req, res) {
     res.setHeader('Cache-Control', 'no-store')
@@ -65,7 +67,7 @@ export async function startPreview({ shelf, agent, credits }) {
     if (req.method !== 'POST' || req.headers.origin !== 'http://' + host ||
         req.headers['x-studio-request'] !== 'desktop' ||
         req.headers['content-type']?.split(';')[0] !== 'application/json') return reply(res, 403, {})
-    if (!['/api/shelf','/api/room','/api/write','/api/accept','/api/credits','/api/memory','/api/goal','/api/linked','/api/comparison','/api/research'].includes(req.url)) return reply(res, 404, {})
+    if (!['/api/shelf','/api/save','/api/room','/api/write','/api/accept','/api/credits','/api/memory','/api/goal','/api/linked','/api/comparison','/api/research'].includes(req.url)) return reply(res, 404, {})
     let request
     try {
       request = await receive(req)
@@ -82,7 +84,7 @@ export async function startPreview({ shelf, agent, credits }) {
         return reply(res,503,{ message:creditsOffline })
       }
     }
-    if (req.url !== '/api/shelf') return serveAssistant(req.url,request,agent,res,reply)
+    if (req.url !== '/api/shelf') return serveAssistant(req.url, request, agent, res, reply, offlineSave)
     if (request?.action==='revise') return reply(res,403,{message:'请从相应的提议里确认改动。'})
     const { ok, value } = await shelf(request)
     reply(res, ok ? 200 : 409, value)

@@ -91,12 +91,12 @@ export async function step({plan,store,journal,agent,read,stream,signal,credits}
   }
   if (signal.aborted) return
   if (turn?.state!=='written') return pause(blocked[turn?.state] ?? '这次没有写完。可以回看已收到的片段。')
-  if (!turn.body.trim()) {
-    store.save(plan,{pending:null})
-    return pause('这集没有新正文，已保留回复。请看过后再决定要不要重写本集。')
-  }
-  const result = await agent.accept({ ...key,operation:token.operation,text:turn.body })
+  const result = await agent.accept({ ...key,operation:token.operation })
   if (!result.ok) {
+    if (result.value.code==='empty_candidate') {
+      store.save(plan,{pending:null})
+      return pause('这集没有新正文，已保留回复。请看过后再决定要不要重写本集。')
+    }
     if (result.value.code==='stale_inputs') {
       const fresh = await inspectMap()
       if (!fresh.error && fresh.governed) store.save(plan,{pending:null,review:fresh.review})

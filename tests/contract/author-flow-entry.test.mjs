@@ -1,0 +1,184 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { startPreview } from '../../ops/preview/host.mjs'
+import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { studioAgent } from '../../apps/desktop/agent/session.mjs'
+import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
+import { createMemoryShelf } from './memory-shelf.mjs'
+
+function client(origin) {
+  const headers = { 'Content-Type':'application/json', 'X-Studio-Request':'desktop', Origin:origin }
+  return async (path, body) => {
+    const response = await fetch(origin + path, { method:'POST', headers, body:JSON.stringify(body) })
+    return { status:response.status, body:await response.json() }
+  }
+}
+
+test('真实 HTTP 入口 /api/save：正式保存、重放、冲突、恢复与关闭重开读回', async t => {
+  const directory = createTempDirectory(workspaceRoot, 'author-entry-')
+  const file = join(directory, 'journal.sqlite')
+  const project = randomUUID()
+  const target = { project, season:1, episode:1 }
+  const shelf = createMemoryShelf()
+  let journal = openJournal(file)
+  let agent = studioAgent({ journal, shelf, write:async () => { throw new Error('保存不应调用模型') } })
+  let ui = await startPreview({ shelf, agent })
+  t.after(async () => {
+    try { await ui?.close() } catch {}
+    try { journal?.close() } catch {}
+    removeTempDirectory(workspaceRoot, directory)
+  })
+  const post = client(ui.origin)
+
+  const blank = await post('/api/shelf', { action:'read', target })
+  assert.equal(blank.status, 200)
+  assert.equal(blank.body.status, 'empty')
+  const operation = randomUUID()
+  const request = {
+    action:'save', target, operation, base:blank.body.revision, text:'手写第一版。', dependencies:[],
+  }
+  const saved = await post('/api/save', request)
+  assert.equal(saved.status, 200, JSON.stringify(saved.body))
+  assert.equal(saved.body.status, 'saved')
+  assert.equal(saved.body.revision.number, 1)
+  assert.equal(saved.body.text, '手写第一版。')
+  assert.equal(saved.body.receipt.operation, operation)
+  assert.deepEqual(saved.body.readback, { state:'confirmed' })
+
+  const replay = await post('/api/save', request)
+  assert.equal(replay.status, 200, JSON.stringify(replay.body))
+  assert.equal(replay.body.revision.number, 1)
+  assert.equal(replay.body.readback.state, 'confirmed')
+
+  const conflict = await post('/api/save', { ...request, text:'同一操作的另一段。' })
+  assert.equal(conflict.status, 409)
+  assert.equal(conflict.body.code, 'operation_conflict')
+  assert.equal((await post('/api/shelf', { action:'read', target })).body.text, '手写第一版。')
+
+  const stale = await post('/api/save', { ...request, operation:randomUUID(), text:'旧基稿。' })
+  assert.equal(stale.status, 409)
+  assert.equal(stale.body.code, 'edited')
+  assert.equal((await post('/api/shelf', { action:'read', target })).body.text, '手写第一版。')
+
+  const secondRequest = {
+    action:'save', target, operation:randomUUID(), base:saved.body.revision,
+    text:'手写第二版。', dependencies:[],
+  }
+  const second = await post('/api/save', secondRequest)
+  assert.equal(second.status, 200, JSON.stringify(second.body))
+  assert.equal(second.body.revision.number, 2)
+
+  const superseded = await post('/api/save', request)
+  assert.equal(superseded.status, 200, JSON.stringify(superseded.body))
+  assert.equal(superseded.body.revision.number, 1)
+  assert.equal(superseded.body.readback.state, 'superseded')
+  assert.equal(superseded.body.readback.current.revision.number, 2)
+  assert.equal(superseded.body.readback.current.text, '手写第二版。')
+
+  const restored = await post('/api/save', {
+    action:'restore', target, operation:randomUUID(), base:second.body.revision, from:1,
+  })
+  assert.equal(restored.status, 200, JSON.stringify(restored.body))
+  assert.equal(restored.body.revision.number, 3)
+  assert.equal(restored.body.text, '手写第一版。')
+  assert.equal(restored.body.readback.state, 'confirmed')
+
+  await ui.close()
+  journal.close()
+  journal = openJournal(file)
+  agent = studioAgent({ journal, shelf, write:async () => { throw new Error('重开读回不应调用模型') } })
+  ui = await startPreview({ shelf, agent })
+  const reopenedPost = client(ui.origin)
+  const read = await reopenedPost('/api/shelf', { action:'read', target })
+  assert.equal(read.status, 200)
+  assert.equal(read.body.revision.number, 3)
+  assert.equal(read.body.text, '手写第一版。')
+  assert.equal(read.body.receipt.operation, restored.body.receipt.operation)
+})
+
+test('真实 HTTP 入口 /api/save：无编剧的离线页面也能保存并读回一致', async t => {
+  const shelf = createMemoryShelf()
+  const ui = await startPreview({ shelf })
+  t.after(async () => { await ui.close() })
+  const post = client(ui.origin)
+  const project = randomUUID()
+  const target = { project, season:1, episode:1 }
+  const blank = await post('/api/shelf', { action:'read', target })
+  const operation = randomUUID()
+  const saved = await post('/api/save', {
+    action:'save', target, operation, base:blank.body.revision, text:'离线手写稿。', dependencies:[],
+  })
+  assert.equal(saved.status, 200, JSON.stringify(saved.body))
+  assert.equal(saved.body.text, '离线手写稿。')
+  assert.equal(saved.body.readback.state, 'confirmed')
+  const read = await post('/api/shelf', { action:'read', target })
+  assert.equal(read.body.text, '离线手写稿。')
+  assert.equal(read.body.revision.number, 1)
+  const invalid = await post('/api/save', { action:'save', target })
+  assert.equal(invalid.status, 409)
+  assert.match(invalid.body.message, /操作与当前作品不一致/)
+})
+
+test('真实 HTTP 入口 /api/save：读回不一致和读回失败返回真实错误，重放同操作可核对', async t => {
+  const memory = createMemoryShelf()
+  let tamperRead = false
+  let failRead = false
+  let readsAfterSave = 0
+  const shelf = async request => {
+    const result = await memory(request)
+    if (request.action === 'read' && readsAfterSave === 0) {
+      readsAfterSave++
+      if (failRead) return { ok:false, value:{ code:'offline', message:'作品库离线' } }
+      if (tamperRead) return { ok:true, value:{ ...result.value, text:'读回被改的正文。' } }
+    }
+    return result
+  }
+  const journal = openJournal(':memory:')
+  const agent = studioAgent({ journal, shelf, write:async () => { throw new Error('保存不应调用模型') } })
+  const ui = await startPreview({ shelf, agent })
+  t.after(async () => {
+    try { await ui.close() } catch {}
+    try { journal.close() } catch {}
+  })
+  const post = client(ui.origin)
+  const project = randomUUID()
+  const target = { project, season:1, episode:1 }
+  const blank = await post('/api/shelf', { action:'read', target })
+  const request = {
+    action:'save', target, operation:randomUUID(), base:blank.body.revision, text:'必须核对回执的正文。', dependencies:[],
+  }
+
+  readsAfterSave = 0
+  tamperRead = true
+  const mismatch = await post('/api/save', request)
+  assert.equal(mismatch.status, 409, JSON.stringify(mismatch.body))
+  assert.equal(mismatch.body.code, 'readback_mismatch')
+  assert.match(mismatch.body.message, /不一致/)
+  assert.equal((await memory({ action:'read', target })).value.text, '必须核对回执的正文。')
+
+  readsAfterSave = 0
+  tamperRead = false
+  failRead = true
+  const retryTarget = { project, season:1, episode:2 }
+  const retryBlank = (await memory({ action:'read', target:retryTarget })).value.revision
+  const retryRequest = {
+    action:'save', target:retryTarget, operation:randomUUID(), base:retryBlank,
+    text:'读回失败后仍可核对的正文。', dependencies:[],
+  }
+  const unconfirmed = await post('/api/save', retryRequest)
+  assert.equal(unconfirmed.status, 409, JSON.stringify(unconfirmed.body))
+  assert.equal(unconfirmed.body.code, 'verify')
+  assert.match(unconfirmed.body.message, /写后读回失败/)
+  assert.match(unconfirmed.body.message, /作品库离线/)
+  assert.equal((await memory({ action:'read', target:retryTarget })).value.revision.number, 1)
+
+  readsAfterSave = 1
+  failRead = false
+  const retried = await post('/api/save', retryRequest)
+  assert.equal(retried.status, 200, JSON.stringify(retried.body))
+  assert.equal(retried.body.revision.number, 1)
+  assert.equal(retried.body.readback.state, 'confirmed')
+  assert.equal((await memory({ action:'read', target:retryTarget })).value.revision.number, 1)
+})

@@ -64,7 +64,7 @@ export async function openAssistant(shelf, root, researchDir, creditDir, gateway
   } }
 }
 
-export async function serveAssistant(path, request, agent, res, reply) {
+export async function serveAssistant(path, request, agent, res, reply, offlineSave = null) {
   try {
     if (path === '/api/research') {
       if (!agent?.desk) return reply(res,200,{ problem:'市场资料未连接。仍可继续创作。' })
@@ -74,6 +74,12 @@ export async function serveAssistant(path, request, agent, res, reply) {
     if (path === '/api/room') {
       if (!agent) return reply(res,200,{ enabled:false, turns:[] })
       return reply(res,200,{ ...(await agent.room(request)), offline:agent.offline })
+    }
+    if (path === '/api/save') {
+      const save = agent?.save ?? offlineSave
+      if (typeof save !== 'function') return reply(res,409,{ message:'当前没有连接作品保存入口，请重新打开作品核对。' })
+      const result = await save(request)
+      return reply(res,result.ok ? 200 : 409,result.value)
     }
     // Home progress is read-only; an offline preview has no plans and must not enable goal commands.
     if (path === '/api/goal' && request?.action === 'progress' && !agent?.goals) return reply(res,200,[])
@@ -102,6 +108,6 @@ export async function serveAssistant(path, request, agent, res, reply) {
   } catch (error) {
     if (res.headersSent) return res.end()
     if (!(error instanceof RangeError)) throw error
-    reply(res,409,{ message:['/api/goal','/api/linked','/api/comparison','/api/memory'].includes(path) ? error.message : '这部作品有新的内容。请重新打开，核对后再继续。' })
+    reply(res,409,{ message:['/api/goal','/api/linked','/api/comparison','/api/memory','/api/save'].includes(path) ? error.message : '这部作品有新的内容。请重新打开，核对后再继续。' })
   }
 }

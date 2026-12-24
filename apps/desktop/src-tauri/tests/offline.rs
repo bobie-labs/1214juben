@@ -364,8 +364,10 @@ fn facts_and_identity_rebind_stay_consistent_across_backup_and_restore() {
 
     let catalog = shelf.run(json!({"action":"catalog"}));
     let entries = catalog[0]["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 1, "facts 与 map 不得进入首页目录 entries：{entries:?}");
-    assert_eq!(entries[0]["episode"], 1);
+    assert_eq!(entries.len(), 2, "facts 不得进入首页目录 entries：{entries:?}");
+    assert!(entries.iter().all(|entry| entry["document"] != "facts"));
+    assert!(entries.iter().any(|entry| entry["episode"] == 1));
+    assert!(entries.iter().any(|entry| entry["document"] == "map"));
     assert_eq!(
         shelf.run(json!({"action":"manuscripts","project":id})).as_array().unwrap().len(),
         1

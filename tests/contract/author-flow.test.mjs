@@ -404,13 +404,47 @@ test('会话记录：未绑定设备的 inactive 正常保存，保留 notSent �
   }
 })
 
+test('会话记录：未发送、取消、锁定等记录不能冒充候选，也不能被采用', async t => {
+  const states = ['stopped', 'interrupted', 'inactive', 'exhausted', 'locked',
+    'truncated', 'empty', 'unfinished', 'unverified', 'proposed']
+  for (const state of states) {
+    const turn = { operation: randomUUID(), kind: 'compose', state, body: '不完整片段。',
+      target: targetOf(randomUUID()), base: { number: 0 }, dependencies: [], meta: {} }
+    assert.throws(() => candidateReference(keyOf(turn.target.project), turn), RangeError, state)
+    assert.equal(candidateView(turn, emptyPage).adoptable, false, state)
+  }
+
+  const project = randomUUID()
+  const journal = openJournal(':memory:')
+  t.after(() => journal.close())
+  const store = testShelf(project)
+  const agent = studioAgent({ journal, shelf: store.shelf,
+    write: async () => ({ status: 'inactive', notSent: true }) })
+  const operation = randomUUID()
+  await agent.run({ project, season: 1, part: 1, operation, kind: 'compose',
+    revision: 0, after: null, prompt: '写第一集。' }, () => {})
+  const turn = agent.room({ project, season: 1, part: 1 }).turns.at(-1)
+  assert.equal(turn.state, 'inactive')
+  assert.equal(turn.meta.notSent, true)
+  assert.equal(candidateView(turn, emptyPage).adoptable, false)
+  store.ops.length = 0
+  await assert.rejects(agent.accept({ project, season: 1, part: 1, operation }), RangeError)
+  assert.equal(store.saveCount(), 0)
+  assert.deepEqual(store.actions(), [])
+})
+
 test('边界：session 只编排运行记录，正式保存和写后读回只由作者流承担', () => {
   const sessionSource = readFileSync(new URL('../../apps/desktop/agent/session.mjs', import.meta.url), 'utf8')
   const flowSource = readFileSync(new URL('../../apps/desktop/agent/author-flow.mjs', import.meta.url), 'utf8')
   const coreSource = readFileSync(new URL('../../apps/desktop/planning/author-flow-core.mjs', import.meta.url), 'utf8')
+  const journalStateSource = readFileSync(new URL('../../apps/desktop/agent/journal-state.mjs', import.meta.url), 'utf8')
+  const comparisonSource = readFileSync(new URL('../../apps/desktop/agent/comparison.mjs', import.meta.url), 'utf8')
+  const editorSource = readFileSync(new URL('../../apps/desktop/ui/board/editor.mjs', import.meta.url), 'utf8')
+  const impactSource = readFileSync(new URL('../../apps/desktop/ui/board/impact.mjs', import.meta.url), 'utf8')
   assert.doesNotMatch(sessionSource, /action\s*:\s*['"](?:save|restore|lookup)['"]/)
   assert.doesNotMatch(sessionSource, /\b(?:adoptionTarget|adoptionPlan|readbackCheck|manualSaveIntent|mapAdoption|verifyStored|pendingVerify)\b/)
   assert.doesNotMatch(sessionSource, /readback_mismatch|operation_conflict/)
+  assert.match(sessionSource, /from '\.\/journal-state\.mjs'/)
   assert.match(sessionSource, /authorFlow\.accept\(/)
   assert.match(flowSource, /export async function applySave\(plan, shelf/)
   assert.equal((flowSource.match(/\breadbackCheck\s*\(/g) ?? []).length, 1,
@@ -421,4 +455,16 @@ test('边界：session 只编排运行记录，正式保存和写后读回只由
   assert.doesNotMatch(flowSource, /\bjournal\b/)
   assert.doesNotMatch(coreSource, /^import\s/m)
   assert.doesNotMatch(coreSource, /\b(?:fs|path|shelf|journal|session|fetch|randomUUID)\b/)
+  assert.doesNotMatch(coreSource, /\b(?:runRecordTransition|runRecordOutcome|recoveredRunState)\b/,
+    '会话运行记录生命周期不混入采用规则')
+  assert.doesNotMatch(journalStateSource, /^import\s/m)
+  assert.doesNotMatch(journalStateSource, /\b(?:fs|path|shelf|journal|session|fetch|randomUUID)\b/)
+  assert.match(comparisonSource, /authorFlow\.accept\(/)
+  assert.doesNotMatch(comparisonSource, /\bshelf\b|action\s*:\s*['"](?:save|restore|revise)['"]/,
+    '对比页采用复用作者流应用入口，不直接写作品库')
+  for (const [name, source] of [['editor', editorSource], ['impact', impactSource]]) {
+    assert.doesNotMatch(source, /shelf\(\s*['"](?:save|restore|revise)['"]/,
+      name + ' 只发保存意图，不绕过 applySave 直接写正式稿')
+    assert.match(source, /saveDraft\(/)
+  }
 })

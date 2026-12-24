@@ -1,4 +1,4 @@
-import { shelf } from '../bridge/api.mjs'
+import { shelf, saveDraft } from '../bridge/api.mjs'
 import { room } from '../bridge/assistant.mjs'
 import { esc, notice } from '../shell/common.mjs'
 import { setEntryDependencies } from '../../planning/story-map-core.mjs'
@@ -220,8 +220,8 @@ export function impactView({
       const at = refs.findIndex(ref => ref?.target?.entry === entryId)
       if (at < 0) throw new Error('这一版正式稿里没有登记这条引用。')
       refs[at] = decideReference(refs[at], choice, { entry })
-      await shelf('save', {
-        target:item.target, operation:crypto.randomUUID(), base:current.revision,
+      await saveDraft({
+        action:'save', target:item.target, operation:crypto.randomUUID(), base:current.revision,
         text:current.text, references:refs,
       })
       notice(choice === 'kept'

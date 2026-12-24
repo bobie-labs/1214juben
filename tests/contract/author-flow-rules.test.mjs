@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
   adoptionTarget, adoptionPlan, beforeSaveCheck, candidateReference, manualSaveIntent, readbackCheck, targetLabel,
-  runRecordTransition, runRecordOutcome, recoveredRunState,
 } from '../../apps/desktop/planning/author-flow-core.mjs'
+import {
+  runRecordTransition, runRecordOutcome, recoveredRunState,
+} from '../../apps/desktop/agent/journal-state.mjs'
 import { candidateView } from '../../apps/desktop/ui/conversation/paper-state.mjs'
 
 const project = randomUUID()
@@ -149,6 +151,12 @@ test('正式保存纯规则：保存/恢复意图结构校验，版本与内容�
   assert.equal(save.action, 'save')
   assert.equal(save.text, '手写正文')
   assert.equal(save.dependencies.length, 1)
+  const references = [{ target:{ project, season:1, document:'map', entry:'e1' }, revision:{ number:1 } }]
+  const withReferences = manualSaveIntent({ action:'save', target:episode(1), operation, base,
+    text:'手写正文', references })
+  assert.deepEqual(withReferences.references, references)
+  assert.throws(() => manualSaveIntent({ action:'save', target:episode(1), operation, base,
+    text:'手写正文', references:'bad' }), RangeError)
   const restore = manualSaveIntent({ action:'restore', target:episode(1), operation, base, from:2 })
   assert.deepEqual(restore, { action:'restore', target:episode(1), operation, base, from:2 })
   const emptyText = manualSaveIntent({ action:'save', target:episode(1), operation, base, text:'' })

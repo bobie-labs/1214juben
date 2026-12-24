@@ -4,7 +4,7 @@ import { inspectScene } from './review.mjs'
 import { prepareWriting } from './writing.mjs'
 import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
-import { runRecordOutcome, recoveredRunState } from '../planning/author-flow-core.mjs'
+import { runRecordOutcome, recoveredRunState } from './journal-state.mjs'
 import { openAuthorFlow } from './author-flow.mjs'
 import { createHandoffStore, checkDelegationRequest } from './handoff.mjs'
 

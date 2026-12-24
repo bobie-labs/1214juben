@@ -98,6 +98,40 @@ test('真实 HTTP 入口 /api/save：正式保存、重放、冲突、恢复与�
   assert.equal(read.body.receipt.operation, restored.body.receipt.operation)
 })
 
+test('真实 HTTP 入口 /api/save：依据确认的引用历史经同一作者保存入口留版并读回', async t => {
+  const shelf = createMemoryShelf()
+  const ui = await startPreview({ shelf })
+  t.after(async () => { await ui.close() })
+  const post = client(ui.origin)
+  const project = randomUUID()
+  const target = { project, season:1, episode:1 }
+  const refs = [{ target:{ project, season:1, document:'map', entry:'ep1' }, revision:{ number:1 } }]
+  const blank = await post('/api/shelf', { action:'read', target })
+  const firstOperation = randomUUID()
+  const first = await post('/api/save', {
+    action:'save', target, operation:firstOperation, base:blank.body.revision,
+    text:'带依据的正文。', references:refs,
+  })
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  assert.equal(first.body.revision.number, 1)
+  assert.deepEqual(first.body.receipt.references, refs)
+  assert.equal(first.body.readback.state, 'confirmed')
+
+  const kept = [...refs, { target:{ project, season:1, document:'map', entry:'ep2' }, revision:{ number:2 } }]
+  const secondOperation = randomUUID()
+  const second = await post('/api/save', {
+    action:'save', target, operation:secondOperation, base:first.body.revision,
+    text:'带依据的正文。', references:kept,
+  })
+  assert.equal(second.status, 200, JSON.stringify(second.body))
+  assert.equal(second.body.revision.number, 2)
+  assert.deepEqual(second.body.receipt.references, kept)
+  assert.equal(second.body.readback.state, 'confirmed')
+  const read = await post('/api/shelf', { action:'read', target })
+  assert.equal(read.body.revision.number, 2)
+  assert.deepEqual(read.body.receipt.references, kept)
+})
+
 test('真实 HTTP 入口 /api/save：无编剧的离线页面也能保存并读回一致', async t => {
   const shelf = createMemoryShelf()
   const ui = await startPreview({ shelf })

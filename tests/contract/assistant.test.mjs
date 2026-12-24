@@ -42,6 +42,10 @@ function setup(t) {
       entries:[...pages.values()].flatMap(page => page.receipt?.target?.project === book.id ? [page.receipt.target] : []),
     })))
     if (action === 'read') return ok(pageOf(target))
+    if (action === 'lookup') {
+      const current = pageOf(target)
+      return current.receipt?.operation === operation ? ok(current) : { ok:false, value:{ code:'unknown' } }
+    }
     if (action === 'episodes') {
       if (hooks.episodes) return await hooks.episodes(projectId)
       return ok([...pages.values()].flatMap(page => {

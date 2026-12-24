@@ -201,6 +201,34 @@ test('保存前纯规则：可写入、同操作重放、同操作不同正文�
   assert.equal(same.code, 'same')
 })
 
+test('保存前纯规则：按历史落库记录区分被覆盖重放、未入库副本、正文冲突与旧基冲突', () => {
+  const operation = randomUUID()
+  const target = episode(1)
+  const base = { project, season:'s1', entry:'ep1', number:0 }
+  const plan = { action:'save', target, operation, base, text:'原操作正文', rejectSame:false }
+  const stored = { status:'saved', revision:{ ...base, number:1 }, text:'原操作正文',
+    receipt:{ operation, target, base:0 } }
+  const newerHead = { status:'saved', revision:{ ...base, number:2 }, text:'后来的新版',
+    receipt:{ operation:randomUUID(), target, base:1 } }
+
+  const superseded = beforeSaveCheck({ plan, current:newerHead, stored })
+  assert.deepEqual(superseded, { ok:true, state:'superseded', currentRevision:2 })
+
+  const historicalConflict = beforeSaveCheck({ plan:{ ...plan, text:'篡改正文' }, current:newerHead, stored })
+  assert.equal(historicalConflict.code, 'operation_conflict')
+
+  const unpublished = beforeSaveCheck({ plan, current:newerHead,
+    stored:{ ...stored, status:'candidate', revision:{ ...base, number:0 } } })
+  assert.equal(unpublished.ok, false)
+  assert.equal(unpublished.code, 'edited')
+  assert.equal(unpublished.storedStatus, 'candidate')
+
+  const edited = beforeSaveCheck({ plan, current:newerHead, stored:null })
+  assert.equal(edited.ok, false)
+  assert.equal(edited.code, 'edited')
+  assert.doesNotMatch(edited.message, /已另存/)
+})
+
 test('写后读回纯规则：一致、后来新版与各类不一致明确区分', () => {
   const operation = randomUUID()
   const target = episode(1)

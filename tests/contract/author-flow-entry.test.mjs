@@ -39,6 +39,10 @@ test('真实 HTTP 入口 /api/save：正式保存、重放、冲突、恢复与�
   const request = {
     action:'save', target, operation, base:blank.body.revision, text:'手写第一版。', dependencies:[],
   }
+  const directWrite = await post('/api/shelf', request)
+  assert.equal(directWrite.status, 403, '/api/shelf 不得绕过作者流直接写正式稿')
+  assert.equal((await post('/api/shelf', { action:'read', target })).body.status, 'empty')
+
   const saved = await post('/api/save', request)
   assert.equal(saved.status, 200, JSON.stringify(saved.body))
   assert.equal(saved.body.status, 'saved')
@@ -160,9 +164,12 @@ test('真实 HTTP 入口 /api/save：读回不一致和读回失败返回真实�
   let tamperRead = false
   let failRead = false
   let readsAfterSave = 0
+  let wroteSinceRead = false
   const shelf = async request => {
     const result = await memory(request)
-    if (request.action === 'read' && readsAfterSave === 0) {
+    if ((request.action === 'save' || request.action === 'restore') && result.ok) wroteSinceRead = true
+    if (request.action === 'read' && wroteSinceRead && readsAfterSave === 0) {
+      wroteSinceRead = false
       readsAfterSave++
       if (failRead) return { ok:false, value:{ code:'offline', message:'作品库离线' } }
       if (tamperRead) return { ok:true, value:{ ...result.value, text:'读回被改的正文。' } }

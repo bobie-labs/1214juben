@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { selectBooks, counts, destination, pointer, resumeCards, progressTitle } from '../../apps/desktop/ui/shell/catalog.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
+import { createMemoryShelf } from './memory-shelf.mjs'
 
 const books = [
   { project: {id:'a',title:'末班车',market:'CN'}, entries:[pointer('a',2,'outline'),pointer('a',1,1),pointer('a',2,1)] },
@@ -50,14 +51,13 @@ test('浏览器只取到界面资源，外站和不完整请求碰不到本机�
   assert.equal(calls,1)
 })
 
-test('离线预览的首页只读进度返回空列表，其他委托命令被拒，手写仍可保存', async t => {
+test('离线预览的首页只读进度返回空列表，其他委托命令被拒，手写经保存入口保存且 /api/shelf 不直写', async t => {
+  const inner = createMemoryShelf()
   const shelfCalls = []
-  const saved = { status:'saved', revision:{ number:1 } }
   const shelf = async cmd => {
     shelfCalls.push(cmd)
     if (cmd.action === 'catalog') return { ok:true, value:books }
-    if (cmd.action === 'save') return { ok:true, value:saved }
-    throw new Error('unexpected shelf action: ' + cmd.action)
+    return inner(cmd)
   }
   const { origin, close } = await startPreview({ shelf })
   t.after(close)
@@ -76,12 +76,18 @@ test('离线预览的首页只读进度返回空列表，其他委托命令被�
   const write = await post('/api/write', { kind:'compose' })
   assert.equal(write.status,409)
   assert.equal((await write.json()).message,'当前可以手写，暂未连接编剧。')
-  const save = { action:'save', target:{ project:books[0].project.id, season:1, episode:1 },
+  const save = { action:'save', target:{ project:'00000000-0000-4000-8000-0000000000a1', season:1, episode:1 },
     operation:'00000000-0000-4000-8000-000000000001', base:{ number:0 }, text:'离线仍可手写。' }
-  const response = await post('/api/shelf', save)
-  assert.equal(response.status,200)
-  assert.deepEqual(await response.json(),saved)
-  assert.deepEqual(shelfCalls,[save])
+  const direct = await post('/api/shelf', save)
+  assert.equal(direct.status, 403)
+  assert.deepEqual(shelfCalls, [])
+  const response = await post('/api/save', save)
+  assert.equal(response.status, 200)
+  const saved = await response.json()
+  assert.equal(saved.text, save.text)
+  assert.equal(saved.readback.state, 'confirmed')
+  assert.equal(saved.revision.number, 1)
+  assert.deepEqual(shelfCalls.map(cmd => cmd.action), ['read', 'save', 'read'])
 })
 
 test('首页继续创作按作品 ID 和季显示各季进行中委托，同名、别季、旧交卷、空页和结束态不串', () => {

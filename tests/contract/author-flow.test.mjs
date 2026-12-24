@@ -277,7 +277,7 @@ test('会话编排：同操作不同正文与基准版本变化都只读核对�
     operation: secondOperation })
   assert.equal(edited.ok, false)
   assert.equal(edited.value.code, 'edited')
-  assert.deepEqual(secondStore.actions(), ['read'])
+  assert.deepEqual(secondStore.actions(), ['read', 'lookup'])
   assert.equal(secondStore.saveCount(), 1)
   assert.equal((await secondStore.shelf({ action: 'read', target: targetOf(secondProject) })).value.text,
     '作者先保存的新稿。')
@@ -452,6 +452,7 @@ test('边界：session 只编排运行记录，正式保存和写后读回只由
   assert.equal((flowSource.match(/await applySave\(/g) ?? []).length, 3,
     '候选采用、commit 与手写保存都走同一个正式保存应用动作')
   assert.match(flowSource, /action:\s*'save'/)
+  assert.doesNotMatch(flowSource, /\bcheckCurrent\b/, '作者流不保留候选采用与手写保存的双轨开关')
   assert.doesNotMatch(flowSource, /\bjournal\b/)
   assert.doesNotMatch(coreSource, /^import\s/m)
   assert.doesNotMatch(coreSource, /\b(?:fs|path|shelf|journal|session|fetch|randomUUID)\b/)

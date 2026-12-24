@@ -1,25 +1,31 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { openAuthorFlow } from '../../apps/desktop/agent/author-flow.mjs'
+import { candidateReference } from '../../apps/desktop/planning/author-flow-core.mjs'
 import { candidateView } from '../../apps/desktop/ui/conversation/paper-state.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 import { createMemoryShelf } from './memory-shelf.mjs'
 
 const emptyPage = { status: 'empty', revision: { number: 0 }, text: '', receipt: null }
+const keyOf = project => ({ project, season: 1 })
+const targetOf = project => ({ project, season: 1, episode: 1 })
 const projectEntry = project => ({ id: project, title: '风铃', market: 'CN' })
 
 function testShelf(project) {
   const inner = createMemoryShelf()
   const ops = []
+  let saves = 0
   let failSave = null
   let failRead = null
   const shelf = async cmd => {
     ops.push(cmd)
+    if (cmd.action === 'save') saves++
     if (cmd.action === 'list') return { ok: true, value: [projectEntry(project)] }
     const failure = cmd.action === 'save' ? failSave?.(cmd) : null
     if (failure) return failure
@@ -29,117 +35,134 @@ function testShelf(project) {
     }
     return inner(cmd)
   }
-  return { shelf, ops, saveCount: () => ops.filter(cmd => cmd.action === 'save').length,
+  return { shelf, ops, saveCount: () => saves,
+    actions: () => ops.map(cmd => cmd.action),
     failSave(fn) { failSave = fn }, failRead(fn) { failRead = fn } }
 }
 
-function seedCandidate(journal, { project, operation = randomUUID(), part = 1, kind = 'compose',
-  text = '第一集正文。', revision = 0, dependencies = [], planReferences = [] }) {
-  const target = { project, season: 1, episode: part }
-  const request = { project, season: 1, part, operation, kind, prompt: '写第一集。', target,
-    base: { number: revision }, dependencies, ...(planReferences.length ? { planReferences } : {}),
-    input: JSON.stringify({ project, season: 1, part, operation, kind }) }
-  journal.begin(request)
-  journal.record(operation, 'written', text, {})
-  return target
+function candidateOf(project, overrides = {}) {
+  const { operation = randomUUID(), kind = 'compose', text = '第一集正文。', revision = 0,
+    dependencies = [], planReferences = [], meta = {}, state = 'written', body = text } = overrides
+  return candidateReference(keyOf(project), {
+    operation, kind, state, body, target: targetOf(project), base: { number: revision },
+    dependencies, ...(planReferences.length ? { planReferences } : {}), meta,
+  })
 }
 
-test('应用用例：只按意图采用，并发和重复采用只正式保存一次', async t => {
+const writeText = text => async (_, emit) => {
+  emit(text)
+  return { status: 'written', usage: { input: 10, output: 4 } }
+}
+
+test('应用用例：只按意图采用，并发和重复采用只正式保存一次', async () => {
   const project = randomUUID()
   const operation = randomUUID()
-  const journal = openJournal(':memory:')
-  t.after(() => journal.close())
-  seedCandidate(journal, { project, operation })
   const store = testShelf(project)
-  const flow = openAuthorFlow({ shelf: store.shelf, journal })
+  const flow = openAuthorFlow({ shelf: store.shelf })
+  const candidate = candidateOf(project, { operation })
   const intent = { project, season: 1, part: 1, operation }
 
-  const [first, second] = await Promise.all([flow.accept(intent), flow.accept(intent)])
+  const [first, second] = await Promise.all([
+    flow.accept(intent, { candidate }), flow.accept(intent, { candidate }),
+  ])
   assert.equal(first.ok, true)
   assert.equal(second.ok, true)
   assert.equal(first.value.adoption.state, 'saved')
   assert.equal(first.value.text, '第一集正文。')
   assert.equal(store.saveCount(), 1)
 
-  const replay = await flow.accept(intent)
+  const replay = await flow.accept(intent, { candidate })
   assert.equal(replay.ok, true)
   assert.equal(replay.value.adoption.state, 'replayed')
   assert.equal(replay.value.text, '第一集正文。')
   assert.equal(store.saveCount(), 1)
 })
 
-test('应用用例：保存失败真实返回，同一操作重试成功且不产生第二版', async t => {
+test('应用用例：保存失败真实返回，同一操作重试成功且不产生第二版', async () => {
   const project = randomUUID()
   const operation = randomUUID()
-  const journal = openJournal(':memory:')
-  t.after(() => journal.close())
-  seedCandidate(journal, { project, operation })
   const store = testShelf(project)
-  const flow = openAuthorFlow({ shelf: store.shelf, journal })
+  const flow = openAuthorFlow({ shelf: store.shelf })
+  const candidate = candidateOf(project, { operation })
   const intent = { project, season: 1, part: 1, operation }
 
   store.failSave(() => ({ ok: false, value: { code: 'storage', message: '写入失败' } }))
-  const failed = await flow.accept(intent)
+  const failed = await flow.accept(intent, { candidate })
   assert.equal(failed.ok, false)
   assert.equal(failed.value.code, 'storage')
   assert.equal(store.saveCount(), 1)
-  assert.equal((await store.shelf({ action: 'read', target: { project, season: 1, episode: 1 } })).value.status, 'empty')
+  assert.equal((await store.shelf({ action: 'read', target: targetOf(project) })).value.status, 'empty')
 
   store.failSave(() => null)
-  const retried = await flow.accept(intent)
+  const retried = await flow.accept(intent, { candidate })
   assert.equal(retried.ok, true)
   assert.equal(retried.value.adoption.state, 'saved')
   assert.equal(retried.value.revision.number, 1)
   assert.equal(store.saveCount(), 2)
 })
 
-test('应用用例：版本冲突暴露 edited，不覆盖作者已有的新稿', async t => {
+test('应用用例：同操作不同正文拒绝冒充采用，正式稿保持首次正文', async () => {
   const project = randomUUID()
   const operation = randomUUID()
-  const journal = openJournal(':memory:')
-  t.after(() => journal.close())
-  seedCandidate(journal, { project, operation })
   const store = testShelf(project)
-  const flow = openAuthorFlow({ shelf: store.shelf, journal })
-  const target = { project, season: 1, episode: 1 }
+  const flow = openAuthorFlow({ shelf: store.shelf })
+  const intent = { project, season: 1, part: 1, operation }
+  const saved = await flow.accept(intent, { candidate: candidateOf(project, { operation }) })
+  assert.equal(saved.ok, true)
+  assert.equal(saved.value.adoption.state, 'saved')
+
+  const conflict = await flow.accept(intent, {
+    candidate: candidateOf(project, { operation, text: '另一份正文。' }),
+  })
+  assert.equal(conflict.ok, false)
+  assert.equal(conflict.value.code, 'operation_conflict')
+  assert.equal(store.saveCount(), 1)
+  assert.equal((await store.shelf({ action: 'read', target: targetOf(project) })).value.text, '第一集正文。')
+})
+
+test('应用用例：版本冲突暴露 edited，不覆盖作者已有的新稿', async () => {
+  const project = randomUUID()
+  const operation = randomUUID()
+  const store = testShelf(project)
+  const flow = openAuthorFlow({ shelf: store.shelf })
+  const target = targetOf(project)
   const manual = await store.shelf({ action: 'save', target, operation: randomUUID(),
     base: { number: 0 }, text: '作者另一版。' })
   assert.equal(manual.ok, true)
 
-  const result = await flow.accept({ project, season: 1, part: 1, operation })
+  const result = await flow.accept({ project, season: 1, part: 1, operation },
+    { candidate: candidateOf(project, { operation }) })
   assert.equal(result.ok, false)
   assert.equal(result.value.code, 'edited')
   assert.equal(store.saveCount(), 1)
   assert.equal((await store.shelf({ action: 'read', target })).value.text, '作者另一版。')
 })
 
-test('应用用例：写后读回不一致暴露 readback_mismatch，核对一致后重放不重复保存', async t => {
+test('应用用例：写后读回不一致暴露 readback_mismatch，核对一致后重放不重复保存', async () => {
   const project = randomUUID()
   const operation = randomUUID()
-  const journal = openJournal(':memory:')
-  t.after(() => journal.close())
-  seedCandidate(journal, { project, operation })
   const store = testShelf(project)
-  const flow = openAuthorFlow({ shelf: store.shelf, journal })
+  const flow = openAuthorFlow({ shelf: store.shelf })
+  const candidate = candidateOf(project, { operation })
   const intent = { project, season: 1, part: 1, operation }
   let reads = 0
   store.failRead(cmd => cmd.action === 'read' && ++reads === 2)
 
-  const mismatch = await flow.accept(intent)
+  const mismatch = await flow.accept(intent, { candidate })
   assert.equal(mismatch.ok, false)
   assert.equal(mismatch.value.code, 'readback_mismatch')
   assert.match(mismatch.value.message, /读回/)
   assert.equal(store.saveCount(), 1)
 
   store.failRead(() => false)
-  const replay = await flow.accept(intent)
+  const replay = await flow.accept(intent, { candidate })
   assert.equal(replay.ok, true)
   assert.equal(replay.value.adoption.state, 'replayed')
   assert.equal(replay.value.text, '第一集正文。')
   assert.equal(store.saveCount(), 1)
 })
 
-test('真实会话入口：生成候选不保存，采用后关闭重开仍读回同一份稿', async t => {
+test('真实会话入口：关闭重开只恢复运行记录，不把候选当正式稿；采用后重开仍读回同一份稿', async t => {
   const dir = createTempDirectory(workspaceRoot, 'author-flow-')
   const file = join(dir, 'journal.sqlite')
   const project = randomUUID()
@@ -156,16 +179,24 @@ test('真实会话入口：生成候选不保存，采用后关闭重开仍读�
     emit('林夏把票放进窗缝。')
     return { status: 'written', usage: { input: 10, output: 4 } }
   }
-  const agent = studioAgent({ journal, shelf: store.shelf, write })
+  let agent = studioAgent({ journal, shelf: store.shelf, write })
   await agent.run({ project, season: 1, part: 1, operation, kind: 'compose',
     revision: 0, after: null, prompt: '写第一集。' }, () => {})
   assert.equal(writes, 1)
   assert.equal(store.saveCount(), 0)
+  assert.equal((await store.shelf({ action: 'read', target: targetOf(project) })).value.status, 'empty')
 
-  const turn = agent.room({ project, season: 1, part: 1 }).turns.at(-1)
-  assert.equal(turn.state, 'written')
-  assert.equal(turn.body, '林夏把票放进窗缝。')
-  assert.equal(candidateView(turn, emptyPage).state, 'candidate')
+  journal.close()
+  journal = openJournal(file)
+  agent = studioAgent({ journal, shelf: store.shelf,
+    write: async () => { throw new Error('重开读回不应再调用模型') } })
+  const restored = agent.room({ project, season: 1, part: 1 }).turns.at(-1)
+  assert.equal(restored.operation, operation)
+  assert.equal(restored.state, 'written')
+  assert.equal(restored.body, '林夏把票放进窗缝。')
+  assert.equal(candidateView(restored, emptyPage).state, 'candidate')
+  assert.equal(store.saveCount(), 0)
+  assert.equal(store.actions().includes('save'), false)
 
   const adopted = await agent.accept({ project, season: 1, part: 1, operation })
   assert.equal(adopted.ok, true)
@@ -179,7 +210,7 @@ test('真实会话入口：生成候选不保存，采用后关闭重开仍读�
     write: async () => { throw new Error('重开读回不应再调用模型') } })
   assert.equal(reopened.room({ project, season: 1, part: 1 }).turns.at(-1).operation, operation)
   assert.equal(reopened.room({ project, season: 1, part: 1 }).turns.at(-1).body, '林夏把票放进窗缝。')
-  const page = (await store.shelf({ action: 'read', target: { project, season: 1, episode: 1 } })).value
+  const page = (await store.shelf({ action: 'read', target: targetOf(project) })).value
   assert.equal(page.text, '林夏把票放进窗缝。')
   assert.equal(page.receipt.operation, operation)
   const replay = await reopened.accept({ project, season: 1, part: 1, operation })
@@ -189,14 +220,132 @@ test('真实会话入口：生成候选不保存，采用后关闭重开仍读�
   assert.equal(writes, 1)
 })
 
+test('会话编排：首次与重复采用只走作者流保存一次，session 不重复读回判断', async t => {
+  const project = randomUUID()
+  const operation = randomUUID()
+  const journal = openJournal(':memory:')
+  t.after(() => journal.close())
+  const store = testShelf(project)
+  const agent = studioAgent({ journal, shelf: store.shelf, write: writeText('林夏把票放进窗缝。') })
+  await agent.run({ project, season: 1, part: 1, operation, kind: 'compose',
+    revision: 0, after: null, prompt: '写第一集。' }, () => {})
+  store.ops.length = 0
+
+  const adopted = await agent.accept({ project, season: 1, part: 1, operation })
+  assert.equal(adopted.ok, true)
+  assert.equal(adopted.value.adoption.state, 'saved')
+  assert.deepEqual(store.actions(), ['read', 'save', 'read'])
+  assert.equal(store.saveCount(), 1)
+
+  store.ops.length = 0
+  const replay = await agent.accept({ project, season: 1, part: 1, operation })
+  assert.equal(replay.ok, true)
+  assert.equal(replay.value.adoption.state, 'replayed')
+  assert.deepEqual(store.actions(), ['read'])
+  assert.equal(store.saveCount(), 1)
+})
+
+test('会话编排：同操作不同正文与基准版本变化都只读核对并拒绝，不落第二版', async t => {
+  const project = randomUUID()
+  const operation = randomUUID()
+  const journal = openJournal(':memory:')
+  t.after(() => journal.close())
+  const store = testShelf(project)
+  const agent = studioAgent({ journal, shelf: store.shelf, write: writeText('林夏把票放进窗缝。') })
+  await agent.run({ project, season: 1, part: 1, operation, kind: 'compose',
+    revision: 0, after: null, prompt: '写第一集。' }, () => {})
+  assert.equal((await agent.accept({ project, season: 1, part: 1, operation })).value.adoption.state, 'saved')
+
+  store.ops.length = 0
+  const conflict = await agent.accept({ project, season: 1, part: 1, operation, text: '另一份正文。' })
+  assert.equal(conflict.ok, false)
+  assert.equal(conflict.value.code, 'operation_conflict')
+  assert.deepEqual(store.actions(), ['read'])
+  assert.equal(store.saveCount(), 1)
+
+  const secondProject = randomUUID()
+  const secondStore = testShelf(secondProject)
+  const secondOperation = randomUUID()
+  const secondAgent = studioAgent({ journal, shelf: secondStore.shelf, write: writeText('第二部候选。') })
+  await secondAgent.run({ project: secondProject, season: 1, part: 1, operation: secondOperation,
+    kind: 'compose', revision: 0, after: null, prompt: '写第一集。' }, () => {})
+  const manual = await secondStore.shelf({ action: 'save', target: targetOf(secondProject),
+    operation: randomUUID(), base: { number: 0 }, text: '作者先保存的新稿。' })
+  assert.equal(manual.ok, true)
+  secondStore.ops.length = 0
+  const edited = await secondAgent.accept({ project: secondProject, season: 1, part: 1,
+    operation: secondOperation })
+  assert.equal(edited.ok, false)
+  assert.equal(edited.value.code, 'edited')
+  assert.deepEqual(secondStore.actions(), ['read'])
+  assert.equal(secondStore.saveCount(), 1)
+  assert.equal((await secondStore.shelf({ action: 'read', target: targetOf(secondProject) })).value.text,
+    '作者先保存的新稿。')
+})
+
+test('会话编排：写后读回不一致如实返回，重放同操作只核对不重复保存', async t => {
+  const project = randomUUID()
+  const operation = randomUUID()
+  const journal = openJournal(':memory:')
+  t.after(() => journal.close())
+  const store = testShelf(project)
+  const agent = studioAgent({ journal, shelf: store.shelf, write: writeText('林夏把票放进窗缝。') })
+  await agent.run({ project, season: 1, part: 1, operation, kind: 'compose',
+    revision: 0, after: null, prompt: '写第一集。' }, () => {})
+  let reads = 0
+  store.failRead(cmd => cmd.action === 'read' && ++reads === 2)
+  store.ops.length = 0
+
+  const mismatch = await agent.accept({ project, season: 1, part: 1, operation })
+  assert.equal(mismatch.ok, false)
+  assert.equal(mismatch.value.code, 'readback_mismatch')
+  assert.deepEqual(store.actions(), ['read', 'save', 'read'])
+  assert.equal(store.saveCount(), 1)
+
+  store.failRead(() => false)
+  store.ops.length = 0
+  const replay = await agent.accept({ project, season: 1, part: 1, operation })
+  assert.equal(replay.ok, true)
+  assert.equal(replay.value.adoption.state, 'replayed')
+  assert.deepEqual(store.actions(), ['read'])
+  assert.equal(store.saveCount(), 1)
+})
+
+test('会话恢复：未结束的运行记录只恢复为已中断，不能采用也不写正式稿', async t => {
+  const dir = createTempDirectory(workspaceRoot, 'author-flow-recover-')
+  const file = join(dir, 'journal.sqlite')
+  const project = randomUUID()
+  const operation = randomUUID()
+  let journal = openJournal(file)
+  t.after(() => {
+    try { journal.close() } catch {}
+    removeTempDirectory(workspaceRoot, dir)
+  })
+  const request = { project, season: 1, part: 1, operation, kind: 'compose', prompt: '写第一集。',
+    target: targetOf(project), base: { number: 0 }, dependencies: [],
+    input: JSON.stringify({ project, season: 1, part: 1, operation, kind: 'compose' }) }
+  journal.begin(request)
+  journal.close()
+  journal = openJournal(file)
+  const store = testShelf(project)
+  const agent = studioAgent({ journal, shelf: store.shelf,
+    write: async () => { throw new Error('恢复不应调用模型') } })
+
+  const turn = agent.room({ project, season: 1, part: 1 }).turns.at(-1)
+  assert.equal(turn.state, 'interrupted')
+  assert.equal(candidateView(turn, emptyPage).adoptable, false)
+  assert.equal(store.saveCount(), 0)
+  await assert.rejects(agent.accept({ project, season: 1, part: 1, operation }), RangeError)
+  assert.equal(store.saveCount(), 0)
+})
+
 test('真实 HTTP 入口 /api/accept 接收采用意图并按同一操作回放', async t => {
   const project = randomUUID()
   const operation = randomUUID()
   const journal = openJournal(':memory:')
   t.after(() => journal.close())
   const store = testShelf(project)
-  const agent = studioAgent({ journal, shelf: store.shelf,
-    write: async (_, emit) => { emit('从稿纸入口写下的正文。'); return { status: 'written', usage: { input: 10, output: 4 } } } })
+  const agent = studioAgent({ journal, shelf: store.shelf, write: writeText('从稿纸入口写下的正文。') })
   await agent.run({ project, season: 1, part: 1, operation, kind: 'compose',
     revision: 0, after: null, prompt: '写第一集。' }, () => {})
   const ui = await startPreview({ shelf: store.shelf, agent })
@@ -214,4 +363,58 @@ test('真实 HTTP 入口 /api/accept 接收采用意图并按同一操作回放'
   assert.equal(replay.status, 200, JSON.stringify(replay.body))
   assert.equal(replay.body.adoption.state, 'replayed')
   assert.equal(store.saveCount(), 1)
+})
+
+test('会话记录：未绑定设备的 inactive 正常保存，保留 notSent 供现有提示投影', async t => {
+  const project = randomUUID()
+  const operation = randomUUID()
+  const key = keyOf(project)
+  const journal = openJournal(':memory:')
+  t.after(() => journal.close())
+  const store = testShelf(project)
+  const agent = studioAgent({ journal, shelf: store.shelf,
+    write: async () => ({ status: 'inactive', notSent: true }) })
+  await agent.run({ project, season: 1, part: 1, operation, kind: 'compose',
+    revision: 0, after: null, prompt: '写第一集。' }, () => {})
+
+  const saved = journal.last(key, 1)
+  assert.equal(saved.state, 'inactive')
+  assert.equal(saved.meta.notSent, true)
+  assert.equal(saved.body, '')
+  assert.equal(store.saveCount(), 0)
+
+  const turn = agent.room({ ...key, part: 1 }).turns.at(-1)
+  assert.equal(turn.operation, operation)
+  assert.equal(turn.state, 'inactive')
+  assert.equal(turn.meta.notSent, true)
+
+  const hadDocument = Object.hasOwn(globalThis, 'document')
+  const previous = globalThis.document
+  globalThis.document = { querySelector: () => ({}) }
+  try {
+    const { creditNotice, notSent } = await import('../../apps/desktop/ui/settings/credits.mjs')
+    assert.equal(notSent(turn), true)
+    assert.match(creditNotice(turn), /请先绑定这台电脑。/)
+    assert.match(creditNotice(turn), /未发出新请求/)
+    assert.match(creditNotice({ ...turn, state: 'exhausted' }), /积分已用完，可继续手写。/)
+    assert.match(creditNotice({ ...turn, state: 'locked' }), /上一次用量还在核对。/)
+  } finally {
+    if (hadDocument) globalThis.document = previous
+    else delete globalThis.document
+  }
+})
+
+test('边界：session 只编排运行记录，正式保存和写后读回只由作者流承担', () => {
+  const sessionSource = readFileSync(new URL('../../apps/desktop/agent/session.mjs', import.meta.url), 'utf8')
+  const flowSource = readFileSync(new URL('../../apps/desktop/agent/author-flow.mjs', import.meta.url), 'utf8')
+  const coreSource = readFileSync(new URL('../../apps/desktop/planning/author-flow-core.mjs', import.meta.url), 'utf8')
+  assert.doesNotMatch(sessionSource, /action\s*:\s*['"](?:save|restore|lookup)['"]/)
+  assert.doesNotMatch(sessionSource, /\b(?:adoptionTarget|adoptionPlan|readbackCheck|manualSaveIntent|mapAdoption|verifyStored|pendingVerify)\b/)
+  assert.doesNotMatch(sessionSource, /readback_mismatch|operation_conflict/)
+  assert.match(sessionSource, /authorFlow\.accept\(/)
+  assert.match(flowSource, /readbackCheck/)
+  assert.match(flowSource, /action:\s*'save'/)
+  assert.doesNotMatch(flowSource, /\bjournal\b/)
+  assert.doesNotMatch(coreSource, /^import\s/m)
+  assert.doesNotMatch(coreSource, /\b(?:fs|path|shelf|journal|session|fetch|randomUUID)\b/)
 })

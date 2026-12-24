@@ -24,7 +24,7 @@ export function isAuthorWritingKind(kind) {
 const runTransitions = {
   running: new Set(['running', 'written', 'stopped', 'interrupted', 'proposed',
     'incomplete', 'unverified', 'unfinished', 'truncated', 'empty', 'rejected',
-    'locked', 'provider_error', 'timeout']),
+    'inactive', 'exhausted', 'locked', 'provider_error', 'timeout']),
   written: new Set(['decided']),
 }
 

@@ -365,6 +365,45 @@ test('真实 HTTP 入口 /api/accept 接收采用意图并按同一操作回放'
   assert.equal(store.saveCount(), 1)
 })
 
+test('会话记录：未绑定设备的 inactive 正常保存，保留 notSent 供现有提示投影', async t => {
+  const project = randomUUID()
+  const operation = randomUUID()
+  const key = keyOf(project)
+  const journal = openJournal(':memory:')
+  t.after(() => journal.close())
+  const store = testShelf(project)
+  const agent = studioAgent({ journal, shelf: store.shelf,
+    write: async () => ({ status: 'inactive', notSent: true }) })
+  await agent.run({ project, season: 1, part: 1, operation, kind: 'compose',
+    revision: 0, after: null, prompt: '写第一集。' }, () => {})
+
+  const saved = journal.last(key, 1)
+  assert.equal(saved.state, 'inactive')
+  assert.equal(saved.meta.notSent, true)
+  assert.equal(saved.body, '')
+  assert.equal(store.saveCount(), 0)
+
+  const turn = agent.room({ ...key, part: 1 }).turns.at(-1)
+  assert.equal(turn.operation, operation)
+  assert.equal(turn.state, 'inactive')
+  assert.equal(turn.meta.notSent, true)
+
+  const hadDocument = Object.hasOwn(globalThis, 'document')
+  const previous = globalThis.document
+  globalThis.document = { querySelector: () => ({}) }
+  try {
+    const { creditNotice, notSent } = await import('../../apps/desktop/ui/settings/credits.mjs')
+    assert.equal(notSent(turn), true)
+    assert.match(creditNotice(turn), /请先绑定这台电脑。/)
+    assert.match(creditNotice(turn), /未发出新请求/)
+    assert.match(creditNotice({ ...turn, state: 'exhausted' }), /积分已用完，可继续手写。/)
+    assert.match(creditNotice({ ...turn, state: 'locked' }), /上一次用量还在核对。/)
+  } finally {
+    if (hadDocument) globalThis.document = previous
+    else delete globalThis.document
+  }
+})
+
 test('边界：session 只编排运行记录，正式保存和写后读回只由作者流承担', () => {
   const sessionSource = readFileSync(new URL('../../apps/desktop/agent/session.mjs', import.meta.url), 'utf8')
   const flowSource = readFileSync(new URL('../../apps/desktop/agent/author-flow.mjs', import.meta.url), 'utf8')

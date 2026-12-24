@@ -1,5 +1,5 @@
 import {
-  adoptionPlan, adoptionTarget, adoptionText, candidateReference, isAuthorWritingKind,
+  adoptionPlan, adoptionTarget, adoptionText, beforeSaveCheck, candidateReference, isAuthorWritingKind,
   manualSaveIntent, readbackCheck, recordedDependencies, sameTarget,
 } from '../planning/author-flow-core.mjs'
 import { planningLabel } from '../planning/candidate-core.mjs'
@@ -29,6 +29,63 @@ function internalMapText(text, project) {
 const refusal = (code, message, extra = {}) => ({ ok: false, value: { code, message, ...extra } })
 const pendingVerify = (extra = {}) => refusal('verify',
   '还不能确认这版集纲是否已保存，候选已保留；请稍后重新打开核对，不要重复提交。', extra)
+
+// The single formal save application action: plans come from pure rules and the works library stays the only source.
+export async function applySave(plan, shelf, { checkCurrent = false } = {}) {
+  if (checkCurrent) {
+    let currentResult
+    try { currentResult = await shelf({ action: 'read', target: plan.target }) }
+    catch { return refusal('unavailable', '作品库读取失败，尚未保存这版候选。') }
+    if (!currentResult?.ok)
+      return refusal(currentResult?.value?.code ?? 'unavailable',
+        currentResult?.value?.message ?? '作品库读取失败，尚未保存这版候选。')
+    const checked = beforeSaveCheck({ plan, current: currentResult.value })
+    if (!checked.ok) {
+      const { ok, code, message, ...extra } = checked
+      return refusal(code, message, extra)
+    }
+    if (checked.state === 'replayed')
+      return { ok: true, state: 'replayed', saved: currentResult.value, current: currentResult.value }
+  }
+  const request = plan.action === 'restore'
+    ? { action: 'restore', target: plan.target, operation: plan.operation, base: plan.base, from: plan.from }
+    : {
+        action: 'save', target: plan.target, operation: plan.operation, base: plan.base, text: plan.text,
+        ...(plan.dependencies !== undefined ? { dependencies: plan.dependencies } : {}),
+        ...(plan.references?.length ? { references: plan.references } : {}),
+      }
+  let result
+  try { result = await shelf(request) }
+  catch (error) {
+    return refusal('verify',
+      `保存请求未完成：${error?.message ?? '作品库连接中断'}。请保留文字，再点“核对保存”会核对同一次操作。`)
+  }
+  if (!result?.ok)
+    return result ?? refusal('verify', '保存请求未完成。请保留文字，再点“核对保存”会核对同一次操作。')
+  let readbackResult
+  try { readbackResult = await shelf({ action: 'read', target: plan.target }) }
+  catch (error) {
+    return refusal('verify',
+      `已提交保存，但写后读回失败：${error?.message ?? '作品库连接中断'}。请保留文字，再点“核对保存”会核对同一次操作。`,
+      { savedRevision: result.value?.revision?.number })
+  }
+  if (!readbackResult?.ok) {
+    const reason = readbackResult?.value?.message ?? readbackResult?.value?.code ?? '作品库未返回结果'
+    return refusal('verify',
+      `已提交保存，但写后读回失败：${reason}。请保留文字，再点“核对保存”会核对同一次操作。`,
+      { savedRevision: result.value?.revision?.number })
+  }
+  const checked = readbackCheck({ plan, saved: result.value, current: readbackResult.value })
+  if (!checked.ok)
+    return refusal(checked.code, checked.message, {
+      savedRevision: result.value?.revision?.number,
+      readbackRevision: readbackResult.value?.revision?.number,
+    })
+  if (checked.state === 'superseded')
+    return { ok: true, state: 'superseded', saved: result.value, current: readbackResult.value,
+      currentRevision: checked.currentRevision }
+  return { ok: true, state: 'saved', saved: result.value, current: readbackResult.value }
+}
 
 export function openAuthorFlow({ shelf, handoff = null }) {
   const pending = new Map()
@@ -68,49 +125,18 @@ export function openAuthorFlow({ shelf, handoff = null }) {
     if (pending.has(channel)) return pending.get(channel)
 
     async function run() {
-      const currentResult = await shelf({ action: 'read', target: plan.target })
-      if (!currentResult.ok)
-        return refusal(currentResult.value?.code ?? 'unavailable',
-          currentResult.value?.message ?? '作品库读取失败，尚未保存这版候选。')
-      const current = currentResult.value
-      if (current?.receipt?.operation === id) {
-        if (current.text !== plan.text)
-          return refusal('operation_conflict', '同一操作号已保存了不同正文，不能冒充本次采用；请重开核对。',
-            { savedRevision: current.revision?.number })
-        if (current.status !== 'saved' || !Number.isSafeInteger(current.revision?.number))
-          return refusal('readback_mismatch', '作品库记录的操作与已保存状态不一致，不能确认这版候选已保存。',
-            { savedRevision: current.revision?.number })
-        return { ok: true, value: { ...current, adoption: {
+      const result = await applySave(plan, shelf, { checkCurrent: true })
+      if (!result.ok) return result
+      if (result.state === 'replayed')
+        return { ok: true, value: { ...result.current, adoption: {
           state: 'replayed', via: 'read', message: '这版候选已保存过，已核对本机记录。',
         } } }
-      }
-      if (current?.revision?.number !== plan.base?.number)
-        return refusal('edited', '这份稿件已有更新。你的改动已另存，当前版本未被覆盖。')
-      if (plan.rejectSame && current.text === plan.text)
-        return refusal('same', '这版和原稿相同，不重复存版。')
-
-      const result = await shelf({
-        action: plan.action, target: plan.target, operation: plan.operation, base: plan.base,
-        text: plan.text, dependencies: plan.dependencies,
-        ...(plan.references?.length ? { references: plan.references } : {}),
-      })
-      if (!result.ok) return result
-      const readbackResult = await shelf({ action: 'read', target: plan.target })
-      if (!readbackResult.ok)
-        return refusal(readbackResult.value?.code ?? 'unavailable',
-          readbackResult.value?.message ?? '保存后的读回失败，不能确认这版候选已保存；请重开核对。')
-      const readback = readbackCheck({ plan, saved: result.value, current: readbackResult.value })
-      if (!readback.ok)
-        return refusal(readback.code, readback.message, {
-          savedRevision: result.value?.revision?.number,
-          readbackRevision: readbackResult.value?.revision?.number,
-        })
-      if (readback.state === 'superseded')
-        return { ok: true, value: { ...readbackResult.value, adoption: {
+      if (result.state === 'superseded')
+        return { ok: true, value: { ...result.current, adoption: {
           state: 'superseded', via: 'stored', message: '这版候选已保存过；当前稿件已有新版，没有覆盖。',
-          currentRevision: readback.currentRevision,
+          currentRevision: result.currentRevision,
         } } }
-      return { ok: true, value: { ...readbackResult.value, adoption: {
+      return { ok: true, value: { ...result.current, adoption: {
         state: 'saved', via: 'readback', message: '已保存，已从本机读回。',
       } } }
     }
@@ -159,18 +185,21 @@ export function openAuthorFlow({ shelf, handoff = null }) {
       }
     }
     const planReferences = Array.isArray(turn.planReferences) ? turn.planReferences : []
-    const result = await shelf({ action: 'save', target, operation: id, base, text, dependencies,
-      ...(planReferences.length ? { references: planReferences } : {}) })
+    const plan = { action:'save', target, operation:id, base, text, dependencies,
+      ...(planReferences.length ? { references: planReferences } : {}) }
+    const result = await applySave(plan, shelf)
     if (!result.ok) return result
-    const saved = await read({ action: 'read', target })
-    requireThat(saved.status === 'saved' && saved.receipt.operation === id && saved.text === text)
+    const adoption = result.state === 'superseded' ? {
+      state:'superseded', via:'stored', message:'这版已保存过；当前稿件已有新版，没有覆盖。',
+      currentRevision: result.currentRevision,
+    } : null
     if (isDelegated) {
-      return { ok:true, value:{ ...saved, handoffReceipt:{
+      return { ok:true, value:{ ...result.current, ...(adoption ? { adoption } : {}), handoffReceipt:{
         handoffId: turn.meta.delegation.handoffId, handoffRevision: turn.meta.delegation.handoffRevision,
-        receiptOperation: id, savedRevision: saved.revision.number, textOrigin: delegatedOrigin,
+        receiptOperation: id, savedRevision: result.saved.revision.number, textOrigin: delegatedOrigin,
       } } }
     }
-    return { ok:true, value:saved }
+    return { ok:true, value: adoption ? { ...result.current, adoption } : result.current }
   }
 
   async function verifyStored(saved, turn, entry, key, target, { interrupted = false } = {}) {
@@ -232,6 +261,7 @@ export function openAuthorFlow({ shelf, handoff = null }) {
     try {
       const result = await commit(input, { key, turn, internalMap:entry.text, isBusy, latest })
       if (result.ok) {
+        if (result.value?.adoption?.state === 'superseded') return result
         return { ok:true, value:{ ...result.value,
           adoption:{ state:'saved', via:'readback', message:planningLabel(turn.kind) + '已保存，已从本机读回。' } } }
       }
@@ -300,44 +330,13 @@ export function openAuthorFlow({ shelf, handoff = null }) {
 
   async function save(input) {
     const plan = manualSaveIntent(input)
-    const request = plan.action === 'restore'
-      ? { action:'restore', target:plan.target, operation:plan.operation, base:plan.base, from:plan.from }
-      : {
-          action:'save', target:plan.target, operation:plan.operation, base:plan.base, text:plan.text,
-          ...(plan.dependencies !== undefined ? { dependencies:plan.dependencies } : {}),
-        }
-    let result
-    try { result = await shelf(request) }
-    catch (error) {
-      return refusal('verify',
-        `保存请求未完成：${error?.message ?? '作品库连接中断'}。请保留文字，再点“核对保存”会核对同一次操作。`)
-    }
-    if (!result?.ok)
-      return result ?? refusal('verify', '保存请求未完成。请保留文字，再点“核对保存”会核对同一次操作。')
-    let readbackResult
-    try { readbackResult = await shelf({ action:'read', target:plan.target }) }
-    catch (error) {
-      return refusal('verify',
-        `已提交保存，但写后读回失败：${error?.message ?? '作品库连接中断'}。请保留文字，再点“核对保存”会核对同一次操作。`,
-        { savedRevision:result.value?.revision?.number })
-    }
-    if (!readbackResult?.ok) {
-      const reason = readbackResult?.value?.message ?? readbackResult?.value?.code ?? '作品库未返回结果'
-      return refusal('verify',
-        `已提交保存，但写后读回失败：${reason}。请保留文字，再点“核对保存”会核对同一次操作。`,
-        { savedRevision:result.value?.revision?.number })
-    }
-    const checked = readbackCheck({ plan, saved:result.value, current:readbackResult.value })
-    if (!checked.ok)
-      return refusal(checked.code, checked.message, {
-        savedRevision:result.value?.revision?.number,
-        readbackRevision:readbackResult.value?.revision?.number,
-      })
-    if (checked.state === 'superseded')
-      return { ok:true, value:{ ...result.value, readback:{
-        state:'superseded', current:readbackResult.value, currentRevision:checked.currentRevision,
+    const result = await applySave(plan, shelf)
+    if (!result.ok) return result
+    if (result.state === 'superseded')
+      return { ok:true, value:{ ...result.saved, readback:{
+        state:'superseded', current:result.current, currentRevision:result.currentRevision,
       } } }
-    return { ok:true, value:{ ...result.value, readback:{ state:'confirmed' } } }
+    return { ok:true, value:{ ...result.saved, readback:{ state:'confirmed' } } }
   }
 
   return { accept, save }

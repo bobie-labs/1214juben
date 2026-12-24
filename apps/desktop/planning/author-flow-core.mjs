@@ -152,6 +152,30 @@ export function manualSaveIntent(input) {
     ...(input.dependencies !== undefined ? { dependencies: input.dependencies } : {}) }
 }
 
+// One place decides whether a plan can still write or matches a saved operation.
+export function beforeSaveCheck({ plan, current }) {
+  requireThat(plan && typeof plan === 'object')
+  if (current?.receipt?.operation === plan.operation) {
+    const same = plan.action === 'restore'
+      ? current.receipt?.restored_from === plan.from
+      : current.text === plan.text
+    if (!same)
+      return { ok: false, code: 'operation_conflict',
+        message: '同一操作号已保存了不同正文，不能冒充本次采用；请重开核对。',
+        savedRevision: current.revision?.number }
+    if (current.status !== 'saved' || !Number.isSafeInteger(current.revision?.number))
+      return { ok: false, code: 'readback_mismatch',
+        message: '作品库记录的操作与已保存状态不一致，不能确认这版候选已保存。',
+        savedRevision: current.revision?.number }
+    return { ok: true, state: 'replayed' }
+  }
+  if (current?.revision?.number !== plan.base?.number)
+    return { ok: false, code: 'edited', message: '这份稿件已有更新。你的改动已另存，当前版本未被覆盖。' }
+  if (plan.rejectSame && plan.action === 'save' && current.text === plan.text)
+    return { ok: false, code: 'same', message: '这版和原稿相同，不重复存版。' }
+  return { ok: true, state: 'write' }
+}
+
 // One place decides whether a saved receipt and a fresh read identify the same formal page.
 export function readbackCheck({ plan, saved, current }) {
   const mismatch = () => ({ ok: false, code: 'readback_mismatch',

@@ -183,6 +183,94 @@ test('正式保存应用用例：保存失败原样返回，读回失败与读�
   assert.equal((await memory({ action:'read', target:tamperedTarget })).value.text, '刚保存的内容。')
 })
 
+test('统一正式保存应用动作：commit 与 manual save 对首次保存、重放、冲突、版本、读回不一致和失败判断一致', async () => {
+  const targetAt = (project, episode) => ({ project, season:1, episode })
+  const sameTarget = (a, b) => a?.project === b?.project && a?.season === b?.season &&
+    a?.episode === b?.episode && a?.document === b?.document
+  async function exercise(mode) {
+    const memory = createMemoryShelf()
+    let tamperTarget = null
+    let failReadTarget = null
+    let throwSave = false
+    const shelf = async request => {
+      if (request.action === 'save' && throwSave) {
+        throwSave = false
+        throw new Error('子进程失联')
+      }
+      if (request.action === 'read' && tamperTarget && sameTarget(request.target, tamperTarget)) {
+        tamperTarget = null
+        const result = await memory(request)
+        return { ok:true, value:{ ...result.value, text:result.value.text + '（读回失真）' } }
+      }
+      if (request.action === 'read' && failReadTarget && sameTarget(request.target, failReadTarget)) {
+        failReadTarget = null
+        return { ok:false, value:{ code:'offline', message:'作品库离线' } }
+      }
+      return memory(request)
+    }
+    const flow = openAuthorFlow({ shelf })
+    const project = randomUUID()
+    const target = targetAt(project, 1)
+    const submit = (at, base, operation, text) => mode === 'manual'
+      ? flow.save({ action:'save', target:at, operation, base, text, dependencies:[] })
+      : flow.accept({ project, season:1, part:at.episode, operation, text }, {
+          key:{ project, season:1 },
+          turn:{ operation, kind:'brief', state:'written', body:text, target:at, base, dependencies:[] },
+        })
+    const blank = (await memory({ action:'read', target })).value.revision
+    const firstOperation = randomUUID()
+
+    const first = await submit(target, blank, firstOperation, '首次正式稿。')
+    assert.equal(first.ok, true, JSON.stringify(first))
+    assert.equal(first.value.revision.number, 1)
+    assert.equal(first.value.text, '首次正式稿。')
+
+    const replay = await submit(target, blank, firstOperation, '首次正式稿。')
+    assert.equal(replay.ok, true, JSON.stringify(replay))
+    assert.equal(replay.value.revision.number, 1)
+    assert.equal((await memory({ action:'read', target })).value.revision.number, 1)
+
+    const conflict = await submit(target, blank, firstOperation, '同操作另一稿。')
+    assert.equal(conflict.ok, false)
+    assert.equal(conflict.value.code, 'operation_conflict')
+    assert.equal((await memory({ action:'read', target })).value.text, '首次正式稿。')
+
+    const stale = await submit(target, blank, randomUUID(), '旧基准稿。')
+    assert.equal(stale.ok, false)
+    assert.equal(stale.value.code, 'edited')
+    assert.equal((await memory({ action:'read', target })).value.text, '首次正式稿。')
+
+    const mismatchTarget = targetAt(project, 2)
+    const mismatchBlank = (await memory({ action:'read', target:mismatchTarget })).value.revision
+    tamperTarget = mismatchTarget
+    const mismatch = await submit(mismatchTarget, mismatchBlank, randomUUID(), '读回不一致稿。')
+    assert.equal(mismatch.ok, false)
+    assert.equal(mismatch.value.code, 'readback_mismatch')
+    assert.match(mismatch.value.message, /不一致/)
+    assert.equal((await memory({ action:'read', target:mismatchTarget })).value.text, '读回不一致稿。')
+
+    const offlineTarget = targetAt(project, 3)
+    const offlineBlank = (await memory({ action:'read', target:offlineTarget })).value.revision
+    failReadTarget = offlineTarget
+    const unconfirmed = await submit(offlineTarget, offlineBlank, randomUUID(), '读回失败稿。')
+    assert.equal(unconfirmed.ok, false)
+    assert.equal(unconfirmed.value.code, 'verify')
+    assert.match(unconfirmed.value.message, /写后读回失败/)
+    assert.equal((await memory({ action:'read', target:offlineTarget })).value.text, '读回失败稿。')
+
+    const interruptedTarget = targetAt(project, 4)
+    const interruptedBlank = (await memory({ action:'read', target:interruptedTarget })).value.revision
+    throwSave = true
+    const interrupted = await submit(interruptedTarget, interruptedBlank, randomUUID(), '保存中断稿。')
+    assert.equal(interrupted.ok, false)
+    assert.equal(interrupted.value.code, 'verify')
+    assert.match(interrupted.value.message, /保存请求未完成/)
+    assert.equal((await memory({ action:'read', target:interruptedTarget })).value.status, 'empty')
+  }
+  await exercise('commit')
+  await exercise('manual')
+})
+
 test('正式保存应用用例：桌面会话只转交保存意图，不自己保存或校验', async () => {
   const journal = openJournal(':memory:')
   const shelf = createMemoryShelf()

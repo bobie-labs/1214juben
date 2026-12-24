@@ -53,6 +53,7 @@ export function adoptionPlan({ key, turn, asBrief, kind, operation, target, base
   const dependencies = recordedDependencies(key, turn.dependencies) ?? []
   const references = Array.isArray(turn.planReferences) ? turn.planReferences : []
   return { action: 'save', target, operation, base, text, dependencies,
+    rejectSame: kind === 'compare',
     ...(references.length ? { references } : {}) }
 }
 

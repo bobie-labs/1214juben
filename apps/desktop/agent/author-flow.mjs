@@ -50,7 +50,7 @@ export function openAuthorFlow({ shelf, journal }) {
       }
       if (current?.revision?.number !== plan.base?.number)
         return refusal('edited', '这份稿件已有更新。你的改动已另存，当前版本未被覆盖。')
-      if (current.text === plan.text)
+      if (plan.rejectSame && current.text === plan.text)
         return refusal('same', '这版和原稿相同，不重复存版。')
 
       const result = await shelf({

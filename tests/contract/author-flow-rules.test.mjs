@@ -53,6 +53,18 @@ test('采用纯规则：普通候选、作者手改、评论/另写、简报与�
   assert.throws(() => adoptionTarget(key, turn, { operation:randomUUID() }), RangeError)
   assert.throws(() => adoptionTarget(key, turnOf({ kind:'episode-plan',
     target:{ project, document:'map' } }), { operation:turn.operation }), RangeError)
+
+  const compare = turnOf({ kind:'compare', state:'decided', body:'',
+    meta:{ versions:[{ text:'甲稿' },{ text:'乙稿' }], decision:{ choice:1, note:'' }, references:[] } })
+  const compareInfo = adoptionTarget(key, compare, { operation:compare.operation })
+  assert.deepEqual(compareInfo, { asBrief:false, kind:'compare', operation:compare.operation,
+    target:episode(1), base:compare.base })
+  assert.equal(adoptionPlan({ key, turn:compare, ...compareInfo, text:'乙稿' }).text, '乙稿')
+  assert.throws(() => adoptionPlan({ key, turn:compare, ...compareInfo, text:'甲稿' }), RangeError)
+  assert.throws(() => adoptionTarget(key, { ...compare, state:'written' },
+    { operation:compare.operation }), RangeError)
+  assert.throws(() => adoptionTarget(key, { ...compare, meta:{ ...compare.meta, decision:{ choice:'tie' } } },
+    { operation:compare.operation }), RangeError)
 })
 
 test('正式保存纯规则：保存/恢复意图结构校验，版本与内容规则仍归作品库', () => {

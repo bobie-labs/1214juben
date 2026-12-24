@@ -22,26 +22,38 @@ export function isAuthorWritingKind(kind) {
 }
 
 export function adoptionTarget(key, turn, input = {}) {
-  requireThat(turn?.operation === input.operation && turn.state === 'written')
+  requireThat(turn?.operation === input.operation)
   const operation = turn.operation
   if (input.asBrief === true) {
-    requireThat(turn.kind === 'talk' && turn.meta?.briefBase)
+    requireThat(turn.kind === 'talk' && turn.state === 'written' && turn.meta?.briefBase)
     return { asBrief: true, kind: 'talk', operation,
       target: { project: key.project, season: key.season, document: 'brief' }, base: turn.meta.briefBase }
   }
-  requireThat(isAuthorWritingKind(turn.kind) && turn.target?.project === key.project)
+  if (turn.kind === 'compare') {
+    const choice = turn.meta?.decision?.choice
+    requireThat(turn.state === 'decided' && (choice === 0 || choice === 1) &&
+      turn.target?.project === key.project)
+    return { asBrief: false, kind: 'compare', operation, target: turn.target, base: turn.base }
+  }
+  requireThat(turn.state === 'written' && isAuthorWritingKind(turn.kind) && turn.target?.project === key.project)
   return { asBrief: false, kind: turn.kind, operation, target: turn.target, base: turn.base }
 }
 
 export function adoptionPlan({ key, turn, asBrief, kind, operation, target, base, text }) {
   requireThat(asBrief ? turn.kind === 'talk' && turn.meta?.briefBase && kind === 'talk'
-    : isAuthorWritingKind(kind) && turn.kind === kind)
+    : kind === 'compare'
+      ? turn.kind === 'compare' && turn.state === 'decided' &&
+        (turn.meta?.decision?.choice === 0 || turn.meta?.decision?.choice === 1)
+      : isAuthorWritingKind(kind) && turn.kind === kind)
   requireThat(typeof text === 'string' && text.trim() && text.length <= 48_000)
+  if (kind === 'compare')
+    requireThat(text === turn.meta?.versions?.[turn.meta?.decision?.choice]?.text)
   if (kind === 'review') requireThat(!!turn.meta?.edits?.length && text === turn.body)
   if (kind === 'retake') requireThat(text === turn.body)
   const dependencies = recordedDependencies(key, turn.dependencies) ?? []
   const references = Array.isArray(turn.planReferences) ? turn.planReferences : []
   return { action: 'save', target, operation, base, text, dependencies,
+    rejectSame: kind === 'compare',
     ...(references.length ? { references } : {}) }
 }
 

@@ -73,7 +73,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   const pendingVerify = (extra = {}) => refusal('verify',
     '还不能确认这版集纲是否已保存，候选已保留；请稍后重新打开核对，不要重复提交。', extra)
 
-  const trials=comparisons({journal,read,shelf,write,methods,memory,taskUsage})
+  const trials=comparisons({journal,read,authorFlow,write,methods,memory,taskUsage})
   function comparison(input) {
     const key=scope(input)
     requireThat(input.action==='status' || !active.has(running(key)))

@@ -13,9 +13,12 @@ function stage(t,reply,options={}) {
   t.after(journal.close)
   const project=randomUUID()
   const key={project,season:1,part:4}
+  const target={project,season:1,episode:4}
+  const revision=number=>({project,season:'s1',entry:'ep4',number})
   const {id,version}=selectMethods({market:'CN',task:'episode',experiment:true}).find(m=>m.id==='K02')
   const req={...key,kind:'compare',operation:randomUUID(),prompt:'别让她把秘密说破。',revision:1,method:{id,version}}
-  const page={text:'她藏起船票。',revision:{number:1}}
+  const page={status:'saved',text:'她藏起船票。',revision:revision(1),
+    receipt:{operation:randomUUID(),target,base:0,project_version:1}}
   const calls=options.calls ?? [],saves=[]
   const write=options.write ?? (async (input,emit)=>{
     calls.push(input)
@@ -32,17 +35,20 @@ function stage(t,reply,options={}) {
         assert.deepEqual(cmd.dependencies.map(({target})=>target.document ?? target.episode),
           ['summary','inspiration','world','characters','outline',1,2,3])
         saves.push(cmd)
-        page.receipt={operation:cmd.operation}
-        page.revision={number:2}
+        page.status='saved'
+        page.receipt={operation:cmd.operation,target:cmd.target,base:cmd.base.number,project_version:2}
+        page.revision=revision(cmd.base.number+1)
         page.text=cmd.text
       }
-      return {ok:true}
+      return {ok:true,value:structuredClone(page)}
     }
-    return {ok:true,value:cmd.target.episode===4?page:{text:cmd.target.episode===3?'刚上一班船。':'',revision:{number:0}}}
+    if(cmd.action==='read' && cmd.target.episode===4 && saves.length===1 && options.afterSaveRead)
+      return options.afterSaveRead(structuredClone(page),cmd)
+    return {ok:true,value:cmd.target.episode===4?structuredClone(page):{status:'empty',text:cmd.target.episode===3?'刚上一班船。':'',revision:{number:0},receipt:null}}
   },write})
   const agent=open()
   const control=(action,fields={})=>open().comparison({...key,operation:req.operation,action,...fields})
-  return {req,agent,calls,saves,control,page,offline:()=>studioAgent({journal,shelf:async()=>({ok:true,value:page})})}
+  return {req,agent,calls,saves,control,page,target,revision,offline:()=>studioAgent({journal,shelf:async()=>({ok:true,value:page})})}
 }
 
 test('同题两版只变手法，盲选前没有来源、顺序和成本，确认不等于改稿',async t=>{
@@ -80,10 +86,75 @@ test('同题两版只变手法，盲选前没有来源、顺序和成本，确�
   assert.equal(page.text,'她藏起船票。')
   await assert.rejects(control('decide',{choice:0}))
   assert.equal((await control('status')).decision.note,'喜欢末句。')
-  assert.equal((await control('adopt',{text:'不要信这个字段'})).text,'试稿2')
-  assert.equal((await control('adopt')).text,'试稿2')
+  const first=await control('adopt',{text:'不要信这个字段'})
+  assert.equal(first.text,'试稿2')
+  assert.equal(first.adoption.state,'saved')
+  const replay=await control('adopt')
+  assert.equal(replay.text,'试稿2')
+  assert.equal(replay.adoption.state,'replayed')
   assert.equal(saves.length,1)
   assert.equal(calls.length,2)
+})
+
+test('对比采用沿用同一入口拒绝同操作不同正文、基准已变与读回不一致',async t=>{
+  {
+    const {req,agent,control,page,saves,target,revision}=stage(t)
+    await agent.run(req,()=>{})
+    await control('decide',{choice:1})
+    page.status='saved'
+    page.revision=revision(2)
+    page.text='同一操作的另一段。'
+    page.receipt={operation:req.operation,target,base:1,project_version:2}
+    await assert.rejects(control('adopt'),error=>{
+      assert.equal(error.code,'operation_conflict')
+      assert.match(error.message,/不同正文/)
+      return true
+    })
+    assert.equal(saves.length,0)
+    assert.equal(page.text,'同一操作的另一段。')
+  }
+  {
+    const {req,agent,control,page,saves,target,revision}=stage(t)
+    await agent.run(req,()=>{})
+    await control('decide',{choice:1})
+    page.revision=revision(2)
+    page.text='作者新改的稿。'
+    page.receipt={operation:randomUUID(),target,base:1,project_version:2}
+    await assert.rejects(control('adopt'),error=>{
+      assert.equal(error.code,'edited')
+      assert.match(error.message,/已有更新/)
+      return true
+    })
+    assert.equal(saves.length,0)
+    assert.equal(page.text,'作者新改的稿。')
+  }
+  {
+    const {req,agent,control,page,saves}=stage(t)
+    await agent.run(req,()=>{})
+    await control('decide',{choice:1})
+    page.text='试稿2'
+    await assert.rejects(control('adopt'),error=>{
+      assert.equal(error.code,'same')
+      assert.match(error.message,/相同/)
+      return true
+    })
+    assert.equal(saves.length,0)
+  }
+  {
+    const {req,agent,control,page,saves,revision}=stage(t,undefined,{
+      afterSaveRead:saved=>({ok:true,value:{...saved,revision:revision(1)}}),
+    })
+    await agent.run(req,()=>{})
+    await control('decide',{choice:1})
+    await assert.rejects(control('adopt'),error=>{
+      assert.equal(error.code,'readback_mismatch')
+      assert.match(error.message,/不一致/)
+      return true
+    })
+    assert.equal(saves.length,1)
+    assert.equal(saves[0].text,'试稿2')
+    assert.equal(page.text,'试稿2')
+  }
 })
 
 test('只选不采用、已经手改和失效卡片，不允许覆盖原文',async t=>{

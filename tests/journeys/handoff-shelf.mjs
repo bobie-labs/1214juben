@@ -333,6 +333,139 @@ export async function handoffShelfJourney(binPath) {
     assert.match(hMapCorrupt.message, /MAP_READ_FAILED|地图|故事地图/)
     assert.equal((await call({ action:'read', target:mapTarget })).text, '{"format":1,"project":"broken"')
 
+    // Backup import copy rebinds embedded map/handoff identity; downstream resolveHandoff works on copy alone.
+    const bp = (await call({ action:'create', title:'备份副本身份剧', market:'CN' })).id
+    const bEp9Target = { project:bp, season:1, episode:9 }
+    const bEp9Text = '第9集备份副本身份稿：苏禾已核对封存袋编号并收好回执。'
+    const bEp9Page = await saveDirect(bEp9Target, bEp9Text)
+    const bEp9Op = bEp9Page.receipt.operation
+    const bWorldTarget = { project:bp, document:'world' }
+    const bWorldText = '公证处只认本人持原件公开露面，不认影印件。'
+    await saveDirect(bWorldTarget, bWorldText)
+    const bWorldPage = await call({ action:'read', target:bWorldTarget })
+
+    let bMapDoc = setField(emptyMap(bp), 'core', '主角必须在听证前拿到原件', {
+      source:{ kind:'save', operation:bEp9Op },
+      dependencies:[{ target:bWorldTarget, revision:bWorldPage.revision }],
+    })
+    bMapDoc = setField(bMapDoc, 'world', bWorldText, {})
+    const bMapTarget = { project:bp, document:'map' }
+    await saveDirect(bMapTarget, serializeMap(bMapDoc, bp))
+    const bMapParsed = parseMap((await call({ action:'read', target:bMapTarget })).text, bp)
+    const bCoreEntry = bMapParsed.entries.find(e => e.kind === 'core')
+    assert.ok(bCoreEntry, '备份测试地图应含 core 条目')
+
+    const bPageCardRef = { kind:'page', target:bWorldTarget, revision:bWorldPage.revision, name:'world' }
+    const bMapCardRef = mapEntryCardRef(bCoreEntry)
+    const bStore = createHandoffStore({ shelf, journal, chiefSupervisorId:'chief-editor' })
+    const bH1 = (await bStore.registerHandoff({
+      project:bp, season:1, role:'episode-writer', sessionId:'writer-b9', supervisorId:'arc-b-sup', chiefId:'chief-editor',
+      episode:9, cardRefs:[bMapCardRef, bPageCardRef], commission:'按地图条目卡与世界页卡写第9集', decisionRef:'bd1',
+    })).value
+    const bSubmitted = await bStore.submitReport({
+      project:bp, season:1, handoffId:bH1.handoffId, handoffRevision:bH1.handoffRevision,
+      happened:['苏禾已核对封存袋编号'], decisionRef:'bd1',
+      text:bEp9Text, target:bEp9Target, receiptOperation:bEp9Op, textOrigin:'author_edit',
+    })
+    assert.equal(bSubmitted.ok, true, '备份测试回报提交应成功：' + JSON.stringify(bSubmitted))
+    const bReportId = bSubmitted.value.reportId
+    assert.equal((await bStore.reviewReport({ project:bp, season:1, reportId:bReportId, reviewerId:'arc-b-sup' })).ok, true)
+
+    const bH2 = (await bStore.registerHandoff({
+      project:bp, season:1, role:'episode-writer', sessionId:'writer-b10', supervisorId:'arc-b-sup', chiefId:'chief-editor',
+      episode:10, cardRefs:[bPageCardRef], inputReportIds:[bReportId],
+      commission:'承接第9集已核对封存袋结果写第10集', decisionRef:'bd2',
+    })).value
+
+    const bHandoffTarget = { project:bp, season:1, document:'handoff' }
+    const bBeforeMap = (await call({ action:'read', target:bMapTarget })).text
+    const bBeforeHandoff = (await call({ action:'read', target:bHandoffTarget })).text
+    const bBackup = await call({ action:'backup', project:bp })
+    const bCopy = await call({ action:'import_copy', backup:bBackup, title:'备份副本身份剧-副本' })
+    const cp = bCopy.id
+    assert.ok(cp && cp !== bp, '导入副本应得到新作品编号')
+
+    const copyMapText = (await call({ action:'read', target:{ project:cp, document:'map' } })).text
+    const cpMap = parseMap(copyMapText, cp)
+    assert.equal(cpMap.project, cp)
+    assert.ok(cpMap.entries.length > 0)
+    assert.ok(cpMap.entries.every(e => e.project === cp), '副本地图条目 project 应全为副本编号')
+    const copyDeps = cpMap.entries.flatMap(e => e.dependencies)
+    assert.ok(copyDeps.length > 0, '副本地图应至少有一条依赖')
+    for (const dep of copyDeps) {
+      assert.equal(dep.target.project, cp, '副本依赖 target.project 应为副本编号')
+      assert.equal(dep.revision.project, cp, '副本依赖 revision.project 应为副本编号')
+    }
+    const cpCoreSourceOp = cpMap.entries.find(e => e.kind === 'core').source.operation
+    assert.notEqual(cpCoreSourceOp, bEp9Op, '副本地图 source.operation 应为重绑后的新操作号')
+    const cpSourceLookup = await call({ action:'lookup', target:{ project:cp, season:1, episode:9 }, operation:cpCoreSourceOp })
+    assert.equal(cpSourceLookup.text, bEp9Text)
+
+    const copyHandoffText = (await call({ action:'read', target:{ project:cp, season:1, document:'handoff' } })).text
+    assert.ok(!copyHandoffText.includes(bp), '副本交接文本不得含旧作品编号')
+    assert.ok(!copyHandoffText.includes(bEp9Op), '副本交接文本不得含旧回执操作号')
+
+    const cpStore = createHandoffStore({ shelf, journal, chiefSupervisorId:'chief-editor' })
+    let cpResolved = null
+    let cpResolveError = null
+    try {
+      cpResolved = await cpStore.resolveHandoff({
+        key:{ project:cp, season:1 },
+        request:{ kind:'compose', part:10, prompt:bH2.commission },
+        delegation:{ handoffId:bH2.handoffId, handoffRevision:bH2.handoffRevision },
+      })
+    } catch (error) {
+      cpResolveError = String(error?.message ?? error)
+    }
+    assert.equal(cpResolveError, null, '副本 resolveHandoff 不应抛错（含 HANDOFF_SCOPE_MISMATCH / UPSTREAM_RECEIPT_STALE）：' + cpResolveError)
+    assert.ok(Array.isArray(cpResolved.cards) && cpResolved.cards.length > 0)
+    assert.ok(Array.isArray(cpResolved.dependencies) && cpResolved.dependencies.length > 0)
+    for (const card of cpResolved.cards) {
+      assert.equal(card.target?.project, cp, '副本返回卡片 target.project 应为副本编号')
+    }
+    for (const dep of cpResolved.dependencies) {
+      assert.equal(dep.target?.project, cp, '副本返回依赖 target.project 应为副本编号')
+      assert.equal(dep.revision?.project, cp, '副本返回依赖 revision.project 应为副本编号')
+    }
+
+    const cpResolvedUpstream = await cpStore.resolveHandoff({
+      key:{ project:cp, season:1 },
+      request:{ kind:'compose', part:9, prompt:bH1.commission },
+      delegation:{ handoffId:bH1.handoffId, handoffRevision:bH1.handoffRevision },
+    })
+    assert.ok(cpResolvedUpstream.cards.some(c => c.kind === 'map-entry' && c.target?.project === cp))
+    assert.ok(cpResolvedUpstream.cards.some(c => c.kind === 'page' && c.target?.project === cp))
+    for (const dep of cpResolvedUpstream.dependencies) {
+      assert.equal(dep.target?.project, cp)
+      assert.equal(dep.revision?.project, cp)
+    }
+
+    assert.equal((await call({ action:'read', target:bMapTarget })).text, bBeforeMap, '原作地图文本备份导入后逐字节不变')
+    assert.equal((await call({ action:'read', target:bHandoffTarget })).text, bBeforeHandoff, '原作交接文本备份导入后逐字节不变')
+
+    // 换机到新电脑时通常没有原机的会话日志（journal）：已核回报凭副本作品库回执仍应可下发；
+    // 但旧回执对应的原模型回合不在新机器日志里，重交模型来源回报必须拒收，不能伪造来源。
+    const emptyJournal = openJournal(':memory:')
+    try {
+      const freshStore = createHandoffStore({ shelf, journal:emptyJournal, chiefSupervisorId:'chief-editor' })
+      const freshResolved = await freshStore.resolveHandoff({
+        key:{ project:cp, season:1 },
+        request:{ kind:'compose', part:10, prompt:bH2.commission },
+        delegation:{ handoffId:bH2.handoffId, handoffRevision:bH2.handoffRevision },
+      })
+      assert.ok(freshResolved.dependencies.some(d => d.target.episode === 9 && d.target.project === cp))
+      const copyEp9Text = (await call({ action:'read', target:{ project:cp, season:1, episode:9 } })).text
+      const forged = await freshStore.submitReport({
+        project:cp, season:1, handoffId:bH1.handoffId, handoffRevision:bH1.handoffRevision,
+        happened:['尝试重交'], decisionRef:'bd1',
+        text:copyEp9Text, target:{ project:cp, season:1, episode:9 }, receiptOperation:cpCoreSourceOp, textOrigin:'model',
+      })
+      assert.equal(forged.ok, false)
+      assert.equal(forged.code, 'MODEL_TURN_NOT_FOUND')
+    } finally {
+      emptyJournal.close()
+    }
+
     console.log('Handoff real Shelf journey verified: handoff excluded from manuscript/catalog/revise; cross-process report, receipt and references versions consistent; map page lock stale_inputs (including conservative unrelated-entry invalidation); selected entry/card changes rejected; cross-project and corrupt handoff/map isolation intact.')
     console.log('studio-local sha256=' + createHash('sha256').update(readFileSync(bin)).digest('hex'))
   } finally {

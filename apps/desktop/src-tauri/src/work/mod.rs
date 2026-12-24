@@ -39,6 +39,7 @@ pub enum SeriesDocument {
     World,
     Characters,
     Map,
+    Facts,
 }
 
 impl Target {
@@ -60,7 +61,7 @@ impl Target {
                     | SeasonDocument::Handoff,
                 ..
             } | Self::Series {
-                document: SeriesDocument::Map,
+                document: SeriesDocument::Map | SeriesDocument::Facts,
                 ..
             }
         )
@@ -88,6 +89,7 @@ impl Target {
                     SeriesDocument::World => "world",
                     SeriesDocument::Characters => "characters",
                     SeriesDocument::Map => "map",
+                    SeriesDocument::Facts => "facts",
                 };
                 ("series".to_owned(), name.to_owned())
             }
@@ -238,5 +240,12 @@ mod tests {
             serde_json::from_str::<Target>(&encoded).unwrap(),
             target
         );
+        let facts = Target::Series {
+            project,
+            document: SeriesDocument::Facts,
+        };
+        assert!(!facts.is_manuscript());
+        assert_eq!(facts.at(0).season, "series");
+        assert_eq!(facts.at(0).entry, "facts");
     }
 }

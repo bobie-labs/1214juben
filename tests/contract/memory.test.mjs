@@ -5,6 +5,11 @@ import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 import { prepareConversation } from '../../apps/desktop/agent/conversation.mjs'
 import { prepareWriting } from '../../apps/desktop/agent/writing.mjs'
+import { createMemoryShelf } from './memory-shelf.mjs'
+import { DatabaseSync } from 'node:sqlite'
+import { join } from 'node:path'
+import { rmSync } from 'node:fs'
+import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 
 function book(t) {
   const pages = new Map()
@@ -23,6 +28,23 @@ function book(t) {
   const shelf = async req=>{
     const rows = [...pages.values()].filter(p=>p.receipt.target.project===req.project)
     if (req.action==='episodes') return {ok:true,value:rows.map(p=>p.receipt)}
+    if (req.action==='read') {
+      const key = JSON.stringify(req.target)
+      const found = pages.get(key)
+      if (found) return {ok:true,value:found}
+      return {ok:true,value:{status:'empty',text:'',revision:{project:req.target.project,season:req.target.season?'s'+req.target.season:'series',entry:req.target.episode?'ep'+req.target.episode:req.target.document,number:0}}}
+    }
+    if (req.action==='save') {
+      const key = JSON.stringify(req.target)
+      const current = pages.get(key)
+      if ((current?.revision.number ?? 0) !== req.base.number) return {ok:false,value:{code:'edited'}}
+      const number = req.base.number+1
+      const revision = {project:req.target.project,season:req.target.season?'s'+req.target.season:'series',entry:req.target.episode?'ep'+req.target.episode:req.target.document,number}
+      const receipt = {operation:req.operation,target:req.target,sha256:createHash('sha256').update(req.text).digest('hex')}
+      const page = {receipt,revision,text:req.text,status:'saved'}
+      pages.set(key,page)
+      return {ok:true,value:page}
+    }
     assert.equal(req.action,'sources')
     assert.ok(req.operations.length<=32)
     seen.push(req.operations.length)
@@ -235,4 +257,80 @@ test('J61 短委托续季开场用末集近况查回约定，改稿取新版，�
     assert.equal(outside?.memory?.sources?.length??0,0,JSON.stringify(place))
     assert.equal(outside?.memory?.closing,undefined,JSON.stringify(place))
   }
+})
+
+test('作者纠错只以作品库 facts 文档为准：换机无本地索引库仍在、清空不复活、并发不互相覆盖', async t=>{
+  const shelf = createMemoryShelf()
+  const project = randomUUID()
+  for (const [season, episode] of [[1, 1], [1, 2]]) {
+    const saved = await shelf({
+      action:'save', target:{ project, season, episode }, operation:randomUUID(),
+      base:{ project, season:'s'+season, entry:'ep'+episode, number:0 },
+      text:'票号 17，妹妹收好。', dependencies:[],
+    })
+    assert.equal(saved.ok, true)
+  }
+  const first = openIndex(':memory:', shelf)
+  t.after(() => { try { first.close() } catch {} })
+  const sourceKey = createHash('sha256').update('票号').digest('hex')
+
+  await first.setCorrection(project, { season:1, episode:1, sourceKey, decision:'confirmed', basis:'原作确认' })
+  await Promise.all([
+    first.setCorrection(project, { season:1, episode:2, sourceKey, decision:'corrected', fields:{ knowledge:'票号 71' }, basis:'第2集纠正' }),
+    first.setCorrection(project, { season:1, episode:1, sourceKey, decision:'confirmed', basis:'再次确认' }),
+  ])
+  const stored = await shelf({ action:'read', target:{ project, document:'facts' } })
+  assert.equal(stored.value.status, 'saved')
+  assert.equal(JSON.parse(stored.value.text).corrections.length, 2)
+  first.close()
+
+  // 模拟换机：同一个作品库内容、全新的本地索引库（没有任何本地纠错缓存）。
+  const moved = openIndex(':memory:', shelf)
+  let list = await moved.corrections(project)
+  assert.equal(list.length, 2)
+  assert.ok(list.some(c => c.episode === 2 && c.fields.knowledge === '票号 71'))
+  assert.ok(list.some(c => c.episode === 1 && c.basis === '再次确认'))
+
+  // 清空纠错写入正式库，重新打开也不能从任何旧缓存复活。
+  await moved.deleteCorrection(project, { season:1, episode:1, sourceKey })
+  moved.close()
+  const again = openIndex(':memory:', shelf)
+  t.after(() => { try { again.close() } catch {} })
+  list = await again.corrections(project)
+  assert.equal(list.length, 1)
+  assert.equal(list[0].episode, 2)
+})
+
+test('旧版本机索引库里的作者纠错只迁入作品库一次，随后删除旧文件也不丢', async t=>{
+  const dir = createTempDirectory(workspaceRoot, 'facts-migrate-')
+  let reopened = null
+  t.after(() => {
+    try { reopened?.close() } catch {}
+    removeTempDirectory(workspaceRoot, dir)
+  })
+  const file = join(dir, 'story-index.sqlite')
+  const ledgerFile = join(dir, 'story-index-ledger.sqlite')
+  const shelf = createMemoryShelf()
+  const project = randomUUID()
+  const sourceKey = createHash('sha256').update('旧账本票号').digest('hex')
+
+  openIndex(file, shelf).close()
+  // 直接向旧版账本表写一行历史数据（模拟升级前的用户机器）。
+  const legacyDb = new DatabaseSync(ledgerFile)
+  legacyDb.prepare('INSERT INTO corrections(project,season,episode,source_key,data,created) VALUES(?,?,?,?,?,?)')
+    .run(project, 1, 3, sourceKey, JSON.stringify({ decision:'confirmed', basis:'老机器确认' }), Date.now())
+  legacyDb.close()
+
+  const upgraded = openIndex(file, shelf)
+  const firstList = await upgraded.corrections(project)
+  assert.equal(firstList.length, 1)
+  assert.equal(firstList[0].basis, '老机器确认')
+  assert.equal((await shelf({ action:'read', target:{ project, document:'facts' } })).value.status, 'saved')
+  await upgraded.deleteCorrection(project, { season:1, episode:3, sourceKey })
+  upgraded.close()
+
+  rmSync(ledgerFile, { force: true })
+  reopened = openIndex(file, shelf)
+  const after = await reopened.corrections(project)
+  assert.equal(after.length, 0, '已清空且 facts 已建立后，旧账本不得再次导入复活')
 })

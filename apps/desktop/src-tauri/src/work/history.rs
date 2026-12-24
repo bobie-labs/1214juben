@@ -1,4 +1,4 @@
-use super::{Conflict, Draft, Reference, Revision, SeasonDocument, Target};
+use super::{Conflict, Draft, Reference, Revision, SeasonDocument, SeriesDocument, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -116,6 +116,9 @@ impl History {
                     Target::Season {
                         document: SeasonDocument::Handoff,
                         ..
+                    } | Target::Series {
+                        document: SeriesDocument::Facts,
+                        ..
                     }
                 )
             })
@@ -183,12 +186,20 @@ impl History {
         &self.changes
     }
 
+    pub(crate) fn records_mut(&mut self) -> &mut [Change] {
+        &mut self.changes
+    }
+
     // The copy must not share an identity or operation IDs with the original journal.
-    pub(crate) fn into_copy(mut self, title: String) -> Self {
-        self.project.id = Uuid::new_v4();
+    pub(crate) fn into_copy(mut self, title: String) -> (Self, Vec<(Uuid, Uuid)>, Uuid) {
+        let new_project_id = Uuid::new_v4();
+        self.project.id = new_project_id;
         self.project.title = title;
+        let mut renamed = Vec::with_capacity(self.changes.len());
         for change in &mut self.changes {
+            let before = change.operation;
             change.operation = Uuid::new_v4();
+            renamed.push((before, change.operation));
             match &mut change.target {
                 Target::Episode { project, .. }
                 | Target::Season { project, .. }
@@ -206,7 +217,7 @@ impl History {
                 }
             }
         }
-        self
+        (self, renamed, new_project_id)
     }
 
     pub(crate) fn append(&mut self, change: Change) {

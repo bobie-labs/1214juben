@@ -1,7 +1,8 @@
 use super::{digest, page, Error, Result, Shelf};
 use crate::work::history::{History, Market, Project};
-use crate::work::Target;
+use crate::work::{SeasonDocument, SeriesDocument, Target};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -75,6 +76,71 @@ impl Backup {
     }
 }
 
+fn embeds_identity(target: Target) -> bool {
+    matches!(
+        target,
+        Target::Series {
+            document: SeriesDocument::Map,
+            ..
+        } | Target::Season {
+            document: SeasonDocument::Handoff,
+            ..
+        }
+    )
+}
+
+fn rebind_json_text(
+    text: &str,
+    project_map: &HashMap<String, String>,
+    operation_map: &HashMap<String, String>,
+) -> Option<String> {
+    let mut value: Value = serde_json::from_str(text).ok()?;
+    if !value.is_object() {
+        return None;
+    }
+    if rebind_json_value(&mut value, project_map, operation_map) {
+        serde_json::to_string(&value).ok()
+    } else {
+        None
+    }
+}
+
+fn rebind_json_value(
+    value: &mut Value,
+    project_map: &HashMap<String, String>,
+    operation_map: &HashMap<String, String>,
+) -> bool {
+    let mut changed = false;
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                changed |= rebind_json_value(item, project_map, operation_map);
+            }
+        }
+        Value::Object(map) => {
+            for (key, item) in map.iter_mut() {
+                if let Some(old) = item.as_str() {
+                    let mapped = match key.as_str() {
+                        "project" => project_map.get(old),
+                        "receiptOperation" | "operation" => operation_map.get(old),
+                        _ => None,
+                    };
+                    if let Some(next) = mapped {
+                        *item = Value::String(next.clone());
+                        changed = true;
+                    } else {
+                        changed |= rebind_json_value(item, project_map, operation_map);
+                    }
+                } else {
+                    changed |= rebind_json_value(item, project_map, operation_map);
+                }
+            }
+        }
+        _ => {}
+    }
+    changed
+}
+
 impl Shelf {
     pub fn backup(&self, project: Uuid) -> Result<Backup> {
         // Read the index once. Every published version has an immutable body.
@@ -99,7 +165,35 @@ impl Shelf {
         if title.trim().is_empty() {
             return Err(Error::new("title", "请填写副本名称"));
         }
-        let Manuscripts { history, texts, .. } = backup.data;
-        self.establish(history.into_copy(title), &texts)
+        let Manuscripts {
+            history,
+            mut texts,
+            ..
+        } = backup.data;
+        let previous_project = history.project.id;
+        let old_project_id = previous_project.to_string();
+        let (mut history, renamed, new_project_id) = history.into_copy(title);
+        let mut project_map = HashMap::new();
+        project_map.insert(old_project_id, new_project_id.to_string());
+        let mut operation_map = HashMap::new();
+        for (before, after) in renamed {
+            operation_map.insert(before.to_string(), after.to_string());
+        }
+        for (change, text) in history
+            .records_mut()
+            .iter_mut()
+            .zip(texts.iter_mut())
+        {
+            if !embeds_identity(change.target) {
+                continue;
+            }
+            if let Some(next) = rebind_json_text(text, &project_map, &operation_map) {
+                if next != *text {
+                    change.sha256 = digest(next.as_bytes());
+                    *text = next;
+                }
+            }
+        }
+        self.establish(history, &texts)
     }
 }

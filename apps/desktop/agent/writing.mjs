@@ -161,6 +161,7 @@ function prepareDelegatedWriting({ handoff, key, project, target, current }) {
         throw new RangeError('MAP_CARD_METADATA_MISSING: 地图条目卡缺少位置 position 或区间 range，拒绝出站')
       const pres = mapEntryPresentation({
         layer:card.layer, kind:card.entryKind, body:card.text,
+        position:card.position, range:card.range,
       })
       return {
         name:pres.label, text:pres.displayText,

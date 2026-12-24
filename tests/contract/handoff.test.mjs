@@ -885,10 +885,15 @@ test('F3：地图条目卡出站保留 position/range/层级标签/entryId，正
   const row177 = mapRows.find(r => r.card.entryId === ep177.id)
   assert.deepEqual(row177.position ?? row177.card.position, ep177.position)
   assert.equal((row177.text + JSON.stringify(row177)).includes('177'), true)
+  assert.equal(row177.name.includes('第 1 季第 177 集'), true, '集纲卡名称须带完整季集位置')
+  assert.equal(row177.name.includes('undefined'), false, '集纲卡名称不得丢失位置字段')
   assert.ok(row177.text.includes('【本集行动】') && row177.text.includes('他集第177集计划动作'), '集纲正文须带中文字段标签')
   const rowArc = mapRows.find(r => r.card.entryId === arcB.id)
   const arcRange = rowArc.range ?? rowArc.card.range
   assert.deepEqual(arcRange, arcB.range)
+  assert.equal(rowArc.name.includes('第 1 季第 7 集') && rowArc.name.includes('第 2 季第 3 集'), true,
+    '篇章卡名称须带完整季集区间')
+  assert.equal(rowArc.name.includes('区间待定'), false, '篇章卡名称不得丢失区间字段')
   assert.ok(JSON.stringify(rowArc).includes('第 1 季第 7 集') && JSON.stringify(rowArc).includes('第 2 季第 3 集'),
     '跨季篇章卡须能辨认季/集区间: ' + JSON.stringify(rowArc))
   assert.ok(rowArc.text.includes('【篇章】') && rowArc.text.includes('跨季乙篇'))

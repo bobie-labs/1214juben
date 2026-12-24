@@ -20,7 +20,7 @@ function sourceLines(board) {
 }
 
 function turnHtml(turn) {
-  const end=turn.dependencies?.find(d=>d.season_end)
+  const end=turn.chatClosing ?? turn.dependencies?.find(d=>d.season_end)
   const source=end?.revision.number && turn.state==='written' ? `<small class="prior-source">这次参考了第 ${end.target.season} 季第 ${end.target.episode} 集的结尾 · 第 ${end.revision.number} 版</small>` : ''
   const boards = turn.meta?.boards
   const gap=boards?.length && !boards.some(b=>b.status==='current')

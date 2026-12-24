@@ -1330,7 +1330,7 @@ test('J45-AM16 同名两书各取本季最大集末段，末场改版后旧答�
   }
   const a = await send({ project, season: 1 }, '只有弟弟读过，是 71 号。')
   assert.deepEqual(a.context.本季末场, { season: 1, episode: 1, revision: 1, text: tail })
-  const aEnd = a.turn.dependencies.find(dep => dep.season_end)
+  const aEnd = a.turn.chatClosing
   assert.deepEqual(aEnd.target, { project, season: 1, episode: 1 })
   assert.equal(aEnd.revision.number, 1)
   for (const absent of ['长'.repeat(8), '前一句也完整', otherText, other, project, ...operations])
@@ -1344,7 +1344,7 @@ test('J45-AM16 同名两书各取本季最大集末段，末场改版后旧答�
   const edited = await send({ project: other, season: 1 }, '新答：妹妹读过 88 号。')
   assert.deepEqual(edited.context.本季末场, { season: 1, episode: 4, revision: 2,
     text: '改版：妹妹翻过 88 号相片，读完背后的字。' })
-  assert.equal(edited.turn.dependencies.find(dep => dep.season_end).revision.number, 2)
+  assert.equal(edited.turn.chatClosing.revision.number, 2)
   assert.equal(edited.payload.includes('旧答：姐姐读过 17 号。'), false)
   assert.equal(edited.payload.includes(otherText), false)
   assert.ok(journal.page({ project: other, season: 1 }, null).some(turn => turn.body === '旧答：姐姐读过 17 号。'))

@@ -30,7 +30,8 @@ export function openJournal(file) {
       ...(payload.annotate !== undefined ? { annotate:payload.annotate } : {}),
     } : kind === 'arc' ? { stageId:payload.stageId } : {}
     return { operation, kind, prompt, base, target,
-      dependencies: chatClosing && state !== 'proposed' ? [chatClosing, ...(dependencies ?? [])] : dependencies,
+      dependencies,
+      ...(chatClosing ? { chatClosing } : {}),
       ...(Array.isArray(payload.planReferences) && payload.planReferences.length ? { planReferences:payload.planReferences } : {}),
       responded, state, body, meta:JSON.parse(meta), created, ...source, ...plan }
   }

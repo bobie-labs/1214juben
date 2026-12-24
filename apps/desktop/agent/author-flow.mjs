@@ -177,7 +177,9 @@ export function openAuthorFlow({ shelf, handoff = null }) {
       const summary = manuscript(key, 'summary')
       if (!dependencies.some(dep => sameTarget(dep?.target, summary))) {
         const page = await read({ action: 'read', target: summary })
-        dependencies.push({ target: summary, revision: { ...page.revision, number: 0 } })
+        if (page.status === 'saved')
+          return refusal('stale_inputs', '这条旧记录没有记录当时的正式总结版本，不能在总结更新后继续采用。')
+        dependencies.push({ target: summary, revision: page.revision })
       }
     }
     const planReferences = Array.isArray(turn.planReferences) ? turn.planReferences : []

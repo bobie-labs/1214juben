@@ -1,3 +1,4 @@
+import { applyBatch } from '../author-flow.mjs'
 import { manuscript } from '../writing.mjs'
 import { requireReplay } from './section.mjs'
 
@@ -41,9 +42,9 @@ export async function publish(plan,store,read,signal) {
     const dependencies=restoring ? [] : [...pages,...inputs.values()]
     if (signal.aborted) return
     await requireReplay(plan,read,dependencies,edits)
-    const receipts=await read({action:'revise',project:plan.project,edits,dependencies})
-    if (receipts.length!==edits.length || receipts.some((r,n)=>r.operation!==edits[n].operation))
-      throw new Error('改稿保存结果待核实。')
+    const result=await applyBatch({project:plan.project,edits,dependencies},
+      async request=>({ok:true,value:await read(request)}))
+    if (!result.ok) throw new Error(result.value?.message ?? '改稿保存结果待核实。')
   }
   const all=selected.map(({old})=>old.episode)
   let restoredList=plan.restored ?? []

@@ -25,7 +25,7 @@ function book(t,count=50) {
       case 'revise':{
         iterations.push(cmd.edits)
         if (opts.stale) return {ok:false,value:{code:'stale_inputs'}}
-        return {ok:true,value:cmd.edits.map(e=>({operation:e.operation}))}
+        return {ok:true,value:cmd.edits.map(e=>({operation:e.operation,target:e.target}))}
       }
       default:throw new Error(cmd.action)
     }

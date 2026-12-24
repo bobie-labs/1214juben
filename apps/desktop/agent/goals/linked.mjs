@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { applyBatch } from '../author-flow.mjs'
 import { splitPages, linkRequest, readLinks, pagePlace } from './linked-pages.mjs'
 import { balanceOf } from './section.mjs'
 
@@ -137,9 +138,8 @@ export function linkDesk({shelf,journal,credits}) {
       {target,base:{...base,number:base.number+1},operation:id,replacement:{restore:base.number}}:
       {target,base,operation,replacement:{text}})
     const basis=undo?changes.at(-1).operation:scope.basis
-    const result=await shelf({action:'revise',project,basis,edits})
+    const result=await applyBatch({project,basis,edits},shelf)
     check(result.ok,result.value?.code==='stale_inputs'?'手稿已有更新，整组未覆盖。':'保存待核对，请重开联动改稿查看结果。')
-    check(result.value.length===edits.length && result.value.every((r,i)=>r.operation===edits[i].operation))
     return show(project,turn)
   }
 }

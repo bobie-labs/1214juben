@@ -133,6 +133,49 @@ export function manualSaveIntent(input) {
     ...(input.references !== undefined ? { references: input.references } : {}) }
 }
 
+const seasonManuscripts = new Set(['summary', 'outline'])
+const seriesManuscripts = new Set(['world', 'characters'])
+const positiveNumber = value => Number.isSafeInteger(value) && value > 0 && value <= 4294967295
+
+function manuscriptTarget(target, project) {
+  if (!target || typeof target !== 'object' || target.project !== project) return false
+  if (target.episode !== undefined)
+    return target.document === undefined && positiveNumber(target.season) && positiveNumber(target.episode)
+  if (typeof target.document !== 'string') return false
+  if (target.season !== undefined)
+    return seasonManuscripts.has(target.document) && positiveNumber(target.season)
+  return seriesManuscripts.has(target.document)
+}
+
+// Builds the only revise request for batch apply/restore. The works library decides versions,
+// dependencies and receipts under its lock; callers only submit intents.
+export function batchReviseIntent(input) {
+  requireThat(input && typeof input === 'object')
+  const { project, edits, basis, dependencies } = input
+  requireThat(typeof project === 'string' && uuid.test(project))
+  requireThat(Array.isArray(edits) && edits.length > 0)
+  const normalized = edits.map(edit => {
+    requireThat(edit && typeof edit === 'object')
+    requireThat(manuscriptTarget(edit.target, project))
+    requireThat(typeof edit.operation === 'string' && uuid.test(edit.operation))
+    requireThat(edit.base && typeof edit.base === 'object' && positiveNumber(edit.base.number) &&
+      (edit.base.project === undefined || edit.base.project === project))
+    const replacement = edit.replacement
+    const keys = replacement && typeof replacement === 'object' && !Array.isArray(replacement)
+      ? Object.keys(replacement) : []
+    const text = keys.length === 1 && keys[0] === 'text' && typeof replacement.text === 'string'
+    const restore = keys.length === 1 && keys[0] === 'restore' && positiveNumber(replacement.restore)
+    requireThat(text || restore)
+    return { target: edit.target, operation: edit.operation, base: edit.base,
+      replacement: text ? { text: replacement.text } : { restore: replacement.restore } }
+  })
+  if (basis !== undefined) requireThat(typeof basis === 'string' && uuid.test(basis))
+  if (dependencies !== undefined) requireThat(Array.isArray(dependencies))
+  return { action: 'revise', project, edits: normalized,
+    ...(basis !== undefined ? { basis } : {}),
+    ...(dependencies !== undefined ? { dependencies } : {}) }
+}
+
 // Cheap head-page guard only. Version conflicts, dependency locks and historical
 // operation receipts are decided atomically by the works library on write.
 export function beforeSaveCheck({ plan, current }) {
@@ -178,6 +221,25 @@ export function readbackCheck({ plan, saved, current }) {
       !sameTarget(current.receipt?.target, plan.target) || current.text !== saved.text)
     return mismatch()
   return { ok: true, state: 'confirmed' }
+}
+
+// One place checks that the works library returned one receipt for every submitted page and operation.
+export function batchReceiptCheck({ plan, receipts }) {
+  if (!plan || !Array.isArray(plan.edits) || plan.edits.length === 0)
+    return { ok: false, code: 'empty', message: '没有改动，未提交保存。' }
+  if (!Array.isArray(receipts) || receipts.length !== plan.edits.length)
+    return { ok: false, code: 'readback_mismatch',
+      message: '作品库没有返回本次整组回执，改稿保存结果待核实。' }
+  for (let index = 0; index < plan.edits.length; index++) {
+    const edit = plan.edits[index], receipt = receipts[index]
+    if (!receipt || !sameTarget(receipt.target, edit.target))
+      return { ok: false, code: 'readback_mismatch',
+        message: '作品库回执的页面与提交不一致，改稿保存结果待核实。' }
+    if (receipt.operation !== edit.operation)
+      return { ok: false, code: 'readback_mismatch',
+        message: '作品库回执的操作与提交不一致，改稿保存结果待核实。' }
+  }
+  return { ok: true }
 }
 
 // The UI uses the same saved/candidate distinction without repeating save rules.

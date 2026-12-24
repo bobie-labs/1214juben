@@ -21,33 +21,6 @@ export function isAuthorWritingKind(kind) {
   return writingKinds.has(kind)
 }
 
-const runTransitions = {
-  running: new Set(['running', 'written', 'stopped', 'interrupted', 'proposed',
-    'incomplete', 'unverified', 'unfinished', 'truncated', 'empty', 'rejected',
-    'inactive', 'exhausted', 'locked', 'provider_error', 'timeout']),
-  written: new Set(['decided']),
-}
-
-export function runRecordTransition(from, to) {
-  if (from === null || from === undefined) requireThat(to === 'running')
-  else requireThat(Boolean(runTransitions[from]?.has(to)))
-  return to
-}
-
-export function runRecordOutcome({ status, aborted = false, hasProposal = false, assembled = true } = {}) {
-  let state = aborted ? 'stopped' : status
-  if (state === 'proposed') {
-    if (!hasProposal) state = 'incomplete'
-  } else if (state === 'written' && assembled === false) {
-    state = 'unverified'
-  }
-  return runRecordTransition('running', state)
-}
-
-export function recoveredRunState(state, { live = false } = {}) {
-  requireThat(state === 'decided' || runTransitions.running.has(state))
-  return state === 'running' && !live ? runRecordTransition('running', 'interrupted') : state
-}
 
 export function candidateReference(key, turn) {
   requireThat(turn && typeof turn === 'object' &&
@@ -148,8 +121,10 @@ export function manualSaveIntent(input) {
   }
   requireThat(typeof input.text === 'string' && input.text.length <= 48_000)
   if (input.dependencies !== undefined) requireThat(Array.isArray(input.dependencies))
+  if (input.references !== undefined) requireThat(Array.isArray(input.references))
   return { action: 'save', target, operation, base, text: input.text,
-    ...(input.dependencies !== undefined ? { dependencies: input.dependencies } : {}) }
+    ...(input.dependencies !== undefined ? { dependencies: input.dependencies } : {}),
+    ...(input.references !== undefined ? { references: input.references } : {}) }
 }
 
 // One place decides whether a plan can still write or matches a saved operation.

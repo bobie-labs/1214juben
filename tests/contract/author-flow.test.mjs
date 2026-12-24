@@ -412,7 +412,11 @@ test('边界：session 只编排运行记录，正式保存和写后读回只由
   assert.doesNotMatch(sessionSource, /\b(?:adoptionTarget|adoptionPlan|readbackCheck|manualSaveIntent|mapAdoption|verifyStored|pendingVerify)\b/)
   assert.doesNotMatch(sessionSource, /readback_mismatch|operation_conflict/)
   assert.match(sessionSource, /authorFlow\.accept\(/)
-  assert.match(flowSource, /readbackCheck/)
+  assert.match(flowSource, /export async function applySave\(plan, shelf/)
+  assert.equal((flowSource.match(/\breadbackCheck\s*\(/g) ?? []).length, 1,
+    '正式保存只在唯一应用动作里做写后读回判断')
+  assert.equal((flowSource.match(/await applySave\(/g) ?? []).length, 3,
+    '候选采用、commit 与手写保存都走同一个正式保存应用动作')
   assert.match(flowSource, /action:\s*'save'/)
   assert.doesNotMatch(flowSource, /\bjournal\b/)
   assert.doesNotMatch(coreSource, /^import\s/m)

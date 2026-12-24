@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
-  adoptionTarget, adoptionPlan, candidateReference, manualSaveIntent, readbackCheck, targetLabel,
+  adoptionTarget, adoptionPlan, beforeSaveCheck, candidateReference, manualSaveIntent, readbackCheck, targetLabel,
   runRecordTransition, runRecordOutcome, recoveredRunState,
 } from '../../apps/desktop/planning/author-flow-core.mjs'
 import { candidateView } from '../../apps/desktop/ui/conversation/paper-state.mjs'
@@ -158,6 +158,39 @@ test('正式保存纯规则：保存/恢复意图结构校验，版本与内容�
   assert.throws(() => manualSaveIntent({ action:'save', target:episode(1), operation:'bad', base, text:'x' }), RangeError)
   assert.throws(() => manualSaveIntent({ action:'save', target:episode(1), operation, base:{ number:-1 }, text:'x' }), RangeError)
   assert.throws(() => manualSaveIntent({ action:'restore', target:episode(1), operation, base, from:0 }), RangeError)
+})
+
+test('保存前纯规则：可写入、同操作重放、同操作不同正文、基准版本冲突与同稿拒绝明确区分', () => {
+  const operation = randomUUID()
+  const target = episode(1)
+  const base = { project, season:'s1', entry:'ep1', number:0 }
+  const plan = { action:'save', target, operation, base, text:'新正文', rejectSame:false }
+  const blank = { status:'empty', revision:base, text:'', receipt:null }
+  assert.deepEqual(beforeSaveCheck({ plan, current:blank }), { ok:true, state:'write' })
+
+  const saved = { status:'saved', revision:{ ...base, number:1 }, text:'新正文',
+    receipt:{ operation, target, base:0 } }
+  assert.deepEqual(beforeSaveCheck({ plan, current:saved }), { ok:true, state:'replayed' })
+
+  const conflict = beforeSaveCheck({ plan, current:{ ...saved, text:'另一份正文' } })
+  assert.equal(conflict.ok, false)
+  assert.equal(conflict.code, 'operation_conflict')
+  assert.equal(conflict.savedRevision, 1)
+  assert.match(conflict.message, /不同正文/)
+
+  const inconsistent = beforeSaveCheck({ plan, current:{ ...saved, status:'candidate' } })
+  assert.equal(inconsistent.ok, false)
+  assert.equal(inconsistent.code, 'readback_mismatch')
+  assert.equal(inconsistent.savedRevision, 1)
+
+  const edited = beforeSaveCheck({ plan, current:{ status:'saved', revision:{ ...base, number:1 },
+    text:'作者新稿', receipt:{ operation:randomUUID(), target } } })
+  assert.equal(edited.ok, false)
+  assert.equal(edited.code, 'edited')
+
+  const same = beforeSaveCheck({ plan:{ ...plan, rejectSame:true }, current:{ ...blank, text:'新正文' } })
+  assert.equal(same.ok, false)
+  assert.equal(same.code, 'same')
 })
 
 test('写后读回纯规则：一致、后来新版与各类不一致明确区分', () => {

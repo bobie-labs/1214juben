@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { openAuthorFlow } from '../../apps/desktop/agent/author-flow.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { candidateReference } from '../../apps/desktop/planning/author-flow-core.mjs'
 import { createMemoryShelf } from './memory-shelf.mjs'
 
 const targetOf = project => ({ project, season:1, episode:1 })
@@ -26,7 +27,7 @@ test('正式保存应用用例：保存/恢复写后读回一致，重放同操�
   assert.equal(first.value.revision.number, 1)
   assert.equal(first.value.text, '手写第一版。')
   assert.equal(first.value.receipt.operation, firstRequest.operation)
-  assert.deepEqual(shelf.log.map(item => item.action), ['save', 'read'])
+  assert.deepEqual(shelf.log.map(item => item.action), ['read', 'save', 'read'])
 
   const replay = await flow.save(firstRequest)
   assert.equal(replay.ok, true)
@@ -120,6 +121,7 @@ test('正式保存应用用例：保存失败原样返回，读回失败与读�
   let tamperRead = false
   let throwSave = false
   let readsAfterSave = 0
+  let wroteSinceRead = false
   const shelf = async request => {
     if (request.action === 'save' && throwSave) {
       throwSave = false
@@ -130,7 +132,9 @@ test('正式保存应用用例：保存失败原样返回，读回失败与读�
       return { ok:false, value:{ code:'storage', message:'磁盘已满' } }
     }
     const result = await memory(request)
-    if (request.action === 'read' && readsAfterSave === 0) {
+    if ((request.action === 'save' || request.action === 'restore') && result.ok) wroteSinceRead = true
+    if (request.action === 'read' && wroteSinceRead && readsAfterSave === 0) {
+      wroteSinceRead = false
       readsAfterSave++
       if (failRead) return { ok:false, value:{ code:'offline', message:'作品库离线' } }
       if (tamperRead) return { ok:true, value:{ ...result.value, text:'被换掉的读回。' } }
@@ -183,7 +187,7 @@ test('正式保存应用用例：保存失败原样返回，读回失败与读�
   assert.equal((await memory({ action:'read', target:tamperedTarget })).value.text, '刚保存的内容。')
 })
 
-test('统一正式保存应用动作：commit 与 manual save 对首次保存、重放、冲突、版本、读回不一致和失败判断一致', async () => {
+test('统一正式保存应用动作：普通候选采用、commit 与 manual save 对首次保存、重放、冲突、版本、读回不一致和失败判断一致', async () => {
   const targetAt = (project, episode) => ({ project, season:1, episode })
   const sameTarget = (a, b) => a?.project === b?.project && a?.season === b?.season &&
     a?.episode === b?.episode && a?.document === b?.document
@@ -192,31 +196,45 @@ test('统一正式保存应用动作：commit 与 manual save 对首次保存、
     let tamperTarget = null
     let failReadTarget = null
     let throwSave = false
+    let wroteTarget = null
     const shelf = async request => {
       if (request.action === 'save' && throwSave) {
         throwSave = false
         throw new Error('子进程失联')
       }
-      if (request.action === 'read' && tamperTarget && sameTarget(request.target, tamperTarget)) {
-        tamperTarget = null
-        const result = await memory(request)
-        return { ok:true, value:{ ...result.value, text:result.value.text + '（读回失真）' } }
+      const result = await memory(request)
+      if ((request.action === 'save' || request.action === 'restore') && result.ok) {
+        wroteTarget = request.target
+        return result
       }
-      if (request.action === 'read' && failReadTarget && sameTarget(request.target, failReadTarget)) {
-        failReadTarget = null
-        return { ok:false, value:{ code:'offline', message:'作品库离线' } }
+      if (request.action === 'read' && wroteTarget && sameTarget(request.target, wroteTarget)) {
+        wroteTarget = null
+        if (tamperTarget && sameTarget(request.target, tamperTarget)) {
+          tamperTarget = null
+          return { ok:true, value:{ ...result.value, text:result.value.text + '（读回失真）' } }
+        }
+        if (failReadTarget && sameTarget(request.target, failReadTarget)) {
+          failReadTarget = null
+          return { ok:false, value:{ code:'offline', message:'作品库离线' } }
+        }
       }
-      return memory(request)
+      return result
     }
     const flow = openAuthorFlow({ shelf })
     const project = randomUUID()
     const target = targetAt(project, 1)
-    const submit = (at, base, operation, text) => mode === 'manual'
-      ? flow.save({ action:'save', target:at, operation, base, text, dependencies:[] })
-      : flow.accept({ project, season:1, part:at.episode, operation, text }, {
-          key:{ project, season:1 },
-          turn:{ operation, kind:'brief', state:'written', body:text, target:at, base, dependencies:[] },
-        })
+    const submit = (at, base, operation, text) => {
+      if (mode === 'manual') return flow.save({ action:'save', target:at, operation, base, text, dependencies:[] })
+      if (mode === 'candidate') {
+        const turn = { operation, kind:'compose', state:'written', body:text, target:at, base, dependencies:[] }
+        return flow.accept({ project, season:1, part:at.episode, operation, text },
+          { key:{ project, season:1 }, candidate:candidateReference({ project, season:1 }, turn) })
+      }
+      return flow.accept({ project, season:1, part:at.episode, operation, text }, {
+        key:{ project, season:1 },
+        turn:{ operation, kind:'brief', state:'written', body:text, target:at, base, dependencies:[] },
+      })
+    }
     const blank = (await memory({ action:'read', target })).value.revision
     const firstOperation = randomUUID()
 
@@ -224,10 +242,13 @@ test('统一正式保存应用动作：commit 与 manual save 对首次保存、
     assert.equal(first.ok, true, JSON.stringify(first))
     assert.equal(first.value.revision.number, 1)
     assert.equal(first.value.text, '首次正式稿。')
+    if (mode !== 'manual') assert.equal(first.value.adoption?.state, 'saved')
 
     const replay = await submit(target, blank, firstOperation, '首次正式稿。')
     assert.equal(replay.ok, true, JSON.stringify(replay))
     assert.equal(replay.value.revision.number, 1)
+    if (mode !== 'manual') assert.equal(replay.value.adoption?.state, 'replayed')
+    else assert.deepEqual(replay.value.readback, { state:'confirmed' })
     assert.equal((await memory({ action:'read', target })).value.revision.number, 1)
 
     const conflict = await submit(target, blank, firstOperation, '同操作另一稿。')
@@ -238,7 +259,20 @@ test('统一正式保存应用动作：commit 与 manual save 对首次保存、
     const stale = await submit(target, blank, randomUUID(), '旧基准稿。')
     assert.equal(stale.ok, false)
     assert.equal(stale.value.code, 'edited')
+    assert.match(stale.value.message, /副本/)
     assert.equal((await memory({ action:'read', target })).value.text, '首次正式稿。')
+
+    const newer = await flow.save({
+      action:'save', target, operation:randomUUID(), base:first.value.revision, text:'覆盖第一版的稿。', dependencies:[],
+    })
+    assert.equal(newer.ok, true)
+    const supersededReplay = await submit(target, blank, firstOperation, '首次正式稿。')
+    assert.equal(supersededReplay.ok, true, JSON.stringify(supersededReplay))
+    if (mode !== 'manual') assert.equal(supersededReplay.value.adoption?.state, 'superseded')
+    else assert.equal(supersededReplay.value.readback.state, 'superseded')
+    const afterSuperseded = (await memory({ action:'read', target })).value
+    assert.equal(afterSuperseded.revision.number, 2)
+    assert.equal(afterSuperseded.text, '覆盖第一版的稿。')
 
     const mismatchTarget = targetAt(project, 2)
     const mismatchBlank = (await memory({ action:'read', target:mismatchTarget })).value.revision
@@ -267,6 +301,7 @@ test('统一正式保存应用动作：commit 与 manual save 对首次保存、
     assert.match(interrupted.value.message, /保存请求未完成/)
     assert.equal((await memory({ action:'read', target:interruptedTarget })).value.status, 'empty')
   }
+  await exercise('candidate')
   await exercise('commit')
   await exercise('manual')
 })

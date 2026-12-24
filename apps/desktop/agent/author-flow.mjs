@@ -31,22 +31,21 @@ const pendingVerify = (extra = {}) => refusal('verify',
   '还不能确认这版集纲是否已保存，候选已保留；请稍后重新打开核对，不要重复提交。', extra)
 
 // The single formal save application action: plans come from pure rules and the works library stays the only source.
-export async function applySave(plan, shelf, { checkCurrent = false } = {}) {
-  if (checkCurrent) {
-    let currentResult
-    try { currentResult = await shelf({ action: 'read', target: plan.target }) }
-    catch { return refusal('unavailable', '作品库读取失败，尚未保存这版候选。') }
-    if (!currentResult?.ok)
-      return refusal(currentResult?.value?.code ?? 'unavailable',
-        currentResult?.value?.message ?? '作品库读取失败，尚未保存这版候选。')
-    const checked = beforeSaveCheck({ plan, current: currentResult.value })
-    if (!checked.ok) {
-      const { ok, code, message, ...extra } = checked
-      return refusal(code, message, extra)
-    }
-    if (checked.state === 'replayed')
-      return { ok: true, state: 'replayed', saved: currentResult.value, current: currentResult.value }
+export async function applySave(plan, shelf) {
+  let currentResult
+  try { currentResult = await shelf({ action: 'read', target: plan.target }) }
+  catch { return refusal('unavailable', '作品库读取失败，尚未保存。') }
+  if (!currentResult?.ok)
+    return refusal(currentResult?.value?.code ?? 'unavailable',
+      currentResult?.value?.message ?? '作品库读取失败，尚未保存。')
+  const current = currentResult.value
+  const before = beforeSaveCheck({ plan, current })
+  if (!before.ok) {
+    const { ok, code, message, ...extra } = before
+    return refusal(code, message, extra)
   }
+  if (before.state === 'replayed')
+    return { ok: true, state: 'replayed', saved: current, current }
   const request = plan.action === 'restore'
     ? { action: 'restore', target: plan.target, operation: plan.operation, base: plan.base, from: plan.from }
     : {
@@ -87,6 +86,15 @@ export async function applySave(plan, shelf, { checkCurrent = false } = {}) {
   return { ok: true, state: 'saved', saved: result.value, current: readbackResult.value }
 }
 
+function adoptionResult(result, message = '这版候选已保存过；当前稿件已有新版，没有覆盖。') {
+  const adoption = result.state === 'replayed'
+    ? { state:'replayed', via:'read', message:'这版候选已保存过，已核对本机记录。' }
+    : result.state === 'superseded'
+      ? { state:'superseded', via:'stored', message, currentRevision:result.currentRevision }
+      : { state:'saved', via:'readback', message:'已保存，已从本机读回。' }
+  return { ok:true, value:{ ...result.current, adoption } }
+}
+
 export function openAuthorFlow({ shelf, handoff = null }) {
   const pending = new Map()
   const adoptions = new Map()
@@ -125,20 +133,8 @@ export function openAuthorFlow({ shelf, handoff = null }) {
     if (pending.has(channel)) return pending.get(channel)
 
     async function run() {
-      const result = await applySave(plan, shelf, { checkCurrent: true })
-      if (!result.ok) return result
-      if (result.state === 'replayed')
-        return { ok: true, value: { ...result.current, adoption: {
-          state: 'replayed', via: 'read', message: '这版候选已保存过，已核对本机记录。',
-        } } }
-      if (result.state === 'superseded')
-        return { ok: true, value: { ...result.current, adoption: {
-          state: 'superseded', via: 'stored', message: '这版候选已保存过；当前稿件已有新版，没有覆盖。',
-          currentRevision: result.currentRevision,
-        } } }
-      return { ok: true, value: { ...result.current, adoption: {
-        state: 'saved', via: 'readback', message: '已保存，已从本机读回。',
-      } } }
+      const result = await applySave(plan, shelf)
+      return result.ok ? adoptionResult(result) : result
     }
 
     let job
@@ -189,17 +185,14 @@ export function openAuthorFlow({ shelf, handoff = null }) {
       ...(planReferences.length ? { references: planReferences } : {}) }
     const result = await applySave(plan, shelf)
     if (!result.ok) return result
-    const adoption = result.state === 'superseded' ? {
-      state:'superseded', via:'stored', message:'这版已保存过；当前稿件已有新版，没有覆盖。',
-      currentRevision: result.currentRevision,
-    } : null
+    const projected = adoptionResult(result, '这版已保存过；当前稿件已有新版，没有覆盖。')
     if (isDelegated) {
-      return { ok:true, value:{ ...result.current, ...(adoption ? { adoption } : {}), handoffReceipt:{
+      return { ok:true, value:{ ...projected.value, handoffReceipt:{
         handoffId: turn.meta.delegation.handoffId, handoffRevision: turn.meta.delegation.handoffRevision,
         receiptOperation: id, savedRevision: result.saved.revision.number, textOrigin: delegatedOrigin,
       } } }
     }
-    return { ok:true, value: adoption ? { ...result.current, adoption } : result.current }
+    return projected
   }
 
   async function verifyStored(saved, turn, entry, key, target, { interrupted = false } = {}) {
@@ -261,7 +254,7 @@ export function openAuthorFlow({ shelf, handoff = null }) {
     try {
       const result = await commit(input, { key, turn, internalMap:entry.text, isBusy, latest })
       if (result.ok) {
-        if (result.value?.adoption?.state === 'superseded') return result
+        if (result.value?.adoption?.state && result.value.adoption.state !== 'saved') return result
         return { ok:true, value:{ ...result.value,
           adoption:{ state:'saved', via:'readback', message:planningLabel(turn.kind) + '已保存，已从本机读回。' } } }
       }

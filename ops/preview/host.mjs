@@ -86,6 +86,7 @@ export async function startPreview({ shelf, agent, credits }) {
     }
     if (req.url !== '/api/shelf') return serveAssistant(req.url, request, agent, res, reply, offlineSave)
     if (request?.action==='revise') return reply(res,403,{message:'请从相应的提议里确认改动。'})
+    if (['save','restore'].includes(request?.action)) return reply(res,403,{message:'正式保存或恢复请从保存入口核对。'})
     const { ok, value } = await shelf(request)
     reply(res, ok ? 200 : 409, value)
   }

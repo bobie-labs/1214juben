@@ -31,7 +31,8 @@ function stage(t,reply,options={}) {
     assert.equal(cmd.target.project,project)
     if(cmd.action==='save'){
       if(cmd.operation!==page.receipt?.operation) {
-        assert.equal(cmd.base.number,page.revision.number)
+        if (cmd.base.number !== page.revision.number)
+          return {ok:false,value:{code:'edited',message:'原稿已经更新。本次文字另存为待对照副本，当前正式稿未被覆盖。'}}
         assert.deepEqual(cmd.dependencies.map(({target})=>target.document ?? target.episode),
           ['summary','inspiration','world','characters','outline',1,2,3])
         saves.push(cmd)
@@ -122,7 +123,7 @@ test('对比采用沿用同一入口拒绝同操作不同正文、基准已变�
     page.receipt={operation:randomUUID(),target,base:1,project_version:2}
     await assert.rejects(control('adopt'),error=>{
       assert.equal(error.code,'edited')
-      assert.match(error.message,/已有更新/)
+      assert.match(error.message,/原稿已经更新/)
       return true
     })
     assert.equal(saves.length,0)

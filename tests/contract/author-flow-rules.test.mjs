@@ -168,7 +168,7 @@ test('正式保存纯规则：保存/恢复意图结构校验，版本与内容�
   assert.throws(() => manualSaveIntent({ action:'restore', target:episode(1), operation, base, from:0 }), RangeError)
 })
 
-test('保存前纯规则：可写入、同操作重放、同操作不同正文、基准版本冲突与同稿拒绝明确区分', () => {
+test('保存前纯规则：可写入、同操作重放、同操作不同正文、同稿拒绝与交作品库裁决的旧基写入明确区分', () => {
   const operation = randomUUID()
   const target = episode(1)
   const base = { project, season:'s1', entry:'ep1', number:0 }
@@ -193,12 +193,26 @@ test('保存前纯规则：可写入、同操作重放、同操作不同正文�
 
   const edited = beforeSaveCheck({ plan, current:{ status:'saved', revision:{ ...base, number:1 },
     text:'作者新稿', receipt:{ operation:randomUUID(), target } } })
-  assert.equal(edited.ok, false)
-  assert.equal(edited.code, 'edited')
+  assert.deepEqual(edited, { ok:true, state:'write' })
 
   const same = beforeSaveCheck({ plan:{ ...plan, rejectSame:true }, current:{ ...blank, text:'新正文' } })
   assert.equal(same.ok, false)
   assert.equal(same.code, 'same')
+})
+
+test('保存前纯规则：当前头页不含本操作时不凭版本号拦截，历史与版本终裁交作品库锁内核对', () => {
+  const operation = randomUUID()
+  const target = episode(1)
+  const base = { project, season:'s1', entry:'ep1', number:0 }
+  const plan = { action:'save', target, operation, base, text:'原操作正文', rejectSame:false }
+  const newerHead = { status:'saved', revision:{ ...base, number:2 }, text:'后来的新版',
+    receipt:{ operation:randomUUID(), target, base:1 } }
+
+  assert.deepEqual(beforeSaveCheck({ plan, current:newerHead }), { ok:true, state:'write' })
+  const sameTextConflict = beforeSaveCheck({ plan:{ ...plan, rejectSame:true },
+    current:{ ...newerHead, text:'原操作正文' } })
+  assert.equal(sameTextConflict.ok, false)
+  assert.equal(sameTextConflict.code, 'same')
 })
 
 test('写后读回纯规则：一致、后来新版与各类不一致明确区分', () => {

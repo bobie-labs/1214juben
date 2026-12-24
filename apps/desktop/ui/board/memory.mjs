@@ -26,17 +26,25 @@ function knowsLines(f) {
   return (f.knows ?? []).map(k => `${k.who}=${stateText[k.state] ?? k.state}${k.via ? '|' + k.via : ''}`).join('\n')
 }
 
+const kindBadge = { character_claim: '人物主张', pending_evidence: '待核证据', audience: '观众知情' }
+
+export function factBadge(f) {
+  if (f.status === 'corrected') return '作者已纠正'
+  return kindBadge[f.kind] ?? (f.status === 'confirmed' ? '已确认' : '未确认')
+}
+
 function factCard(f) {
   const changed = f.status === 'corrected' || f.basis
   const head = [
     `<strong>${esc(f.about ?? '')}</strong>`,
+    f.speaker ? `${esc(f.speaker)} 声称` : '',
     f.with ? `对 <strong>${esc(f.with)}</strong>` : '',
     f.matter ? `事项：${esc(f.matter)}` : '',
     f.change ? `变化：${esc(f.change)}` : '',
   ].filter(Boolean).join('　')
   return `<article class="ledger-fact" data-season="${f.season}" data-episode="${f.episode}" data-revision="${f.revision}" data-id="${esc(f.id)}">
     <header>${place(f)} · 第 ${f.revision} 版 · 第 ${f.line} 行
-      <span class="fact-badge">${f.status === 'corrected' ? '作者已纠正' : '已确认'}</span></header>
+      <span class="fact-badge">${factBadge(f)}</span></header>
     <p class="fact-who">${head}</p>
     <p>${esc(f.knowledge)}</p>
     <p class="fact-boundary"><span>观众知道：${f.audience ? esc(f.audience) : '未明确'}</span><span>角色知情：${esc(knowsText(f))}</span></p>

@@ -136,7 +136,7 @@ export function storyMemory(index, write) {
       const changes = input.fields && typeof input.fields === 'object' ? input.fields : {}
       const checked = checkFact({ ...raw, ...changes, quote: raw.quote }, page)
       fields = {}
-      for (const key of ['about', 'with', 'matter', 'change', 'knowledge', 'audience', 'alias', 'knows'])
+      for (const key of ['about', 'with', 'matter', 'change', 'knowledge', 'audience', 'alias', 'knows', 'kind', 'speaker'])
         fields[key] = checked[key] ?? null
     }
     index.setCorrection(project, {

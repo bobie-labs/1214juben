@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 
 export const KNOWLEDGE_STATES = ['knows', 'misbelieves', 'unknown']
 export const KNOWLEDGE_TEXT = { knows: '知道', misbelieves: '误信', unknown: '未知' }
+export const FACT_KINDS = ['fact', 'character_claim', 'pending_evidence', 'audience']
 
 const stateAlias = {
   知道: 'knows', 知情: 'knows', 误信: 'misbelieves', 误会: 'misbelieves',
@@ -39,7 +40,11 @@ export function factKey(fact) {
 }
 
 export function checkFact(entry, page) {
-  const { about, knowledge, quote, alias, with: withWho, matter, change, audience } = entry ?? {}
+  const { about, knowledge, quote, alias, with: withWho, matter, change, audience, kind, speaker } = entry ?? {}
+  if (kind !== undefined && !FACT_KINDS.includes(kind)) throw new RangeError('事实类别不完整。')
+  const factKind = kind ?? 'fact'
+  if (factKind === 'character_claim' && (typeof speaker !== 'string' || !speaker.trim() || speaker.length > 40))
+    throw new RangeError('人物主张须写明谁在说。')
   if (typeof about !== 'string' || !about.trim() || about.length > 60 ||
       typeof knowledge !== 'string' || !knowledge.trim() || knowledge.length > 160 ||
       typeof quote !== 'string' || quote.trim().length < 2 || quote.length > 160 || !page.body.includes(quote))
@@ -50,6 +55,7 @@ export function checkFact(entry, page) {
     about,
     knowledge,
     quote,
+    kind: factKind,
     line: page.body.slice(0, page.body.indexOf(quote)).split('\n').length,
   }
   const checked = {
@@ -59,6 +65,7 @@ export function checkFact(entry, page) {
     audience: text(audience, 160, '观众知情过长。'),
     alias: text(alias, 40, '检索别称过长。'),
     knows: knows(entry?.knows),
+    ...(factKind === 'character_claim' ? { speaker: speaker.trim() } : {}),
   }
   for (const [key, value] of Object.entries(checked))
     if (value !== undefined) fact[key] = value
@@ -88,10 +95,15 @@ export function applyCorrections(pages, corrections = []) {
           if (value === null || value === undefined) delete merged[key]
           else merged[key] = value
         }
-        return [{ ...merged, sourceKey, status: 'corrected', basis: correction.basis ?? '' }]
+        const kind = merged.kind ?? 'fact'
+        if (kind !== 'character_claim') delete merged.speaker
+        return [{ ...merged, kind, sourceKey, status: 'corrected', basis: correction.basis ?? '' }]
       }
+      const kind = raw.kind ?? 'fact'
+      const defaultStatus = kind === 'fact' ? 'confirmed' : 'unconfirmed'
       return [{
-        ...raw, sourceKey, status: 'confirmed',
+        ...raw, kind, sourceKey,
+        status: correction?.decision === 'confirmed' ? 'confirmed' : defaultStatus,
         ...(correction?.decision === 'confirmed' && correction.basis ? { basis: correction.basis } : {}),
       }]
     })
@@ -100,16 +112,20 @@ export function applyCorrections(pages, corrections = []) {
 }
 
 export function viewFact(fact, page) {
+  const kind = fact.kind ?? 'fact'
   const view = {
     id: fact.sourceKey ?? factKey(fact),
     season: page.season, episode: page.episode, revision: page.revision,
     line: fact.line, quote: fact.quote,
     about: fact.about, knowledge: fact.knowledge,
-    status: fact.status ?? 'confirmed',
+    kind,
+    status: fact.status ?? (kind === 'fact' ? 'confirmed' : 'unconfirmed'),
     basis: fact.basis ?? '',
   }
   for (const key of ['with', 'matter', 'change', 'audience', 'alias', 'knows'])
     if (fact[key] !== undefined && fact[key] !== null) view[key] = fact[key]
+  if (kind === 'character_claim' && fact.speaker) view.speaker = fact.speaker
+  else delete view.speaker
   return view
 }
 

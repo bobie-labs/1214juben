@@ -1298,6 +1298,34 @@ test('J133 下一集读取等待时停写保留用量，迟到回包不生成提
   assert.equal(actions.filter(action => action === 'episodes').length, 1)
 })
 
+test('缺失全部依据的旧简报不能覆盖当前决定', async t => {
+  const { journal, agent, pageOf } = setup(t)
+  const operation = randomUUID()
+  const target = doc('brief')
+  journal.begin({ ...context, operation, kind: 'brief', target, base: pageOf(target).revision })
+  journal.record(operation, 'written', '旧简报')
+  const result = await agent.accept({ ...context, operation, text: '旧简报' })
+  assert.equal(result.value.code, 'stale_inputs')
+  assert.equal(pageOf(target).revision.number, 0)
+})
+
+test('对话转简报时重新核对参考末场，保留作者改动', async t => {
+  const { put, write, adopt, journal, pageOf } = scripted(t)
+  const last = { project, season: 1, episode: 4 }
+  put(doc('summary'), '失物招领。')
+  put(last, '弟弟拿走了 17 号照片。')
+  const body = '创作简报\n弟弟拿走了 17 号照片。'
+  const request = await write('talk', '整理成简报。', { body })
+  const turn = journal.find(request.operation).turn
+  assert.deepEqual(turn.chatClosing.target, last)
+  assert.ok(!turn.dependencies.some(dep => dep.target.episode === 4))
+  put(last, '弟弟拿走了 71 号照片。')
+  const result = await adopt(request, body, { asBrief: true })
+  assert.equal(result.ok, false)
+  assert.equal(result.value.code, 'stale_inputs')
+  assert.equal(pageOf(doc('brief')).revision.number, 0)
+})
+
 test('J45-AM16 同名两书各取本季最大集末段，末场改版后旧答只留历史', async t => {
   const { make, journal, put, pages, books } = setup(t)
   const other = randomUUID()

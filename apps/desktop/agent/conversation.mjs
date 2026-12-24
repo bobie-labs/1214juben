@@ -1,5 +1,6 @@
 import { closingText } from './shots.mjs'
-import { currentSources, currentBasis, recordedDependencies, citesSource, sameTarget } from './writing.mjs'
+import { currentSources, currentBasis, citesSource, sameTarget } from './writing.mjs'
+import { conversationBasis } from '../planning/author-flow-core.mjs'
 import { parseMap } from '../planning/story-map-core.mjs'
 import { arcMaterial, episodePlanMaterial, structureMaterial } from '../planning/material.mjs'
 
@@ -275,10 +276,7 @@ export async function prepareConversation({ request, key, history, project, read
   const briefBase = kind === 'talk' ? (await page('brief')).revision : undefined
   const cache = { pages:new Map(), ends:null }
   async function currentTurn(turn) {
-    const raw = turn?.dependencies
-    const basis = Array.isArray(raw)
-      ? [...recordedDependencies(key, raw), ...(turn.chatClosing ? [turn.chatClosing] : [])]
-      : recordedDependencies(key, raw)
+    const basis = conversationBasis(key, turn)
     if (!basis || !citesSource(basis, source)) return false
     return currentBasis(basis, dependencies, read, cache, key.project)
   }

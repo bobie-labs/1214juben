@@ -1,6 +1,6 @@
 import {
   adoptionPlan, adoptionTarget, adoptionText, beforeSaveCheck, candidateReference, isAuthorWritingKind,
-  manualSaveIntent, readbackCheck, recordedDependencies, sameTarget,
+  manualSaveIntent, readbackCheck, conversationBasis, sameTarget,
 } from '../planning/author-flow-core.mjs'
 import { planningLabel } from '../planning/candidate-core.mjs'
 import { mapAdoption, mapAdoptionMatches, mapSelectionOf } from '../planning/adoption.mjs'
@@ -172,8 +172,9 @@ export function openAuthorFlow({ shelf, handoff = null }) {
       if (internalMap === undefined) requireThat(!planningLabel(turn.kind))
     }
     adoptionText({ kind: turn.kind, text, body: turn.body, edits: turn.meta?.edits })
-    const dependencies = recordedDependencies(key, turn.dependencies)
-    if (dependencies && (asBrief || turn.kind === 'brief' || turn.kind === 'summary')) {
+    const dependencies = conversationBasis(key, turn)
+    if (asBrief || turn.kind === 'brief' || turn.kind === 'summary') {
+      if (!dependencies) return refusal('stale_inputs', '缺少创作依据，请重新核对后再采用。')
       const summary = manuscript(key, 'summary')
       if (!dependencies.some(dep => sameTarget(dep?.target, summary))) {
         const page = await read({ action: 'read', target: summary })

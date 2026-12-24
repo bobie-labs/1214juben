@@ -15,6 +15,12 @@ export function recordedDependencies(key, dependencies) {
   })
 }
 
+export function conversationBasis(key, turn) {
+  const basis = recordedDependencies(key, turn.dependencies)
+  if (basis && turn.state === 'written' && turn.chatClosing) basis.push(turn.chatClosing)
+  return basis
+}
+
 const writingKinds = new Set(['compose', 'preview', 'review', 'retake'])
 
 export function isAuthorWritingKind(kind) {

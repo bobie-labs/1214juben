@@ -169,6 +169,7 @@ export function batchReviseIntent(input) {
     return { target: edit.target, operation: edit.operation, base: edit.base,
       replacement: text ? { text: replacement.text } : { restore: replacement.restore } }
   })
+  if (basis === undefined) requireThat(normalized.every(edit => edit.target.episode !== undefined))
   if (basis !== undefined) requireThat(typeof basis === 'string' && uuid.test(basis))
   if (dependencies !== undefined) requireThat(Array.isArray(dependencies))
   return { action: 'revise', project, edits: normalized,

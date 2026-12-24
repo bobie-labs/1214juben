@@ -93,7 +93,7 @@ test('批量改稿应用用例：联动 basis 与打磨 dependencies 各构造�
     replacement: { text: '父亲留了 17 号票。（打磨）' },
   }]
   const dependencies = [{ target: ep2, revision: after2.revision }]
-  const polished = await flow.batch({ project, edits: polishEdits, dependencies })
+  const polished = await applyBatch({ project, edits: polishEdits, dependencies }, shelf)
   assert.equal(polished.ok, true, JSON.stringify(polished))
   const sentPolish = shelf.log.at(-1)
   assert.equal(sentPolish.action, 'revise')
@@ -103,9 +103,12 @@ test('批量改稿应用用例：联动 basis 与打磨 dependencies 各构造�
 
   const count = shelf.log.length
   assert.throws(() => batchReviseIntent({ project, basis: pchar.receipt.operation, edits: [] }), RangeError)
-  await assert.rejects(() => flow.batch({ project, basis: pchar.receipt.operation, edits: [] }), RangeError)
+  await assert.rejects(() => applyBatch({ project, basis: pchar.receipt.operation, edits: [] }, shelf), RangeError)
   assert.equal(shelf.log.length, count, '空组不得触达作品库')
   const base = after1.revision
+  assert.throws(() => batchReviseIntent({ project, edits: [{
+    target: doc(project, 'summary', 1), base, operation: randomUUID(), replacement: { text: '无依据的总结改稿。' },
+  }] }), RangeError)
   for (const bad of [
     { project: randomUUID(), edits: [{ target: ep1, base, operation: randomUUID(), replacement: { text: 'x' } }] },
     { project, edits: [{ target: { project, season: 1, document: 'inspiration' }, base,
@@ -153,13 +156,13 @@ test('批量改稿应用用例：任一页冲突整组不落，丢回执后同�
   })
   assert.equal(manual.ok, true, JSON.stringify(manual))
   const staleOps = [randomUUID(), randomUUID()]
-  const conflicted = await flow.batch({
+  const conflicted = await applyBatch({
     project, basis: manual.value.receipt.operation,
     edits: [
       { target: ep1, base: p1.revision, operation: staleOps[0], replacement: { text: '第一集改一。' } },
       { target: ep2, base: p2.revision, operation: staleOps[1], replacement: { text: '第二集改二。' } },
     ],
-  })
+  }, shelf)
   assert.equal(conflicted.ok, false)
   assert.equal(conflicted.value.code, 'stale_inputs')
   assert.match(conflicted.value.message, /整组均未覆盖/)
@@ -199,7 +202,7 @@ test('批量改稿应用用例：任一页冲突整组不落，丢回执后同�
   assert.deepEqual([committed2.text, committed2.revision.number], ['第二集改稿。', 2])
 
   const reopened = openAuthorFlow({ shelf: wire })
-  const replayed = await reopened.batch(intent)
+  const replayed = await applyBatch(intent, wire)
   assert.equal(replayed.ok, true, JSON.stringify(replayed))
   assert.deepEqual(replayed.value.map(item => item.operation), ops)
   assert.equal(ok(await memory({ action: 'read', target: first })).revision.number, 2)
@@ -227,15 +230,7 @@ test('批量改稿应用用例：任一页冲突整组不落，丢回执后同�
   try {
     const agent = studioAgent({ journal, shelf: memory,
       write: async () => { throw new Error('批量改稿不应调用模型') } })
-    const single = randomUUID()
-    const viaSession = await agent.batch({
-      project: work, basis: back[1],
-      edits: [{ target: first, base: ok(await memory({ action: 'read', target: first })).revision,
-        operation: single, replacement: { text: '第一集再改。' } }],
-    })
-    assert.equal(viaSession.ok, true, JSON.stringify(viaSession))
-    assert.equal(ok(await memory({ action: 'read', target: first })).text, '第一集再改。')
-    assert.equal(ok(await memory({ action: 'read', target: first })).revision.number, 4)
+    assert.equal(agent.batch, undefined, '会话层不再暴露批量写入的第二入口')
   } finally { journal.close() }
 })
 
@@ -336,7 +331,7 @@ test('打磨发布与恢复只走作者流一次 revise：整组依赖、单集�
   const read = reader(shelf)
   const { plan, store } = polishPlan(project, rows)
   const before = shelf.log.length
-  await publish(plan, store, read, signal)
+  await publish(plan, store, read, shelf, signal)
   assert.equal(plan.state, 'done')
   assert.equal(plan.phase, 'complete')
   assert.deepEqual(plan.modified, [1, 2])
@@ -351,7 +346,7 @@ test('打磨发布与恢复只走作者流一次 revise：整组依赖、单集�
   plan.phase = 'restoring'
   plan.restoringEpisode = 1
   plan.restored = []
-  await publish(plan, store, read, signal)
+  await publish(plan, store, read, shelf, signal)
   const single = shelf.log.at(-1)
   assert.deepEqual(plan.restored, [1])
   assert.equal(plan.phase, 'complete')
@@ -364,7 +359,7 @@ test('打磨发布与恢复只走作者流一次 revise：整组依赖、单集�
 
   plan.phase = 'restoring'
   plan.restoringEpisode = null
-  await publish(plan, store, read, signal)
+  await publish(plan, store, read, shelf, signal)
   const batchLog = shelf.log.slice(before)
   const reviseLog = batchLog.filter(item => item.action === 'revise')
   assert.deepEqual(plan.restored, [1, 2])
@@ -392,11 +387,14 @@ test('打磨发布与恢复只走作者流一次 revise：整组依赖、单集�
     const value = await reader(memory)(request)
     return request.action === 'revise' ? value.slice(0, 1) : value
   }
-  await assert.rejects(() => publish(retry, retryStore, dropOne, signal), /回执|待核实/)
+  await assert.rejects(() => publish(retry, retryStore, read, async request => {
+    const value = await dropOne(request)
+    return { ok:true, value }
+  }, signal), /回执|待核实/)
   assert.equal(retry.state, 'running')
   assert.equal(ok(await memory({ action: 'read', target: a })).text, '甲打磨。')
   assert.equal(ok(await memory({ action: 'read', target: b })).text, '乙打磨。')
-  await publish(retry, retryStore, reader(memory), signal)
+  await publish(retry, retryStore, reader(memory), memory, signal)
   assert.equal(retry.state, 'done')
   assert.equal(retry.phase, 'complete')
   assert.equal(ok(await memory({ action: 'read', target: a })).revision.number, 2)
@@ -422,7 +420,8 @@ test('边界：联动、打磨与界面只提交意图，批量 revise 只在作
   assert.doesNotMatch(sets, /receipts\.length\s*!==/)
   assert.match(flow, /export async function applyBatch\(intent, shelf\)/)
   assert.match(flow, /batchReceiptCheck\(/)
-  assert.match(session, /authorFlow\.batch\(/)
+  assert.doesNotMatch(session, /authorFlow\.batch\(/)
+  assert.match(core, /basis === undefined[\s\S]*edit.target.episode !== undefined/)
   assert.equal((core.match(/action:\s*'revise'/g) ?? []).length, 1, '批量 revise 请求只在作者流规则构造一次')
   assert.match(core, /export function batchReviseIntent\(/)
   assert.match(core, /export function batchReceiptCheck\(/)

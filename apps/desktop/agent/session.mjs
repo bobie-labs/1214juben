@@ -304,9 +304,6 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   async function save(input) {
     return authorFlow.save(input)
   }
-  async function batch(input) {
-    return authorFlow.batch(input)
-  }
   async function remember(input,signal) {
     if (!memory) throw new RangeError('当前没有连接前文索引。')
     const {project,season} = scope(input)
@@ -320,5 +317,5 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     }
     return memory.lookup(options,signal)
   }
-  return { room, run, accept, save, batch, remember, comparison }
+  return { room, run, accept, save, remember, comparison }
 }

@@ -346,9 +346,5 @@ export function openAuthorFlow({ shelf, handoff = null }) {
     return { ok:true, value:{ ...result.saved, readback:{ state:'confirmed' } } }
   }
 
-  async function batch(input) {
-    return applyBatch(input, shelf)
-  }
-
-  return { accept, save, batch }
+  return { accept, save }
 }

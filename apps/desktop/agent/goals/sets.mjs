@@ -23,7 +23,7 @@ function rows(plan,store) {
   return {pages:freeze.pages,inputs,selected,retained}
 }
 
-export async function publish(plan,store,read,signal) {
+export async function publish(plan,store,read,shelf,signal) {
   const {pages,inputs,selected,retained}=rows(plan,store)
   const restoring=plan.phase==='restoring'
   const one=restoring && plan.restoringEpisode!=null ? plan.restoringEpisode : null
@@ -42,9 +42,11 @@ export async function publish(plan,store,read,signal) {
     const dependencies=restoring ? [] : [...pages,...inputs.values()]
     if (signal.aborted) return
     await requireReplay(plan,read,dependencies,edits)
-    const result=await applyBatch({project:plan.project,edits,dependencies},
-      async request=>({ok:true,value:await read(request)}))
-    if (!result.ok) throw new Error(result.value?.message ?? '改稿保存结果待核实。')
+    const result=await applyBatch({project:plan.project,edits,dependencies},shelf)
+    if (!result.ok) {
+      if (result.value?.code==='stale_inputs') throw new RangeError('创作依据已有修改。已暂停，保留原稿。')
+      throw new Error('改稿保存结果待核实。')
+    }
   }
   const all=selected.map(({old})=>old.episode)
   let restoredList=plan.restored ?? []

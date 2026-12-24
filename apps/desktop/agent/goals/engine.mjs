@@ -49,7 +49,7 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
         while (plan.state==='running' && !signal.aborted) {
           runner.text=''
           const advance = plan.onlyPolish ? finishStep : step
-          await advance({plan,store,journal,agent,read,credits,signal,stream,memory})
+          await advance({plan,store,journal,agent,read,shelf,credits,signal,stream,memory})
         }
       } catch (error) {
         if (!signal.aborted) store.save(plan,{state:'paused',message:error instanceof RangeError ?

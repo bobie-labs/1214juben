@@ -39,28 +39,13 @@ export async function applySave(plan, shelf) {
     return refusal(currentResult?.value?.code ?? 'unavailable',
       currentResult?.value?.message ?? '作品库读取失败，尚未保存。')
   const current = currentResult.value
-  let stored = null
-  if (current?.receipt?.operation !== plan.operation &&
-      current?.revision?.number !== plan.base?.number) {
-    let prior
-    try { prior = await shelf({ action: 'lookup', target: plan.target, operation: plan.operation }) }
-    catch { return refusal('unavailable', '作品库读取失败，尚未确认这次操作是否已保存；请核对后重试。') }
-    if (prior?.ok) {
-      if (prior.value?.receipt?.operation === plan.operation) stored = prior.value
-    } else if (prior?.value?.code !== 'unknown') {
-      return refusal(prior?.value?.code ?? 'unavailable',
-        prior?.value?.message ?? '操作记录查询失败，尚未确认是否已保存；请核对后重试。')
-    }
-  }
-  const before = beforeSaveCheck({ plan, current, stored })
+  const before = beforeSaveCheck({ plan, current })
   if (!before.ok) {
     const { ok, code, message, ...extra } = before
     return refusal(code, message, extra)
   }
   if (before.state === 'replayed')
     return { ok: true, state: 'replayed', saved: current, current }
-  if (before.state === 'superseded')
-    return { ok: true, state: 'superseded', saved: stored, current, currentRevision: before.currentRevision }
   const request = plan.action === 'restore'
     ? { action: 'restore', target: plan.target, operation: plan.operation, base: plan.base, from: plan.from }
     : {

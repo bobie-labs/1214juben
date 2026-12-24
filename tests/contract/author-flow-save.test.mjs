@@ -259,7 +259,7 @@ test('统一正式保存应用动作：普通候选采用、commit 与 manual sa
     const stale = await submit(target, blank, randomUUID(), '旧基准稿。')
     assert.equal(stale.ok, false)
     assert.equal(stale.value.code, 'edited')
-    assert.doesNotMatch(stale.value.message, /已另存/)
+    assert.match(stale.value.message, /副本/)
     assert.equal((await memory({ action:'read', target })).value.text, '首次正式稿。')
 
     const newer = await flow.save({

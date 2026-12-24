@@ -120,7 +120,7 @@ test('应用用例：同操作不同正文拒绝冒充采用，正式稿保持�
   assert.equal((await store.shelf({ action: 'read', target: targetOf(project) })).value.text, '第一集正文。')
 })
 
-test('应用用例：版本冲突暴露 edited，不覆盖作者已有的新稿', async () => {
+test('应用用例：版本冲突暴露 edited 并保留可回查的冲突副本，不覆盖作者已有的新稿', async () => {
   const project = randomUUID()
   const operation = randomUUID()
   const store = testShelf(project)
@@ -134,8 +134,11 @@ test('应用用例：版本冲突暴露 edited，不覆盖作者已有的新稿'
     { candidate: candidateOf(project, { operation }) })
   assert.equal(result.ok, false)
   assert.equal(result.value.code, 'edited')
-  assert.equal(store.saveCount(), 1)
+  assert.equal(store.saveCount(), 2)
   assert.equal((await store.shelf({ action: 'read', target })).value.text, '作者另一版。')
+  const candidateCopy = await store.shelf({ action: 'lookup', target, operation })
+  assert.equal(candidateCopy.value.status, 'candidate')
+  assert.equal(candidateCopy.value.text, '第一集正文。')
 })
 
 test('应用用例：写后读回不一致暴露 readback_mismatch，核对一致后重放不重复保存', async () => {
@@ -245,7 +248,7 @@ test('会话编排：首次与重复采用只走作者流保存一次，session 
   assert.equal(store.saveCount(), 1)
 })
 
-test('会话编排：同操作不同正文与基准版本变化都只读核对并拒绝，不落第二版', async t => {
+test('会话编排：同操作不同正文拒绝且旧基冲突交作品库留候选副本，正式头页不被覆盖', async t => {
   const project = randomUUID()
   const operation = randomUUID()
   const journal = openJournal(':memory:')
@@ -277,10 +280,13 @@ test('会话编排：同操作不同正文与基准版本变化都只读核对�
     operation: secondOperation })
   assert.equal(edited.ok, false)
   assert.equal(edited.value.code, 'edited')
-  assert.deepEqual(secondStore.actions(), ['read', 'lookup'])
-  assert.equal(secondStore.saveCount(), 1)
+  assert.deepEqual(secondStore.actions(), ['read', 'save'])
+  assert.equal(secondStore.saveCount(), 2)
   assert.equal((await secondStore.shelf({ action: 'read', target: targetOf(secondProject) })).value.text,
     '作者先保存的新稿。')
+  const conflictCopy = await secondStore.shelf({ action:'lookup', target:targetOf(secondProject), operation:secondOperation })
+  assert.equal(conflictCopy.value.status, 'candidate')
+  assert.equal(conflictCopy.value.text, '第二部候选。')
 })
 
 test('会话编排：写后读回不一致如实返回，重放同操作只核对不重复保存', async t => {

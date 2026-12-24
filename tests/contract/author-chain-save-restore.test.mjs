@@ -113,7 +113,7 @@ test('只有一套保存和版本规则：普通候选采用、commit 与手写�
     }
   })
 
-  await t.test('旧版本冲突：同一拒绝码、同一真实提示、不偷写冲突副本、不覆盖新稿', async () => {
+  await t.test('旧版本冲突：同一拒绝码与提示，冲突文字由作品库另存为可取回的待对照副本且不覆盖新稿', async () => {
     const project = randomUUID()
     const store = recordingShelf(project)
     const flow = openAuthorFlow({ shelf:store.shelf })
@@ -128,37 +128,62 @@ test('只有一套保存和版本规则：普通候选采用、commit 与手写�
       const stale = await m(target, zero, staleOperation, '基于旧版本写的稿。')
       assert.equal(stale.ok, false)
       assert.equal(stale.value.code, 'edited')
-      assert.doesNotMatch(stale.value.message, /已另存/, mode + ' 未另存时不得声称已另存')
+      assert.match(stale.value.message, /副本/)
       results.push(stale.value.message)
       const lookup = await store.inner({ action:'lookup', target, operation:staleOperation })
-      assert.equal(lookup.ok, false, mode + ' 被拦下的旧基保存不应在作品库留下未入库副本')
-      assert.equal(lookup.value.code, 'unknown')
+      assert.equal(lookup.ok, true, mode + ' 冲突文字必须已由作品库另存，供编辑器 lookup 对照')
+      assert.equal(lookup.value.status, 'candidate')
+      assert.equal(lookup.value.text, '基于旧版本写的稿。')
       assert.equal((await store.inner({ action:'read', target })).value.revision.number, 1)
       assert.equal((await store.inner({ action:'read', target })).value.text, '已经正式保存的一版。')
     }
     assert.equal(new Set(results).size, 1, '三种入口的旧基冲突提示必须一致: ' + JSON.stringify(results))
   })
 
-  await t.test('旧基核对时作品库查询失败：如实报查询失败，不误报版本冲突也不写库', async () => {
+  await t.test('旧基冲突重放：同一冲突操作再次提交仍如实返回 edited，候选与正式稿保持可读', async () => {
+    const project = randomUUID()
+    const store = recordingShelf(project)
+    const flow = openAuthorFlow({ shelf:store.shelf })
+    for (const [index, mode] of modes.entries()) {
+      const target = episodeTarget(project, index + 1)
+      const m = modesFor(flow, project, index + 1)[mode]
+      const base = (await store.inner({ action:'read', target })).value.revision
+      const saved = await m(target, base, randomUUID(), '第一版正式稿。')
+      assertModeOutcome(mode, saved, 'saved')
+      const staleOperation = randomUUID()
+      const firstConflict = await m(target, base, staleOperation, '离线冲突稿。')
+      const retryConflict = await m(target, base, staleOperation, '离线冲突稿。')
+      assert.equal(firstConflict.ok, false)
+      assert.equal(retryConflict.ok, false)
+      assert.equal(retryConflict.value.code, 'edited')
+      const storedCandidate = await store.inner({ action:'lookup', target, operation:staleOperation })
+      assert.equal(storedCandidate.ok, true)
+      assert.equal(storedCandidate.value.text, '离线冲突稿。')
+      assert.equal((await store.inner({ action:'read', target })).value.text, '第一版正式稿。')
+    }
+  })
+
+  await t.test('作品库写入异常：如实报未确认，不冒充已保存也不谎报版本冲突', async () => {
     const project = randomUUID()
     const inner = createMemoryShelf()
     const target = episodeTarget(project, 1)
     const zero = (await inner({ action:'read', target })).value.revision
-    await inner({ action:'save', target, operation:randomUUID(), base:zero, text:'已存底稿。', dependencies:[] })
+    const baseOne = await inner({ action:'save', target, operation:randomUUID(), base:zero, text:'已存底稿。', dependencies:[] })
     let writes = 0
     const shelf = async cmd => {
       if (cmd.action === 'save' || cmd.action === 'restore') writes++
-      if (cmd.action === 'lookup') return { ok:false, value:{ code:'offline', message:'作品库离线' } }
+      if (cmd.action === 'save' || cmd.action === 'restore')
+        return { ok:false, value:{ code:'offline', message:'作品库写入不可用' } }
       return inner(cmd)
     }
     const flow = openAuthorFlow({ shelf })
     for (const mode of Object.values(modesFor(flow, project, 1))) {
-      const result = await mode(target, zero, randomUUID(), '旧基待核对稿。')
+      const result = await mode(target, baseOne.value.revision, randomUUID(), '待保存稿。')
       assert.equal(result.ok, false)
       assert.equal(result.value.code, 'offline')
       assert.doesNotMatch(result.value.message, /已另存|已有更新/)
     }
-    assert.equal(writes, 0)
+    assert.equal(writes, 3, '三种入口都实际提交了作品库写请求，由作品库返回写入不可用')
     assert.equal((await inner({ action:'read', target })).value.text, '已存底稿。')
   })
 
@@ -189,7 +214,7 @@ test('只有一套保存和版本规则：普通候选采用、commit 与手写�
         assert.equal(replay.value.adoption?.state, 'superseded')
         assert.equal(replay.value.adoption.currentRevision, 2)
       }
-      assert.equal(store.count('save'), 0, mode + ' 已存历史操作重放不应再发写命令')
+      assert.equal(store.count('save'), 1, mode + ' 历史重放交由作品库幂等核对原回执且不产生新版本')
       const current = (await store.inner({ action:'read', target })).value
       assert.equal(current.revision.number, 2)
       assert.equal(current.text, '后来写入的更新稿。')
@@ -506,16 +531,29 @@ test('完整作者主链：生成候选 → 展示 → 采用 → 正式保存 �
   const staleAccept = await post('/api/accept', { project, season:1, part:1, operation:opB })
   assert.equal(staleAccept.status, 409)
   assert.equal(staleAccept.body.code, 'edited')
-  assert.doesNotMatch(staleAccept.body.message, /已另存/)
+  assert.match(staleAccept.body.message, /副本/)
   assert.equal((await post('/api/shelf', { action:'read', target:target1 })).body.text, '作者再次改稿。')
+  const staleLookup = await post('/api/shelf', { action:'lookup', target:target1, operation:opB })
+  assert.equal(staleLookup.status, 200)
+  assert.equal(staleLookup.body.status, 'candidate')
+  assert.equal(staleLookup.body.text, '第二版候选正文。')
 
+  const staleManualOperation = randomUUID()
   const staleManual = await post('/api/save', {
-    action:'save', target:target1, operation:randomUUID(), base:manualNewer.body.revision,
+    action:'save', target:target1, operation:staleManualOperation, base:manualNewer.body.revision,
     text:'手写旧基冲突稿。', dependencies:[],
   })
   assert.equal(staleManual.status, 409)
   assert.equal(staleManual.body.code, 'edited')
   assert.equal(staleManual.body.message, staleAccept.body.message, '手写与采用遇到旧基版本必须走同一规则与同一提示')
+  const [manualProposal, manualCurrent] = await Promise.all([
+    post('/api/shelf', { action:'lookup', target:target1, operation:staleManualOperation }),
+    post('/api/shelf', { action:'read', target:target1 }),
+  ])
+  assert.equal(manualProposal.status, 200, '编辑器收到 edited 后 lookup 必须能拿到本次修改正文')
+  assert.equal(manualProposal.body.text, '手写旧基冲突稿。')
+  assert.equal(manualCurrent.status, 200)
+  assert.equal(manualCurrent.body.text, '作者再次改稿。')
 
   // 6) 读回失真与重试：写后读回不一致如实报错，同操作重试只核对不另存也不重新生成
   const target4 = episodeTarget(project, 4)

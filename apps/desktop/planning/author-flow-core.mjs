@@ -127,46 +127,26 @@ export function manualSaveIntent(input) {
     ...(input.references !== undefined ? { references: input.references } : {}) }
 }
 
-// One place decides whether a plan can still write or matches a saved operation.
-export function beforeSaveCheck({ plan, current, stored = null }) {
+// Cheap head-page guard only. Version conflicts, dependency locks and historical
+// operation receipts are decided atomically by the works library on write.
+export function beforeSaveCheck({ plan, current }) {
   requireThat(plan && typeof plan === 'object')
-  const onHead = current?.receipt?.operation === plan.operation
-  const prior = onHead ? current
-    : stored?.receipt?.operation === plan.operation ? stored : null
-  if (prior) {
+  if (current?.receipt?.operation === plan.operation) {
     const sameContent = plan.action === 'restore'
-      ? prior.receipt?.restored_from === plan.from
-      : prior.text === plan.text
-    const sameBase = !Number.isSafeInteger(prior.receipt?.base) ||
-      prior.receipt.base === plan.base?.number
+      ? current.receipt?.restored_from === plan.from
+      : current.text === plan.text
+    const sameBase = !Number.isSafeInteger(current.receipt?.base) ||
+      current.receipt.base === plan.base?.number
     if (!sameContent || !sameBase)
       return { ok: false, code: 'operation_conflict',
         message: '同一操作号已保存了不同正文或基准，不能冒充本次采用；请重开核对。',
-        savedRevision: prior.revision?.number }
-    if (onHead) {
-      if (prior.status !== 'saved' || !Number.isSafeInteger(prior.revision?.number))
-        return { ok: false, code: 'readback_mismatch',
-          message: '作品库记录的操作与已保存状态不一致，不能确认这版已保存。',
-          savedRevision: prior.revision?.number }
-      return { ok: true, state: 'replayed' }
-    }
-    if (prior.status === 'candidate')
-      return { ok: false, code: 'edited',
-        message: '原操作只留下未正式入库的冲突副本，当前稿件未被覆盖；请对照最新版本核对。',
-        storedStatus: 'candidate' }
-    if (prior.status !== 'saved' || !Number.isSafeInteger(prior.revision?.number))
+        savedRevision: current.revision?.number }
+    if (current.status !== 'saved' || !Number.isSafeInteger(current.revision?.number))
       return { ok: false, code: 'readback_mismatch',
-        message: '历史保存记录状态不一致，不能确认这版的保存状态。',
-        savedRevision: prior.revision?.number }
-    if (current?.status === 'saved' && Number.isSafeInteger(current.revision?.number) &&
-        current.revision.number > prior.revision.number)
-      return { ok: true, state: 'superseded', currentRevision: current.revision.number }
-    return { ok: false, code: 'readback_mismatch',
-      message: '当前正式版本与历史保存记录不一致，不能确认这版的保存状态。',
-      savedRevision: current?.revision?.number }
+        message: '作品库记录的操作与已保存状态不一致，不能确认这版已保存。',
+        savedRevision: current.revision?.number }
+    return { ok: true, state: 'replayed' }
   }
-  if (!current || current.revision?.number !== plan.base?.number)
-    return { ok: false, code: 'edited', message: '这份稿件已有更新，本次内容尚未保存，当前版本未被覆盖。' }
   if (plan.rejectSame && plan.action === 'save' && current.text === plan.text)
     return { ok: false, code: 'same', message: '这版和原稿相同，不重复存版。' }
   return { ok: true, state: 'write' }
@@ -176,7 +156,8 @@ export function beforeSaveCheck({ plan, current, stored = null }) {
 export function readbackCheck({ plan, saved, current }) {
   const mismatch = () => ({ ok: false, code: 'readback_mismatch',
     message: '保存后的读回结果与提交内容不一致，不能确认已保存。' })
-  const expected = plan?.base?.number + 1
+  const savedBase = Number.isSafeInteger(saved?.receipt?.base) ? saved.receipt.base : plan?.base?.number
+  const expected = savedBase + 1
   if (!plan || !saved || saved.status !== 'saved' || saved.receipt?.operation !== plan.operation ||
       !sameTarget(saved.receipt?.target, plan.target) || saved.revision?.number !== expected ||
       (plan.action === 'save' && saved.text !== plan.text))

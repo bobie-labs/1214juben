@@ -1,3 +1,5 @@
+import { shelfFailure } from '../../ops/preview/shelf.mjs'
+
 // In-memory implementation of the shelf wire contract used by author-flow tests.
 // It mirrors the published page, operation replay, conflict, dependency and restore rules
 // that the real studio-local adapter exposes over JSON stdin/stdout.
@@ -41,7 +43,9 @@ export function createMemoryShelf() {
   let projectVersion = 0
   const clone = value => structuredClone(value)
   const ok = value => ({ ok:true, value:clone(value) })
-  const fail = (code, message) => ({ ok:false, value:{ code, ...(message ? { message } : {}) } })
+  const fail = (code, message) => code === 'edited'
+    ? { ok:false, value:shelfFailure('save', { code }) }
+    : { ok:false, value:{ code, ...(message ? { message } : {}) } }
   const pageOf = target => pages.get(targetKey(target)) ?? blank(target)
 
   async function commit(request) {

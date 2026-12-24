@@ -3,7 +3,10 @@ import { recentEpisodeStart } from './memory/scope.mjs'
 import { hasMapEntryMetadata, mapEntryPresentation } from './handoff-cards.mjs'
 import { parseMap } from '../planning/story-map-core.mjs'
 import { episodeWritingPlan } from '../planning/episode-plan-core.mjs'
+import { sameTarget, recordedDependencies } from '../planning/author-flow-core.mjs'
 import { planReferences as planEntryReferences } from '../planning/impact-core.mjs'
+
+export { sameTarget, recordedDependencies }
 
 const pages = {
   characters:'全剧人物。只写真正推动戏的人。各自想得到什么、特殊说话习惯、关键关系、知情边界、遇到两难会怎么做。别按集数凑人。',
@@ -40,16 +43,7 @@ function techniques(methods,market,task,{method,prompt}) {
   return [choice]
 }
 
-export const sameTarget = (a,b) => Boolean(a && b) && a.project===b.project && a.season===b.season &&
-  a.episode===b.episode && a.document===b.document
 const sourceKey = target => [target.project,target.season,target.episode ?? '',target.document ?? ''].join('\n')
-
-export function recordedDependencies(key, dependencies) {
-  if (!Array.isArray(dependencies)) return null
-  return dependencies.map(dep => dep?.target ? dep : {
-    target:{ ...key, document:dep?.entry }, revision:dep,
-  })
-}
 
 // A turn belongs to the source revision it actually cited, not merely to unchanged notes.
 export function citesSource(dependencies, source) {

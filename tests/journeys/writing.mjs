@@ -77,13 +77,13 @@ async function journey(page, shelf, origin) {
     }
     return route.continue()
   }
-  await page.route('**/api/shelf',loseReply)
+  await page.route('**/api/save',loseReply)
   await page.locator('#text').fill(revision)
   await page.locator('#save').click()
   await page.getByText('保存待核对',{exact:true}).waitFor()
   await button(page,'核对保存').click()
   await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
-  await page.unroute('**/api/shelf',loseReply)
+  await page.unroute('**/api/save',loseReply)
   assert.ok(operations[0])
   assert.deepEqual(operations,[operations[0],operations[0]])
   await shot(page,'paper')

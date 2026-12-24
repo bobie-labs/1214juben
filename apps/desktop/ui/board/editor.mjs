@@ -1,5 +1,5 @@
 import { app, dialog, events, modal, notice, targetLabel } from '../shell/common.mjs'
-import { shelf } from '../bridge/api.mjs'
+import { shelf, saveDraft } from '../bridge/api.mjs'
 import { paper } from './paper.mjs'
 import { paperText, paperRange } from './selection.mjs'
 import { pointer } from '../shell/catalog.mjs'
@@ -93,13 +93,13 @@ export async function edit(book, start, home, resumeGoal = false) {
     return perform(async () => {
       const request = $('.writer form textarea')?.value
       if (!pending) {
-        const data = { target, operation:crypto.randomUUID(), base:page.revision }
-        if (from) pending = { action:'restore', data:{ ...data, from }, legacyCount:0 }
+        const common = { target, operation:crypto.randomUUID(), base:page.revision }
+        if (from) pending = { action:'restore', data:{ ...common, from }, legacyCount:0 }
         else {
           const draft = map ? map.submission() : { text:field.value, dependencies:[], legacyCount:0 }
           pending = {
             action:'save',
-            data:{ ...data, text:draft.text, ...(draft.dependencies.length ? { dependencies:draft.dependencies } : {}) },
+            data:{ ...common, text:draft.text, ...(draft.dependencies.length ? { dependencies:draft.dependencies } : {}) },
             legacyCount:draft.legacyCount,
           }
         }
@@ -107,7 +107,7 @@ export async function edit(book, start, home, resumeGoal = false) {
       const attempt = pending
       let saved
       try {
-        saved = await shelf(attempt.action, attempt.data)
+        saved = await saveDraft({ action:attempt.action, ...attempt.data })
       } catch (e) {
         if (e.code === 'edited') {
           const [{ text }, current] = await Promise.all([
@@ -132,23 +132,21 @@ export async function edit(book, start, home, resumeGoal = false) {
             `${e.message} 有 ${attempt.legacyCount} 笔未保存的旧作转入需要核对：请在旧作转入页重新预览同一段并确认当前版本，或在故事地图里删除/替换那笔旧稿文字后再保存。草稿仍保留在页面，磁盘地图、历史与正文没有改动。`,
           ), { code:e.code })
         }
-        if (e.code && e.code !== 'verify') pending = undefined
+        if (e.code && !['verify','readback_mismatch'].includes(e.code)) pending = undefined
         throw e
       }
-      if (saved.status !== 'saved' || saved.receipt?.operation !== attempt.data.operation)
+      const state = saved.readback?.state
+      if (state !== 'confirmed' && state !== 'superseded')
         throw new Error('还不能确认保存结果，请再核对一次。')
-      const latest = await shelf('read', { target })
-      if (saved.revision.number === latest.revision.number &&
-          (latest.receipt?.operation !== saved.receipt.operation || latest.text !== saved.text))
-        throw new Error('读回的版本和刚提交的内容不一致，已保留输入。')
       pending = undefined
-      if (saved.revision.number !== latest.revision.number) {
-        page = latest
+      if (state === 'superseded') {
+        page = saved.readback.current
         render(request)
         notice('已保存，之后又有更新。你刚保存的内容可在历史版本中找到。')
         return
       }
-      page = saved
+      const { readback, ...record } = saved
+      page = record
       book.entries = [target, ...book.entries.filter(t => !same(t,target))]
       const position = field?.selectionStart
       const scroll = field?.scrollTop

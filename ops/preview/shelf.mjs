@@ -26,7 +26,7 @@ export function shelfFailure(action, value) {
   return { code:value.code, message }
 }
 
-export async function openShelf(executable, folder) {
+export async function openShelf(executable, folder, { exec = execFile } = {}) {
   const bin = await realpath(executable)
   const root = await realpath(folder)
   if (!(await stat(bin)).isFile() || !(await stat(root)).isDirectory()) throw new Error('请检查作品库路径')
@@ -37,7 +37,7 @@ export async function openShelf(executable, folder) {
   return request => new Promise((resolve, reject) => {
     const archive = ['backup','inspect_backup','import_copy','import_drafts'].includes(request.action)
     const limits = archive ? {...options, timeout:120000, maxBuffer:64 * 1024 ** 2} : options
-    const child = execFile(bin, [root], limits, (error, result) => {
+    const child = exec(bin, [root], limits, (error, result) => {
       if (error?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER' && archive) {
         return resolve({ok:false, value:{code:'too_large',message:'作品超过本机版的 64 MiB 备份大小。请保留完整的作品文件夹。'}})
       }

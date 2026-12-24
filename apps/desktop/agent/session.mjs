@@ -5,6 +5,8 @@ import { prepareWriting, manuscript, recordedDependencies, sameTarget } from './
 import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
 import { planningLabel } from '../planning/candidate-core.mjs'
+import { isAuthorWritingKind } from '../planning/author-flow-core.mjs'
+import { openAuthorFlow } from './author-flow.mjs'
 import { mapAdoption, mapAdoptionMatches, mapSelectionOf } from '../planning/adoption.mjs'
 import { parseMap, serializeMap } from '../planning/story-map-core.mjs'
 import { createHandoffStore, checkDelegationRequest } from './handoff.mjs'
@@ -39,6 +41,7 @@ const writing = ['compose','preview','discuss','review','retake']
 export function studioAgent({ shelf, journal, write, research, methods, memory, taskUsage, handoffs, chiefSupervisorId }) {
   const active = new Map()
   const adoptions = new Map()
+  const authorFlow = openAuthorFlow({ shelf, journal })
   let handoffStore = handoffs ?? null
   const getHandoffStore = () => handoffStore ??= createHandoffStore({ shelf, journal, chiefSupervisorId })
   const running = session => session.project + '/' + session.season
@@ -312,12 +315,14 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     const turn = journal.page(key,input.part).at(-1)
     requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
     const asBrief = input.asBrief === true
-    requireThat(turn.state === 'written' && (asBrief ? turn.kind === 'talk' && turn.meta?.briefBase :
-      ['brief','summary','premise','structure','arc','episode-plan','compose','preview','review','retake'].includes(turn.kind)))
+    const isDelegated = Boolean(turn.meta?.delegation)
+    const allowed = asBrief ? turn.kind === 'talk' && turn.meta?.briefBase :
+      isDelegated ? ['brief','summary','premise','structure','arc','episode-plan','compose','preview','review','retake'].includes(turn.kind) :
+      ['brief','summary','premise','structure','arc','episode-plan'].includes(turn.kind)
+    requireThat(turn.state === 'written' && allowed)
     const { operation:id } = turn
     const target = asBrief ? { ...key, document:'brief' } : turn.target
     const base = asBrief ? turn.meta.briefBase : turn.base
-    const isDelegated = Boolean(turn.meta?.delegation)
     if (internalMap !== undefined)
       requireThat(!isDelegated && planningLabel(turn.kind) && target?.project===key.project && target?.document==='map')
     let text, delegatedOrigin = null
@@ -470,7 +475,14 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     const key = scope(input)
     const latest = journal.page(key, input.part).at(-1)
     if (planningLabel(latest?.kind)) return acceptSelection(input, key)
+    if (isAuthorWritingKind(latest?.kind) && !latest.meta?.delegation) {
+      operation(input.operation)
+      return authorFlow.accept(input, { busy: active.has(running(key)) })
+    }
     return commit(input, key)
+  }
+  async function save(input) {
+    return authorFlow.save(input)
   }
   async function remember(input,signal) {
     if (!memory) throw new RangeError('当前没有连接前文索引。')
@@ -485,5 +497,5 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     }
     return memory.lookup(options,signal)
   }
-  return { room, run, accept, remember, comparison }
+  return { room, run, accept, save, remember, comparison }
 }

@@ -2,7 +2,7 @@ import { retake } from './retake.mjs'
 import { hasMapEntryMetadata, mapEntryPresentation } from './handoff-cards.mjs'
 import { manuscript, basisCheck, writingMaterialPlan } from './writing-material.mjs'
 
-export { manuscript, citesSource, sameTarget, recordedDependencies } from './writing-material.mjs'
+export { manuscript, citesSource, sameTarget } from './writing-material.mjs'
 
 const pages = {
   characters:'全剧人物。只写真正推动戏的人。各自想得到什么、特殊说话习惯、关键关系、知情边界、遇到两难会怎么做。别按集数凑人。',

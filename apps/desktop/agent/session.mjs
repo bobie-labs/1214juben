@@ -208,7 +208,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         delegationContext = await getHandoffStore().resolveHandoff({ key, request, delegation, read })
       }
       const prepare = isWriting ? prepareWriting : prepareConversation
-      const { target, base, briefBase, dependencies, handoffDependencies = dependencies, chatClosing,
+      const { target, base, briefBase, dependencies, chatClosing,
         planReferences = [],
         context, messages, assemble, boards = [], references = [], discussion = [], episodeDraft = false } =
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory,
@@ -216,7 +216,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
           ...(source ? { proposal:source, conversation } : {}),
           ...(delegationContext ? { handoff:delegationContext } : {}) })
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
-      const exists = journal.begin({ ...request, target, base, dependencies:handoffDependencies,
+      const exists = journal.begin({ ...request, target, base, dependencies,
         ...(Array.isArray(planReferences) && planReferences.length ? { planReferences } : {}),
         ...(chatClosing ? { chatClosing } : {}),
         prompt:delegationContext ? delegationContext.commission : (task ? task.title : request.prompt),

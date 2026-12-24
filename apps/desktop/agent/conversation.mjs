@@ -1,5 +1,6 @@
 import { closingText } from './shots.mjs'
-import { currentSources, currentBasis, recordedDependencies, citesSource, sameTarget } from './writing.mjs'
+import { currentSources, currentBasis, citesSource, sameTarget } from './writing.mjs'
+import { conversationBasis } from '../planning/author-flow-core.mjs'
 import { parseMap } from '../planning/story-map-core.mjs'
 import { arcMaterial, episodePlanMaterial, structureMaterial } from '../planning/material.mjs'
 
@@ -135,7 +136,6 @@ async function preparePremise({ request, key, read }) {
   return {
     messages, target:mapTarget, base:mapPage.revision,
     dependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
-    handoffDependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
     briefBase:undefined, boards:[], references:[], discussion:[], episodeDraft:false,
   }
 }
@@ -181,7 +181,6 @@ async function prepareEpisodePlan({ request, key, read, project }) {
   return {
     messages, target:mapTarget, base:mapPage.revision,
     dependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
-    handoffDependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
     briefBase:undefined, boards:[], references:[], discussion:[], episodeDraft:false,
   }
 }
@@ -218,7 +217,6 @@ async function prepareStructure({ request, key, read, project }) {
   return {
     messages, target:mapTarget, base:mapPage.revision,
     dependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
-    handoffDependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
     briefBase:undefined, boards:[], references:[], discussion:[], episodeDraft:false,
   }
 }
@@ -255,7 +253,6 @@ async function prepareArc({ request, key, read, project }) {
   return {
     messages, target:mapTarget, base:mapPage.revision,
     dependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
-    handoffDependencies:[{ target:summaryTarget, revision:summaryPage.revision }],
     briefBase:undefined, boards:[], references:[], discussion:[], episodeDraft:false,
   }
 }
@@ -279,7 +276,7 @@ export async function prepareConversation({ request, key, history, project, read
   const briefBase = kind === 'talk' ? (await page('brief')).revision : undefined
   const cache = { pages:new Map(), ends:null }
   async function currentTurn(turn) {
-    const basis = recordedDependencies(key, turn?.dependencies)
+    const basis = conversationBasis(key, turn)
     if (!basis || !citesSource(basis, source)) return false
     return currentBasis(basis, dependencies, read, cache, key.project)
   }
@@ -313,15 +310,15 @@ export async function prepareConversation({ request, key, history, project, read
       discussion.push(turn)
       if (turn.state === 'written' && ['talk','ideas'].includes(turn.kind)) {
         selected.push(turn)
-        if (closing && turn.dependencies?.some(dep => dep?.season_end &&
-            sameTarget(dep.target, closing.dependency.target)))
+        const citedEnd = turn.chatClosing ?? turn.dependencies?.find(dep => dep?.season_end)
+        if (closing && citedEnd && sameTarget(citedEnd.target, closing.dependency.target))
           closingSelected = true
       }
     }
   }
   // Only a selected exchange that cited this closing keeps it as a proposal's writing basis.
   const chatClosing = closing && !closingSelected ? closing.dependency : undefined
-  const handoffDependencies = chatClosing ? dependencies.filter(dep => dep !== chatClosing) : dependencies
+  const writeDependencies = chatClosing ? dependencies.filter(dep => dep !== chatClosing) : dependencies
   const prior = discussion.flatMap((t, i) => [
     { role:'user', content:t.prompt },
     ...(t.kind !== 'brief' && t.state === 'written' &&
@@ -334,6 +331,6 @@ export async function prepareConversation({ request, key, history, project, read
   const messages = conversation({ ...request, project, season:key.season, ...material, prior, ...approvedText,
     signals:market?.signals, continuation:carry, closing:closing?.context })
   const episodeDraft = kind === 'talk' && source.target.document === 'summary' && source.text.length > 0
-  return { messages, target, base, briefBase, dependencies, handoffDependencies, chatClosing,
+  return { messages, target, base, briefBase, dependencies:writeDependencies, chatClosing,
     boards:market?.boards ?? [], episodeDraft, discussion:selected.map(t => t.operation) }
 }

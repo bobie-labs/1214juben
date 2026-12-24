@@ -1298,6 +1298,34 @@ test('J133 下一集读取等待时停写保留用量，迟到回包不生成提
   assert.equal(actions.filter(action => action === 'episodes').length, 1)
 })
 
+test('缺失全部依据的旧简报不能覆盖当前决定', async t => {
+  const { journal, agent, pageOf } = setup(t)
+  const operation = randomUUID()
+  const target = doc('brief')
+  journal.begin({ ...context, operation, kind: 'brief', target, base: pageOf(target).revision })
+  journal.record(operation, 'written', '旧简报')
+  const result = await agent.accept({ ...context, operation, text: '旧简报' })
+  assert.equal(result.value.code, 'stale_inputs')
+  assert.equal(pageOf(target).revision.number, 0)
+})
+
+test('对话转简报时重新核对参考末场，保留作者改动', async t => {
+  const { put, write, adopt, journal, pageOf } = scripted(t)
+  const last = { project, season: 1, episode: 4 }
+  put(doc('summary'), '失物招领。')
+  put(last, '弟弟拿走了 17 号照片。')
+  const body = '创作简报\n弟弟拿走了 17 号照片。'
+  const request = await write('talk', '整理成简报。', { body })
+  const turn = journal.find(request.operation).turn
+  assert.deepEqual(turn.chatClosing.target, last)
+  assert.ok(!turn.dependencies.some(dep => dep.target.episode === 4))
+  put(last, '弟弟拿走了 71 号照片。')
+  const result = await adopt(request, body, { asBrief: true })
+  assert.equal(result.ok, false)
+  assert.equal(result.value.code, 'stale_inputs')
+  assert.equal(pageOf(doc('brief')).revision.number, 0)
+})
+
 test('J45-AM16 同名两书各取本季最大集末段，末场改版后旧答只留历史', async t => {
   const { make, journal, put, pages, books } = setup(t)
   const other = randomUUID()
@@ -1330,7 +1358,7 @@ test('J45-AM16 同名两书各取本季最大集末段，末场改版后旧答�
   }
   const a = await send({ project, season: 1 }, '只有弟弟读过，是 71 号。')
   assert.deepEqual(a.context.本季末场, { season: 1, episode: 1, revision: 1, text: tail })
-  const aEnd = a.turn.dependencies.find(dep => dep.season_end)
+  const aEnd = a.turn.chatClosing
   assert.deepEqual(aEnd.target, { project, season: 1, episode: 1 })
   assert.equal(aEnd.revision.number, 1)
   for (const absent of ['长'.repeat(8), '前一句也完整', otherText, other, project, ...operations])
@@ -1344,7 +1372,7 @@ test('J45-AM16 同名两书各取本季最大集末段，末场改版后旧答�
   const edited = await send({ project: other, season: 1 }, '新答：妹妹读过 88 号。')
   assert.deepEqual(edited.context.本季末场, { season: 1, episode: 4, revision: 2,
     text: '改版：妹妹翻过 88 号相片，读完背后的字。' })
-  assert.equal(edited.turn.dependencies.find(dep => dep.season_end).revision.number, 2)
+  assert.equal(edited.turn.chatClosing.revision.number, 2)
   assert.equal(edited.payload.includes('旧答：姐姐读过 17 号。'), false)
   assert.equal(edited.payload.includes(otherText), false)
   assert.ok(journal.page({ project: other, season: 1 }, null).some(turn => turn.body === '旧答：姐姐读过 17 号。'))

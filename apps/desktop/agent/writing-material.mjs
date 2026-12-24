@@ -5,7 +5,7 @@ import { episodeWritingPlan } from '../planning/episode-plan-core.mjs'
 import { sameTarget, recordedDependencies } from '../planning/author-flow-core.mjs'
 import { planReferences as planEntryReferences } from '../planning/impact-core.mjs'
 
-export { sameTarget, recordedDependencies }
+export { sameTarget }
 
 const validPurposes = new Set(['characters', 'world', 'outline', 'episode'])
 const NEED = Symbol('writing-material-need')

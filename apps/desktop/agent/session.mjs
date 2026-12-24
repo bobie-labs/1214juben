@@ -1,14 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { prepareConversation } from './conversation.mjs'
 import { inspectScene } from './review.mjs'
-import { prepareWriting, manuscript, recordedDependencies, sameTarget } from './writing.mjs'
+import { prepareWriting } from './writing.mjs'
 import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
-import { planningLabel } from '../planning/candidate-core.mjs'
-import { isAuthorWritingKind } from '../planning/author-flow-core.mjs'
+import { runRecordOutcome, recoveredRunState } from '../planning/author-flow-core.mjs'
 import { openAuthorFlow } from './author-flow.mjs'
-import { mapAdoption, mapAdoptionMatches, mapSelectionOf } from '../planning/adoption.mjs'
-import { parseMap, serializeMap } from '../planning/story-map-core.mjs'
 import { createHandoffStore, checkDelegationRequest } from './handoff.mjs'
 
 function requireThat(valid) {
@@ -31,19 +28,13 @@ function authorText(text) {
   return text
 }
 
-function internalMapText(text, project) {
-  requireThat(typeof text === 'string' && text.trim() && parseMap(text, project))
-  return text
-}
-
 const writing = ['compose','preview','discuss','review','retake']
 
 export function studioAgent({ shelf, journal, write, research, methods, memory, taskUsage, handoffs, chiefSupervisorId }) {
   const active = new Map()
-  const adoptions = new Map()
-  const authorFlow = openAuthorFlow({ shelf, journal })
   let handoffStore = handoffs ?? null
   const getHandoffStore = () => handoffStore ??= createHandoffStore({ shelf, journal, chiefSupervisorId })
+  const authorFlow = openAuthorFlow({ shelf, handoff: getHandoffStore })
   const running = session => session.project + '/' + session.season
   function enter(channel, id) {
     let settle
@@ -60,18 +51,6 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     if (!result.ok) throw new Error('作品库读取失败')
     return result.value
   }
-  async function readQuiet(data) {
-    try {
-      const result = await shelf(data)
-      return result?.ok ? result.value : null
-    } catch { return null }
-  }
-  async function lookupQuiet(target, id) {
-    try { return await shelf({ action:'lookup', target, operation:id }) } catch { return null }
-  }
-  const refusal = (code, message, extra = {}) => ({ ok:false, value:{ code, message, ...extra } })
-  const pendingVerify = (extra = {}) => refusal('verify',
-    '还不能确认这版集纲是否已保存，候选已保留；请稍后重新打开核对，不要重复提交。', extra)
 
   const trials=comparisons({journal,read,authorFlow,write,methods,memory,taskUsage})
   function comparison(input) {
@@ -89,8 +68,10 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         methods({market:input.market,task:'episode',experiment:true})
           .map(({id,version,title,technique,example,avoid,source})=>({id,version,title,technique,example,avoid,source})) : []
       const archiveOnly=Number.isInteger(input.part) && (!write || !techniques.length) && trials.has(key,input.part)
-      return { enabled:Boolean(write), techniques, archiveOnly, turns:turns.map(t => t.state === 'running' && !active.has(running(key))
-        ? { ...t, state:'interrupted' } : t) }
+      return { enabled:Boolean(write), techniques, archiveOnly, turns:turns.map(t => {
+        const state = recoveredRunState(t.state, { live:active.has(running(key)) })
+        return state === t.state ? t : { ...t, state }
+      }) }
     }
     if (input.operation != null) {
       const id = operation(input.operation)
@@ -284,17 +265,17 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         })
         throw error
       }
-      let state = signal?.aborted ? 'stopped' : result.status
+      let state = runRecordOutcome({
+        status: signal?.aborted ? 'stopped' : result.status,
+        hasProposal: Boolean(proposal),
+      })
       let draftOperation
-      if (state === 'proposed') {
-        if (proposal) draftOperation = randomUUID()
-        else state = 'incomplete'
-      }
+      if (state === 'proposed') draftOperation = randomUUID()
       let fragment
-      if (assemble && state==='written') {
-        const page=assemble(body)
-        if (page) { fragment=body; body=page }
-        else state='unverified'
+      if (assemble && state === 'written') {
+        const page = assemble(body)
+        if (page) { fragment = body; body = page }
+        else state = runRecordOutcome({ status:'written', assembled:false })
       }
       journal.record(request.operation,state,body,{
         ...(state === 'proposed' ? { proposal, draftOperation, discussion } : {}),
@@ -311,175 +292,14 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     }
   }
 
-  async function commit(input, key, { internalMap } = {}) {
-    const turn = journal.page(key,input.part).at(-1)
-    requireThat(turn?.operation === operation(input.operation) && !active.has(running(key)))
-    const asBrief = input.asBrief === true
-    const isDelegated = Boolean(turn.meta?.delegation)
-    const allowed = asBrief ? turn.kind === 'talk' && turn.meta?.briefBase :
-      isDelegated ? ['brief','summary','premise','structure','arc','episode-plan','compose','preview','review','retake'].includes(turn.kind) :
-      ['brief','summary','premise','structure','arc','episode-plan'].includes(turn.kind)
-    requireThat(turn.state === 'written' && allowed)
-    const { operation:id } = turn
-    const target = asBrief ? { ...key, document:'brief' } : turn.target
-    const base = asBrief ? turn.meta.briefBase : turn.base
-    if (internalMap !== undefined)
-      requireThat(!isDelegated && planningLabel(turn.kind) && target?.project===key.project && target?.document==='map')
-    let text, delegatedOrigin = null
-    if (isDelegated) {
-      const decision = await getHandoffStore().verifyHandoffAdoption({
-        key, turn, text:input.text, authorEdit:input.author_edit === true,
-      })
-      if (!decision.ok) return refusal(decision.code ?? 'stale_inputs', decision.message ?? '交接核验未通过')
-      text = decision.value.text
-      delegatedOrigin = decision.value.textOrigin
-    } else {
-      text = internalMap === undefined ? authorText(input.text) : internalMapText(internalMap, key.project)
-      if (internalMap === undefined) requireThat(!planningLabel(turn.kind))
-    }
-    if (turn.kind==='review') requireThat(!!turn.meta?.edits?.length && text===turn.body)
-    if (turn.kind==='retake') requireThat(text===turn.body)
-    const dependencies = recordedDependencies(key, turn.dependencies)
-    if (dependencies && (asBrief || turn.kind === 'brief' || turn.kind === 'summary')) {
-      const summary = manuscript(key, 'summary')
-      if (!dependencies.some(dep => sameTarget(dep?.target, summary))) {
-        const page = await read({ action:'read', target:summary })
-        dependencies.push({ target:summary, revision:{ ...page.revision, number:0 } })
-      }
-    }
-    const planReferences = Array.isArray(turn.planReferences) ? turn.planReferences : []
-    const result = await shelf({ action:'save', target, operation:id, base, text, dependencies,
-      ...(planReferences.length ? { references:planReferences } : {}) })
-    if (!result.ok) return result
-    const saved = await read({ action:'read', target })
-    requireThat(saved.status === 'saved' && saved.receipt.operation === id && saved.text === text)
-    if (isDelegated) {
-      return { ok:true, value:{ ...saved, handoffReceipt:{
-        handoffId:turn.meta.delegation.handoffId, handoffRevision:turn.meta.delegation.handoffRevision,
-        receiptOperation:id, savedRevision:saved.revision.number, textOrigin:delegatedOrigin,
-      } } }
-    }
-    return { ok:true, value:saved }
-  }
-
-  async function verifyStored(saved, turn, entry, key, target, { interrupted = false } = {}) {
-    if (!saved) return pendingVerify()
-    if (saved.status === 'candidate')
-      return refusal('edited', '原操作只查到未正式入库的冲突副本，当前地图没有被覆盖；候选可回看，请核对最新版本。',
-        { storedStatus:'candidate' })
-    if (saved.status !== 'saved') return pendingVerify()
-    const match = mapAdoptionMatches(saved, turn, entry.intent, key)
-    if (match === null) return pendingVerify()
-    if (!match)
-      return refusal('selection_conflict', '这次候选已经按另一组选择保存过，不能当作同一次成功；请重新打开核对。')
-    const current = await readQuiet({ action:'read', target })
-    if (!current) return pendingVerify({ savedRevision:saved.revision?.number })
-    const savedNumber = saved.revision?.number
-    const currentNumber = current.revision?.number
-    if (!Number.isSafeInteger(savedNumber) || !Number.isSafeInteger(currentNumber) || currentNumber < savedNumber)
-      return pendingVerify({ savedRevision:savedNumber })
-    if (currentNumber === savedNumber) {
-      if (current.text !== saved.text || current.receipt?.operation !== saved.receipt?.operation)
-        return pendingVerify({ savedRevision:savedNumber })
-      return { ok:true, value:{ ...saved, adoption: interrupted
-        ? { state:'verified', via:'lookup', message:'读回中断，已按原操作号核对落库。' }
-        : { state:'replayed', via:'stored', message:'这版候选已保存过，已核对本机记录。' } } }
-    }
-    return { ok:true, value:{ ...saved, adoption:{ state:'superseded', via:'stored',
-      message:'这版候选已保存过；当前地图已有新版，没有覆盖。', currentRevision:currentNumber } } }
-  }
-
-  async function performAdoption(entry, turn, input, key, target) {
-    const id = turn.operation
-    const summaryTarget = { project:key.project, season:key.season, document:'summary' }
-    const prior = await lookupQuiet(target, id)
-    if (!prior) return pendingVerify()
-    if (prior.ok) return verifyStored(prior.value, turn, entry, key, target)
-    if (prior.value?.code !== 'unknown') return pendingVerify()
-    if (entry.text === null) {
-      let mapPage, summaryPage
-      try {
-        mapPage = await read({ action:'read', target })
-        summaryPage = await read({ action:'read', target:summaryTarget })
-      } catch {
-        return refusal('unavailable', '作品库读取失败，候选已保留；请稍后再试。')
-      }
-      let doc
-      try { doc = parseMap(mapPage.text, key.project) } catch {
-        return refusal('format', '当前故事地图格式无法核对，候选已保留。')
-      }
-      const planned = mapAdoption(turn, entry.intent, {
-        project:key.project, season:key.season,
-        summaryRevision: summaryPage.revision?.number ?? 0,
-        mapRevision: mapPage.revision?.number ?? 0,
-        mapOperation: mapPage.receipt?.operation,
-        doc,
-      })
-      if (!planned.ok) return { ok:false, value:{ code:planned.code, message:planned.message } }
-      entry.text = serializeMap(planned.doc, key.project)
-    }
-    try {
-      const result = await commit(input, key, { internalMap:entry.text })
-      if (result.ok) {
-        return { ok:true, value:{ ...result.value,
-          adoption:{ state:'saved', via:'readback', message:planningLabel(turn.kind) + '已保存，已从本机读回。' } } }
-      }
-      if (result.value?.code === 'verify' || result.value?.code === 'operation_conflict') {
-        const stored = await lookupQuiet(target, id)
-        if (stored?.ok) return verifyStored(stored.value, turn, entry, key, target, { interrupted:true })
-        if (result.value?.code === 'operation_conflict') return result
-        return pendingVerify()
-      }
-      return result
-    } catch {
-      const stored = await lookupQuiet(target, id)
-      if (stored?.ok) return verifyStored(stored.value, turn, entry, key, target, { interrupted:true })
-      return pendingVerify()
-    }
-  }
-
-  async function acceptSelection(input, key) {
-    const id = operation(input.operation)
-    if (input.part !== 'map') return refusal('different_entry', '规划候选采用只针对故事地图。')
-    const latest = journal.page(key, input.part).at(-1)
-    if (!latest || latest.operation !== id || !planningLabel(latest.kind) || active.has(running(key)))
-      return refusal('stale_candidate', '这版候选已不是当前最新候选，或作品正在写入；请重新打开核对。')
-    const intent = mapSelectionOf(latest, input)
-    if (!intent.ok) return { ok:false, value:{ code:intent.code, message:intent.message } }
-    const target = latest.target
-    if (target?.project !== key.project || target?.document !== 'map')
-      return refusal('different_entry', '候选不属于当前故事地图。')
-    const akey = key.project + '/' + key.season + '/' + id
-    let entry = adoptions.get(akey)
-    if (entry && entry.intentKey !== intent.key)
-      return refusal('selection_conflict', '同一候选只能按一次选择提交；换选择不能冒充同一次成功，请重新生成候选。')
-    if (entry?.pending) return entry.pending
-    if (!entry) {
-      entry = { intent, intentKey:intent.key, text:null, pending:null }
-      adoptions.set(akey, entry)
-    }
-    const job = performAdoption(entry, latest, input, key, target)
-      .then(result => {
-        if (result.ok || result.value?.code !== 'verify') {
-          if (adoptions.get(akey) === entry) adoptions.delete(akey)
-          entry.text = null
-        }
-        return result
-      })
-      .finally(() => { if (entry.pending === job) entry.pending = null })
-    entry.pending = job
-    return job
-  }
-
   async function accept(input) {
     const key = scope(input)
-    const latest = journal.page(key, input.part).at(-1)
-    if (planningLabel(latest?.kind)) return acceptSelection(input, key)
-    if (isAuthorWritingKind(latest?.kind) && !latest.meta?.delegation) {
-      operation(input.operation)
-      return authorFlow.accept(input, { busy: active.has(running(key)) })
-    }
-    return commit(input, key)
+    return authorFlow.accept(input, {
+      key,
+      turn: journal.last(key, input.part),
+      latest: () => journal.last(key, input.part),
+      busy: () => active.has(running(key)),
+    })
   }
   async function save(input) {
     return authorFlow.save(input)

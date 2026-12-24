@@ -1,32 +1,68 @@
-import { adoptionPlan, adoptionTarget, manualSaveIntent, readbackCheck } from '../planning/author-flow-core.mjs'
+import {
+  adoptionPlan, adoptionTarget, adoptionText, candidateReference, isAuthorWritingKind,
+  manualSaveIntent, readbackCheck, recordedDependencies, sameTarget,
+} from '../planning/author-flow-core.mjs'
+import { planningLabel } from '../planning/candidate-core.mjs'
+import { mapAdoption, mapAdoptionMatches, mapSelectionOf } from '../planning/adoption.mjs'
+import { parseMap, serializeMap } from '../planning/story-map-core.mjs'
+import { manuscript } from './writing-material.mjs'
 
 function requireThat(valid) {
   if (!valid) throw new RangeError('操作与当前作品不一致')
 }
 
+function operation(id) {
+  requireThat(typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))
+  return id
+}
+
+function authorText(text) {
+  requireThat(typeof text === 'string' && text.trim() && text.length <= 48_000)
+  return text
+}
+
+function internalMapText(text, project) {
+  requireThat(typeof text === 'string' && text.trim() && parseMap(text, project))
+  return text
+}
+
 const refusal = (code, message, extra = {}) => ({ ok: false, value: { code, message, ...extra } })
+const pendingVerify = (extra = {}) => refusal('verify',
+  '还不能确认这版集纲是否已保存，候选已保留；请稍后重新打开核对，不要重复提交。', extra)
 
-export function openAuthorFlow({ shelf, journal }) {
+export function openAuthorFlow({ shelf, handoff = null }) {
   const pending = new Map()
+  const adoptions = new Map()
+  const getHandoff = () => typeof handoff === 'function' ? handoff() : handoff
 
-  async function accept(input, { busy = false } = {}) {
-    requireThat(!busy)
-    const key = { project: input.project, season: input.season }
+  async function read(data) {
+    const result = await shelf(data)
+    if (!result.ok) throw new Error('作品库读取失败')
+    return result.value
+  }
+  async function readQuiet(data) {
+    try {
+      const result = await shelf(data)
+      return result?.ok ? result.value : null
+    } catch { return null }
+  }
+  async function lookupQuiet(target, id) {
+    try { return await shelf({ action:'lookup', target, operation:id }) } catch { return null }
+  }
+
+  async function acceptCandidate(input, { key, candidate }) {
     const id = input.operation
-    const latest = journal.page(key, input.part).at(-1)
-    const info = adoptionTarget(key, latest, {
+    const info = adoptionTarget(key, candidate, {
       operation: id, ...(input.asBrief === true ? { asBrief: true } : {}),
     })
-    const compare = latest.kind === 'compare'
-    const text = compare
-      ? latest.meta?.versions?.[latest.meta?.decision?.choice]?.text
-      : input.text ?? latest.body
-    if (!compare && input.text === undefined && !latest.body?.trim()) {
-      if (latest.kind === 'review' || latest.kind === 'retake')
-        adoptionPlan({ key, turn: latest, ...info, text: latest.body })
+    const compare = candidate.kind === 'compare'
+    const text = compare ? candidate.text : input.text ?? candidate.text
+    if (!compare && input.text === undefined && !candidate.text?.trim()) {
+      if (candidate.kind === 'review' || candidate.kind === 'retake')
+        adoptionPlan({ key, candidate, ...info, text: candidate.text })
       return refusal('empty_candidate', '这集没有新正文，已保留回复。请看过后再决定要不要重写本集。')
     }
-    const plan = adoptionPlan({ key, turn: latest, ...info, text })
+    const plan = adoptionPlan({ key, candidate, ...info, text })
 
     const channel = [key.project, key.season, input.part, id].join('/')
     if (pending.has(channel)) return pending.get(channel)
@@ -83,6 +119,183 @@ export function openAuthorFlow({ shelf, journal }) {
     job = run().finally(() => { if (pending.get(channel) === job) pending.delete(channel) })
     pending.set(channel, job)
     return job
+  }
+
+  async function commit(input, { key, turn, internalMap, isBusy = () => false,
+    latest = () => turn } = {}) {
+    const current = typeof latest === 'function' ? latest() : turn
+    requireThat(current?.operation === operation(input.operation) && !isBusy())
+    turn = current
+    const asBrief = input.asBrief === true
+    const isDelegated = Boolean(turn.meta?.delegation)
+    const allowed = asBrief ? turn.kind === 'talk' && turn.meta?.briefBase :
+      isDelegated ? ['brief','summary','premise','structure','arc','episode-plan','compose','preview','review','retake'].includes(turn.kind) :
+      ['brief','summary','premise','structure','arc','episode-plan'].includes(turn.kind)
+    requireThat(turn.state === 'written' && allowed)
+    const { operation: id } = turn
+    const target = asBrief ? { ...key, document:'brief' } : turn.target
+    const base = asBrief ? turn.meta.briefBase : turn.base
+    if (internalMap !== undefined)
+      requireThat(!isDelegated && planningLabel(turn.kind) && target?.project === key.project && target?.document === 'map')
+    let text, delegatedOrigin = null
+    if (isDelegated) {
+      const decision = await getHandoff().verifyHandoffAdoption({
+        key, turn, text: input.text, authorEdit: input.author_edit === true,
+      })
+      if (!decision.ok) return refusal(decision.code ?? 'stale_inputs', decision.message ?? '交接核验未通过')
+      text = decision.value.text
+      delegatedOrigin = decision.value.textOrigin
+    } else {
+      text = internalMap === undefined ? authorText(input.text) : internalMapText(internalMap, key.project)
+      if (internalMap === undefined) requireThat(!planningLabel(turn.kind))
+    }
+    adoptionText({ kind: turn.kind, text, body: turn.body, edits: turn.meta?.edits })
+    const dependencies = recordedDependencies(key, turn.dependencies)
+    if (dependencies && (asBrief || turn.kind === 'brief' || turn.kind === 'summary')) {
+      const summary = manuscript(key, 'summary')
+      if (!dependencies.some(dep => sameTarget(dep?.target, summary))) {
+        const page = await read({ action: 'read', target: summary })
+        dependencies.push({ target: summary, revision: { ...page.revision, number: 0 } })
+      }
+    }
+    const planReferences = Array.isArray(turn.planReferences) ? turn.planReferences : []
+    const result = await shelf({ action: 'save', target, operation: id, base, text, dependencies,
+      ...(planReferences.length ? { references: planReferences } : {}) })
+    if (!result.ok) return result
+    const saved = await read({ action: 'read', target })
+    requireThat(saved.status === 'saved' && saved.receipt.operation === id && saved.text === text)
+    if (isDelegated) {
+      return { ok:true, value:{ ...saved, handoffReceipt:{
+        handoffId: turn.meta.delegation.handoffId, handoffRevision: turn.meta.delegation.handoffRevision,
+        receiptOperation: id, savedRevision: saved.revision.number, textOrigin: delegatedOrigin,
+      } } }
+    }
+    return { ok:true, value:saved }
+  }
+
+  async function verifyStored(saved, turn, entry, key, target, { interrupted = false } = {}) {
+    if (!saved) return pendingVerify()
+    if (saved.status === 'candidate')
+      return refusal('edited', '原操作只查到未正式入库的冲突副本，当前地图没有被覆盖；候选可回看，请核对最新版本。',
+        { storedStatus:'candidate' })
+    if (saved.status !== 'saved') return pendingVerify()
+    const match = mapAdoptionMatches(saved, turn, entry.intent, key)
+    if (match === null) return pendingVerify()
+    if (!match)
+      return refusal('selection_conflict', '这次候选已经按另一组选择保存过，不能当作同一次成功；请重新打开核对。')
+    const current = await readQuiet({ action:'read', target })
+    if (!current) return pendingVerify({ savedRevision:saved.revision?.number })
+    const savedNumber = saved.revision?.number
+    const currentNumber = current.revision?.number
+    if (!Number.isSafeInteger(savedNumber) || !Number.isSafeInteger(currentNumber) || currentNumber < savedNumber)
+      return pendingVerify({ savedRevision:savedNumber })
+    if (currentNumber === savedNumber) {
+      if (current.text !== saved.text || current.receipt?.operation !== saved.receipt?.operation)
+        return pendingVerify({ savedRevision:savedNumber })
+      return { ok:true, value:{ ...saved, adoption: interrupted
+        ? { state:'verified', via:'lookup', message:'读回中断，已按原操作号核对落库。' }
+        : { state:'replayed', via:'stored', message:'这版候选已保存过，已核对本机记录。' } } }
+    }
+    return { ok:true, value:{ ...saved, adoption:{ state:'superseded', via:'stored',
+      message:'这版候选已保存过；当前地图已有新版，没有覆盖。', currentRevision:currentNumber } } }
+  }
+
+  async function performAdoption(entry, turn, input, key, target, isBusy, latest) {
+    const id = turn.operation
+    const summaryTarget = { project:key.project, season:key.season, document:'summary' }
+    const prior = await lookupQuiet(target, id)
+    if (!prior) return pendingVerify()
+    if (prior.ok) return verifyStored(prior.value, turn, entry, key, target)
+    if (prior.value?.code !== 'unknown') return pendingVerify()
+    if (entry.text === null) {
+      let mapPage, summaryPage
+      try {
+        mapPage = await read({ action:'read', target })
+        summaryPage = await read({ action:'read', target:summaryTarget })
+      } catch {
+        return refusal('unavailable', '作品库读取失败，候选已保留；请稍后再试。')
+      }
+      let doc
+      try { doc = parseMap(mapPage.text, key.project) } catch {
+        return refusal('format', '当前故事地图格式无法核对，候选已保留。')
+      }
+      const planned = mapAdoption(turn, entry.intent, {
+        project:key.project, season:key.season,
+        summaryRevision: summaryPage.revision?.number ?? 0,
+        mapRevision: mapPage.revision?.number ?? 0,
+        mapOperation: mapPage.receipt?.operation,
+        doc,
+      })
+      if (!planned.ok) return { ok:false, value:{ code:planned.code, message:planned.message } }
+      entry.text = serializeMap(planned.doc, key.project)
+    }
+    try {
+      const result = await commit(input, { key, turn, internalMap:entry.text, isBusy, latest })
+      if (result.ok) {
+        return { ok:true, value:{ ...result.value,
+          adoption:{ state:'saved', via:'readback', message:planningLabel(turn.kind) + '已保存，已从本机读回。' } } }
+      }
+      if (result.value?.code === 'verify' || result.value?.code === 'operation_conflict') {
+        const stored = await lookupQuiet(target, id)
+        if (stored?.ok) return verifyStored(stored.value, turn, entry, key, target, { interrupted:true })
+        if (result.value?.code === 'operation_conflict') return result
+        return pendingVerify()
+      }
+      return result
+    } catch {
+      const stored = await lookupQuiet(target, id)
+      if (stored?.ok) return verifyStored(stored.value, turn, entry, key, target, { interrupted:true })
+      return pendingVerify()
+    }
+  }
+
+  async function acceptSelection(input, { key, turn, isBusy, latest }) {
+    const id = operation(input.operation)
+    if (input.part !== 'map') return refusal('different_entry', '规划候选采用只针对故事地图。')
+    if (!turn || turn.operation !== id || !planningLabel(turn.kind) || isBusy())
+      return refusal('stale_candidate', '这版候选已不是当前最新候选，或作品正在写入；请重新打开核对。')
+    const intent = mapSelectionOf(turn, input)
+    if (!intent.ok) return { ok:false, value:{ code:intent.code, message:intent.message } }
+    const target = turn.target
+    if (target?.project !== key.project || target?.document !== 'map')
+      return refusal('different_entry', '候选不属于当前故事地图。')
+    const akey = key.project + '/' + key.season + '/' + id
+    let entry = adoptions.get(akey)
+    if (entry && entry.intentKey !== intent.key)
+      return refusal('selection_conflict', '同一候选只能按一次选择提交；换选择不能冒充同一次成功，请重新生成候选。')
+    if (entry?.pending) return entry.pending
+    if (!entry) {
+      entry = { intent, intentKey:intent.key, text:null, pending:null }
+      adoptions.set(akey, entry)
+    }
+    const job = performAdoption(entry, turn, input, key, target, isBusy, latest)
+      .then(result => {
+        if (result.ok || result.value?.code !== 'verify') {
+          if (adoptions.get(akey) === entry) adoptions.delete(akey)
+          entry.text = null
+        }
+        return result
+      })
+      .finally(() => { if (entry.pending === job) entry.pending = null })
+    entry.pending = job
+    return job
+  }
+
+  async function accept(input, { key, turn, candidate, busy = false, latest } = {}) {
+    const scope = key ?? { project: input.project, season: input.season }
+    const isBusy = typeof busy === 'function' ? busy : () => busy === true
+    if (turn !== undefined) {
+      if (planningLabel(turn?.kind))
+        return acceptSelection(input, { key: scope, turn, isBusy, latest: latest ?? (() => turn) })
+      if (isAuthorWritingKind(turn?.kind) && !turn.meta?.delegation) {
+        operation(input.operation)
+        requireThat(!isBusy())
+        return acceptCandidate(input, { key: scope, candidate: candidateReference(scope, turn) })
+      }
+      return commit(input, { key: scope, turn, isBusy, latest: latest ?? (() => turn) })
+    }
+    requireThat(!isBusy())
+    return acceptCandidate(input, { key: scope, candidate })
   }
 
   async function save(input) {

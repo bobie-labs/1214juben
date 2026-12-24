@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
-  adoptionTarget, adoptionPlan, manualSaveIntent, readbackCheck, targetLabel,
+  adoptionTarget, adoptionPlan, candidateReference, manualSaveIntent, readbackCheck, targetLabel,
+  runRecordTransition, runRecordOutcome, recoveredRunState,
 } from '../../apps/desktop/planning/author-flow-core.mjs'
 import { candidateView } from '../../apps/desktop/ui/conversation/paper-state.mjs'
 
@@ -14,13 +15,80 @@ const turnOf = (overrides = {}) => ({
   target:episode(1), base:{ project, season:'s1', entry:'ep1', number:0 },
   dependencies:[], prompt:'写第一集。', ...overrides,
 })
+const candidateOf = (overrides = {}) => candidateReference(key, turnOf(overrides))
+
+test('运行记录纯规则：状态迁移、结束状态和关闭恢复边界不借用正式保存状态', () => {
+  assert.equal(runRecordTransition(null, 'running'), 'running')
+  assert.equal(runRecordTransition('running', 'written'), 'written')
+  assert.equal(runRecordTransition('running', 'interrupted'), 'interrupted')
+  assert.equal(runRecordTransition('running', 'stopped'), 'stopped')
+  assert.equal(runRecordTransition('written', 'decided'), 'decided')
+  assert.throws(() => runRecordTransition('running', 'saved'), RangeError)
+  assert.throws(() => runRecordTransition(null, 'saved'), RangeError)
+  assert.throws(() => runRecordTransition('stopped', 'written'), RangeError)
+  assert.throws(() => runRecordTransition('written', 'running'), RangeError)
+
+  assert.equal(runRecordOutcome({ status:'written' }), 'written')
+  assert.equal(runRecordOutcome({ status:'written', aborted:true }), 'stopped')
+  assert.equal(runRecordOutcome({ status:'proposed', hasProposal:true }), 'proposed')
+  assert.equal(runRecordOutcome({ status:'proposed', hasProposal:false }), 'incomplete')
+  assert.equal(runRecordOutcome({ status:'written', assembled:false }), 'unverified')
+  assert.equal(runRecordOutcome({ status:'truncated' }), 'truncated')
+  assert.equal(runRecordOutcome({ status:'rejected' }), 'rejected')
+  assert.equal(runRecordOutcome({ status:'locked' }), 'locked')
+  assert.throws(() => runRecordOutcome({ status:'saved' }), RangeError)
+
+  assert.equal(recoveredRunState('running', { live:true }), 'running')
+  assert.equal(recoveredRunState('running', { live:false }), 'interrupted')
+  assert.equal(recoveredRunState('written', { live:false }), 'written')
+  assert.equal(recoveredRunState('stopped', { live:false }), 'stopped')
+  assert.equal(recoveredRunState('decided', { live:false }), 'decided')
+  assert.throws(() => recoveredRunState('saved', { live:false }), RangeError)
+})
+
+test('候选引用纯规则：只接受已完成的普通作者候选和已选定对比稿', () => {
+  const turn = turnOf()
+  const candidate = candidateReference(key, turn)
+  assert.equal(candidate.operation, turn.operation)
+  assert.equal(candidate.kind, 'compose')
+  assert.equal(candidate.state, 'written')
+  assert.equal(candidate.text, '候选正文。')
+  assert.deepEqual(candidate.target, episode(1))
+  assert.deepEqual(candidate.base, turn.base)
+  assert.deepEqual(candidate.dependencies, [])
+  assert.deepEqual(candidate.edits, [])
+
+  for (const kind of ['preview', 'review', 'retake']) {
+    const result = candidateReference(key, turnOf({ kind }))
+    assert.equal(result.kind, kind)
+    assert.equal(result.text, '候选正文。')
+  }
+  assert.throws(() => candidateReference(key, turnOf({ state:'stopped' })), RangeError)
+  assert.throws(() => candidateReference(key, turnOf({ state:'interrupted' })), RangeError)
+  assert.throws(() => candidateReference(key, turnOf({ state:'running' })), RangeError)
+  assert.throws(() => candidateReference(key, turnOf({ state:'unverified' })), RangeError)
+  assert.throws(() => candidateReference(key, turnOf({ target:{ ...episode(1), project:randomUUID() } })), RangeError)
+  assert.throws(() => candidateReference(key, turnOf({ kind:'episode-plan', target:{ project, document:'map' } })), RangeError)
+  assert.throws(() => candidateReference(key, turnOf({ meta:{ delegation:{ handoffId:'x' } } })), RangeError)
+
+  const compare = candidateOf({ kind:'compare', state:'decided', body:'',
+    meta:{ versions:[{ text:'甲稿' },{ text:'乙稿' }], decision:{ choice:1, note:'' }, references:[] } })
+  assert.equal(compare.kind, 'compare')
+  assert.equal(compare.state, 'decided')
+  assert.equal(compare.text, '乙稿')
+  assert.throws(() => candidateReference(key, turnOf({ kind:'compare', state:'written',
+    meta:{ versions:[{ text:'甲稿' },{ text:'乙稿' }], decision:{ choice:1, note:'' } } })), RangeError)
+  assert.throws(() => candidateReference(key, turnOf({ kind:'compare', state:'decided',
+    meta:{ versions:[{ text:'甲稿' },{ text:'乙稿' }], decision:{ choice:'tie', note:'' } } })), RangeError)
+})
 
 test('采用纯规则：普通候选、作者手改、评论/另写、简报与无效操作', () => {
   const turn = turnOf()
-  const info = adoptionTarget(key, turn, { operation:turn.operation })
+  const candidate = candidateReference(key, turn)
+  const info = adoptionTarget(key, candidate, { operation:turn.operation })
   assert.deepEqual(info, { asBrief:false, kind:'compose', operation:turn.operation,
     target:episode(1), base:turn.base })
-  const plan = adoptionPlan({ key, turn, ...info, text:'作者改过的候选正文。' })
+  const plan = adoptionPlan({ key, candidate, ...info, text:'作者改过的候选正文。' })
   assert.equal(plan.action, 'save')
   assert.deepEqual(plan.target, episode(1))
   assert.equal(plan.operation, turn.operation)
@@ -28,43 +96,41 @@ test('采用纯规则：普通候选、作者手改、评论/另写、简报与�
   assert.equal(plan.text, '作者改过的候选正文。')
   assert.deepEqual(plan.dependencies, [])
 
-  const review = turnOf({ kind:'review', meta:{ edits:[{ line:1 }] }, body:'建议稿' })
+  const review = candidateOf({ kind:'review', meta:{ edits:[{ line:1 }] }, body:'建议稿' })
   const reviewInfo = adoptionTarget(key, review, { operation:review.operation })
-  assert.throws(() => adoptionPlan({ key, turn:review, ...reviewInfo, text:'改过' }), RangeError)
-  assert.equal(adoptionPlan({ key, turn:review, ...reviewInfo, text:'建议稿' }).text, '建议稿')
-  const emptyReview = turnOf({ kind:'review', meta:{ edits:[] } })
+  assert.throws(() => adoptionPlan({ key, candidate:review, ...reviewInfo, text:'改过' }), RangeError)
+  assert.equal(adoptionPlan({ key, candidate:review, ...reviewInfo, text:'建议稿' }).text, '建议稿')
+  const emptyReview = candidateOf({ kind:'review', meta:{ edits:[] } })
   const emptyInfo = adoptionTarget(key, emptyReview, { operation:emptyReview.operation })
-  assert.throws(() => adoptionPlan({ key, turn:emptyReview, ...emptyInfo, text:emptyReview.body }), RangeError)
+  assert.throws(() => adoptionPlan({ key, candidate:emptyReview, ...emptyInfo, text:emptyReview.body }), RangeError)
 
-  const retake = turnOf({ kind:'retake', body:'片段' })
+  const retake = candidateOf({ kind:'retake', body:'片段' })
   const retakeInfo = adoptionTarget(key, retake, { operation:retake.operation })
-  assert.throws(() => adoptionPlan({ key, turn:retake, ...retakeInfo, text:'别的片段' }), RangeError)
-  assert.equal(adoptionPlan({ key, turn:retake, ...retakeInfo, text:'片段' }).text, '片段')
+  assert.throws(() => adoptionPlan({ key, candidate:retake, ...retakeInfo, text:'别的片段' }), RangeError)
+  assert.equal(adoptionPlan({ key, candidate:retake, ...retakeInfo, text:'片段' }).text, '片段')
 
   const talk = turnOf({ kind:'talk', target:{ project, season:1, document:'inspiration' },
     body:'创作简报正文', meta:{ briefBase:{ project, season:1, entry:'brief', number:0 } } })
-  assert.throws(() => adoptionTarget(key, talk, { operation:talk.operation }), RangeError)
-  const briefInfo = adoptionTarget(key, talk, { operation:talk.operation, asBrief:true })
+  const talkCandidate = candidateReference(key, talk)
+  assert.throws(() => adoptionTarget(key, talkCandidate, { operation:talk.operation }), RangeError)
+  const briefInfo = adoptionTarget(key, talkCandidate, { operation:talk.operation, asBrief:true })
   assert.equal(briefInfo.target.document, 'brief')
   assert.deepEqual(briefInfo.base, talk.meta.briefBase)
   assert.equal(targetLabel(briefInfo.target), '创作简报')
 
-  assert.throws(() => adoptionTarget(key, turnOf({ state:'stopped' }), { operation:turn.operation }), RangeError)
-  assert.throws(() => adoptionTarget(key, turn, { operation:randomUUID() }), RangeError)
-  assert.throws(() => adoptionTarget(key, turnOf({ kind:'episode-plan',
-    target:{ project, document:'map' } }), { operation:turn.operation }), RangeError)
+  assert.throws(() => adoptionTarget(key, candidateReference(key, turnOf({ state:'stopped' })),
+    { operation:turn.operation }), RangeError)
+  assert.throws(() => adoptionTarget(key, candidate, { operation:randomUUID() }), RangeError)
+  assert.throws(() => candidateReference(key, turnOf({ kind:'episode-plan',
+    target:{ project, document:'map' } })), RangeError)
 
-  const compare = turnOf({ kind:'compare', state:'decided', body:'',
+  const compare = candidateOf({ kind:'compare', state:'decided', body:'',
     meta:{ versions:[{ text:'甲稿' },{ text:'乙稿' }], decision:{ choice:1, note:'' }, references:[] } })
   const compareInfo = adoptionTarget(key, compare, { operation:compare.operation })
   assert.deepEqual(compareInfo, { asBrief:false, kind:'compare', operation:compare.operation,
     target:episode(1), base:compare.base })
-  assert.equal(adoptionPlan({ key, turn:compare, ...compareInfo, text:'乙稿' }).text, '乙稿')
-  assert.throws(() => adoptionPlan({ key, turn:compare, ...compareInfo, text:'甲稿' }), RangeError)
-  assert.throws(() => adoptionTarget(key, { ...compare, state:'written' },
-    { operation:compare.operation }), RangeError)
-  assert.throws(() => adoptionTarget(key, { ...compare, meta:{ ...compare.meta, decision:{ choice:'tie' } } },
-    { operation:compare.operation }), RangeError)
+  assert.equal(adoptionPlan({ key, candidate:compare, ...compareInfo, text:'乙稿' }).text, '乙稿')
+  assert.throws(() => adoptionPlan({ key, candidate:compare, ...compareInfo, text:'甲稿' }), RangeError)
 })
 
 test('正式保存纯规则：保存/恢复意图结构校验，版本与内容规则仍归作品库', () => {
@@ -160,6 +226,10 @@ test('候选展示纯规则：候选稿、已保存、片段、讨论和审稿�
   assert.equal(partial.ready, true)
   assert.equal(partial.adoptable, false)
   assert.equal(partial.title, '保留的片段 · 未保存')
+
+  const recovered = candidateView(turnOf({ state:'interrupted', body:'半段' }), page)
+  assert.equal(recovered.adoptable, false)
+  assert.equal(recovered.title, '保留的片段 · 未保存')
 
   const discuss = candidateView(turnOf({ kind:'discuss', body:'回答' }), page)
   assert.equal(discuss.state, 'discussion')

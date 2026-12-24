@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { prepareWriting } from './writing.mjs'
 import { eventsFor } from './events.mjs'
 import { observe } from './audience.mjs'
+import { candidateReference } from '../planning/author-flow-core.mjs'
 
 function assert(value,message='请重开本集，核对这次试写。') {
   if (!value) throw new RangeError(message)
@@ -109,7 +110,10 @@ export function comparisons({journal,read,authorFlow,write,methods,memory,taskUs
         turn.meta.decision.choice===choice && turn.meta.decision.note===decision.note,
         '已保留第一次选择，请重新查看。')
     } else if(action==='adopt') {
-      const result=await authorFlow.accept({project:key.project,season:key.season,part:group(part),operation})
+      const latest=journal.last(key,group(part))
+      if(latest?.operation!==operation) throw new RangeError('操作与当前作品不一致')
+      const candidate=candidateReference(key,latest)
+      const result=await authorFlow.accept({project:key.project,season:key.season,part:group(part),operation},{candidate})
       if(!result.ok) {
         const error=new RangeError(result.value?.message ?? '当前稿已经更新，未采用试写稿。')
         if(result.value?.code) error.code=result.value.code

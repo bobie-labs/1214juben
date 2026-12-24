@@ -21,37 +21,100 @@ export function isAuthorWritingKind(kind) {
   return writingKinds.has(kind)
 }
 
-export function adoptionTarget(key, turn, input = {}) {
-  requireThat(turn?.operation === input.operation)
+const runTransitions = {
+  running: new Set(['running', 'written', 'stopped', 'interrupted', 'proposed',
+    'incomplete', 'unverified', 'unfinished', 'truncated', 'empty', 'rejected',
+    'locked', 'provider_error', 'timeout']),
+  written: new Set(['decided']),
+}
+
+export function runRecordTransition(from, to) {
+  if (from === null || from === undefined) requireThat(to === 'running')
+  else requireThat(Boolean(runTransitions[from]?.has(to)))
+  return to
+}
+
+export function runRecordOutcome({ status, aborted = false, hasProposal = false, assembled = true } = {}) {
+  let state = aborted ? 'stopped' : status
+  if (state === 'proposed') {
+    if (!hasProposal) state = 'incomplete'
+  } else if (state === 'written' && assembled === false) {
+    state = 'unverified'
+  }
+  return runRecordTransition('running', state)
+}
+
+export function recoveredRunState(state, { live = false } = {}) {
+  requireThat(state === 'decided' || runTransitions.running.has(state))
+  return state === 'running' && !live ? runRecordTransition('running', 'interrupted') : state
+}
+
+export function candidateReference(key, turn) {
+  requireThat(turn && typeof turn === 'object' &&
+    typeof turn.operation === 'string' && turn.operation.trim())
+  requireThat(!turn.meta?.delegation)
   const operation = turn.operation
-  if (input.asBrief === true) {
-    requireThat(turn.kind === 'talk' && turn.state === 'written' && turn.meta?.briefBase)
-    return { asBrief: true, kind: 'talk', operation,
-      target: { project: key.project, season: key.season, document: 'brief' }, base: turn.meta.briefBase }
+  const references = Array.isArray(turn.planReferences) ? { planReferences: turn.planReferences } : {}
+  if (turn.kind === 'talk') {
+    requireThat(turn.state === 'written' && turn.meta?.briefBase)
+    return { operation, kind: 'talk', state: 'written',
+      target: { project: key.project, season: key.season, document: 'brief' },
+      base: turn.meta.briefBase, dependencies: turn.dependencies ?? null, edits: [],
+      text: typeof turn.body === 'string' ? turn.body : '', briefBase: turn.meta.briefBase,
+      ...references }
   }
   if (turn.kind === 'compare') {
     const choice = turn.meta?.decision?.choice
     requireThat(turn.state === 'decided' && (choice === 0 || choice === 1) &&
       turn.target?.project === key.project)
-    return { asBrief: false, kind: 'compare', operation, target: turn.target, base: turn.base }
+    const text = turn.meta?.versions?.[choice]?.text
+    requireThat(typeof text === 'string')
+    return { operation, kind: 'compare', state: 'decided', target: turn.target, base: turn.base,
+      dependencies: turn.dependencies ?? null, edits: [], text, ...references }
   }
-  requireThat(turn.state === 'written' && isAuthorWritingKind(turn.kind) && turn.target?.project === key.project)
-  return { asBrief: false, kind: turn.kind, operation, target: turn.target, base: turn.base }
+  requireThat(turn.state === 'written' && isAuthorWritingKind(turn.kind) &&
+    turn.target?.project === key.project)
+  return { operation, kind: turn.kind, state: 'written', target: turn.target, base: turn.base,
+    dependencies: turn.dependencies ?? null,
+    edits: Array.isArray(turn.meta?.edits) ? turn.meta.edits : [],
+    text: typeof turn.body === 'string' ? turn.body : '', ...references }
 }
 
-export function adoptionPlan({ key, turn, asBrief, kind, operation, target, base, text }) {
-  requireThat(asBrief ? turn.kind === 'talk' && turn.meta?.briefBase && kind === 'talk'
+export function adoptionText({ kind, text, body, edits = [] }) {
+  requireThat(typeof text === 'string')
+  if (kind === 'review') requireThat(Array.isArray(edits) && edits.length > 0 && text === body)
+  if (kind === 'retake') requireThat(text === body)
+  return text
+}
+
+export function adoptionTarget(key, candidate, input = {}) {
+  requireThat(candidate?.operation === input.operation)
+  const operation = candidate.operation
+  if (input.asBrief === true) {
+    requireThat(candidate.kind === 'talk' && candidate.state === 'written' && candidate.briefBase)
+    return { asBrief: true, kind: 'talk', operation,
+      target: candidate.target, base: candidate.base }
+  }
+  if (candidate.kind === 'compare') {
+    requireThat(candidate.state === 'decided' && candidate.target?.project === key.project)
+    return { asBrief: false, kind: 'compare', operation, target: candidate.target, base: candidate.base }
+  }
+  requireThat(candidate.state === 'written' && isAuthorWritingKind(candidate.kind) &&
+    candidate.target?.project === key.project)
+  return { asBrief: false, kind: candidate.kind, operation, target: candidate.target, base: candidate.base }
+}
+
+export function adoptionPlan({ key, candidate, asBrief, kind, operation, target, base, text }) {
+  requireThat(asBrief ? candidate?.kind === 'talk' && candidate.state === 'written' &&
+      candidate.briefBase && kind === 'talk'
     : kind === 'compare'
-      ? turn.kind === 'compare' && turn.state === 'decided' &&
-        (turn.meta?.decision?.choice === 0 || turn.meta?.decision?.choice === 1)
-      : isAuthorWritingKind(kind) && turn.kind === kind)
+      ? candidate?.kind === 'compare' && candidate.state === 'decided'
+      : isAuthorWritingKind(kind) && candidate?.kind === kind && candidate.state === 'written')
   requireThat(typeof text === 'string' && text.trim() && text.length <= 48_000)
-  if (kind === 'compare')
-    requireThat(text === turn.meta?.versions?.[turn.meta?.decision?.choice]?.text)
-  if (kind === 'review') requireThat(!!turn.meta?.edits?.length && text === turn.body)
-  if (kind === 'retake') requireThat(text === turn.body)
-  const dependencies = recordedDependencies(key, turn.dependencies) ?? []
-  const references = Array.isArray(turn.planReferences) ? turn.planReferences : []
+  if (kind === 'compare') requireThat(text === candidate.text)
+  adoptionText({ kind, text, body: candidate.text, edits: candidate.edits })
+  const dependencies = recordedDependencies(key, candidate.dependencies) ?? []
+  const references = Array.isArray(candidate.planReferences) ? candidate.planReferences : []
   return { action: 'save', target, operation, base, text, dependencies,
     rejectSame: kind === 'compare',
     ...(references.length ? { references } : {}) }

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { rmSync } from 'node:fs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
-import { knowledgeFor } from '../../apps/desktop/agent/memory/ledger.mjs'
+import { checkFact, knowledgeFor } from '../../apps/desktop/agent/memory/ledger.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
@@ -314,4 +314,157 @@ test('P06 跨季同集号与同名两书分别取证，范围上限不串证据'
     project: first.project, query: '阿好', through: { season: 2, episode: 6 },
   })
   assert.deepEqual(throughSecond.facts.map(f => f.season), [1, 2])
+})
+
+test('F4 人物主张、待核证据与观众知情不被 checkFact 归一为 confirmed 客观事实', async t => {
+  const { add, shelf, project, index } = book(t)
+  add(1, '阿贵说票号是 17。\n桌上放着半张烧焦的存单。\n林川把铜铃藏进袖中。\n票号刻的是 71。')
+  const memory = storyMemory(index)
+  await note(memory, index, project, 1, 1, '主张、物证与观众所见', [
+    { about: '票号', knowledge: '阿贵声称票号是 17。', quote: '阿贵说票号是 17。',
+      kind: 'character_claim', speaker: '阿贵', audience: '观众听见阿贵这么说',
+      knows: [{ who: '阿贵', state: 'knows', via: '亲口说' }, { who: '妹妹', state: 'unknown' }] },
+    { about: '存单', knowledge: '半张烧焦存单的来历尚待核实。', quote: '桌上放着半张烧焦的存单。',
+      kind: 'pending_evidence' },
+    { about: '铜铃', knowledge: '林川藏起铜铃。', quote: '林川把铜铃藏进袖中。',
+      kind: 'audience', audience: '观众看见林川把铜铃藏进袖中', knows: [{ who: '妹妹', state: 'unknown' }] },
+    { about: '票号', knowledge: '票号是 71。', quote: '票号刻的是 71。' },
+  ])
+
+  const found = await memory.lookup({ project, query: '' })
+  const byAbout = name => found.facts.filter(f => f.about === name)
+  const claim = byAbout('票号').find(f => f.quote === '阿贵说票号是 17。')
+  const pending = byAbout('存单')[0]
+  const audienceOnly = byAbout('铜铃')[0]
+  const formal = byAbout('票号').find(f => f.quote === '票号刻的是 71。')
+
+  assert.equal(claim.kind, 'character_claim')
+  assert.equal(claim.speaker, '阿贵')
+  assert.notEqual(claim.status, 'confirmed')
+  assert.equal(pending.kind, 'pending_evidence')
+  assert.notEqual(pending.status, 'confirmed')
+  assert.equal(audienceOnly.kind, 'audience')
+  assert.notEqual(audienceOnly.status, 'confirmed')
+  assert.equal(knowledgeFor(audienceOnly, '妹妹').state, 'unknown')
+  assert.match(audienceOnly.audience, /观众看见/)
+  assert.equal(formal.kind, 'fact')
+  assert.equal(formal.status, 'confirmed')
+  assert.equal(claim.audience, '观众听见阿贵这么说')
+  assert.equal(knowledgeFor(claim, '妹妹').state, 'unknown')
+
+  // Search by claim speaker still returns the claim as a claim, never as confirmed fact.
+  const bySpeaker = await memory.lookup({ project, query: '阿贵' })
+  assert.ok(bySpeaker.facts.some(f => f.quote === '阿贵说票号是 17。' && f.kind === 'character_claim' && f.status !== 'confirmed'))
+
+  // Author recall / writing context keeps the distinction in source facts.
+  const ctx = await memory.context({ project, season: 1, episode: 5, prompt: '票号 存单 铜铃', recent: '' })
+  const recalled = ctx.memory.sources.flatMap(s => s.facts ?? [])
+  for (const row of [claim, pending, audienceOnly]) {
+    const hit = recalled.find(f => f.quote === row.quote)
+    assert.ok(hit, 'recall must carry ' + row.quote)
+    assert.equal(hit.kind, row.kind)
+    assert.notEqual(hit.status, 'confirmed')
+  }
+  assert.ok(recalled.some(f => f.quote === '票号刻的是 71。' && f.kind === 'fact' && f.status === 'confirmed'))
+
+  // API/session readback also carries non-confirmed kinds.
+  const journal = openJournal(':memory:')
+  try {
+    const agent = studioAgent({ shelf, journal, memory })
+    const viaApi = await agent.remember({ project, season: 1, query: '' })
+    assert.ok(viaApi.facts.some(f => f.quote === '阿贵说票号是 17。' && f.kind === 'character_claim' && f.status !== 'confirmed'))
+    assert.ok(viaApi.facts.some(f => f.quote === '桌上放着半张烧焦的存单。' && f.kind === 'pending_evidence' && f.status !== 'confirmed'))
+  } finally {
+    journal.close()
+  }
+})
+
+test('F4 仅 speaker 命中时能检索到人物主张且仍非已确认，不影响旧 fact 与其他类别', async t => {
+  const { add, project, index } = book(t)
+  add(1, '门外有人低声报了一个数。\n账房先生核对过账册。')
+  const memory = storyMemory(index)
+  await note(memory, index, project, 1, 1, '门外传话与账册', [
+    { about: '票号', knowledge: '有人声称票号是 99。', quote: '门外有人低声报了一个数。',
+      kind: 'character_claim', speaker: '霍景行' },
+    { about: '账册', knowledge: '账房先生核对过账册。', quote: '账房先生核对过账册。' },
+  ])
+
+  const bySpeaker = await memory.lookup({ project, query: '霍景行' })
+  assert.equal(bySpeaker.facts.length, 1)
+  assert.equal(bySpeaker.facts[0].kind, 'character_claim')
+  assert.equal(bySpeaker.facts[0].speaker, '霍景行')
+  assert.notEqual(bySpeaker.facts[0].status, 'confirmed')
+
+  const legacy = await memory.lookup({ project, query: '账房先生' })
+  assert.ok(legacy.facts.some(f => f.kind === 'fact' && f.status === 'confirmed' && f.speaker === undefined))
+})
+
+test('F4 作者确认、作者纠正与写作链可处理主张和待核项，非法类别报错', async t => {
+  const { add, project, index } = book(t)
+  add(1, '阿贵说票号是 17。\n桌上放着半张烧焦的存单。')
+  const memory = storyMemory(index)
+  await note(memory, index, project, 1, 1, '票号主张与存单', [
+    { about: '票号', knowledge: '阿贵声称票号是 17。', quote: '阿贵说票号是 17。',
+      kind: 'character_claim', speaker: '阿贵' },
+    { about: '存单', knowledge: '半张烧焦存单来历不明。', quote: '桌上放着半张烧焦的存单。',
+      kind: 'pending_evidence' },
+  ])
+  const before = (await memory.lookup({ project, query: '' })).facts
+  const claim = before.find(f => f.kind === 'character_claim')
+  const pending = before.find(f => f.kind === 'pending_evidence')
+
+  // Author explicitly confirms a pending entry -> status confirmed and readable.
+  const confirmed = await memory.correct(project, {
+    season: 1, episode: 1, revision: 1, sourceKey: pending.id, decision: 'confirmed', basis: '作者核对后确认存单为真',
+  })
+  assert.equal(confirmed.ok, true)
+  assert.equal(confirmed.fact.status, 'confirmed')
+  assert.equal(confirmed.fact.kind, 'pending_evidence')
+  assert.equal(confirmed.fact.basis, '作者核对后确认存单为真')
+
+  // Author corrects a claim into a confirmed objective fact.
+  const promoted = await memory.correct(project, {
+    season: 1, episode: 1, revision: 1, sourceKey: claim.id, decision: 'corrected',
+    fields: { kind: 'fact', about: '票号', knowledge: '票号经作者核实不是 17 而是 71。' },
+    basis: '作者明确指定票号真相',
+  })
+  assert.equal(promoted.fact.status, 'corrected')
+  assert.equal(promoted.fact.kind, 'fact')
+  const searched = await memory.lookup({ project, query: '票号' })
+  const searchedClaimRow = searched.facts.find(f => f.id === claim.id)
+  assert.equal(searchedClaimRow.kind, 'fact')
+  assert.equal(searchedClaimRow.status, 'corrected')
+  assert.equal(searchedClaimRow.speaker, undefined)
+
+  add(2, '下一集正文。')
+  add(3, '第三集正文。')
+  const ctx = await memory.context({ project, season: 1, episode: 6, prompt: '票号 存单', recent: '' })
+  const recalled = ctx.memory.sources.flatMap(s => s.facts ?? [])
+  assert.ok(recalled.some(f => f.sourceKey === pending.id && f.status === 'confirmed' && f.basis === '作者核对后确认存单为真'))
+  assert.ok(recalled.some(f => f.sourceKey === claim.id && f.kind === 'fact' && f.status === 'corrected' && !f.speaker))
+
+  assert.throws(() => checkFact(
+    { about: '票号', knowledge: '未知类别', quote: '阿贵说票号是 17。', kind: 'objective_guess' },
+    { body: '阿贵说票号是 17。' },
+  ), RangeError)
+  assert.throws(() => checkFact(
+    { about: '票号', knowledge: '无主主张', quote: '阿贵说票号是 17。', kind: 'character_claim' },
+    { body: '阿贵说票号是 17。' },
+  ), RangeError)
+})
+
+test('F4 UI 徽标读回主张、待核与观众知情时不显示为已确认', async t => {
+  globalThis.document = { querySelector: () => ({}) }
+  try {
+    const { factBadge } = await import('../../apps/desktop/ui/board/memory.mjs')
+    assert.equal(factBadge({ kind: 'fact', status: 'confirmed' }), '已确认')
+    assert.equal(factBadge({ kind: 'fact', status: 'corrected' }), '作者已纠正')
+    assert.equal(factBadge({ kind: 'character_claim', status: 'unconfirmed' }), '人物主张')
+    assert.equal(factBadge({ kind: 'character_claim', status: 'confirmed' }), '人物主张')
+    assert.equal(factBadge({ kind: 'pending_evidence', status: 'unconfirmed' }), '待核证据')
+    assert.equal(factBadge({ kind: 'audience', status: 'unconfirmed' }), '观众知情')
+    assert.notEqual(factBadge({ status: 'unknown_status' }), '已确认')
+  } finally {
+    delete globalThis.document
+  }
 })

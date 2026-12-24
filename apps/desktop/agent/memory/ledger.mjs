@@ -137,7 +137,7 @@ function matches(fact, terms) {
   if (!terms.length) return true
   const haystack = normalize([
     fact.about, fact.with, fact.matter, fact.change, fact.knowledge,
-    fact.audience, fact.alias, fact.quote,
+    fact.audience, fact.alias, fact.quote, fact.speaker,
     ...(fact.knows ?? []).flatMap(k => [k.who, k.state, KNOWLEDGE_TEXT[k.state], k.via]),
   ].filter(Boolean).join('\n'))
   return terms.every(term => haystack.includes(term))

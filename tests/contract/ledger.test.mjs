@@ -379,6 +379,26 @@ test('F4 人物主张、待核证据与观众知情不被 checkFact 归一为 co
   }
 })
 
+test('F4 仅 speaker 命中时能检索到人物主张且仍非已确认，不影响旧 fact 与其他类别', async t => {
+  const { add, project, index } = book(t)
+  add(1, '门外有人低声报了一个数。\n账房先生核对过账册。')
+  const memory = storyMemory(index)
+  await note(memory, index, project, 1, 1, '门外传话与账册', [
+    { about: '票号', knowledge: '有人声称票号是 99。', quote: '门外有人低声报了一个数。',
+      kind: 'character_claim', speaker: '霍景行' },
+    { about: '账册', knowledge: '账房先生核对过账册。', quote: '账房先生核对过账册。' },
+  ])
+
+  const bySpeaker = await memory.lookup({ project, query: '霍景行' })
+  assert.equal(bySpeaker.facts.length, 1)
+  assert.equal(bySpeaker.facts[0].kind, 'character_claim')
+  assert.equal(bySpeaker.facts[0].speaker, '霍景行')
+  assert.notEqual(bySpeaker.facts[0].status, 'confirmed')
+
+  const legacy = await memory.lookup({ project, query: '账房先生' })
+  assert.ok(legacy.facts.some(f => f.kind === 'fact' && f.status === 'confirmed' && f.speaker === undefined))
+})
+
 test('F4 作者确认、作者纠正与写作链可处理主张和待核项，非法类别报错', async t => {
   const { add, project, index } = book(t)
   add(1, '阿贵说票号是 17。\n桌上放着半张烧焦的存单。')

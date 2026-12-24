@@ -333,6 +333,70 @@ fn backup_copy_rebinds_embedded_map_and_handoff_identity() {
 }
 
 #[test]
+fn facts_and_identity_rebind_stay_consistent_across_backup_and_restore() {
+    let shelf = Shelf::new();
+    let created = shelf.create();
+    let id = created["project"].as_str().unwrap().to_string();
+    let id = id.as_str();
+    let ep = json!({"project":id,"season":1,"episode":1});
+    let map = json!({"project":id,"document":"map"});
+    let facts = json!({"project":id,"document":"facts"});
+
+    let ep_saved = shelf.run(shelf.edit(&ep, "第1集正文：蓝漆票号17。"));
+    let ep_op = ep_saved["receipt"]["operation"].as_str().unwrap().to_string();
+    let facts_text = "{\"format\":1,\"corrections\":[{\"season\":1,\"episode\":1,\"sourceKey\":\"abc\",\"decision\":\"corrected\",\"basis\":\"票号不是71\"}]}";
+    shelf.run(shelf.edit(&facts, facts_text));
+
+    // body 里的作者文字含引号和旧编号，绝不能被身份重绑误改；只有 source.operation 与 project 字段重绑。
+    let map_text = json!({
+        "format":1,
+        "project":id,
+        "entries":[{
+            "id":"e1", "project":id, "layer":"premise", "kind":"core",
+            "body":format!("原文提到操作编号 {ep_op}，这是作者写的文字。"),
+            "position":null, "status":"adopted",
+            "source":{"kind":"save","operation":ep_op},
+            "revision":1, "dependencies":[]
+        }]
+    })
+    .to_string();
+    shelf.run(shelf.edit(&map, &map_text));
+
+    let catalog = shelf.run(json!({"action":"catalog"}));
+    let entries = catalog[0]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "facts 与 map 不得进入首页目录 entries：{entries:?}");
+    assert_eq!(entries[0]["episode"], 1);
+    assert_eq!(
+        shelf.run(json!({"action":"manuscripts","project":id})).as_array().unwrap().len(),
+        1
+    );
+
+    let backup = shelf.run(json!({"action":"backup","project":id}));
+    let copy = shelf.run(json!({"action":"import_copy","backup":backup,"title":"换机副本"}));
+    let cid = copy["id"].as_str().unwrap();
+    let copy_facts = json!({"project":cid,"document":"facts"});
+    assert_eq!(shelf.read(&copy_facts)["text"], json!(facts_text));
+    assert_eq!(shelf.read(&copy_facts)["revision"]["entry"], "facts");
+    assert_eq!(shelf.read(&copy_facts)["revision"]["season"], "series");
+
+    let copy_map_text = shelf.read(&json!({"project":cid,"document":"map"}))["text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let parsed: Value = serde_json::from_str(&copy_map_text).unwrap();
+    assert_eq!(parsed["project"], json!(cid));
+    assert_eq!(parsed["entries"][0]["project"], json!(cid));
+    let new_op = parsed["entries"][0]["source"]["operation"].as_str().unwrap().to_string();
+    assert_ne!(new_op, ep_op);
+    assert_eq!(
+        parsed["entries"][0]["body"],
+        json!(format!("原文提到操作编号 {ep_op}，这是作者写的文字。"))
+    );
+    let copy_lookup = shelf.run(json!({"action":"lookup","target":{"project":cid,"season":1,"episode":1},"operation":new_op}));
+    assert_eq!(copy_lookup["text"], json!("第1集正文：蓝漆票号17。"));
+}
+
+#[test]
 fn episode_plan_map_saves_restores_and_keeps_out_of_manuscripts() {
     let shelf = Shelf::new();
     let first = shelf.create();

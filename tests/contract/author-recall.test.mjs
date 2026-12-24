@@ -70,7 +70,9 @@ function openBook(t) {
       }
       const number = base.number + 1
       const receipt = { operation, target, sha256: digest(text), references:request.references ?? [] }
-      const revision = { project: target.project, season: 's' + target.season, entry: 'ep' + target.episode, number }
+      const revision = { project: target.project,
+        season: target.season !== undefined ? 's' + target.season : 'series',
+        entry: target.episode !== undefined ? 'ep' + target.episode : target.document, number }
       pages.set(name, { receipt, revision, text, status: 'saved' })
       return { ok: true, value: { status: 'saved', text, revision, receipt } }
     }
@@ -78,6 +80,9 @@ function openBook(t) {
     const { target } = request
     if (target.document === 'map') return { ok: true, value: pages.get('map:' + target.project) ||
       { status: 'empty', text: '', revision: { project: target.project, season: 'series', entry: 'map', number: 0 } } }
+    if (target.episode === undefined) return { ok: true, value: pages.get(JSON.stringify(target)) ||
+      { status: 'empty', text: '', revision: { project: target.project,
+        season: target.season !== undefined ? 's' + target.season : 'series', entry: target.document, number: 0 } } }
     const name = target.episode === undefined ? null : JSON.stringify({ project: target.project, season: target.season, episode: target.episode })
     if (name && pages.has(name)) originals.push(pages.get(name).receipt.operation)
     return { ok: true, value: name && pages.get(name) ||

@@ -18,7 +18,7 @@ function throughValue(value) {
 export function storyMemory(index, write) {
   async function currentPages(project) {
     const pages = await index.pages(project)
-    return applyCorrections(pages, index.corrections ? index.corrections(project) : [])
+    return applyCorrections(pages, index.corrections ? await index.corrections(project) : [])
   }
 
   async function context({ project, season, episode, prompt, recent, current, quotesOnly = false, olderChars = 0, closing: supplied, completeQuotes = false, upstream = [] }) {
@@ -126,7 +126,7 @@ export function storyMemory(index, write) {
     const raw = page.note.facts.find(f => factKey(f) === input.sourceKey)
     if (!raw) throw new RangeError('这条事实已随原稿或整理结果更新，请重新查找。')
     if (input.decision === 'default') {
-      index.deleteCorrection(project, { season, episode, sourceKey: input.sourceKey })
+      await index.deleteCorrection(project, { season, episode, sourceKey: input.sourceKey })
       return { ok: true, cleared: true }
     }
     const basis = input.basis == null ? '' : String(input.basis).trim()
@@ -139,17 +139,17 @@ export function storyMemory(index, write) {
       for (const key of ['about', 'with', 'matter', 'change', 'knowledge', 'audience', 'alias', 'knows', 'kind', 'speaker'])
         fields[key] = checked[key] ?? null
     }
-    index.setCorrection(project, {
+    await index.setCorrection(project, {
       season, episode, sourceKey: input.sourceKey, decision: input.decision, fields, basis,
     })
-    const decorated = applyCorrections([page], index.corrections(project))[0]
+    const decorated = applyCorrections([page], await index.corrections(project))[0]
     const fact = decorated.note.facts.find(f => f.sourceKey === input.sourceKey)
     return { ok: true, fact: fact ? viewFact(fact, decorated) : null, hidden: !fact }
   }
 
   async function rebuild(project) {
     const pages = await index.rebuild(project)
-    const decorated = applyCorrections(pages, index.corrections ? index.corrections(project) : [])
+    const decorated = applyCorrections(pages, index.corrections ? await index.corrections(project) : [])
     return {
       status: 'rebuilt', total: pages.length,
       organized: pages.filter(p => p.note).length,

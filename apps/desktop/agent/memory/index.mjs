@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 function validate(page, project, operation) {
   const r = page?.receipt
@@ -37,12 +37,9 @@ export function openIndex(file, shelf) {
   const records = db.prepare('SELECT * FROM episodes WHERE project=? ORDER BY season,episode')
   const recordNote = db.prepare('UPDATE episodes SET note=? WHERE project=? AND operation=?')
   const listCorrections = ledger.prepare('SELECT season,episode,source_key,data FROM corrections WHERE project=? ORDER BY season,episode')
-  const putCorrection = ledger.prepare(`INSERT INTO corrections(project,season,episode,source_key,data,created)
-    VALUES(?,?,?,?,?,?) ON CONFLICT(project,season,episode,source_key) DO UPDATE SET data=excluded.data`)
-  const removeCorrection = ledger.prepare('DELETE FROM corrections WHERE project=? AND season=? AND episode=? AND source_key=?')
   const read = async request => {
     const result = await shelf(request)
-    if (!result.ok) throw new Error(result.value.message)
+    if (!result.ok) throw new Error(result.value?.message || result.value?.code || '作品库读取失败')
     return result.value
   }
   async function confirm(project, pages) {
@@ -130,21 +127,99 @@ export function openIndex(file, shelf) {
     }
   }
 
-  function corrections(project) {
-    return listCorrections.all(project).map(row => ({
+  const factsTarget = project => ({ project, document: 'facts' })
+  const keyOf = item => `${item.season}\u0000${item.episode}\u0000${item.sourceKey}`
+  const sortCorrections = list => [...list].sort((a, b) =>
+    a.season - b.season || a.episode - b.episode || a.sourceKey.localeCompare(b.sourceKey))
+
+  function parseFactsText(text) {
+    if (typeof text !== 'string') throw new Error('作者纠正记录格式不正确')
+    if (!text.trim()) return null
+    const doc = JSON.parse(text)
+    if (!doc || doc.format !== 1 || !Array.isArray(doc.corrections))
+      throw new Error('作者纠正记录格式不正确')
+    return sortCorrections(doc.corrections.map(item => ({
+      season: item.season, episode: item.episode, sourceKey: item.sourceKey,
+      decision: item.decision, ...(item.fields ? { fields: item.fields } : {}), basis: item.basis ?? '',
+    })))
+  }
+
+  function legacyCorrections(project) {
+    return sortCorrections(listCorrections.all(project).map(row => ({
       season: row.season, episode: row.episode, sourceKey: row.source_key, ...JSON.parse(row.data),
-    }))
+    })))
+  }
+
+  async function saveFacts(project, page, corrections) {
+    const text = JSON.stringify({ format: 1, corrections: sortCorrections(corrections) })
+    const saved = await shelf({
+      action: 'save', target: factsTarget(project), operation: randomUUID(),
+      base: page.revision, text, dependencies: [],
+    })
+    if (!saved.ok) {
+      if (saved.value?.code === 'edited') return false
+      throw new Error('作者纠正保存失败：' + (saved.value?.message || saved.value?.code || 'unknown'))
+    }
+    if (saved.value?.status !== 'saved') throw new Error('作者纠正保存未确认，请重试。')
+    const confirmed = await read({ action: 'read', target: factsTarget(project) })
+    if (JSON.stringify(parseFactsText(confirmed.text)) !== JSON.stringify(sortCorrections(corrections)))
+      throw new Error('作者纠正保存后读回不一致，请核对作品库。')
+    return true
+  }
+
+  async function currentFactList(project, page) {
+    const stored = parseFactsText(page.text)
+    if (stored) return stored
+    if (page.revision?.number > 0) throw new Error('作者纠正记录为空，请检查作品库。')
+    return legacyCorrections(project)
+  }
+
+  const writeQueues = new Map()
+  function enqueueFactWrite(project, task) {
+    const prior = writeQueues.get(project) ?? Promise.resolve()
+    const run = prior.then(task, task)
+    writeQueues.set(project, run)
+    return run.finally(() => { if (writeQueues.get(project) === run) writeQueues.delete(project) })
+  }
+
+  function corrections(project) {
+    return enqueueFactWrite(project, async () => {
+      let page = await read({ action: 'read', target: factsTarget(project) })
+      if (parseFactsText(page.text)) return parseFactsText(page.text)
+      let list = await currentFactList(project, page)
+      if (list.length) {
+        for (let attempt = 0; attempt < 5; attempt++) {
+          if (await saveFacts(project, page, list)) return list
+          page = await read({ action: 'read', target: factsTarget(project) })
+          if (parseFactsText(page.text)) return parseFactsText(page.text)
+          list = await currentFactList(project, page)
+        }
+        throw new Error('作者纠正迁移未确认，请重试。')
+      }
+      return list
+    })
+  }
+
+  function mutateCorrection(project, update) {
+    return enqueueFactWrite(project, async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const page = await read({ action: 'read', target: factsTarget(project) })
+        const next = update(await currentFactList(project, page))
+        if (await saveFacts(project, page, next)) return
+      }
+      throw new Error('作者纠正同时被其他窗口修改，请重试。')
+    })
   }
 
   function setCorrection(project, { season, episode, sourceKey, decision, fields, basis = '' }) {
-    putCorrection.run(
-      project, season, episode, sourceKey,
-      JSON.stringify({ decision, ...(fields ? { fields } : {}), basis }), Date.now(),
-    )
+    const next = { season, episode, sourceKey, decision, ...(fields ? { fields } : {}), basis }
+    const key = keyOf(next)
+    return mutateCorrection(project, list => [...list.filter(item => keyOf(item) !== key), next])
   }
 
   function deleteCorrection(project, { season, episode, sourceKey }) {
-    removeCorrection.run(project, season, episode, sourceKey)
+    const key = keyOf({ season, episode, sourceKey })
+    return mutateCorrection(project, list => list.filter(item => keyOf(item) !== key))
   }
 
   return {

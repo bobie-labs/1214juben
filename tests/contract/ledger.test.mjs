@@ -14,9 +14,18 @@ function shelfBook() {
   const pages = new Map()
   const history = new Map()
   const project = randomUUID()
+  const keyOf = target => target.episode !== undefined
+    ? JSON.stringify({ project: target.project, season: target.season, episode: target.episode })
+    : JSON.stringify({ project: target.project, ...(target.season !== undefined ? { season: target.season } : {}), document: target.document })
+  const revisionOf = (target, number) => ({
+    project: target.project,
+    season: target.season !== undefined ? 's' + target.season : 'series',
+    entry: target.episode !== undefined ? 'ep' + target.episode : target.document,
+    number,
+  })
   function add(episode, text, season = 1, id = project) {
     const target = { project: id, season, episode }
-    const name = JSON.stringify(target)
+    const name = keyOf(target)
     const operation = randomUUID()
     const number = (pages.get(name)?.revision.number ?? 0) + 1
     const receipt = { operation, target, sha256: createHash('sha256').update(text).digest('hex') }
@@ -29,7 +38,25 @@ function shelfBook() {
     return operation
   }
   const shelf = async req => {
-    const rows = [...pages.values()].filter(p => p.receipt.target.project === req.project)
+    if (req.action === 'read') {
+      const found = pages.get(keyOf(req.target))
+      return { ok: true, value: found ?? { status: 'empty', text: '', revision: revisionOf(req.target, 0) } }
+    }
+    if (req.action === 'save') {
+      const name = keyOf(req.target)
+      const current = pages.get(name)
+      if ((current?.revision.number ?? 0) !== req.base.number)
+        return { ok: false, value: { code: 'edited', message: '原稿已经更新' } }
+      const number = req.base.number + 1
+      const page = {
+        receipt: { operation: req.operation, target: req.target, sha256: createHash('sha256').update(req.text).digest('hex') },
+        revision: revisionOf(req.target, number), text: req.text, status: 'saved',
+      }
+      pages.set(name, page)
+      history.set(name, [...(history.get(name) ?? []), page])
+      return { ok: true, value: page }
+    }
+    const rows = [...pages.values()].filter(p => p.receipt.target.project === req.project && p.receipt.target.episode !== undefined)
     if (req.action === 'episodes') return { ok: true, value: rows.map(p => p.receipt) }
     assert.equal(req.action, 'sources')
     assert.ok(req.operations.length <= 32)

@@ -443,6 +443,29 @@ export async function handoffShelfJourney(binPath) {
     assert.equal((await call({ action:'read', target:bMapTarget })).text, bBeforeMap, '原作地图文本备份导入后逐字节不变')
     assert.equal((await call({ action:'read', target:bHandoffTarget })).text, bBeforeHandoff, '原作交接文本备份导入后逐字节不变')
 
+    // 换机到新电脑时通常没有原机的会话日志（journal）：已核回报凭副本作品库回执仍应可下发；
+    // 但旧回执对应的原模型回合不在新机器日志里，重交模型来源回报必须拒收，不能伪造来源。
+    const emptyJournal = openJournal(':memory:')
+    try {
+      const freshStore = createHandoffStore({ shelf, journal:emptyJournal, chiefSupervisorId:'chief-editor' })
+      const freshResolved = await freshStore.resolveHandoff({
+        key:{ project:cp, season:1 },
+        request:{ kind:'compose', part:10, prompt:bH2.commission },
+        delegation:{ handoffId:bH2.handoffId, handoffRevision:bH2.handoffRevision },
+      })
+      assert.ok(freshResolved.dependencies.some(d => d.target.episode === 9 && d.target.project === cp))
+      const copyEp9Text = (await call({ action:'read', target:{ project:cp, season:1, episode:9 } })).text
+      const forged = await freshStore.submitReport({
+        project:cp, season:1, handoffId:bH1.handoffId, handoffRevision:bH1.handoffRevision,
+        happened:['尝试重交'], decisionRef:'bd1',
+        text:copyEp9Text, target:{ project:cp, season:1, episode:9 }, receiptOperation:cpCoreSourceOp, textOrigin:'model',
+      })
+      assert.equal(forged.ok, false)
+      assert.equal(forged.code, 'MODEL_TURN_NOT_FOUND')
+    } finally {
+      emptyJournal.close()
+    }
+
     console.log('Handoff real Shelf journey verified: handoff excluded from manuscript/catalog/revise; cross-process report, receipt and references versions consistent; map page lock stale_inputs (including conservative unrelated-entry invalidation); selected entry/card changes rejected; cross-project and corrupt handoff/map isolation intact.')
     console.log('studio-local sha256=' + createHash('sha256').update(readFileSync(bin)).digest('hex'))
   } finally {

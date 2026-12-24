@@ -45,7 +45,11 @@ export async function publish(plan,store,read,shelf,signal) {
     const result=await applyBatch({project:plan.project,edits,dependencies},shelf)
     if (!result.ok) {
       if (result.value?.code==='stale_inputs') throw new RangeError('创作依据已有修改。已暂停，保留原稿。')
-      throw new Error('改稿保存结果待核实。')
+      if (result.value?.code==='verify' || result.value?.code==='readback_mismatch')
+        throw new Error('改稿保存结果待核实。')
+      const error=new RangeError(result.value?.message ?? '改稿未保存，请核对作品版本。')
+      error.code=result.value?.code
+      throw error
     }
   }
   const all=selected.map(({old})=>old.episode)

@@ -91,7 +91,7 @@ export async function applyBatch(intent, shelf) {
   const request = batchReviseIntent(intent)
   const result = await shelf(request)
   if (!result?.ok)
-    return result ?? refusal('verify', '批量保存请求未完成，请保留改动并重新打开核对。')
+    return result?.value?.code ? result : refusal('verify', '批量保存请求未完成，请保留改动并重新打开核对。')
   const checked = batchReceiptCheck({ plan: request, receipts: result.value })
   if (!checked.ok) return refusal(checked.code, checked.message)
   return { ok: true, value: result.value }

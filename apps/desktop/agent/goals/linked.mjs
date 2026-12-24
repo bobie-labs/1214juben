@@ -7,6 +7,12 @@ function check(condition,message='请重新打开联动改稿，核对这次决�
   if (!condition) throw new RangeError(message)
 }
 
+function fail(message,code) {
+  const error=new RangeError(message)
+  error.code=code
+  throw error
+}
+
 function readSource(source) {
   if (source===undefined || source===null) return null
   check(source && typeof source==='object','请重新在已保存的稿纸上划出依据原句。')
@@ -139,7 +145,12 @@ export function linkDesk({shelf,journal,credits}) {
       {target,base,operation,replacement:{text}})
     const basis=undo?changes.at(-1).operation:scope.basis
     const result=await applyBatch({project,basis,edits},shelf)
-    check(result.ok,result.value?.code==='stale_inputs'?'手稿已有更新，整组未覆盖。':'保存待核对，请重开联动改稿查看结果。')
+    if (!result.ok) {
+      if (result.value?.code==='stale_inputs') fail('手稿已有更新，整组未覆盖。',result.value.code)
+      if (result.value?.code==='verify' || result.value?.code==='readback_mismatch')
+        fail('保存待核对，请重开联动改稿查看结果。',result.value.code)
+      fail(result.value?.message ?? '联动改稿未保存，请重开核对。',result.value?.code)
+    }
     return show(project,turn)
   }
 }

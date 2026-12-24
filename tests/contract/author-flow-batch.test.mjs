@@ -401,6 +401,36 @@ test('打磨发布与恢复只走作者流一次 revise：整组依赖、单集�
   assert.equal(ok(await memory({ action: 'read', target: b })).revision.number, 2)
 })
 
+test('打磨入口保留作品库错误码，读回不确定仍提示待核', async () => {
+  const memory = createMemoryShelf()
+  const project = randomUUID()
+  const firstTarget = ep(project, 1), secondTarget = ep(project, 2)
+  const first = await seed(memory, firstTarget, '第一集原稿。')
+  const second = await seed(memory, secondTarget, '第二集原稿。')
+  const { plan, store } = polishPlan(project, [
+    { target: firstTarget, revision: first.revision, operation: randomUUID(), after: '第一集改稿。',
+      proposal: randomUUID(), back: randomUUID() },
+    { target: secondTarget, revision: second.revision, operation: randomUUID(), after: '第二集改稿。',
+      proposal: randomUUID(), back: randomUUID() },
+  ])
+  plan.phase = 'publish'
+  const read = reader(memory)
+  const failedShelf = async request => request.action === 'revise'
+    ? { ok: false, value: { code: 'operation_conflict', message: '操作号与既有内容冲突。' } }
+    : memory(request)
+  await assert.rejects(
+    () => publish(plan, store, read, failedShelf, new AbortController().signal),
+    error => error.code === 'operation_conflict' && error.message === '操作号与既有内容冲突。'
+  )
+  const pendingShelf = async request => request.action === 'revise'
+    ? { ok: false, value: { code: 'verify', message: '回执未核实。' } }
+    : memory(request)
+  await assert.rejects(
+    () => publish(plan, store, read, pendingShelf, new AbortController().signal),
+    error => error.message === '改稿保存结果待核实。'
+  )
+})
+
 test('边界：联动、打磨与界面只提交意图，批量 revise 只在作者流构造一次', () => {
   const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8')
   const linked = read('apps/desktop/agent/goals/linked.mjs')

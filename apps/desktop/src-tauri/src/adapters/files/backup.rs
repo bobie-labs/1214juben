@@ -1,6 +1,6 @@
 use super::{digest, page, Error, Result, Shelf};
 use crate::work::history::{History, Market, Project};
-use crate::work::Target;
+use crate::work::{SeasonDocument, SeriesDocument, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -75,6 +75,52 @@ impl Backup {
     }
 }
 
+fn embeds_identity(target: Target) -> bool {
+    matches!(
+        target,
+        Target::Series {
+            document: SeriesDocument::Map,
+            ..
+        } | Target::Season {
+            document: SeasonDocument::Handoff,
+            ..
+        }
+    )
+}
+
+fn rebind_identity_refs(text: &str, ids: &HashMap<String, String>) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'"' {
+            i += 1;
+            continue;
+        }
+        let start = i + 1;
+        let mut end = start;
+        while end < bytes.len() {
+            match bytes[end] {
+                b'\\' => end += 2,
+                b'"' => break,
+                _ => end += 1,
+            }
+        }
+        if end >= bytes.len() {
+            break;
+        }
+        if let Some(new_id) = ids.get(&text[start..end]) {
+            out.push_str(&text[copied..start]);
+            out.push_str(new_id);
+            copied = end;
+        }
+        i = end + 1;
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
 impl Shelf {
     pub fn backup(&self, project: Uuid) -> Result<Backup> {
         // Read the index once. Every published version has an immutable body.
@@ -99,7 +145,29 @@ impl Shelf {
         if title.trim().is_empty() {
             return Err(Error::new("title", "请填写副本名称"));
         }
-        let Manuscripts { history, texts, .. } = backup.data;
-        self.establish(history.into_copy(title), &texts)
+        let Manuscripts {
+            history,
+            mut texts,
+            ..
+        } = backup.data;
+        let previous_project = history.project.id;
+        let (mut history, renamed) = history.into_copy(title);
+        let mut ids: HashMap<String, String> = renamed
+            .into_iter()
+            .map(|(before, after)| (before.to_string(), after.to_string()))
+            .collect();
+        ids.insert(previous_project.to_string(), history.project.id.to_string());
+        for (change, text) in history
+            .records_mut()
+            .iter_mut()
+            .zip(texts.iter_mut())
+        {
+            if !embeds_identity(change.target) {
+                continue;
+            }
+            *text = rebind_identity_refs(text, &ids);
+            change.sha256 = digest(text.as_bytes());
+        }
+        self.establish(history, &texts)
     }
 }

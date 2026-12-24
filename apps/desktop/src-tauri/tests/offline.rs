@@ -140,6 +140,199 @@ fn story_map_saves_restores_and_travels_in_backup() {
 }
 
 #[test]
+fn backup_copy_rebinds_embedded_map_and_handoff_identity() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let old_id = id.as_str().unwrap().to_string();
+
+    let ep1 = json!({"project":id,"season":1,"episode":1});
+    let ep2 = json!({"project":id,"season":1,"episode":2});
+    let world = json!({"project":id,"document":"world"});
+    let map = json!({"project":id,"document":"map"});
+    let handoff = json!({"project":id,"season":1,"document":"handoff"});
+
+    let ep1_prose = format!("第1集手记提到旧作品编号 {old_id} 字样，普通散文正文逐字节保留。");
+    let ep1_saved = shelf.run(shelf.edit(&ep1, &ep1_prose));
+    let ep1_old_op = ep1_saved["receipt"]["operation"].as_str().unwrap().to_string();
+
+    let ep2_text = "第2集正式正文：苏禾核对封存袋编号并交回票据。";
+    let ep2_saved = shelf.run(shelf.edit(&ep2, ep2_text));
+    let ep2_old_op = ep2_saved["receipt"]["operation"].as_str().unwrap().to_string();
+
+    let world_text = "世界设定：公证处只认本人公开露面。";
+    shelf.run(shelf.edit(&world, world_text));
+
+    let map_v1 = json!({
+        "format":1,
+        "project":old_id,
+        "entries":[{
+            "id":"premise-core",
+            "project":old_id,
+            "layer":"premise",
+            "kind":"core",
+            "body":"主角必须当众交出封存袋",
+            "position":null,
+            "status":"adopted",
+            "source":{"kind":"save","operation":ep1_old_op},
+            "revision":1,
+            "dependencies":[{"target":{"project":old_id,"season":1,"episode":1},"revision":{"project":old_id,"number":1}}]
+        }]
+    })
+    .to_string();
+    let map_save1 = shelf.run(shelf.edit(&map, &map_v1));
+    let map_old_op1 = map_save1["receipt"]["operation"].as_str().unwrap().to_string();
+
+    let map_v2 = json!({
+        "format":1,
+        "project":old_id,
+        "entries":[{
+            "id":"premise-core",
+            "project":old_id,
+            "layer":"premise",
+            "kind":"core",
+            "body":"主角改在听证会现场交出封存袋",
+            "position":null,
+            "status":"adopted",
+            "source":{"kind":"save","operation":map_old_op1},
+            "revision":2,
+            "dependencies":[{"target":{"project":old_id,"document":"world"},"revision":{"project":old_id,"number":1}}]
+        }]
+    })
+    .to_string();
+    shelf.run(shelf.edit(&map, &map_v2));
+    let map_restored = shelf.run(json!({"action":"restore","target":map,"from":1,
+        "operation":Uuid::new_v4(),"base":shelf.read(&map)["revision"]}));
+    assert_eq!(map_restored["text"], map_v1);
+    assert_eq!(map_restored["receipt"]["restored_from"], 1);
+
+    let handoff_text = json!({
+        "format":2,
+        "kind":"j192-handoff-ledger",
+        "handoffs":[{
+            "handoffId":Uuid::new_v4().to_string(),
+            "project":old_id,
+            "cardRefs":[{
+                "kind":"page",
+                "target":{"project":old_id,"document":"world"},
+                "revision":{"project":old_id,"number":1}
+            }]
+        }],
+        "reports":[{
+            "reportId":Uuid::new_v4().to_string(),
+            "target":{"project":old_id,"season":1,"episode":2},
+            "receiptOperation":ep2_old_op,
+            "savedRevision":1,
+            "text":ep2_text,
+            "status":"verified"
+        }],
+        "requests":[{
+            "requestId":Uuid::new_v4().to_string(),
+            "target":{"project":old_id,"season":1,"episode":3},
+            "pinnedRef":{"target":{"project":old_id,"document":"world"},"revision":{"project":old_id,"number":1}}
+        }]
+    })
+    .to_string();
+    shelf.run(shelf.edit(&handoff, &handoff_text));
+
+    let orig_map_text = shelf.read(&map)["text"].as_str().unwrap().to_string();
+    let orig_handoff_text = shelf.read(&handoff)["text"].as_str().unwrap().to_string();
+    let orig_ep1_text = shelf.read(&ep1)["text"].as_str().unwrap().to_string();
+    let orig_ep2_text = shelf.read(&ep2)["text"].as_str().unwrap().to_string();
+
+    let backup = shelf.run(json!({"action":"backup","project":id}));
+    let copy = shelf.run(json!({"action":"import_copy","backup":backup,"title":"内嵌身份副本"}));
+    let copy_id = copy["id"].as_str().unwrap().to_string();
+    assert_ne!(copy_id, old_id);
+
+    let copy_map = json!({"project":copy["id"],"document":"map"});
+    let copy_handoff = json!({"project":copy["id"],"season":1,"document":"handoff"});
+    let copy_ep1 = json!({"project":copy["id"],"season":1,"episode":1});
+    let copy_ep2 = json!({"project":copy["id"],"season":1,"episode":2});
+
+    let copy_map_head = shelf.read(&copy_map);
+    let copy_map_text = copy_map_head["text"].as_str().unwrap().to_string();
+    assert!(!copy_map_text.contains(old_id.as_str()));
+    assert!(!copy_map_text.contains(ep1_old_op.as_str()));
+    assert!(!copy_map_text.contains(map_old_op1.as_str()));
+    let cm: Value = serde_json::from_str(&copy_map_text).unwrap();
+    assert_eq!(cm["project"], json!(copy_id));
+    assert_eq!(cm["entries"][0]["project"], json!(copy_id));
+    assert_eq!(cm["entries"][0]["dependencies"][0]["target"]["project"], json!(copy_id));
+    assert_eq!(
+        cm["entries"][0]["dependencies"][0]["revision"]["project"],
+        json!(copy_id)
+    );
+
+    let copy_ep1_hist = shelf.run(json!({"action":"history","target":copy_ep1}));
+    let copy_ep1_new_op = copy_ep1_hist[0]["operation"].as_str().unwrap().to_string();
+    assert_ne!(copy_ep1_new_op, ep1_old_op);
+    assert_eq!(cm["entries"][0]["source"]["operation"], json!(copy_ep1_new_op));
+    let lookup_by_source = shelf.run(json!({"action":"lookup","target":copy_ep1,
+        "operation":cm["entries"][0]["source"]["operation"]}));
+    assert_eq!(lookup_by_source["status"], "saved");
+    assert_eq!(lookup_by_source["text"], json!(ep1_prose));
+
+    assert_eq!(copy_map_head["revision"]["number"], 3);
+    assert_eq!(copy_map_head["receipt"]["restored_from"], 1);
+    let copy_map_hist = shelf.run(json!({"action":"history","target":copy_map}));
+    assert_eq!(copy_map_hist.as_array().unwrap().len(), 3);
+    assert_eq!(copy_map_hist[2]["restored_from"], 1);
+    let copy_map_v1_lookup = shelf.run(json!({"action":"lookup","target":copy_map,
+        "operation":copy_map_hist[0]["operation"]}));
+    let copy_map_restored_lookup = shelf.run(json!({"action":"lookup","target":copy_map,
+        "operation":copy_map_hist[2]["operation"]}));
+    assert_eq!(copy_map_restored_lookup["status"], "saved");
+    assert_eq!(copy_map_restored_lookup["text"], copy_map_text);
+    assert_eq!(copy_map_v1_lookup["text"], copy_map_text);
+    let copy_map_v2_lookup = shelf.run(json!({"action":"lookup","target":copy_map,
+        "operation":copy_map_hist[1]["operation"]}));
+    let copy_restore_v2 = shelf.run(json!({"action":"restore","target":copy_map,"from":2,
+        "operation":Uuid::new_v4(),"base":shelf.read(&copy_map)["revision"]}));
+    assert_eq!(copy_restore_v2["receipt"]["restored_from"], 2);
+    assert_eq!(copy_restore_v2["text"], copy_map_v2_lookup["text"]);
+
+    let copy_handoff_read = shelf.read(&copy_handoff);
+    let copy_handoff_text = copy_handoff_read["text"].as_str().unwrap().to_string();
+    assert!(!copy_handoff_text.contains(old_id.as_str()));
+    assert!(!copy_handoff_text.contains(ep2_old_op.as_str()));
+    let ch: Value = serde_json::from_str(&copy_handoff_text).unwrap();
+    assert_eq!(ch["handoffs"][0]["project"], json!(copy_id));
+    assert_eq!(ch["handoffs"][0]["cardRefs"][0]["target"]["project"], json!(copy_id));
+    assert_eq!(
+        ch["handoffs"][0]["cardRefs"][0]["revision"]["project"],
+        json!(copy_id)
+    );
+    assert_eq!(ch["reports"][0]["target"]["project"], json!(copy_id));
+    assert_eq!(ch["requests"][0]["target"]["project"], json!(copy_id));
+    assert_eq!(ch["requests"][0]["pinnedRef"]["target"]["project"], json!(copy_id));
+    assert_eq!(ch["requests"][0]["pinnedRef"]["revision"]["project"], json!(copy_id));
+
+    let new_receipt_op = ch["reports"][0]["receiptOperation"].as_str().unwrap().to_string();
+    assert_ne!(new_receipt_op, ep2_old_op);
+    let copy_lookup_new = shelf.run(json!({"action":"lookup","target":copy_ep2,"operation":new_receipt_op}));
+    assert_eq!(copy_lookup_new["status"], "saved");
+    assert_eq!(copy_lookup_new["text"], json!(ep2_text));
+
+    let copy_lookup_old = shelf.call(json!({"action":"lookup","target":copy_ep2,"operation":ep2_old_op}), false);
+    assert_eq!(copy_lookup_old["code"], "unknown");
+    let copy_ep1_lookup_old = shelf.call(json!({"action":"lookup","target":copy_ep1,"operation":ep1_old_op}), false);
+    assert_eq!(copy_ep1_lookup_old["code"], "unknown");
+
+    assert_eq!(shelf.read(&map)["text"], json!(orig_map_text));
+    assert_eq!(shelf.read(&handoff)["text"], json!(orig_handoff_text));
+    assert_eq!(shelf.read(&ep1)["text"], json!(orig_ep1_text));
+    assert_eq!(shelf.read(&ep2)["text"], json!(orig_ep2_text));
+    assert_eq!(orig_ep2_text, ep2_text);
+    assert_eq!(orig_ep1_text, ep1_prose);
+
+    let orig_lookup_ep2 = shelf.run(json!({"action":"lookup","target":ep2,"operation":ep2_old_op}));
+    assert_eq!(orig_lookup_ep2["text"], json!(ep2_text));
+    let orig_lookup_map1 = shelf.run(json!({"action":"lookup","target":map,"operation":map_old_op1}));
+    assert_eq!(orig_lookup_map1["text"], json!(map_v1));
+}
+
+#[test]
 fn episode_plan_map_saves_restores_and_keeps_out_of_manuscripts() {
     let shelf = Shelf::new();
     let first = shelf.create();

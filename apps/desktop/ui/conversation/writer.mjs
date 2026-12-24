@@ -61,18 +61,24 @@ function planBasis(turn) {
 
 function evidence(turn,current,enabled,open) {
   const findings = (turn.meta?.findings ?? []).map((finding, i) => {
-    const where = finding.source && !Number.isInteger(finding.part)
+    const agreed = typeof finding.agreement === 'string' && finding.agreement.length > 0
+    const basis = agreed ? finding.agreement : finding.plan
+    const basisLabel = agreed ? '约定' : '计划'
+    const heading = agreed ? '对照约定与原稿' : '对照计划与原稿'
+    const where = !finding.source ? '' : !Number.isInteger(finding.part)
       ? (labels[finding.part] || finding.part) : '第 ' + finding.season + ' 季第 ' + finding.part + ' 集'
+    const sourceInline = agreed && finding.source === finding.agreement
+    const planEditable = !agreed || finding.part === '本集计划'
     return `<details class="review-note finding" open data-finding="${i}">
-      <summary>${esc(finding.type)} · 对照计划与原稿</summary>
+      <summary>${esc(finding.type)} · ${heading}</summary>
       <div class="finding-compare">
-        <div><small>计划</small><blockquote>${esc(finding.plan)}</blockquote></div>
+        <div><small>${basisLabel}${sourceInline ? '（' + esc(where) + '）' : ''}</small><blockquote>${esc(basis)}</blockquote></div>
         <div><small>${finding.line ? '本集第 ' + finding.line + ' 行原句' : '本集原句'}</small><blockquote>${finding.quote ? esc(finding.quote) : '正文没有对应原句'}</blockquote></div>
       </div>
       <p>${esc(finding.reason)}</p>
-      ${finding.source ? `<blockquote>${esc(where)}　「${esc(finding.source)}」</blockquote>` : ''}
+      ${finding.source && !sourceInline ? `<blockquote>${esc(where)}　「${esc(finding.source)}」</blockquote>` : ''}
       <p class="finding-state" data-finding-state="${i}"></p>
-      <div class="choices"><button class="mini" type="button" data-keep-finding="${i}">保留原稿</button>${open ? `<button class="mini" type="button" data-change-plan="${i}">去故事地图改计划</button>` : ''}</div>
+      <div class="choices"><button class="mini" type="button" data-keep-finding="${i}">保留原稿</button>${open && planEditable ? `<button class="mini" type="button" data-change-plan="${i}">去故事地图改计划</button>` : ''}</div>
     </details>`
   }).join('')
   if (!turn.meta?.edits?.length) return findings
@@ -93,7 +99,7 @@ function turnView(t, saved, current, enabled, open) {
   const tail = t.state==='unverified'?'建议没有对上原文，保留原稿':
     t.kind==='review' && t.state==='truncated'?'审稿回复被截断，保留原稿':
     t.state==='written' && t.kind==='review' && !t.body
-      ? (findingCount ? '已对照计划与原稿，有 '+findingCount+' 处待你看' : '这次没有可核实的改动建议') :
+      ? (findingCount ? '已对照原文，有 '+findingCount+' 处待你看' : '这次没有可核实的改动建议') :
     t.state === 'written' ? applied ? '已保存' : t.kind === 'discuss' ? '讨论' : '候选稿' :
     t.state === 'stopped' ? '已停止 · 保留片段' : t.state === 'running' ? '正在写' : '未写完 · 未替换原稿'
   const timing = t.meta?.elapsed ? ' · '+Math.ceil(t.meta.elapsed/1000)+' 秒' : ''

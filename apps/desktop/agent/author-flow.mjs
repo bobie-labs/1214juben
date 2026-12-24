@@ -17,12 +17,16 @@ export function openAuthorFlow({ shelf, journal }) {
     const info = adoptionTarget(key, latest, {
       operation: id, ...(input.asBrief === true ? { asBrief: true } : {}),
     })
-    if (input.text === undefined && !latest.body?.trim()) {
+    const compare = latest.kind === 'compare'
+    const text = compare
+      ? latest.meta?.versions?.[latest.meta?.decision?.choice]?.text
+      : input.text ?? latest.body
+    if (!compare && input.text === undefined && !latest.body?.trim()) {
       if (latest.kind === 'review' || latest.kind === 'retake')
         adoptionPlan({ key, turn: latest, ...info, text: latest.body })
       return refusal('empty_candidate', '这集没有新正文，已保留回复。请看过后再决定要不要重写本集。')
     }
-    const plan = adoptionPlan({ key, turn: latest, ...info, text: input.text ?? latest.body })
+    const plan = adoptionPlan({ key, turn: latest, ...info, text })
 
     const channel = [key.project, key.season, input.part, id].join('/')
     if (pending.has(channel)) return pending.get(channel)
@@ -46,6 +50,8 @@ export function openAuthorFlow({ shelf, journal }) {
       }
       if (current?.revision?.number !== plan.base?.number)
         return refusal('edited', '这份稿件已有更新。你的改动已另存，当前版本未被覆盖。')
+      if (current.text === plan.text)
+        return refusal('same', '这版和原稿相同，不重复存版。')
 
       const result = await shelf({
         action: plan.action, target: plan.target, operation: plan.operation, base: plan.base,

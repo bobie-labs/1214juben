@@ -11,7 +11,7 @@ const same=(a,b)=>a.project===b.project && a.season===b.season && a.episode===b.
 
 // Both versions start from the very same manuscript, agreed facts and discussion.
 // Generation order is randomized before any model is called. Neither draft reads the other.
-export function comparisons({journal,read,shelf,write,methods,memory,taskUsage}) {
+export function comparisons({journal,read,authorFlow,write,methods,memory,taskUsage}) {
   const running=new Set()
   async function draft(key,request,send,signal) {
     const {part,operation,prompt,revision,method}=request
@@ -109,19 +109,13 @@ export function comparisons({journal,read,shelf,write,methods,memory,taskUsage})
         turn.meta.decision.choice===choice && turn.meta.decision.note===decision.note,
         '已保留第一次选择，请重新查看。')
     } else if(action==='adopt') {
-      const choice=turn.meta?.decision?.choice
-      assert(!index && turn.state==='decided' && (choice===0 || choice===1))
-      const {target,base,dependencies}=turn
-      const text=turn.meta.versions[choice].text
-      const before=await read({action:'read',target})
-      if (before.receipt?.operation===operation && before.text===text) return before
-      assert(before.revision.number===base.number,'试写后原稿已有更新，保留两份试写，原文未覆盖。')
-      assert(before.text!==text,'这版和原稿相同，不重复存版。')
-      const result=await shelf({action:'save',target,operation,text,base,dependencies})
-      assert(result.ok,result.value?.message ?? '当前稿已经更新，未采用试写稿。')
-      const saved=await read({action:'read',target})
-      assert(saved.receipt?.operation===operation && saved.text===text,'请重开本集，核对已保存的版本。')
-      return saved
+      const result=await authorFlow.accept({project:key.project,season:key.season,part:group(part),operation})
+      if(!result.ok) {
+        const error=new RangeError(result.value?.message ?? '当前稿已经更新，未采用试写稿。')
+        if(result.value?.code) error.code=result.value.code
+        throw error
+      }
+      return result.value
     } else assert(action==='status')
     const {state,meta,prompt,base,target}=turn
     const current=await read({action:'read',target})

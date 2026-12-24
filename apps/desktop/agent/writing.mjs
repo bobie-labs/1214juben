@@ -1,25 +1,14 @@
-import { retained, retake } from './retake.mjs'
-import { recentEpisodeStart } from './memory/scope.mjs'
+import { retake } from './retake.mjs'
 import { hasMapEntryMetadata, mapEntryPresentation } from './handoff-cards.mjs'
-import { parseMap } from '../planning/story-map-core.mjs'
-import { episodeWritingPlan } from '../planning/episode-plan-core.mjs'
-import { sameTarget, recordedDependencies } from '../planning/author-flow-core.mjs'
-import { planReferences as planEntryReferences } from '../planning/impact-core.mjs'
+import { manuscript, basisCheck, writingMaterialPlan } from './writing-material.mjs'
 
-export { sameTarget, recordedDependencies }
+export { manuscript, citesSource, sameTarget, recordedDependencies } from './writing-material.mjs'
 
 const pages = {
   characters:'全剧人物。只写真正推动戏的人。各自想得到什么、特殊说话习惯、关键关系、知情边界、遇到两难会怎么做。别按集数凑人。',
   world:'世界观。用会改变人物选择的小事说明环境、规则与代价。别把世界写成百科名词表。',
   outline:'故事大纲。用人物的决定串起因果、兑现、转折及下一步选择。尊重作者给出的体量，未定时以情节段组织。',
   episode:'分集剧本。直接写可拍的场景，短动作、有辨识度的对白，让画面先说话。承接刚结束的动作并推动局势，不重复前集开头。能收住就收住，不强塞反转。'
-}
-
-export function manuscript(key, part) {
-  if (Number.isSafeInteger(part) && part>0 && part<=4294967295) return { ...key, episode:part }
-  if (part === 'world' || part === 'characters') return { project:key.project, document:part }
-  if (['inspiration','summary','outline'].includes(part)) return { ...key,document:part }
-  throw new RangeError('未指定有效的文稿')
 }
 
 // A saved summary replaces the earlier note; its absent revision still guards first creation.
@@ -45,68 +34,29 @@ function techniques(methods,market,task,{method,prompt}) {
 
 const sourceKey = target => [target.project,target.season,target.episode ?? '',target.document ?? ''].join('\n')
 
-// A turn belongs to the source revision it actually cited, not merely to unchanged notes.
-export function citesSource(dependencies, source) {
-  return Array.isArray(dependencies) && dependencies.some(dep => dep?.target && sameTarget(dep.target, source.target) &&
-    Number.isSafeInteger(dep.revision?.number) && dep.revision.number === source.revision?.number)
-}
-
 // The same source revisions must still be current both at drafting and at save.
 export async function currentBasis(basis,dependencies,read,cache,project) {
   if (!Array.isArray(basis)) return false
-  const added=[], upgrades=new Set()
-  for (const dep of basis) {
-    const {target,revision}=dep ?? {}
-    if (!target || target.project!==project || !Number.isSafeInteger(revision?.number)) return false
-    const known=dependencies.find(item=>sameTarget(item.target,target)) ??
-      added.find(item=>sameTarget(item.target,target))
-    let page=known
-    if (!page) {
-      const key=sourceKey(target)
-      if (!cache.pages.has(key)) cache.pages.set(key,await read({action:'read',target}))
-      page=cache.pages.get(key)
+  for (;;) {
+    const snapshot = {
+      pages: [...cache.pages.values()],
+      ...(Object.hasOwn(cache, 'episodes') ? { episodes: cache.episodes } : {}),
     }
-    if (page.revision?.number!==revision.number) return false
-    if (dep.season_end) {
-      if (target.document!==undefined || !Number.isSafeInteger(target.episode) || target.episode<1) return false
-      const end=[...dependencies,...added].find(item=>item.season_end && item.target?.project===project &&
-        item.target.season===target.season && item.target.document===undefined)
-      if (end) {
-        if (!sameTarget(end.target,target) || end.revision?.number!==revision.number) return false
+    const checked = basisCheck({ basis, dependencies, project, snapshot })
+    if (checked.needs) {
+      if (checked.needs.kind === 'page') {
+        const key = sourceKey(checked.needs.target)
+        if (!cache.pages.has(key)) cache.pages.set(key, await read({ action:'read', target:checked.needs.target }))
       } else {
-        cache.ends ??= read({action:'episodes',project}).then(heads=>{
-          const ends=new Map()
-          for (const head of heads) {
-            const one=head?.target
-            if (!one || one.project!==project || one.document!==undefined || !Number.isSafeInteger(one.episode)) continue
-            if (!ends.has(one.season) || ends.get(one.season)<one.episode) ends.set(one.season,one.episode)
-          }
-          return ends
-        })
-        const last=(await cache.ends).get(target.season) ?? null
-        if (last!==(revision.number===0 ? null : target.episode)) return false
+        cache.episodes = await read({ action:'episodes', project:checked.needs.project })
       }
+      continue
     }
-    if (!known) added.push({target,revision,...(dep.season_end ? {season_end:true} : {})})
-    else if (dep.season_end && !known.season_end) upgrades.add(known)
+    if (!checked.ok) return false
+    for (const dep of checked.upgrades) dep.season_end = true
+    dependencies.push(...checked.added)
+    return true
   }
-  for (const dep of upgrades) dep.season_end=true
-  dependencies.push(...added)
-  return true
-}
-
-// Only an author-delegated single-episode compose turn (typed on the paper or handed from a verified dialogue proposal)
-// adopted verbatim for this revision can supply its requirement.
-function adoptedRequirement(current, history, key, part) {
-  const receipt = current.receipt
-  if (!receipt || receipt.restored_from != null || !receipt.target) return
-  const { project, season, episode } = receipt.target
-  if (project !== key.project || season !== key.season || episode !== part) return
-  const turn = history.find(t => t.operation === receipt.operation)
-  if (!turn || turn.meta?.typed !== true || turn.state !== 'written' || turn.kind !== 'compose') return
-  if (turn.target?.project !== key.project || turn.target?.season !== key.season || turn.target?.episode !== part) return
-  if (typeof turn.body !== 'string' || turn.body !== current.text) return
-  return typeof turn.prompt === 'string' && turn.prompt.trim() ? turn.prompt : undefined
 }
 
 export async function prepareWriting({ key, project, request, read, history, methods, memory, range, fragment, proposal, conversation = [], handoff = null }) {
@@ -114,124 +64,43 @@ export async function prepareWriting({ key, project, request, read, history, met
   const target = manuscript(key, part)
   const purpose = target.document ?? 'episode'
   if (!Object.hasOwn(pages,purpose)) throw new RangeError('请先选好目标稿件')
-  const load = stage => read({ action:'read',target:manuscript(key,stage) })
-  const current = await load(part)
+  const current = await read({ action:'read',target })
   if (current.revision.number !== revision) throw new RangeError('作者已经改动稿纸')
   if (handoff) return prepareDelegatedWriting({ handoff, key, project, target, current })
-  const dependencies = []
-  const material = []
-  const cache = { pages:new Map(), ends:null }
-  const include = async stage => {
-    if (stage === part) return false
-    const page = await load(stage)
-    dependencies.push({ target:manuscript(key,stage), revision:page.revision })
-    if (!page.text) return false
-    material.push({ name:stage, text:page.text })
-    return true
-  }
-  const firstRecent = recentEpisodeStart(target.episode)
-  let plan = null
-  let upstream = []
-  let planReferences = []
-  if (target.episode && ['compose','preview','review'].includes(kind)) {
-    const mapTarget = { project:key.project, document:'map' }
-    const mapPage = await read({ action:'read', target:mapTarget })
-    let doc
-    try { doc = parseMap(mapPage.text, key.project) } catch {}
-    const found = doc ? episodeWritingPlan(doc, key.season, part) : null
-    if (found) {
-      dependencies.push({ target:mapTarget, revision:mapPage.revision })
-      planReferences = planEntryReferences(doc, key.season, part)
-      const { upstream: references, ...selected } = found
-      upstream = references.filter(source=>source.season!==key.season || source.episode<firstRecent)
-      plan = selected
+  const snapshot = { current, pages:[], memory: memory ? { available:true } : { available:false } }
+  const task = { project:key.project, season:key.season, part, kind, prompt, revision, range, proposal, conversation, history,
+    cut: request.cut }
+  let materialPlan
+  for (;;) {
+    const result = writingMaterialPlan({ task, snapshot })
+    if (!result.needs) { materialPlan = result; break }
+    const [need] = result.needs
+    if (need.kind === 'page') {
+      const page = await read({ action:'read', target:need.target })
+      snapshot.pages.push({ target:need.target, revision:page.revision, text:page.text })
+    } else if (need.kind === 'episodes') {
+      snapshot.episodes = await read({ action:'episodes', project:need.project })
+    } else if (need.kind === 'recall') {
+      snapshot.memory = { available:true, result: await memory.context(need.input) }
+    } else {
+      throw new RangeError('未知取材请求')
     }
   }
-  const sources = await currentSources(key,read)
-  for (const {target:source,revision,text} of sources) {
-    dependencies.push({target:source,revision})
-    if (text) material.push({name:source.document,text})
-  }
-  for (const stage of ['world','characters','outline']) await include(stage)
-  if (target.episode) {
-    for (let n=firstRecent;n<part;n++) await include(n)
-  }
-  if (key.season>1) {
-    const prior = manuscript({...key,season:key.season-1},'summary')
-    const page = await read({action:'read',target:prior})
-    dependencies.push({target:prior,revision:page.revision})
-    if (page.text) material.push({name:'前季灵感总结',text:page.text})
-  }
-  const distant = kind === 'retake' ? null : await memory?.context({
-    ...key, episode:target.episode, prompt,
-    recent:material.filter(m=>Number.isInteger(m.name)).map(m=>m.text).join('\n'), current:current.text,
-    ...(upstream.length ? { upstream } : {}),
-    ...(kind==='review' ? {completeQuotes:true} : {}),
-  })
-  for (const dep of distant?.dependencies ?? []) dependencies.push(dep)
-  if (upstream.length) {
-    const fromText = distant?.fromText ?? []
-    if (!memory) {
-      for (const source of upstream) {
-        const targetPage = manuscript({ project:key.project, season:source.season }, source.episode)
-        const page = await read({ action:'read', target:targetPage })
-        if (!page.text?.trim()) continue
-        dependencies.push({ target:targetPage, revision:page.revision })
-        fromText.push({ ...source, revision:page.revision.number, text:page.text })
-      }
-    }
-    if (fromText.length) plan = { ...plan, fromText }
-  }
-  const discussion = []
-  if (proposal) {
-    const source = sources.at(-1)
-    if (!source || source.target.document !== 'summary' || !source.text)
-      throw new RangeError('请先确认本季总结。')
-    const basis = recordedDependencies(key, proposal.dependencies)
-    if (!Array.isArray(basis) || !citesSource(basis, source) ||
-        !await currentBasis(basis, dependencies, read, cache, key.project))
-      throw new RangeError('这次对话的依据已有改动，请重新交代。')
-    const chosen = new Set(Array.isArray(proposal.meta?.discussion) ? proposal.meta.discussion : [])
-    for (const turn of conversation) {
-      if (chosen.has(turn.operation) && turn.state === 'written' && !turn.meta?.notSent &&
-          ['talk','ideas'].includes(turn.kind))
-        discussion.push(turn)
-    }
-  }
+  const dependencies = materialPlan.dependencies
+  const material = materialPlan.cards.map(({name,text})=>({name,text}))
+  const plan = materialPlan.plan
+  const planReferences = materialPlan.planReferences
+  const distant = materialPlan.recall
+  const discussion = materialPlan.discussion
+  const requirement = materialPlan.requirement
   // A fresh take skips discussion, old fixes and summaries extracted from this scene,
   // but still draws on matched earlier originals from this request and the kept edges.
   if (kind==='retake') {
-    const sides=retained(current.text,request.cut)
-    const kept=[sides.left,sides.right].join('\n').trim()
-    const distant=await memory?.context({ ...key, episode:target.episode, prompt,
-      recent:'', current:kept, quotesOnly:true })
-    if (distant) dependencies.push(...distant.dependencies)
+    const sides = materialPlan.retakeSides
     return {target,base:current.revision,dependencies,planReferences,
       ...retake(sides,material,project,target,prompt,distant?.memory)}
   }
   const hints = techniques(methods,project.market,purpose,request)
-  // Who started the turn decides its one discussion source: an inspiration proposal carries only
-  // its selected exchange, a continuous commission carries none, and only a paper-initiated turn
-  // inherits this page's recent exchanges and their dependencies. Reviews build their own evidence.
-  if (kind !== 'review' && !proposal && !range) {
-    const eligible = history.filter(t=>t.kind==='discuss' && t.state==='written' && !t.meta?.notSent &&
-      t.base?.number===revision && sameTarget(t.target,target))
-    const recent = eligible.slice(-3)
-    const inherited = new Map()
-    const chain = []
-    for (const turn of eligible) {
-      const deps = Array.isArray(turn.dependencies) ? turn.dependencies : null
-      if (recent.includes(turn) && !Array.isArray(turn.meta?.discussion))
-        inherited.set(turn, deps ? [...chain, ...deps] : null)
-      if (deps) chain.push(...deps)
-    }
-    for (const turn of recent) {
-      const basis = inherited.has(turn) ? inherited.get(turn) : turn.dependencies
-      if (!await currentBasis(basis,dependencies,read,cache,key.project)) continue
-      discussion.push(turn)
-    }
-  }
-  const requirement = kind === 'review' ? adoptedRequirement(current, history, key, part) : undefined
   const context = { title:project.title, market:project.market, season:key.season, part,
     ...(plan ? { plan } : {}), material,
     ...(range ? { range } : {}), ...(fragment ? { fragment: fragment.slice(-2000) } : {}),

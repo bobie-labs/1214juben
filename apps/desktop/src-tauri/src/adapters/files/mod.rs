@@ -224,6 +224,10 @@ impl Shelf {
     // One atomic manifest switch and readback shared by create, draft import and backup restore.
     fn establish(&self, history: History, texts: &[String]) -> Result<Project> {
         let id = history.project.id;
+        history.validate(id)?;
+        if history.records().len() != texts.len() {
+            return Err(Conflict::InvalidHistory.into());
+        }
         let manifest = Manifest {
             format: 1,
             history,

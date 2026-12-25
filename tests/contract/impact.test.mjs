@@ -1424,3 +1424,34 @@ test('编辑器面板挂载失败进持久问题槽：灵感与正文入口保�
     } finally { clock.restore(); editor.close() }
   }
 })
+
+// 地图面板挂载期响应畸形：故事地图内部会自行接住路由失败（room 503、总结 503、turns 为空都只写它自己的 #map-problem），
+// 只有挂载期意外抛错才会进 edit() 的兜底 catch。这里让 room 路由返回畸形载荷 { enabled:false, turns:5 }（turns 应为数组却是数字），
+// 使 renderCandidates 在挂载期抛 TypeError，错误确实进入 edit() 的 catch，而不是路由失败注入。
+test('编辑器地图面板挂载期响应畸形：edit() 兜底 catch 把精确文案写进持久问题槽，跨过 3.8 秒仍在，可关闭', async () => {
+  const { before } = impactFixture()
+  const page = {
+    status:'saved', text:serializeMap(before),
+    revision:{ project, season:1, document:'map', number:1 }, receipt:{ operation:'map-op-1' },
+  }
+  const editor = await openEditor({ target:{ project, document:'map' }, page,
+    routes:{
+      room:jsonResponse({ enabled:false, turns:5 }),
+      read:body => body.target?.document === 'summary'
+        ? jsonResponse(adoptSummarySaved(2))
+        : jsonResponse(page),
+    } })
+  const clock = captureTimers()
+  try {
+    const problem = editor.problem()
+    assert.equal(problem.querySelector('span')?.textContent, '暂时没能连接编剧。故事地图仍可手写保存。', '响应畸形时精确文案进问题槽')
+    assert.ok(problem.querySelector('button'), '带既有「关闭」按钮')
+    assert.equal(problem.querySelector('button').textContent, '关闭')
+    assert.equal(editor.notice().textContent, '', '不走 3.8 秒短通知')
+    clock.tick(3800)
+    assert.equal(problem.querySelector('span')?.textContent, '暂时没能连接编剧。故事地图仍可手写保存。', '跨过 3.8 秒计时错误仍在')
+    assert.equal(editor.notice().textContent, '', '计时后也没有短通知残留')
+    clickFake(problem.querySelector('button'))
+    assert.equal(editor.problem().textContent, '', '点击关闭后问题槽清空')
+  } finally { clock.restore(); editor.close() }
+})

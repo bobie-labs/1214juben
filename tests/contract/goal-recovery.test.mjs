@@ -12,13 +12,13 @@ import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
-function putTurn(journal, { project, season, part, operation = randomUUID(), state = 'running', body = '' }) {
+function putTurn(journal, { project, season, part, operation = randomUUID(), state = 'running', body = '', meta = null }) {
   const prompt = '写第 ' + part + ' 集。'
   journal.begin({
     operation, project, season, part, kind: 'compose', revision: 0, after: null, prompt,
     input: JSON.stringify({ operation, project, season, part, kind: 'compose', revision: 0, after: null, prompt }),
   })
-  if (state !== 'running') journal.record(operation, state, body, null)
+  if (state !== 'running' || meta) journal.record(operation, state, body, meta)
   return operation
 }
 
@@ -502,4 +502,272 @@ test('#274 room 按 active 操作精确判活，不把同季遗留 running 投�
   assert.equal(settled.turns.at(-1).state, 'written')
   assert.deepEqual(fx.journal.find(legacy).turn, before)
   assert.equal(fx.calls.length, 1)
+})
+
+test('#274 已证实未发出的 exhausted 回合在余额恢复前保持 pending，余额恢复后换新操作只写一版', async t => {
+  const { fx, file } = seedFile(t, async () => 'fixture 模型不应被调用。')
+  await fx.goals.close()
+  fx.journal.close()
+  const { project, season } = fx.request
+  const id = fx.request.id
+  let account = { activated: true, balance: 100 }
+  let mode = 'exhausted'
+  let writeCalls = 0
+  const modelCalls = []
+  const write = async (request, emit) => {
+    writeCalls++
+    if (mode === 'exhausted') return { status: 'exhausted', notSent: true }
+    modelCalls.push(request)
+    emit('正式稿：岑禾把回执收进铁盒。')
+    return { status: 'written', usage: { input: 20, output: 10 } }
+  }
+  const credits = { balance: () => account, write }
+  const saves = []
+  const shelf = async cmd => {
+    if (cmd.action === 'save') saves.push(cmd)
+    return fx.shelf(cmd)
+  }
+  const journal = openJournal(file)
+  const goals = openGoals({
+    file, journal, shelf, credits, memory: fx.memory,
+    agent: studioAgent({ journal, shelf, write, memory: fx.memory }),
+  })
+  let old
+  let oldTurn
+  try {
+    goals.execute({ ...fx.request, end: 1 })
+    await goals.wait()
+    const blocked = goals.execute({ ...fx.request, end: 1, action: 'status' })
+    assert.equal(blocked.state, 'paused')
+    assert.equal(blocked.cursor, 1)
+    assert.equal(blocked.saved, 0)
+    assert.equal(blocked.message, '积分已用完。兑换后可以继续。')
+    old = rawPlan(file, id).pending
+    assert.ok(old?.operation)
+    assert.equal(old.episode, 1)
+    assert.equal(old.after ?? null, null)
+    oldTurn = journal.find(old.operation).turn
+    assert.equal(oldTurn.state, 'exhausted')
+    assert.equal(oldTurn.meta.notSent, true)
+    assert.equal(journal.page({ project, season }, 1).length, 1)
+    assert.equal(writeCalls, 1)
+    assert.equal(modelCalls.length, 0)
+    assert.equal(fx.calls.length, 0)
+    assert.equal(fx.pages.size, 0)
+    assert.equal(saves.length, 0)
+  } finally {
+    await goals.close()
+    journal.close()
+  }
+
+  const fresh = openJournal(file)
+  const reopened = openGoals({
+    file, journal: fresh, shelf, credits, memory: fx.memory,
+    agent: studioAgent({ journal: fresh, shelf, write, memory: fx.memory }),
+  })
+  try {
+    const blockedCases = [
+      [{ activated: true, pending: 'unknown', balance: 0 }, '上次调用仍待核对，请先看「积分与兑换」。'],
+      [{ activated: false, balance: 0 }, '请先在作品首页兑换积分。'],
+      [{ activated: true, balance: 0 }, '积分已用完。兑换后可以继续。'],
+    ]
+    for (const [state, message] of blockedCases) {
+      account = state
+      const view = reopened.execute({ ...fx.request, id, action: 'status' })
+      reopened.execute({ ...view, action: 'resume' })
+      await reopened.wait()
+      const paused = reopened.execute({ ...fx.request, id, action: 'status' })
+      assert.equal(paused.state, 'paused')
+      assert.equal(paused.message, message)
+      assert.equal(paused.cursor, 1)
+      assert.equal(paused.saved, 0)
+      assert.deepEqual(rawPlan(file, id).pending, old)
+      assert.deepEqual(fresh.find(old.operation).turn, oldTurn)
+      assert.equal(fresh.page({ project, season }, 1).length, 1)
+      assert.equal(writeCalls, 1)
+      assert.equal(modelCalls.length, 0)
+      assert.equal(fx.pages.size, 0)
+      assert.equal(saves.length, 0)
+    }
+
+    account = { activated: true, balance: 100 }
+    mode = 'written'
+    const view = reopened.execute({ ...fx.request, id, action: 'status' })
+    reopened.execute({ ...view, action: 'resume' })
+    await reopened.wait()
+    const done = reopened.execute({ ...fx.request, id, action: 'status' })
+    assert.equal(done.state, 'done')
+    assert.equal(done.saved, 1)
+    assert.equal(done.cursor, 2)
+    assert.equal(rawPlan(file, id).pending, null)
+    assert.equal(writeCalls, 2)
+    assert.equal(modelCalls.length, 1)
+    assert.equal(fx.pages.size, 1)
+    assert.equal(saves.length, 1)
+    const turns = fresh.page({ project, season }, 1)
+    assert.deepEqual(turns.map(turn => turn.state), ['exhausted', 'written'])
+    const nextOperation = turns[1].operation
+    assert.notEqual(nextOperation, old.operation)
+    assert.equal(JSON.parse(fresh.find(nextOperation).input).after, old.operation)
+    assert.deepEqual(fresh.find(old.operation).turn, oldTurn)
+    const saved = fx.pages.get(1)
+    assert.equal(saved.revision.number, 1)
+    assert.equal(saved.receipt.operation, nextOperation)
+    assert.equal(saved.text, '正式稿：岑禾把回执收进铁盒。')
+    assert.equal(saves[0].operation, nextOperation)
+    assert.deepEqual(saves[0].target, { project, season, episode: 1 })
+    assert.equal(fx.calls.length, 0)
+  } finally {
+    await reopened.close()
+    fresh.close()
+  }
+})
+
+test('#274 只有严格 notSent 的未发出状态才允许换新操作，其他未完成状态保留 pending 暂停', async t => {
+  const { fx, file } = seedFile(t, async () => '不应重新生成的正文。')
+  await fx.goals.close()
+  fx.journal.close()
+  const { project } = fx.request
+  const journal = openJournal(file)
+  const cases = [
+    { name: 'exhausted 无 meta.notSent', state: 'exhausted', meta: null },
+    { name: 'exhausted notSent=false', state: 'exhausted', meta: { notSent: false } },
+    { name: 'exhausted notSent 不是布尔 true', state: 'exhausted', meta: { notSent: 'true' } },
+    { name: 'inactive 无 meta.notSent', state: 'inactive', meta: null },
+    { name: 'locked notSent=1', state: 'locked', meta: { notSent: 1 } },
+    { name: 'interrupted 即使带 notSent', state: 'interrupted', meta: { notSent: true } },
+  ].map((row, index) => {
+    const season = index + 1
+    const id = randomUUID()
+    const operation = randomUUID()
+    putTurn(journal, { project, season, part: 1, operation, state: row.state, meta: row.meta })
+    const before = journal.find(operation).turn
+    seedPlan(file, { id, project, season, start: 1, end: 2, cursor: 1, pending: { operation, episode: 1, after: null } })
+    return { ...row, season, id, operation, before }
+  })
+  const reopened = fx.create(journal)
+  try {
+    for (const item of cases) {
+      const first = reopened.execute({ ...fx.request, season: item.season, action: 'status' })
+      reopened.execute({ ...first, action: 'resume' })
+      await reopened.wait()
+      const paused = reopened.execute({ ...fx.request, season: item.season, action: 'status' })
+      assert.equal(paused.state, 'paused', item.name)
+      assert.match(paused.message, /待核对/, item.name)
+      assert.equal(paused.cursor, 1, item.name)
+      assert.equal(paused.saved, 0, item.name)
+      assert.equal(fx.calls.length, 0, item.name)
+      assert.equal(fx.pages.size, 0, item.name)
+      assert.deepEqual(rawPlan(file, item.id).pending, { operation: item.operation, episode: 1, after: null }, item.name)
+      assert.deepEqual(journal.find(item.operation).turn, item.before, item.name)
+      assert.equal(journal.page({ project, season: item.season }, 1).length, 1, item.name)
+    }
+  } finally {
+    await reopened.close()
+    journal.close()
+  }
+})
+
+test('#274 inactive/exhausted/locked 且 notSent 的旧回合各自生成不同新操作续写一次', async t => {
+  const { fx, file } = seedFile(t, async () => '新操作续写正文：岑禾把回执收进铁盒。')
+  await fx.goals.close()
+  fx.journal.close()
+  const { project } = fx.request
+  const journal = openJournal(file)
+  const cases = ['inactive', 'exhausted', 'locked'].map((state, index) => {
+    const season = index + 1
+    const id = randomUUID()
+    const operation = randomUUID()
+    putTurn(journal, { project, season, part: 1, operation, state, body: '', meta: { notSent: true } })
+    const before = journal.find(operation).turn
+    seedPlan(file, { id, project, season, start: 1, end: 1, cursor: 1, pending: { operation, episode: 1, after: null } })
+    return { state, season, id, operation, before }
+  })
+  const reopened = fx.create(journal)
+  try {
+    for (const [index, item] of cases.entries()) {
+      const first = reopened.execute({ ...fx.request, season: item.season, action: 'status' })
+      reopened.execute({ ...first, action: 'resume' })
+      await reopened.wait()
+      const done = reopened.execute({ ...fx.request, season: item.season, action: 'status' })
+      assert.equal(done.state, 'done', item.state)
+      assert.equal(done.saved, 1, item.state)
+      assert.equal(done.cursor, 2, item.state)
+      assert.equal(rawPlan(file, item.id).pending, null, item.state)
+      assert.equal(fx.calls.length, index + 1, item.state)
+      const call = fx.calls[index]
+      assert.notEqual(call.operation, item.operation, item.state)
+      assert.equal(JSON.parse(journal.find(call.operation).input).after, item.operation, item.state)
+      assert.deepEqual(journal.find(item.operation).turn, item.before, item.state)
+      const turns = journal.page({ project, season: item.season }, 1)
+      assert.deepEqual(turns.map(turn => [turn.operation, turn.state]),
+        [[item.operation, item.state], [call.operation, 'written']], item.state)
+      const key = item.season === 1 ? 1 : item.season + ':1'
+      assert.equal(fx.pages.get(key).receipt.operation, call.operation, item.state)
+    }
+  } finally {
+    await reopened.close()
+    journal.close()
+  }
+})
+
+test('#274 已证实未发出的回合仍先做房间和地图检查，检查不过保留 pending 不调模型', async t => {
+  const { fx, file } = seedFile(t, async () => '不应重新生成的正文。')
+  await fx.goals.close()
+  fx.journal.close()
+  const { project } = fx.request
+  const journal = openJournal(file)
+  try {
+    const roomId = randomUUID(), roomOp = randomUUID()
+    putTurn(journal, { project, season: 1, part: 1, operation: roomOp, state: 'exhausted', body: '', meta: { notSent: true } })
+    seedPlan(file, { id: roomId, project, season: 1, start: 1, end: 2, cursor: 1, pending: { operation: roomOp, episode: 1, after: null } })
+    const mapId = randomUUID(), mapOp = randomUUID()
+    putTurn(journal, { project, season: 2, part: 1, operation: mapOp, state: 'inactive', body: '', meta: { notSent: true } })
+    seedPlan(file, { id: mapId, project, season: 2, start: 1, end: 2, cursor: 1, pending: { operation: mapOp, episode: 1, after: null } })
+    const roomBefore = journal.find(roomOp).turn
+    const mapBefore = journal.find(mapOp).turn
+
+    const noWriter = studioAgent({ journal, shelf: fx.shelf, memory: fx.memory })
+    const roomGoals = openGoals({ file, journal, agent: noWriter, shelf: fx.shelf, credits: fx.credits, memory: fx.memory })
+    try {
+      const first = roomGoals.execute({ ...fx.request, season: 1, action: 'status' })
+      roomGoals.execute({ ...first, action: 'resume' })
+      await roomGoals.wait()
+      const paused = roomGoals.execute({ ...fx.request, season: 1, action: 'status' })
+      assert.equal(paused.state, 'paused')
+      assert.equal(paused.message, '还没连接编剧，接通后可以继续。')
+      assert.equal(fx.calls.length, 0)
+      assert.deepEqual(rawPlan(file, roomId).pending, { operation: roomOp, episode: 1, after: null })
+      assert.deepEqual(journal.find(roomOp).turn, roomBefore)
+      assert.equal(journal.page({ project, season: 1 }, 1).length, 1)
+    } finally {
+      await roomGoals.close()
+    }
+
+    fx.pages.set('map', {
+      text: '坏掉的故事地图', status: 'saved', revision: { number: 1 },
+      receipt: { operation: randomUUID(), target: { project, document: 'map' } },
+    })
+    const mapGoals = openGoals({
+      file, journal, shelf: fx.shelf, credits: fx.credits, memory: fx.memory,
+      agent: studioAgent({ journal, shelf: fx.shelf, write: fx.credits.write, memory: fx.memory }),
+    })
+    try {
+      const first = mapGoals.execute({ ...fx.request, season: 2, action: 'status' })
+      mapGoals.execute({ ...first, action: 'resume' })
+      await mapGoals.wait()
+      const paused = mapGoals.execute({ ...fx.request, season: 2, action: 'status' })
+      assert.equal(paused.state, 'paused')
+      assert.equal(paused.message, '故事地图暂时无法读取，已保留已写内容。请先核对故事地图，再继续。')
+      assert.equal(fx.calls.length, 0)
+      assert.deepEqual(rawPlan(file, mapId).pending, { operation: mapOp, episode: 1, after: null })
+      assert.deepEqual(journal.find(mapOp).turn, mapBefore)
+      assert.equal(journal.page({ project, season: 2 }, 1).length, 1)
+      assert.equal(fx.pages.has('2:1'), false)
+    } finally {
+      await mapGoals.close()
+    }
+  } finally {
+    journal.close()
+  }
 })

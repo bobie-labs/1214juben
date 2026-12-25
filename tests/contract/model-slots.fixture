@@ -1,9 +1,7 @@
 https://first.invalid/v1
-sample-first
 writer
 
 https://second.invalid
-sample-second
 spare
 
 测试专用，不发网络请求。

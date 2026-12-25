@@ -16,6 +16,7 @@ import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const models = new URL('./model-slots.fixture', import.meta.url)
+const readKey = async () => 'test-key'
 const frame = value => 'data: ' + JSON.stringify(value) + '\n\n'
 const task = { operation: 'write-1', task: 'task-a', slot: 'primary', direct: true, maxTokens: 512,
   messages: [{ role: 'user', content: '末班车' }] }
@@ -122,7 +123,7 @@ async function withGateway(run, control = supplier(), options = {}) {
     })()
   }
   try {
-    const provider = options.provider ?? await openModels({ file: models, transport: control.transport })
+    const provider = options.provider ?? await openModels({ file: models, transport: control.transport, readKey })
     gateway = await startGateway({ ledger, provider })
     const credentialA = newDeviceCredential()
     const credentialB = newDeviceCredential()
@@ -249,7 +250,7 @@ test('J79 流式字先于结束，缓存计入用量，一次操作只扣一次�
     const call = await control.waitCall(0)
     assert.equal(call.url, 'https://first.invalid/v1/chat/completions')
     assert.equal(call.options.redirect, 'error')
-    assert.equal(call.options.headers.Authorization, 'Bearer sample-first')
+    assert.equal(call.options.headers.Authorization, 'Bearer test-key')
     assert.equal(call.body.model, 'writer')
 
     call.push('第一段')
@@ -313,7 +314,7 @@ test('J79 供应商断流记为待核，不按零扣费，不自动重发', asyn
     assert.equal(result.status, 'interrupted')
     assert.equal(result.usage, null)
     assert.equal(control.calls.length, 1)
-    assert.doesNotMatch(JSON.stringify(result), /secret|sample-first|first\.invalid/)
+    assert.doesNotMatch(JSON.stringify(result), /secret|test-key|first\.invalid/)
 
     const status = await clientA.balance()
     assert.equal(status.balance, 200_000_000)
@@ -441,7 +442,7 @@ test('J79 拒绝越权字段和端点注入，敏感信息不进入响应、日�
     assert.deepEqual(logs, [])
     const responseText = responses.join('\n')
     const ownerA = createHash('sha256').update(Buffer.from(credentialA, 'hex')).digest('hex')
-    for (const secret of [credentialA, credentialB, ownerA, code, bad, 'sample-first', 'first.invalid',
+    for (const secret of [credentialA, credentialB, ownerA, code, bad, 'test-key', 'first.invalid',
       '/secret/key', 'https://evil.invalid', '../secret']) {
       assert.equal(responseText.includes(secret), false, secret)
     }
@@ -950,7 +951,7 @@ test('J79 调用端只接受回环地址且不跟随重定向，网关停下后�
 
 function writeModelsFile(directory, primaryBase) {
   const file = join(directory, 'models.txt')
-  writeFileSync(file, `${primaryBase}\nsample-first\nwriter\n\nhttps://second.invalid\nsample-second\nspare\n`, 'utf8')
+  writeFileSync(file, `${primaryBase}\nwriter\n\nhttps://second.invalid\nspare\n`, 'utf8')
   return file
 }
 
@@ -971,7 +972,7 @@ test('#285 明确未计费的 403 拒绝不扣费、不待核，新操作可写�
     return control.transport(url, options)
   }
   const provider = await openModels({
-    file: writeModelsFile(modelsDirectory, 'https://api.limingai.top/v1'), transport,
+    file: writeModelsFile(modelsDirectory, 'https://api.limingai.top/v1'), transport, readKey,
   })
   await withGateway(async ({ ledger, credentialA, clientA }) => {
     await clientA.redeem(ledger.issue())
@@ -1032,7 +1033,7 @@ test('#285 未知码或无体的 403 仍记待核并锁住后续操作', async (
       transportCalls++
       return new Response(body, { status: 403, headers: { 'content-type': 'application/json' } })
     }
-    const provider = await openModels({ file: models, transport })
+    const provider = await openModels({ file: models, transport, readKey })
     await withGateway(async ({ ledger, credentialA, clientA }) => {
       await clientA.redeem(ledger.issue())
       const request = { ...task, operation, task: 'task-' + label }
@@ -1234,7 +1235,7 @@ test('#285 非 Sub2API 主机同名码与嵌套冒充中间件码仍记待核', 
       transportCalls++
       return new Response(body, { status: 403, headers: { 'content-type': 'application/json' } })
     }
-    const provider = await openModels({ file: writeModelsFile(modelsDirectory, primaryBase), transport })
+    const provider = await openModels({ file: writeModelsFile(modelsDirectory, primaryBase), transport, readKey })
     await withGateway(async ({ ledger, credentialA, clientA }) => {
       await clientA.redeem(ledger.issue())
       const request = { ...task, operation, task: 'task-' + label }

@@ -1302,3 +1302,47 @@ test('#201交接 C5 改纲只重读受影响引用', async () => {
     assert.deepEqual(deps, [], '拒绝时不得写入陈旧或任何依赖')
   }
 })
+
+test('#201交接 C5 季末依据升级：已知同修订依赖补 season_end 只读 episodes 一次，非季末不放行', async () => {
+  // 能抓旧错：已知依赖的季末升级被丢弃（upgrades 空转）使续季末集标记丢失；未核实季末就盲目补标记；
+  // 或补读 episodes 时反复读、误读正文页。现有用例只断言 added 与空 upgrades，未覆盖非空 upgrades。
+  const ep30 = episodeTarget(30)
+  const knownBase = () => ({ target: ep30, revision: { number: 1 } })
+  const basis = [{ target: ep30, revision: { number: 1 }, season_end: true }]
+  const heads = last => [{ target: episodeTarget(last), revision: { number: 1 } }]
+
+  // 1) 纯决定：episodes 证明 ep30 是本季末集时，同修订已知依赖进 upgrades 而非重复 added。
+  {
+    const known = knownBase()
+    const checked = basisCheck({ basis, dependencies: [known], project, snapshot: { pages: [], episodes: heads(30) } })
+    assert.deepEqual(checked, { ok: true, added: [], upgrades: [known] }, '同修订已知依赖应升级季末标记，不重复记依赖')
+  }
+
+  // 2) 非季末拒绝：episodes 最大集为 29 时，ep30 不是季末依据，不得补标记也不放行。
+  {
+    const checked = basisCheck({ basis, dependencies: [knownBase()], project, snapshot: { pages: [], episodes: heads(29) } })
+    assert.deepEqual(checked, { ok: false }, '未被 episodes 证明为季末的依据不得升级放行')
+  }
+
+  // 3) 编排补读：缓存无 episodes 时 currentBasis 只补读 episodes 一次、零页读，并把季末标记写回已知依赖。
+  {
+    const deps = [knownBase()]
+    const counts = { episodes: 0, page: 0 }
+    const read = async command => {
+      if (command.action === 'episodes') {
+        counts.episodes += 1
+        if (counts.episodes > 1) throw new RangeError('episodes 不应重复补读')
+        assert.deepEqual(command, { action: 'episodes', project })
+        return heads(30)
+      }
+      counts.page += 1
+      throw new RangeError('已知同修订依赖不应读页: ' + JSON.stringify(command))
+    }
+    const ok = await currentBasis(basis, deps, read, { pages: new Map() }, project)
+    assert.equal(ok, true, '经 episodes 核实为季末后同修订依据现行')
+    assert.deepEqual(counts, { episodes: 1, page: 0 }, '只补读 episodes 一次，不读正文页')
+    assert.equal(deps.length, 1, '升级不重复追加依赖')
+    assert.equal(deps[0].season_end, true, '已知依赖应补上季末标记')
+    assert.deepEqual(deps[0].revision, { number: 1 }, '升级不改既有修订')
+  }
+})

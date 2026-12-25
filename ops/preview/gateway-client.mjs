@@ -103,12 +103,15 @@ function validReceipt(value, hasText, allowProposal) {
   if (value.status === 'proposed') {
     if (!allowProposal || !hasProposal || !readEpisodeProposal(value.proposal) || value.usage === null) return false
   } else if (hasProposal) return false
-  return value.status !== 'written' || (hasText && value.usage !== null)
+  return value.status !== 'written' || value.usage !== null
 }
 
 function validTaskUsage(value) {
   return object(value) && Object.keys(value).length === 3 &&
-    ['tokens', 'paid', 'pending'].every(key => Object.hasOwn(value, key) && count(value[key]))
+    ['tokens', 'paid', 'pending'].every(key => Object.hasOwn(value, key)) &&
+    count(value.pending) &&
+    (value.pending ? value.tokens === null && value.paid === null
+      : count(value.tokens) && count(value.paid))
 }
 
 function deadline(ms, external) {

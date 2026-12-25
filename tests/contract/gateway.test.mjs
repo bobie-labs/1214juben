@@ -284,10 +284,10 @@ test('J79 流式字先于结束，缓存计入用量，一次操作只扣一次�
     assert.equal(control.calls.length, 1)
 
     const duplicate = await clientA.write(task, () => assert.fail('重复操作不得再次输出'))
-    assert.deepEqual(duplicate, { status: 'locked', notSent: true })
+    assert.deepEqual(duplicate, result)
     const reconnected = openGatewayClient({ origin: gateway.origin, credential: credentialA })
     const replay = await reconnected.write(task, () => assert.fail('重连不得重发旧操作'))
-    assert.deepEqual(replay, { status: 'locked', notSent: true })
+    assert.deepEqual(replay, result)
     assert.equal(control.calls.length, 1)
     assert.equal((await clientA.balance()).balance, 198_900_000)
 
@@ -320,7 +320,7 @@ test('J79 供应商断流记为待核，不按零扣费，不自动重发', asyn
     assert.equal(status.balance, 200_000_000)
     assert.equal(status.pending, 'unknown')
     assert.equal(status.last[0].state, 'unknown')
-    assert.deepEqual({ ...await clientA.taskUsage('task-lost') }, { tokens: 0, paid: 0, pending: 1 })
+    assert.deepEqual({ ...await clientA.taskUsage('task-lost') }, { tokens: null, paid: null, pending: 1 })
 
     const reconnected = openGatewayClient({ origin: gateway.origin, credential: credentialA })
     assert.deepEqual(await reconnected.write({ ...task, operation: 'lost-1', task: 'task-lost' }, () => {}),
@@ -544,7 +544,8 @@ test('J79 同一 32 字节合成凭据沿用既有设备归属，旧 bindDevice 
     const replay = await legacy.write({ ...task, operation: 'compat-1', task: 'task-compat' }, () => {
       assert.fail('旧入口不得重发已经结算的调用')
     })
-    assert.deepEqual(replay, { status: 'locked', notSent: true })
+    assert.deepEqual(replay, { status: 'written', slot: 'primary', requested: 'writer',
+      reported: 'writer-v2', usage: { input: 1000, output: 200 } })
   })
 })
 
@@ -660,10 +661,10 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
     const client = openGatewayClient({ origin, credential, timeouts: { request: 200, write: 200 } })
     for (const [operation, expected, draft] of [
       ['only-status', 'interrupted'],
-      ['written-without-text', 'interrupted'],
+      ['written-without-text', 'written'],
       ['missing-usage', 'interrupted'],
       ['bad-usage', 'interrupted'],
-      ['whitespace-text', 'interrupted'],
+      ['whitespace-text', 'written'],
       ['extra-field', 'interrupted'],
       ['valid', 'written'],
       ['proposed-valid', 'proposed', true],
@@ -741,10 +742,9 @@ test('J127 单集工具提议经回环 HTTP 与客户端交回独立状态和一
     assert.equal(after.last[0].model, 'writer-v2')
     assert.deepEqual({ ...await clientA.taskUsage('task-proposal') }, { tokens: 524, paid: 524, pending: 0 })
     const duplicate = await clientA.write(request, () => assert.fail('重复操作不得再次输出'))
-    assert.deepEqual(duplicate, { status: 'locked', notSent: true })
+    assert.deepEqual(duplicate, result)
     const reconnected = openGatewayClient({ origin: gateway.origin, credential: credentialA })
-    assert.deepEqual(await reconnected.write(request, () => assert.fail('重连不得重发旧操作')),
-      { status: 'locked', notSent: true })
+    assert.deepEqual(await reconnected.write(request, () => assert.fail('重连不得重发旧操作')), result)
     assert.equal(control.calls.length, 1)
     assert.equal((await clientA.balance()).balance, 200_000_000 - 524)
   })
@@ -842,7 +842,7 @@ test('J127 坏工具不交提议仍结算后续真实用量，缺用量仍记待
     assert.equal(status.pending, 'unknown')
     assert.equal(status.last[0].state, 'unknown')
     assert.deepEqual({ ...await clientA.taskUsage('task-bad-tool') }, { tokens: 524, paid: 524, pending: 0 })
-    assert.deepEqual({ ...await clientA.taskUsage('task-no-usage') }, { tokens: 0, paid: 0, pending: 1 })
+    assert.deepEqual({ ...await clientA.taskUsage('task-no-usage') }, { tokens: null, paid: null, pending: 1 })
     assert.deepEqual(await clientA.write(missingRequest, () => assert.fail('重复操作不得重发')),
       { status: 'locked', notSent: true })
     assert.deepEqual(await clientA.write({ ...missingRequest, operation: 'after-unknown-1' }, () =>
@@ -1012,10 +1012,12 @@ test('#285 明确未计费的 403 拒绝不扣费、不待核，新操作可写�
     assert.deepEqual({ ...await clientA.taskUsage('task-rejected') }, { tokens: 120, paid: 120, pending: 0 })
 
     const legacy = bindDevice(ledger, owner, provider)
+    const rejectedSnapshot = { status: 'rejected', slot: 'primary', requested: 'writer',
+      reported: null, usage: null, http: 403 }
     assert.deepEqual(await legacy.write(rejectedRequest, () => assert.fail('旧操作不得重发')),
-      { status: 'rejected', notSent: true })
+      rejectedSnapshot)
     assert.deepEqual(await clientA.write(rejectedRequest, () => assert.fail('客户端重放旧操作不得重发')),
-      { status: 'rejected', notSent: true })
+      rejectedSnapshot)
     assert.equal(transportCalls, 2)
     assert.equal(control.calls.length, 1)
     assert.equal(ledger.status(owner).balance, 200_000_000 - 120)
@@ -1047,7 +1049,7 @@ test('#285 未知码或无体的 403 仍记待核并锁住后续操作', async (
       assert.equal(balance.pending, 'unknown', label)
       assert.equal(balance.last[0].state, 'unknown', label)
       assert.deepEqual({ ...await clientA.taskUsage(request.task) },
-        { tokens: 0, paid: 0, pending: 1 }, label)
+        { tokens: null, paid: null, pending: 1 }, label)
       assert.deepEqual(await clientA.write(request, () => assert.fail('旧操作不得重发')),
         { status: 'locked', notSent: true }, label)
       assert.deepEqual(await clientA.write({ ...request, operation: operation + '-next' },
@@ -1092,7 +1094,8 @@ test('#285 数据库重开后 rejected 历史不变且新操作可发', async ()
         usage: { input: 10, output: 5 } }
     })
     assert.deepEqual(await device.write({ ...task, operation: 'reopen-old', task: 'task-reopen' },
-      () => assert.fail('旧操作不得重发')), { status: 'rejected', notSent: true })
+      () => assert.fail('旧操作不得重发')), { status: 'rejected', slot: 'primary', requested: 'writer',
+      reported: null, usage: null, http: 403 })
     assert.equal(providerCalls, 1)
     const written = await device.write({ ...task, operation: 'reopen-new', task: 'task-reopen' }, () => {})
     assert.equal(written.status, 'written')
@@ -1102,6 +1105,60 @@ test('#285 数据库重开后 rejected 历史不变且新操作可发', async ()
   } finally {
     try { ledger?.close() } catch {}
     removeTempDirectory(root, directory)
+  }
+})
+
+test('#306 未知待核重复锁定，reconcile 后重复回结算快照且不重扣', async () => {
+  const owner = 'e'.repeat(64)
+  const ledger = openLedger(':memory:')
+  try {
+    ledger.redeem(owner, ledger.issue())
+    let calls = 0
+    let release
+    const device = bindDevice(ledger, owner, async (request, onText) => {
+      calls++
+      if (request.operation === 's1-unknown-1')
+        return { status: 'interrupted', slot: 'primary', requested: 'writer',
+          reported: 'writer-v2', usage: null }
+      if (request.operation === 's1-running-1')
+        await new Promise(resolve => { release = resolve })
+      await onText('正文')
+      return { status: 'written', slot: 'primary', requested: 'writer',
+        reported: 'writer-v2', usage: { input: 10, output: 5 } }
+    })
+    const unknown = await device.write({ ...task, operation: 's1-unknown-1', task: 'task-s1' }, () => {})
+    assert.equal(unknown.status, 'interrupted')
+    assert.equal(calls, 1)
+    assert.deepEqual({ ...ledger.taskUsage(owner, 'task-s1') }, { tokens: null, paid: null, pending: 1 })
+    assert.deepEqual(await device.write({ ...task, operation: 's1-unknown-1', task: 'task-s1' },
+      () => assert.fail('待核期间不得重发')), { status: 'locked', notSent: true })
+    assert.equal(calls, 1)
+    assert.equal(ledger.status(owner).balance, 200_000_000)
+
+    ledger.reconcile('s1-unknown-1', { input: 10, output: 5 }, 'writer-v2')
+    assert.equal(ledger.status(owner).balance, 200_000_000 - 15)
+    assert.deepEqual(await device.write({ ...task, operation: 's1-unknown-1', task: 'task-s1' },
+      () => assert.fail('已结算不得重发')),
+      { status: 'written', slot: 'primary', requested: 'writer-v2', reported: 'writer-v2',
+        usage: { input: 10, output: 5 } })
+    assert.equal(calls, 1)
+    assert.equal(ledger.status(owner).balance, 200_000_000 - 15)
+    assert.deepEqual({ ...ledger.taskUsage(owner, 'task-s1') }, { tokens: 15, paid: 15, pending: 0 })
+
+    const writing = device.write({ ...task, operation: 's1-running-1', task: 'task-s1' }, () => {})
+    assert.equal(calls, 2)
+    assert.deepEqual(await device.write({ ...task, operation: 's1-running-1', task: 'task-s1' },
+      () => assert.fail('进行中不得重发')), { status: 'locked', notSent: true })
+    assert.equal(calls, 2)
+    release()
+    const written = await writing
+    assert.equal(written.status, 'written')
+    assert.deepEqual(await device.write({ ...task, operation: 's1-running-1', task: 'task-s1' },
+      () => assert.fail('已结算不得重发')), written)
+    assert.equal(calls, 2)
+    assert.equal(ledger.status(owner).balance, 200_000_000 - 30)
+  } finally {
+    ledger.close()
   }
 })
 
@@ -1188,11 +1245,17 @@ test('#285 旧谓词索引库升级迁移，重开后索引 sql 不再重建', a
     assert.equal(ledger.status(rejectedOwner).pending, undefined)
     assert.equal(ledger.status(rejectedOwner).last[0].state, 'rejected')
     assert.deepEqual(ledger.pending().map(row => row.call), ['old-unknown-1'])
-    assert.deepEqual({ ...ledger.taskUsage(mainOwner, 'fixture-task') }, { tokens: 15, paid: 15, pending: 1 })
+    assert.deepEqual({ ...ledger.taskUsage(mainOwner, 'fixture-task') }, { tokens: null, paid: null, pending: 1 })
     assert.deepEqual(ledger.begin(mainOwner, 'after-upgrade-blocked', 'primary', 'fixture-task'),
       { state: 'unknown', send: false })
+    assert.deepEqual(ledger.begin(mainOwner, 'old-settled-1', 'primary', 'fixture-task'),
+      { state: 'settled', send: false })
 
     ledger.reconcile('old-unknown-1', { input: 20, output: 5 }, 'writer-v2')
+    assert.equal(ledger.status(mainOwner).balance, 475)
+    assert.deepEqual(ledger.begin(mainOwner, 'old-unknown-1', 'primary', 'fixture-task'),
+      { state: 'settled', send: false, receipt: { status: 'written', slot: 'primary',
+        requested: 'writer-v2', reported: 'writer-v2', usage: { input: 20, output: 5 } } })
     assert.equal(ledger.status(mainOwner).balance, 475)
     assert.equal(ledger.status(mainOwner).pending, undefined)
     assert.deepEqual(ledger.begin(mainOwner, 'after-upgrade-1', 'primary', 'fixture-task'),
@@ -1209,10 +1272,19 @@ test('#285 旧谓词索引库升级迁移，重开后索引 sql 不再重建', a
     }
     const sqlAfterUpgrade = readIndexSql()
     assert.match(sqlAfterUpgrade, /rejected/)
+    const receiptColumnCount = () => {
+      const db = new DatabaseSync(file)
+      try {
+        return db.prepare('PRAGMA table_info(charges)').all()
+          .filter(row => row.name === 'receipt').length
+      } finally { db.close() }
+    }
+    assert.equal(receiptColumnCount(), 1)
     ledger = openLedger(file)
     ledger.close()
     ledger = null
     assert.equal(readIndexSql(), sqlAfterUpgrade)
+    assert.equal(receiptColumnCount(), 1)
   } finally {
     try { raw?.close() } catch {}
     try { ledger?.close() } catch {}
@@ -1249,7 +1321,7 @@ test('#285 非 Sub2API 主机同名码与嵌套冒充中间件码仍记待核', 
       assert.equal(balance.pending, 'unknown', label)
       assert.equal(balance.last[0].state, 'unknown', label)
       assert.deepEqual({ ...await clientA.taskUsage(request.task) },
-        { tokens: 0, paid: 0, pending: 1 }, label)
+        { tokens: null, paid: null, pending: 1 }, label)
       assert.deepEqual(await clientA.write({ ...request, operation: operation + '-next' },
         () => assert.fail('待核期间不得新发')), { status: 'locked', notSent: true }, label)
       assert.equal(transportCalls, 1, label)

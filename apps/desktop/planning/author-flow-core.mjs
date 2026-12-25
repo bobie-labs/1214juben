@@ -243,6 +243,56 @@ export function batchReceiptCheck({ plan, receipts }) {
   return { ok: true }
 }
 
+// The author chain publishes the save conclusion; the interface only projects it.
+// Unknown codes fall back to "nothing was written, the draft stays".
+const genericSaveDisposition = {
+  pending: false, keepPendingEntry: false, lockEditor: false, needsConflictCompare: false, keepDraft: true,
+}
+
+const saveDispositionRules = {
+  verify: { pending: true, keepPendingEntry: true, lockEditor: true, needsConflictCompare: false, keepDraft: true },
+  readback_mismatch: { pending: true, keepPendingEntry: true, lockEditor: true, needsConflictCompare: false, keepDraft: true },
+  edited: { pending: false, keepPendingEntry: false, lockEditor: false, needsConflictCompare: true, keepDraft: true },
+  stale_inputs: { pending: false, keepPendingEntry: false, lockEditor: false, needsConflictCompare: false, keepDraft: true },
+  selection_conflict: { pending: false, keepPendingEntry: false, lockEditor: false, needsConflictCompare: false, keepDraft: true },
+}
+
+const saveOutcomeRules = {
+  verify: { landed: 'unknown', reread: 'none',
+    notice: '保存结果待核对，凭操作编号查现存结果，禁止再次写稿或再扣款。' },
+  readback_mismatch: { landed: 'unknown', reread: 'none',
+    notice: '保存结果待核对，凭操作编号查现存结果，禁止再次写稿或再扣款。' },
+  edited: { landed: 'not_written', reread: 'current_page' },
+  stale_inputs: { landed: 'not_written', reread: 'list' },
+  selection_conflict: { landed: 'not_written', reread: 'none' },
+}
+
+function conclusionNotice(context) {
+  if (typeof context?.notice === 'string' && context.notice) return context.notice
+  if (typeof context?.message === 'string' && context.message) return context.message
+  return ''
+}
+
+// What the author keeps after a save failure: pending entry, locked editor, kept draft.
+export function saveDisposition({ code, context = {} }) {
+  const disposition = { ...(saveDispositionRules[code] ?? genericSaveDisposition) }
+  if (code === 'stale_inputs') {
+    const notice = conclusionNotice(context)
+    if (notice) disposition.notice = notice
+  }
+  if (Number.isSafeInteger(context.legacyCount) && context.legacyCount >= 0)
+    disposition.legacyCount = context.legacyCount
+  return disposition
+}
+
+// What the write actually did: landed, what has to be reread, and the notice to show.
+export function saveOutcome({ code, context = {} }) {
+  const rule = saveOutcomeRules[code]
+  if (rule) return { ...rule }
+  const notice = conclusionNotice(context)
+  return { landed: 'not_written', reread: 'none', ...(notice ? { notice } : {}) }
+}
+
 // The UI uses the same saved/candidate distinction without repeating save rules.
 export function writingCandidateStatus(turn, page) {
   if (!turn || !isAuthorWritingKind(turn.kind)) return null

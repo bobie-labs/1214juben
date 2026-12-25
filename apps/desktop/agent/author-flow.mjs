@@ -1,6 +1,7 @@
 import {
   adoptionPlan, adoptionTarget, adoptionText, batchReceiptCheck, batchReviseIntent, beforeSaveCheck,
   candidateReference, isAuthorWritingKind, manualSaveIntent, readbackCheck, conversationBasis, sameTarget,
+  saveDisposition, saveOutcome,
 } from '../planning/author-flow-core.mjs'
 import { planningLabel } from '../planning/candidate-core.mjs'
 import { mapAdoption, mapAdoptionMatches, mapSelectionOf } from '../planning/adoption.mjs'
@@ -26,7 +27,25 @@ function internalMapText(text, project) {
   return text
 }
 
-const refusal = (code, message, extra = {}) => ({ ok: false, value: { code, message, ...extra } })
+// Every save and adoption failure carries the two conclusions the interface projects.
+const saveConclusion = (code, message, context = {}) => {
+  const failure = { ...context, message }
+  return {
+    disposition: saveDisposition({ code, context: failure }),
+    outcome: saveOutcome({ code, context: failure }),
+  }
+}
+
+const refusal = (code, message, extra = {}) => ({
+  ok: false, value: { code, message, ...extra, ...saveConclusion(code, message, extra) },
+})
+
+// A failure the works library returned itself still leaves with the same conclusion.
+const failed = failure => {
+  const value = failure?.value ?? {}
+  return { ...failure, value: { ...value, ...saveConclusion(value.code, value.message, value) } }
+}
+
 const pendingVerify = (extra = {}) => refusal('verify',
   '还不能确认这版集纲是否已保存，候选已保留；请稍后重新打开核对，不要重复提交。', extra)
 
@@ -60,7 +79,7 @@ export async function applySave(plan, shelf) {
       `保存请求未完成：${error?.message ?? '作品库连接中断'}。请保留文字，再点“核对保存”会核对同一次操作。`)
   }
   if (!result?.ok)
-    return result ?? refusal('verify', '保存请求未完成。请保留文字，再点“核对保存”会核对同一次操作。')
+    return result ? failed(result) : refusal('verify', '保存请求未完成。请保留文字，再点“核对保存”会核对同一次操作。')
   let readbackResult
   try { readbackResult = await shelf({ action: 'read', target: plan.target }) }
   catch (error) {
@@ -91,7 +110,7 @@ export async function applyBatch(intent, shelf) {
   const request = batchReviseIntent(intent)
   const result = await shelf(request)
   if (!result?.ok)
-    return result?.value?.code ? result : refusal('verify', '批量保存请求未完成，请保留改动并重新打开核对。')
+    return result?.value?.code ? failed(result) : refusal('verify', '批量保存请求未完成，请保留改动并重新打开核对。')
   const checked = batchReceiptCheck({ plan: request, receipts: result.value })
   if (!checked.ok) return refusal(checked.code, checked.message)
   return { ok: true, value: result.value }
@@ -262,7 +281,7 @@ export function openAuthorFlow({ shelf, handoff = null }) {
         mapOperation: mapPage.receipt?.operation,
         doc,
       })
-      if (!planned.ok) return { ok:false, value:{ code:planned.code, message:planned.message } }
+      if (!planned.ok) return refusal(planned.code, planned.message)
       entry.text = serializeMap(planned.doc, key.project)
     }
     try {
@@ -292,7 +311,7 @@ export function openAuthorFlow({ shelf, handoff = null }) {
     if (!turn || turn.operation !== id || !planningLabel(turn.kind) || isBusy())
       return refusal('stale_candidate', '这版候选已不是当前最新候选，或作品正在写入；请重新打开核对。')
     const intent = mapSelectionOf(turn, input)
-    if (!intent.ok) return { ok:false, value:{ code:intent.code, message:intent.message } }
+    if (!intent.ok) return refusal(intent.code, intent.message)
     const target = turn.target
     if (target?.project !== key.project || target?.document !== 'map')
       return refusal('different_entry', '候选不属于当前故事地图。')

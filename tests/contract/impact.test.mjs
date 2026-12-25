@@ -1009,49 +1009,56 @@ const savedReply = (text, number) => jsonResponse({
 })
 // 主链给出的两段结论：界面只投影它，不按错误码名单自己推断。
 // 下面是作者主链公开契约的固定样本，不随主链实现现算；主链改契约字段时同步更新本夹具。
-// noticeFromError 表示主链通用兜底把原错误文案放进 outcome.notice。
+// 样本抄的是主链公开契约的全字段：界面以后开始读取 disposition/outcome 的新字段时，
+// 必须同步补进本样本，抄漏会读到 undefined。
+// legacyCount 主链当前没有调用点传值（author-flow-core.mjs:283-284），样本不写 legacyCount，
+// 等主链 #316 合同落地后再补。
+// noticeFromError 表示主链通用兜底把原错误文案放进 outcome.notice；
+// dispositionNoticeFromError 表示原错误文案落在 disposition.notice 上（主链只给 stale_inputs 这样放）。
 const mainChainConclusionSamples = {
   storage: {
-    disposition:{ pending:false, needsConflictCompare:false },
+    disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
     outcome:{ landed:'not_written', reread:'none' }, noticeFromError:true,
   },
   stale_inputs: {
-    disposition:{ pending:false, needsConflictCompare:false },
-    outcome:{ landed:'not_written', reread:'list' },
+    disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
+    outcome:{ landed:'not_written', reread:'list' }, dispositionNoticeFromError:true,
   },
   edited: {
-    disposition:{ pending:false, needsConflictCompare:true },
+    disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:true, keepDraft:true },
     outcome:{ landed:'not_written', reread:'current_page' },
   },
   verify: {
-    disposition:{ pending:true, needsConflictCompare:false },
+    disposition:{ pending:true, keepPendingEntry:true, lockEditor:true, needsConflictCompare:false, keepDraft:true },
     outcome:{ landed:'unknown', reread:'none',
       notice:'保存结果待核对，凭操作编号查现存结果，禁止再次写稿或再扣款。' },
   },
   readback_mismatch: {
-    disposition:{ pending:true, needsConflictCompare:false },
+    disposition:{ pending:true, keepPendingEntry:true, lockEditor:true, needsConflictCompare:false, keepDraft:true },
     outcome:{ landed:'unknown', reread:'none',
       notice:'保存结果待核对，凭操作编号查现存结果，禁止再次写稿或再扣款。' },
   },
   selection_conflict: {
-    disposition:{ pending:false, needsConflictCompare:false },
+    disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
     outcome:{ landed:'not_written', reread:'none' },
   },
   operation_conflict: {
-    disposition:{ pending:false, needsConflictCompare:false },
+    disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
     outcome:{ landed:'not_written', reread:'none' }, noticeFromError:true,
   },
 }
 // 主链通用兜底：不在逐码表里的错误码按「没写入、不重读」处理。
 const genericConclusionSample = {
-  disposition:{ pending:false, needsConflictCompare:false },
+  disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
   outcome:{ landed:'not_written', reread:'none' }, noticeFromError:true,
 }
 const mainChainConclusion = (code, message) => {
   const sample = mainChainConclusionSamples[code] ?? genericConclusionSample
+  const disposition = { ...sample.disposition }
+  if (sample.dispositionNoticeFromError && message) disposition.notice = message
   const outcome = { ...sample.outcome }
-  if (sample.noticeFromError) outcome.notice = message
-  return { disposition:{ ...sample.disposition }, outcome }
+  if (sample.noticeFromError && message) outcome.notice = message
+  return { disposition, outcome }
 }
 // 主链的保存失败：有错误码就带两段结论；没有错误码（例如 bridge 本地错误）就没有结论。
 const saveError = (code, message) => ({ ok:false, status:409, json:async () => ({

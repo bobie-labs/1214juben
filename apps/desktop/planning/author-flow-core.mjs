@@ -128,9 +128,12 @@ export function manualSaveIntent(input) {
   requireThat(typeof input.text === 'string' && input.text.length <= 48_000)
   if (input.dependencies !== undefined) requireThat(Array.isArray(input.dependencies))
   if (input.references !== undefined) requireThat(Array.isArray(input.references))
+  if (input.legacyCount !== undefined)
+    requireThat(Number.isSafeInteger(input.legacyCount) && input.legacyCount >= 0)
   return { action: 'save', target, operation, base, text: input.text,
     ...(input.dependencies !== undefined ? { dependencies: input.dependencies } : {}),
-    ...(input.references !== undefined ? { references: input.references } : {}) }
+    ...(input.references !== undefined ? { references: input.references } : {}),
+    ...(input.legacyCount !== undefined ? { legacyCount: input.legacyCount } : {}) }
 }
 
 const seasonManuscripts = new Set(['summary', 'outline'])
@@ -273,15 +276,19 @@ function conclusionNotice(context) {
   return ''
 }
 
+// The old-work transfer guidance the product spec gives for a refused save (spec/产品行为.md:37).
+const legacyTransferNotice = '可在旧作转入页重新预览同一段并显式确认当前版本，' +
+  '或删掉、替换对应旧稿文字后保存，保留草稿，磁盘地图、历史与正文不被改写'
+
 // What the author keeps after a save failure: pending entry, locked editor, kept draft.
 export function saveDisposition({ code, context = {} }) {
   const disposition = { ...(saveDispositionRules[code] ?? genericSaveDisposition) }
+  const legacyCount = Number.isSafeInteger(context.legacyCount) ? context.legacyCount : 0
   if (code === 'stale_inputs') {
-    const notice = conclusionNotice(context)
+    const notice = legacyCount > 0 ? legacyTransferNotice : conclusionNotice(context)
     if (notice) disposition.notice = notice
   }
-  if (Number.isSafeInteger(context.legacyCount) && context.legacyCount >= 0)
-    disposition.legacyCount = context.legacyCount
+  if (legacyCount > 0) disposition.legacyCount = legacyCount
   return disposition
 }
 

@@ -41,27 +41,32 @@ const refusal = (code, message, extra = {}) => ({
 })
 
 // A failure the works library returned itself still leaves with the same conclusion.
-const failed = failure => {
-  const value = failure?.value ?? {}
+const failed = (failure, extra = {}) => {
+  const value = { ...(failure?.value ?? {}), ...extra }
   return { ...failure, value: { ...value, ...saveConclusion(value.code, value.message, value) } }
 }
+
+// The author's old-work transfer count rides the failure context so the main chain publishes it once.
+const legacyContext = plan =>
+  Number.isSafeInteger(plan?.legacyCount) ? { legacyCount: plan.legacyCount } : {}
 
 const pendingVerify = (extra = {}) => refusal('verify',
   '还不能确认这版集纲是否已保存，候选已保留；请稍后重新打开核对，不要重复提交。', extra)
 
 // The single formal save application action: plans come from pure rules and the works library stays the only source.
 export async function applySave(plan, shelf) {
+  const legacy = legacyContext(plan)
   let currentResult
   try { currentResult = await shelf({ action: 'read', target: plan.target }) }
-  catch { return refusal('unavailable', '作品库读取失败，尚未保存。') }
+  catch { return refusal('unavailable', '作品库读取失败，尚未保存。', legacy) }
   if (!currentResult?.ok)
     return refusal(currentResult?.value?.code ?? 'unavailable',
-      currentResult?.value?.message ?? '作品库读取失败，尚未保存。')
+      currentResult?.value?.message ?? '作品库读取失败，尚未保存。', legacy)
   const current = currentResult.value
   const before = beforeSaveCheck({ plan, current })
   if (!before.ok) {
     const { ok, code, message, ...extra } = before
-    return refusal(code, message, extra)
+    return refusal(code, message, { ...extra, ...legacy })
   }
   if (before.state === 'replayed')
     return { ok: true, state: 'replayed', saved: current, current }
@@ -76,28 +81,30 @@ export async function applySave(plan, shelf) {
   try { result = await shelf(request) }
   catch (error) {
     return refusal('verify',
-      `保存请求未完成：${error?.message ?? '作品库连接中断'}。请保留文字，再点“核对保存”会核对同一次操作。`)
+      `保存请求未完成：${error?.message ?? '作品库连接中断'}。请保留文字，再点“核对保存”会核对同一次操作。`, legacy)
   }
   if (!result?.ok)
-    return result ? failed(result) : refusal('verify', '保存请求未完成。请保留文字，再点“核对保存”会核对同一次操作。')
+    return result ? failed(result, legacy)
+      : refusal('verify', '保存请求未完成。请保留文字，再点“核对保存”会核对同一次操作。', legacy)
   let readbackResult
   try { readbackResult = await shelf({ action: 'read', target: plan.target }) }
   catch (error) {
     return refusal('verify',
       `已提交保存，但写后读回失败：${error?.message ?? '作品库连接中断'}。请保留文字，再点“核对保存”会核对同一次操作。`,
-      { savedRevision: result.value?.revision?.number })
+      { savedRevision: result.value?.revision?.number, ...legacy })
   }
   if (!readbackResult?.ok) {
     const reason = readbackResult?.value?.message ?? readbackResult?.value?.code ?? '作品库未返回结果'
     return refusal('verify',
       `已提交保存，但写后读回失败：${reason}。请保留文字，再点“核对保存”会核对同一次操作。`,
-      { savedRevision: result.value?.revision?.number })
+      { savedRevision: result.value?.revision?.number, ...legacy })
   }
   const checked = readbackCheck({ plan, saved: result.value, current: readbackResult.value })
   if (!checked.ok)
     return refusal(checked.code, checked.message, {
       savedRevision: result.value?.revision?.number,
       readbackRevision: readbackResult.value?.revision?.number,
+      ...legacy,
     })
   if (checked.state === 'superseded')
     return { ok: true, state: 'superseded', saved: result.value, current: readbackResult.value,

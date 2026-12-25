@@ -5,7 +5,6 @@ import {
   addEntryReference, analyzeImpact, decideReference, entryRef, planReferences,
   referenceState, removeEntryReference,
 } from '../../apps/desktop/planning/impact-core.mjs'
-import { saveDisposition, saveOutcome } from '../../apps/desktop/planning/author-flow-core.mjs'
 
 const project = '11111111-1111-4111-8111-111111111111'
 const otherProject = '22222222-2222-4222-8222-222222222222'
@@ -1009,11 +1008,51 @@ const savedReply = (text, number) => jsonResponse({
   receipt:{ operation:'op-' + number }, readback:{ state:'confirmed' },
 })
 // 主链给出的两段结论：界面只投影它，不按错误码名单自己推断。
-// 夹具里的结论由主链规则现算，不另抄一份名单。
-const mainChainConclusion = (code, message) => ({
-  disposition: saveDisposition({ code, context:{ message } }),
-  outcome: saveOutcome({ code, context:{ message } }),
-})
+// 下面是作者主链公开契约的固定样本，不随主链实现现算；主链改契约字段时同步更新本夹具。
+// noticeFromError 表示主链通用兜底把原错误文案放进 outcome.notice。
+const mainChainConclusionSamples = {
+  storage: {
+    disposition:{ pending:false, needsConflictCompare:false },
+    outcome:{ landed:'not_written', reread:'none' }, noticeFromError:true,
+  },
+  stale_inputs: {
+    disposition:{ pending:false, needsConflictCompare:false },
+    outcome:{ landed:'not_written', reread:'list' },
+  },
+  edited: {
+    disposition:{ pending:false, needsConflictCompare:true },
+    outcome:{ landed:'not_written', reread:'current_page' },
+  },
+  verify: {
+    disposition:{ pending:true, needsConflictCompare:false },
+    outcome:{ landed:'unknown', reread:'none',
+      notice:'保存结果待核对，凭操作编号查现存结果，禁止再次写稿或再扣款。' },
+  },
+  readback_mismatch: {
+    disposition:{ pending:true, needsConflictCompare:false },
+    outcome:{ landed:'unknown', reread:'none',
+      notice:'保存结果待核对，凭操作编号查现存结果，禁止再次写稿或再扣款。' },
+  },
+  selection_conflict: {
+    disposition:{ pending:false, needsConflictCompare:false },
+    outcome:{ landed:'not_written', reread:'none' },
+  },
+  operation_conflict: {
+    disposition:{ pending:false, needsConflictCompare:false },
+    outcome:{ landed:'not_written', reread:'none' }, noticeFromError:true,
+  },
+}
+// 主链通用兜底：不在逐码表里的错误码按「没写入、不重读」处理。
+const genericConclusionSample = {
+  disposition:{ pending:false, needsConflictCompare:false },
+  outcome:{ landed:'not_written', reread:'none' }, noticeFromError:true,
+}
+const mainChainConclusion = (code, message) => {
+  const sample = mainChainConclusionSamples[code] ?? genericConclusionSample
+  const outcome = { ...sample.outcome }
+  if (sample.noticeFromError) outcome.notice = message
+  return { disposition:{ ...sample.disposition }, outcome }
+}
 // 主链的保存失败：有错误码就带两段结论；没有错误码（例如 bridge 本地错误）就没有结论。
 const saveError = (code, message) => ({ ok:false, status:409, json:async () => ({
   code, message, ...(code ? mainChainConclusion(code, message) : {}),
@@ -1478,6 +1517,7 @@ test('改纲影响：正式稿依据保存未确认读回时不冒充成功，�
 
 // 采用失败保留原错误：失败后板块会立刻重读候选与总结再重画，问题槽不能因此丢掉原错误，
 // 也不能把没写成的候选标成已采用或弹出成功短提示。
+// expectRoomReads 是固定预期：storage 主链说不重读（只读 1 次），stale_inputs 主链说要重读候选列表（读 2 次）。
 const adoptSummarySaved = number => ({ status:'saved', text:'本季灵感总结：欠条决定住处。', revision:{ number } })
 const adoptFailureTargets = [
   { board:'arc', pick:'[data-arc-adopt]', basis:'#arc-basis', problem:'#arc-problem', operation:'op-arc-1',
@@ -1489,13 +1529,13 @@ const adoptFailureTargets = [
 ]
 const adoptFailureScenarios = adoptFailureTargets.flatMap(one => [
   ...(one.generic ? [
-    { ...one, name:one.board + ' 通用错误·刷新读取成功', code:'storage', message:one.generic, refresh:'ok' },
-    { ...one, name:one.board + ' 通用错误·刷新时房间读取失败', code:'storage', message:one.generic, refresh:'room-fails' },
-    { ...one, name:one.board + ' 通用错误·刷新时总结读取失败', code:'storage', message:one.generic, refresh:'summary-fails' },
+    { ...one, name:one.board + ' 通用错误·刷新读取成功', code:'storage', message:one.generic, refresh:'ok', expectRoomReads:1 },
+    { ...one, name:one.board + ' 通用错误·刷新时房间读取失败', code:'storage', message:one.generic, refresh:'room-fails', expectRoomReads:1 },
+    { ...one, name:one.board + ' 通用错误·刷新时总结读取失败', code:'storage', message:one.generic, refresh:'summary-fails', expectRoomReads:1 },
   ] : []),
-  { ...one, name:one.board + ' 过期依据·刷新读取成功', code:'stale_inputs', message:one.stale, refresh:'ok' },
-  { ...one, name:one.board + ' 过期依据·刷新时房间读取失败', code:'stale_inputs', message:one.stale, refresh:'room-fails' },
-  { ...one, name:one.board + ' 过期依据·刷新时总结读取失败', code:'stale_inputs', message:one.stale, refresh:'summary-fails' },
+  { ...one, name:one.board + ' 过期依据·刷新读取成功', code:'stale_inputs', message:one.stale, refresh:'ok', expectRoomReads:2 },
+  { ...one, name:one.board + ' 过期依据·刷新时房间读取失败', code:'stale_inputs', message:one.stale, refresh:'room-fails', expectRoomReads:2 },
+  { ...one, name:one.board + ' 过期依据·刷新时总结读取失败', code:'stale_inputs', message:one.stale, refresh:'summary-fails', expectRoomReads:2 },
 ])
 
 test('板块采用失败保留原错误：刷新读到新版本后问题槽仍是原错误，不标已采用、无成功短提示', async () => {
@@ -1536,10 +1576,9 @@ test('板块采用失败保留原错误：刷新读到新版本后问题槽仍�
       await flushTurns()
       assert.equal(accepts.length, 1, one.name + ' 只发出一次采用请求')
       assert.equal(accepts[0].operation, one.operation, one.name + ' 采用请求对应这版候选')
-      // 主链结论说不用重读就不重读；说要重读列表才重读候选与总结。
-      const rereads = saveOutcome({ code:one.code, context:{ message:one.message } }).reread !== 'none'
-      assert.equal(roomReads, rereads ? 2 : 1, one.name + ' 按主链结论决定要不要重读候选列表')
-      if (!rereads)
+      // 主链结论说不用重读就不重读；说要重读列表才重读候选与总结（读场景表里的固定预期）。
+      assert.equal(roomReads, one.expectRoomReads, one.name + ' 按主链结论的固定预期决定要不要重读候选列表')
+      if (one.expectRoomReads === 1)
         assert.match(basis(), /第 2 版/, one.name + ' 主链说不用重读时依据保持原版本')
       else if (one.refresh === 'summary-fails')
         assert.match(basis(), /暂时没能读取/, one.name + ' 刷新时总结读取失败已显示在界面')

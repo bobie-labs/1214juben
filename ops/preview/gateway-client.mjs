@@ -13,7 +13,7 @@ const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage',
 const normalStatuses = new Set([
   'written', 'proposed', 'stopped', 'truncated', 'incomplete', 'empty', 'rejected', 'provider_error', 'interrupted', 'timeout',
 ])
-const notSentStatuses = new Set(['inactive', 'exhausted', 'locked'])
+const notSentStatuses = new Set(['inactive', 'exhausted', 'locked', 'rejected'])
 
 export class GatewayUnavailable extends Error {}
 class ResponseError extends GatewayUnavailable {}
@@ -65,7 +65,7 @@ function readTimeouts(value) {
 function validRow(row) {
   return object(row) && Object.keys(row).length === rowKeys.size && onlyKeys(row, rowKeys) &&
     count(row.started) && ['primary', 'backup'].includes(row.route) &&
-    ['running', 'unknown', 'settled'].includes(row.state) &&
+    ['running', 'unknown', 'settled', 'rejected'].includes(row.state) &&
     (row.model === null || (typeof row.model === 'string' && row.model.length <= 256)) &&
     Number.isSafeInteger(row.rate) && row.rate >= 1 &&
     ['input', 'output', 'paid'].every(key => row[key] === null || count(row[key]))

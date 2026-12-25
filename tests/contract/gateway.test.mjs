@@ -979,6 +979,10 @@ test('#285 明确未计费的 403 拒绝不扣费、不待核，新操作可写�
     assert.equal(ledger.status(owner).last[0].state, 'rejected')
     assert.equal(ledger.pending().some(row => row.call === 'rejected-1'), false)
     assert.deepEqual({ ...await clientA.taskUsage('task-rejected') }, { tokens: 0, paid: 0, pending: 0 })
+    const clientBalance = await clientA.balance()
+    assert.equal(clientBalance.balance, 200_000_000)
+    assert.equal(clientBalance.pending, undefined)
+    assert.equal(clientBalance.last[0].state, 'rejected')
 
     const text = []
     const writing = clientA.write(
@@ -997,6 +1001,8 @@ test('#285 明确未计费的 403 拒绝不扣费、不待核，新操作可写�
 
     const legacy = bindDevice(ledger, owner, provider)
     assert.deepEqual(await legacy.write(rejectedRequest, () => assert.fail('旧操作不得重发')),
+      { status: 'rejected', notSent: true })
+    assert.deepEqual(await clientA.write(rejectedRequest, () => assert.fail('客户端重放旧操作不得重发')),
       { status: 'rejected', notSent: true })
     assert.equal(transportCalls, 2)
     assert.equal(control.calls.length, 1)

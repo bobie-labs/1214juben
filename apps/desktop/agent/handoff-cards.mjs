@@ -2,7 +2,7 @@
 // Live pages/entries are resolved by the storage adapter and passed in; no Shelf/journal/session I/O.
 
 import { entryMeaning, FIELD_DEFS } from '../planning/story-map-core.mjs'
-import { episodeFields, episodePlanText, beatFields, BEAT_FIELDS } from '../planning/episode-plan-core.mjs'
+import { episodeFields, episodePlanText, beatFields, beatScenes, BEAT_FIELDS } from '../planning/episode-plan-core.mjs'
 import { parseArcBody, arcName, arcRangeText, ARC_FIELDS } from '../planning/arc-core.mjs'
 import { parseStageBody, stageName, stageRangeText, STAGE_FIELDS } from '../planning/structure-core.mjs'
 import {
@@ -219,11 +219,14 @@ export function delegatedPlanFromCards({ cards, handoff, season, part }) {
     card.position?.season === season && card.position?.episode === part)
   if (!epCard) return null
   const fields = episodeFields({ body:epCard.text })
+  // Scenes come only from the beats pinned on this handoff, in pinned order.
+  const beatCards = mapCards.filter(card => card.layer === 'beat' && card.entryKind === 'beat' &&
+    card.position?.season === season && card.position?.episode === part)
   const plan = {
     status:'planned', season, episode:part, entryRevision:epCard.entryRevision,
     premise:[], endpoint:null,
     episode:fields?.blank ? null : fields,
-    scenes:[],
+    scenes:beatScenes(beatCards.map(card => card.text)),
   }
   if (handoff.arcId) {
     const arcCard = mapCards.find(card => card.layer === 'arc' && card.entryId === handoff.arcId)

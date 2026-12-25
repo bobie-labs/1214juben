@@ -780,7 +780,7 @@ const ARCHIVIST_STORY = {
       constraint: '公开更正程序不可绕过，不能私下撤销公文；居民、同事、档案员各自所知都要保留，不把别人所知写成档案员所知。',
     },
     beats: [
-      { content: '档案员翻出已提交的更正回执；旧公文仍影响那户居民在新水灾中的安置。', audience: '观众看见更正已提交与安置受影响。', known: '档案员知道更正已提交、岗位资格仍暂停；居民知道旧公文影响安置；同事知道自己签了担保。', choice: '走公开更正程序会拖慢居民撤离，私下先帮居民撤离会损害关系或职业资格。' },
+      { content: '档案员翻出已提交的更正回执；旧公文仍影响那户居民在新水灾中的安置。', audience: '观众看见更正已提交与安置受影响。', known: '档案员知道更正已提交、岗位资格仍暂停；居民知道旧公文影响安置；同事知道自己签了担保。', choice: '走公开更正程序会拖慢居民撤离，私下先帮居民撤离会损害关系或职业资格。', knowledgeChange: '居民：不知道更正已提交→知道更正已提交（档案员当众说明）', authSource: '作者决定（走演）第2项', authAction: '档案员翻出已提交的更正回执' },
       { content: '同事在走廊里把担保书折好递还，没有争辩；档案员把回执轻轻压在茶杯下。', audience: '观众看见这段安静的交流。', known: '同事知道担保仍有效；档案员知道同事没有撤回担保。', choice: '安静里带着歉意与克制，没有冲突升级。' },
     ],
   },
@@ -1146,6 +1146,10 @@ test('#201交接 D 留出题·档案员：更正已提交/担保仍有效/三方
   assert.equal(decision.known.includes('档案员知道'), true, '三方知情：档案员')
   assert.equal(decision.choice.includes('公开更正程序'), true, '决策边界：公开更正程序')
   assert.equal(decision.choice.includes('私下先帮居民撤离'), true, '决策边界：私下撤离')
+  assert.equal(decision.knowledgeChange, '居民：不知道更正已提交→知道更正已提交（档案员当众说明）',
+    '知情变化须进入正文 plan.scenes')
+  assert.equal(decision.authSource, '作者决定（走演）第2项', '授权来源须进入正文 plan.scenes')
+  assert.equal(decision.authAction, '档案员翻出已提交的更正回执', '获批动作须进入正文 plan.scenes')
   assert.equal(plan.plan.episode.constraint.includes('公开更正程序不可绕过'), true, '程序边界=不可绕过')
   assert.equal(quiet.choice.includes('没有冲突升级'), true, '安静情感戏原样保留')
   assert.equal(quiet.content, story.ep10.beats[1].content)

@@ -15,10 +15,14 @@ export const BEAT_FIELDS = [
   { key:'audience', label:'观众知道 / 看见' },
   { key:'known', label:'人物知情' },
   { key:'choice', label:'选择或情感变化' },
+  { key:'knowledgeChange', label:'知情变化' },
+  { key:'authSource', label:'授权来源' },
+  { key:'authAction', label:'获批动作' },
 ]
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 const positive = value => Number.isSafeInteger(value) && value > 0 && value <= 4294967295
 const nonempty = value => typeof value === 'string' && value.trim().length > 0
+const textOf = value => typeof value === 'string' ? value.trim() : ''
 
 function position(season, episode) {
   if (!positive(season) || !positive(episode)) throw new RangeError('请写有效的季号和集号')
@@ -112,6 +116,85 @@ function compactFields(fields, defs) {
   }))
 }
 
+// 单场知情变化逐行读「角色：原状态→后状态（触发依据）」；不合的行记错误并保留原文与行号。
+function knowledgeRecord(line) {
+  const separator = line.indexOf('：')
+  if (separator < 0) return { reason:'missing-separator' }
+  const who = line.slice(0, separator).trim()
+  const rest = line.slice(separator + 1)
+  const arrow = rest.indexOf('→')
+  if (arrow < 0) return { reason:'missing-arrow' }
+  const from = rest.slice(0, arrow).trim()
+  const tail = rest.slice(arrow + 1)
+  const open = tail.indexOf('（')
+  const close = tail.lastIndexOf('）')
+  if (open < 0 || close < open) return { reason:'missing-trigger' }
+  const to = tail.slice(0, open).trim()
+  const trigger = tail.slice(open + 1, close).trim()
+  if (!trigger) return { reason:'missing-trigger' }
+  if (!who || !from || !to || tail.slice(close + 1).trim()) return { reason:'invalid-line' }
+  return { record:{ who, from, to, trigger } }
+}
+
+export function parseKnowledgeChange(text) {
+  if (typeof text !== 'string' || !text.trim())
+    return { provided:false, valid:true, records:[], errors:[] }
+  const records = []
+  const errors = []
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (!line.trim()) return
+    const parsed = knowledgeRecord(line)
+    if (parsed.record) records.push(parsed.record)
+    else errors.push({ line:index + 1, text:line, reason:parsed.reason })
+  })
+  return { provided:true, valid:errors.length === 0, records, errors }
+}
+
+// 获批动作须整句或完整分句等值：短子串不算获批，免得小动作套大动作。
+const CLAUSE_BREAK = /[，；;、!！?？。](?:\s*[，；;、!！?？。])*|\r?\n/
+
+function clausesOf(text) {
+  return text.split(CLAUSE_BREAK).map(part => part.trim()).filter(Boolean)
+}
+
+// 授权只判定不拦截：来源与动作都写清、且获批动作整句或整分句落在本场动作里才算获批。
+export function authorizationOf(fields) {
+  const source = textOf(fields?.authSource)
+  const action = textOf(fields?.authAction)
+  if (!source && !action)
+    return { provided:false, granted:false, source:'', action:'', reason:'not-provided' }
+  if (!source)
+    return { provided:true, granted:false, source:'', action, reason:'missing-source' }
+  if (!action)
+    return { provided:true, granted:false, source, action:'', reason:'missing-action' }
+  const wanted = action.replace(/\s+/g, '')
+  const matched = [fields?.content, fields?.choice].some(text => {
+    const whole = textOf(text)
+    if (!whole) return false
+    if (whole.replace(/\s+/g, '') === wanted) return true
+    return clausesOf(whole).some(clause => clause.replace(/\s+/g, '') === wanted)
+  })
+  return { provided:true, granted:matched, source, action, reason:matched ? 'granted' : 'action-mismatch' }
+}
+
+// One scene builder for both writing routes: order follows the given bodies,
+// empty scenes are skipped, and the extra keys appear only when the scene has
+// the matching content so old cards stay byte-identical.
+export function beatScenes(bodies) {
+  if (!Array.isArray(bodies)) return []
+  return bodies.flatMap((body, index) => {
+    const values = parseBeatBody(body)
+    if (!values) return []
+    const picked = compactFields(values, BEAT_FIELDS)
+    if (!Object.keys(picked).length) return []
+    const scene = { order:index + 1, ...picked }
+    if (textOf(values.authSource) || textOf(values.authAction)) scene.authorization = authorizationOf(values)
+    const knowledge = parseKnowledgeChange(values.knowledgeChange)
+    if (knowledge.errors.length) scene.knowledgeChangeIssues = knowledge.errors
+    return [scene]
+  })
+}
+
 // One focused view of the adopted map for writing: premise, endpoint, this episode's
 // task, ordered scenes and only the explicitly attached arc/stage boundaries.
 export function episodeWritingPlan(doc, season, episode) {
@@ -132,12 +215,7 @@ export function episodeWritingPlan(doc, season, episode) {
     ...(endpointEntry.position ? { position:endpointEntry.position } : {}),
   } : null
   const scenes = entry && fields && !fields.blank
-    ? beatEntries(doc, entry.id).flatMap((beat, index) => {
-        const values = beatFields(beat)
-        if (!values) return []
-        const picked = compactFields(values, BEAT_FIELDS)
-        return Object.keys(picked).length ? [{ order:index + 1, ...picked }] : []
-      })
+    ? beatScenes(beatEntries(doc, entry.id).map(beat => beat.body))
     : []
   const upstream = []
   if (entry && fields && !fields.blank) {

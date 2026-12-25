@@ -5,9 +5,9 @@ import { randomUUID } from 'node:crypto'
 import { planningBook, episodeTarget, seasonDoc, seriesDoc } from './planning-book.mjs'
 import {
   BEAT_FIELDS, EPISODE_FIELDS, addBeat, applyEpisodeCandidate, applyEpisodeSelection, applySceneCandidate,
-  beatEntries, beatFields, deleteBeat, episodeAdoptionStored, episodeEntries, episodeEntryAt, episodeFields,
+  authorizationOf, beatEntries, beatFields, beatScenes, deleteBeat, episodeAdoptionStored, episodeEntries, episodeEntryAt, episodeFields,
   episodePlanText, episodeState, episodeWritingPlan, mapDisplayText, moveBeat, parseBeatBody, parseEpisodeBody,
-  parseEpisodePlanCandidate, parseSceneCandidate, removeEpisodePlan, reorderBeats, resolveEpisodeDependencies,
+  parseEpisodePlanCandidate, parseKnowledgeChange, parseSceneCandidate, removeEpisodePlan, reorderBeats, resolveEpisodeDependencies,
   setEpisodePlan, updateBeat,
 } from '../../apps/desktop/planning/episode-plan-core.mjs'
 import { analyzeImpact } from '../../apps/desktop/planning/impact-core.mjs'
@@ -1574,7 +1574,7 @@ test('只有前提、终点和手写第5集也能保存重开；同名作品与�
   assert.equal(episodeEntries(cross, 1).length, 2)
   assert.equal(episodeEntries(cross, 2).length, 1)
   assert.equal(EPISODE_FIELDS.length, 5)
-  assert.equal(BEAT_FIELDS.length, 4)
+  assert.equal(BEAT_FIELDS.length, 7)
 })
 class FakeEvent {
   constructor(type, bubbles = false) { this.type = type; this.bubbles = bubbles }
@@ -1853,4 +1853,178 @@ test('集纲取材不补猜归属：混窗、未绑定重叠越界留白、旧�
   assert.ok(JSON.stringify(legacy).includes('旧图前提。'))
   assert.equal(JSON.stringify(legacy).includes('旧图篇章'), false)
   assert.equal(JSON.stringify(legacy).includes('旧图阶段原文'), false)
+})
+
+// #201 G1 场次字段契约：知情变化的解析与可见性。
+test('#201 G1 知情变化：合法行回传记录，缺字段按未提供，非法行保留原文与行号且合法行同回', () => {
+  const ok = parseKnowledgeChange('简宁：未知→已知（简舟低声自述应承）')
+  assert.deepEqual(ok, {
+    provided:true, valid:true,
+    records:[{ who:'简宁', from:'未知', to:'已知', trigger:'简舟低声自述应承' }],
+    errors:[],
+  })
+  for (const absent of ['', '   ', undefined, null])
+    assert.deepEqual(parseKnowledgeChange(absent),
+      { provided:false, valid:true, records:[], errors:[] }, '旧卡缺该字段或空串按未提供，不伪造明确无变化')
+
+  const mixed = parseKnowledgeChange('简宁：未知→已知（简舟低声自述应承）\n简宁知道了')
+  assert.equal(mixed.provided, true)
+  assert.equal(mixed.valid, false)
+  assert.deepEqual(mixed.records, [{ who:'简宁', from:'未知', to:'已知', trigger:'简舟低声自述应承' }],
+    '合法行须与错误行同回，不许只留合法行')
+  assert.deepEqual(mixed.errors, [{ line:2, text:'简宁知道了', reason:'missing-separator' }],
+    '错误行须带行号与原文')
+
+  assert.equal(parseKnowledgeChange('简宁：未知→已知').errors[0].reason, 'missing-trigger')
+  assert.equal(parseKnowledgeChange('简宁：未知到已知（依据）').errors[0].reason, 'missing-arrow')
+  assert.equal(parseKnowledgeChange('简宁：未知→已知（依据）').valid, true)
+  assert.equal(parseKnowledgeChange('\n简宁：未知→已知（依据）\n\n').records.length, 1, '空行忽略')
+})
+
+test('#201 G1 知情变化出现在卡文本与正文 plan.scenes，known/audience 原值不改', () => {
+  const project = randomUUID()
+  let doc = setEpisodePlan(emptyMap(project), { season:1, episode:5, fields:{ action:'当众开锁核验封条' } })
+  const episode = episodeEntryAt(doc, 1, 5)
+  doc = addBeat(doc, episode.id, {
+    content:'当众开锁核验封条完好后当场重新落锁',
+    audience:'观众看见封条完好',
+    known:'简宁只知道封条有裂',
+    choice:'简宁选择先落锁',
+    knowledgeChange:'简宁：不知道封条有裂→知道封条有裂（当场开锁可见）',
+  }).doc
+  const plan = episodeWritingPlan(doc, 1, 5)
+  assert.equal(plan.scenes.length, 1)
+  assert.equal(plan.scenes[0].knowledgeChange, '简宁：不知道封条有裂→知道封条有裂（当场开锁可见）')
+  assert.equal(plan.scenes[0].known, '简宁只知道封条有裂', 'known 原值不被改写')
+  assert.equal(plan.scenes[0].audience, '观众看见封条完好', 'audience 原值不被改写')
+  const text = mapDisplayText(serializeMap(doc, project), project)
+  assert.ok(text.includes('知情变化：'), '地图显示须带知情变化标签')
+  assert.ok(text.includes('简宁：不知道封条有裂→知道封条有裂（当场开锁可见）'))
+})
+
+// #201 G2 场次字段契约：授权来源与获批动作的判定与可见性。
+test('#201 G2 授权：来源动作齐备且动作落在本场动作里才算获批，三种不算各回原由', () => {
+  const granted = authorizationOf({
+    content:'当众开锁核验封条完好后当场重新落锁', choice:'',
+    authSource:'作者决定（走演）第2项', authAction:'当众开锁核验封条完好后当场重新落锁' })
+  assert.equal(granted.provided, true)
+  assert.equal(granted.granted, true)
+  assert.equal(granted.reason, 'granted')
+  assert.equal(granted.source, '作者决定（走演）第2项')
+  assert.equal(granted.action, '当众开锁核验封条完好后当场重新落锁')
+  assert.equal(authorizationOf({ content:'妹妹把钥匙递过去',
+    choice:'当众开锁核验封条完好后当场重新落锁', authSource:'作者决定（走演）第2项',
+    authAction:'当众开锁核验封条完好后当场重新落锁' }).granted, true, '获批动作落在 choice 里也算获批')
+  assert.equal(authorizationOf({ content:'当众开锁 核验封条完好后当场重新落锁',
+    authSource:'作者决定第2项', authAction:'当众开锁核验封条完好后当场重新落锁' }).granted, true, '去空白后仍须匹配')
+
+  const noSource = authorizationOf({ content:'当众开锁', authSource:'', authAction:'当众开锁' })
+  assert.equal(noSource.granted, false)
+  assert.equal(noSource.reason, 'missing-source')
+  assert.equal(noSource.source, '')
+  assert.equal(noSource.action, '当众开锁')
+  const noAction = authorizationOf({ content:'当众开锁', authSource:'作者决定第2项', authAction:'' })
+  assert.equal(noAction.granted, false, '只写“作者决定第2项”而无动作文本视同缺动作，不算授权')
+  assert.equal(noAction.reason, 'missing-action')
+  assert.equal(noAction.source, '作者决定第2项')
+  assert.equal(noAction.action, '')
+  const mismatch = authorizationOf({ content:'当众开锁', authSource:'作者决定第2项', authAction:'拆掉封条' })
+  assert.equal(mismatch.granted, false)
+  assert.equal(mismatch.reason, 'action-mismatch')
+  assert.equal(mismatch.source, '作者决定第2项')
+  assert.equal(mismatch.action, '拆掉封条')
+  for (const absent of [{ content:'当众开锁', authSource:'', authAction:'' }, { content:'当众开锁' }, null]) {
+    const none = authorizationOf(absent)
+    assert.equal(none.provided, false)
+    assert.equal(none.granted, false)
+    assert.equal(none.reason, 'not-provided')
+    assert.equal(none.source, '')
+    assert.equal(none.action, '')
+  }
+})
+
+test('#201 G2 授权口径：获批动作须整句或完整分句等值，短子串不算获批', () => {
+  const of = fields => authorizationOf({ authSource:'作者决定（走演）第2项', ...fields })
+  assert.equal(of({ content:'当众开锁核验封条完好后当场重新落锁', authAction:'砸封条' }).granted, false)
+  assert.equal(of({ content:'当众开锁核验封条完好后当场重新落锁', authAction:'砸封条' }).reason, 'action-mismatch')
+  assert.equal(of({ content:'当众开锁核验封条完好后当场重新落锁', authAction:'开锁' }).granted, false,
+    '短子串不得获批')
+  assert.equal(of({ content:'当众开锁核验封条完好后，当场重新落锁', authAction:'当场重新落锁' }).granted, true,
+    '完整分句等值算获批')
+  assert.equal(of({ content:'当众开锁核验封条完好后当场重新落锁',
+    authAction:'当众开锁核验封条完好后当场重新落锁' }).granted, true, '整句等值算获批')
+  assert.equal(of({ content:'档案员翻出已提交的更正回执；旧公文仍影响那户居民在新水灾中的安置。',
+    authAction:'档案员翻出已提交的更正回执' }).granted, true, '分号分句等值算获批')
+  assert.equal(of({ content:'当众开锁核验封条完好后当场重新落锁', choice:'',
+    authAction:'核验封条完好后当场重新落锁' }).granted, false, '句中片段不算获批')
+})
+
+test('#201 G2 授权标注进入 plan.scenes 与地图显示，普通首次行动不受门禁影响', () => {
+  const project = randomUUID()
+  let doc = setEpisodePlan(emptyMap(project), { season:1, episode:5, fields:{ action:'当众开锁核验封条' } })
+  const episode = episodeEntryAt(doc, 1, 5)
+  doc = addBeat(doc, episode.id, {
+    content:'当众开锁核验封条完好后当场重新落锁',
+    audience:'观众看见封条完好',
+    known:'简宁只知道封条有裂',
+    choice:'简宁选择先落锁',
+    knowledgeChange:'简宁：不知道封条有裂→知道封条有裂（当场开锁可见）',
+    authSource:'作者决定（走演）第2项',
+    authAction:'当众开锁核验封条完好后当场重新落锁',
+  }).doc
+  const plan = episodeWritingPlan(doc, 1, 5)
+  assert.equal(plan.scenes[0].authSource, '作者决定（走演）第2项')
+  assert.equal(plan.scenes[0].authAction, '当众开锁核验封条完好后当场重新落锁')
+  assert.equal(authorizationOf(plan.scenes[0]).granted, true)
+  const text = mapDisplayText(serializeMap(doc, project), project)
+  assert.ok(text.includes('授权来源：') && text.includes('获批动作：'), '地图显示须带授权标签')
+
+  // 护栏：没有全局“禁止重复动作”门禁，普通首次行动照旧落库，判定只回传不拦截。
+  let plain = setEpisodePlan(emptyMap(project), { season:1, episode:6, fields:{ action:'第一次把欠条递给房东' } })
+  plain = addBeat(plain, episodeEntryAt(plain, 1, 6).id,
+    { content:'第一次把欠条递给房东，换三天宽限', choice:'姐姐选择先保住住处' }).doc
+  const plainPlan = episodeWritingPlan(plain, 1, 6)
+  assert.equal(plainPlan.scenes.length, 1)
+  assert.equal(plainPlan.scenes[0].authSource, undefined, '未标授权的场次不留授权字段')
+  const unmarked = authorizationOf(plainPlan.scenes[0])
+  assert.equal(unmarked.granted, false)
+  assert.equal(unmarked.reason, 'not-provided')
+  assert.equal(unmarked.source, '')
+  assert.equal(unmarked.action, '')
+})
+
+// #201 委派接线：普通路与委派路共用的场次构造器，旧卡场景逐字不变。
+test('#201 beatScenes：空场跳过、顺序按给定 bodies，授权与不合行只在有内容时出现', () => {
+  const plain = JSON.stringify({ content:'门外铃响，妹妹只听铃', audience:'', known:'', choice:'' })
+  const marked = JSON.stringify({
+    content:'当众开锁核验封条完好后当场重新落锁',
+    audience:'观众看见封条完好',
+    known:'简宁只知道封条有裂',
+    choice:'简宁选择先落锁',
+    knowledgeChange:'简宁：不知道封条有裂→知道封条有裂（当场开锁可见）\n简宁知道了',
+    authSource:'作者决定（走演）第2项',
+    authAction:'当众开锁核验封条完好后当场重新落锁',
+  })
+  const mismatch = JSON.stringify({ content:'门外铃响，妹妹只听铃',
+    authSource:'作者决定（走演）第2项', authAction:'拆掉封条' })
+  const sourceOnly = JSON.stringify({ content:'门外铃响，妹妹只听铃', authSource:'作者决定第2项' })
+  const scenes = beatScenes([plain, marked, mismatch, sourceOnly])
+  assert.equal(scenes.length, 4)
+  assert.deepEqual(scenes[0], { order:1, content:'门外铃响，妹妹只听铃' }, '旧卡场景对象逐字不变')
+  assert.equal('authorization' in scenes[0], false, '无授权字段的场景不含 authorization 键')
+  assert.equal(scenes[1].order, 2)
+  assert.equal(scenes[1].knowledgeChange.includes('简宁知道了'), true, '不合行原文仍在 knowledgeChange 里')
+  assert.deepEqual(scenes[1].knowledgeChangeIssues, [{ line:2, text:'简宁知道了', reason:'missing-separator' }],
+    '不合行带行号与原文回传')
+  assert.equal(scenes[1].authorization.granted, true)
+  assert.equal(scenes[1].authorization.reason, 'granted')
+  assert.equal(scenes[1].authorization.source, '作者决定（走演）第2项')
+  assert.equal(scenes[1].authorization.action, '当众开锁核验封条完好后当场重新落锁')
+  assert.equal(scenes[2].authorization.granted, false)
+  assert.equal(scenes[2].authorization.reason, 'action-mismatch', '动作与本场动作不匹配')
+  assert.equal(scenes[3].authorization.granted, false)
+  assert.equal(scenes[3].authorization.reason, 'missing-action', '只写“作者决定第2项”而无动作文本视同缺动作')
+  assert.equal(beatScenes([JSON.stringify({ content:'', audience:'', known:'', choice:'' })]).length, 0, '全空场跳过')
+  assert.equal(beatScenes(['不是JSON']).length, 0, '解析不出的 body 跳过')
+  assert.deepEqual(beatScenes([]), [])
 })

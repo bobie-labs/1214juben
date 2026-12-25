@@ -71,14 +71,32 @@ export async function edit(book, start, home, resumeGoal = false) {
       button.disabled = locked
   }
 
+  function clearProblem() {
+    $('#problem').textContent = ''
+  }
+
+  function showProblem(message) {
+    const box = $('#problem')
+    box.textContent = ''
+    if (!message) return
+    const text = document.createElement('span')
+    text.textContent = message
+    const close = document.createElement('button')
+    close.type = 'button'
+    close.className = 'mini'
+    close.setAttribute('aria-label', '关闭错误提示')
+    close.textContent = '关闭'
+    close.onclick = clearProblem
+    box.append(text, close)
+  }
+
   async function perform(fn) {
     if (busy) return
     busy = true
     lockNavigation(true)
-    $('#problem').textContent = ''
     refresh()
     try { await fn() }
-    catch (e) { $('#problem').textContent = e.message }
+    catch (e) { showProblem(e.message) }
     finally {
       busy = false
       if (!listeners.signal.aborted) {
@@ -113,6 +131,7 @@ export async function edit(book, start, home, resumeGoal = false) {
           const [{ text }, current] = await Promise.all([
             shelf('lookup', { target, operation:attempt.data.operation }), shelf('read', { target }),
           ])
+          clearProblem()
           compare(current, text, choice => {
             if (choice === 'mine' && map)
               map.keepAgainst(current, attempt.action === 'restore' ? text : undefined)

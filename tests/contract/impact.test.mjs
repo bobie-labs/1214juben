@@ -291,6 +291,7 @@ class FakeNode {
     this.isConnected = true
   }
   get id() { return this.attrs.get('id') ?? '' }
+  get firstElementChild() { return this.children[0] ?? null }
   get className() { return this.attrs.get('class') ?? '' }
   set className(value) { this.attrs.set('class', String(value)) }
   get dataset() {
@@ -308,6 +309,9 @@ class FakeNode {
     return this._value ?? ''
   }
   set value(next) { this._value = String(next) }
+  focus() {}
+  scrollIntoView() {}
+  setSelectionRange() {}
   get textContent() { return this._text + this.children.map(child => child.textContent).join('') }
   set textContent(next) { this._text = String(next); this.children = []; this._html = String(next) }
   get innerHTML() { return this._html }
@@ -355,6 +359,27 @@ class FakeNode {
 
 function matchFakeSelector(node, selector) {
   if (!selector) return false
+  const parts = selector.replace(/\s*>\s*/g, ' > ').split(/\s+/).filter(Boolean)
+  if (!parts.length) return false
+  const last = parts.at(-1)
+  if (last === '>' || !matchFakeCompound(node, last)) return false
+  let current = node
+  for (let index = parts.length - 2; index >= 0; index--) {
+    if (parts[index] === '>') continue
+    if (parts[index + 1] === '>') {
+      current = current.parent
+      if (!current || !matchFakeCompound(current, parts[index])) return false
+      continue
+    }
+    let ancestor = current.parent
+    while (ancestor && !matchFakeCompound(ancestor, parts[index])) ancestor = ancestor.parent
+    if (!ancestor) return false
+    current = ancestor
+  }
+  return true
+}
+
+function matchFakeCompound(node, selector) {
   const match = selector.match(/^(?:#([a-z0-9_-]+))?([a-z0-9-]+)?(?:\.([a-z0-9_-]+))?(?:\[([a-z0-9_:-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]+)))?\])?$/i)
   if (!match) throw new Error('unsupported fake selector: ' + selector)
   const [, id, tag, cls, attr, quoted, single, bare] = match
@@ -431,7 +456,8 @@ async function loadBoardViews() {
   boardViews ??= Promise.all([
     import('../../apps/desktop/ui/board/impact.mjs'),
     import('../../apps/desktop/ui/board/versions.mjs'),
-  ]).then(([impact, versions]) => ({ impactView:impact.impactView, versions:versions.versions }))
+    import('../../apps/desktop/ui/board/editor.mjs'),
+  ]).then(([impact, versions, editor]) => ({ impactView:impact.impactView, versions:versions.versions, edit:editor.edit }))
   return boardViews
 }
 
@@ -859,4 +885,215 @@ test('历史版本恢复提示：读取恢复成功后重新计算，先成功�
     assert.doesNotMatch(form.textContent, /没有触发|恢复这一版会影响/)
     assert.equal(confirm.disabled, false)
   } finally { restore() }
+})
+
+// 编辑器保存失败常驻：通过真实 edit() 驱动假 DOM 与模拟 fetch，
+// 断言作者可见的状态区文本；3.8 秒短通知计时用捕获到的原计时回调推进。
+function captureTimers() {
+  const timers = []
+  const previous = globalThis.setTimeout
+  globalThis.setTimeout = (fn, delay, ...args) => {
+    const handle = previous(fn, delay, ...args)
+    timers.push({ fn, delay, fired:false })
+    return handle
+  }
+  return {
+    tick(ms) {
+      for (const timer of timers) {
+        if (!timer.fired && timer.delay <= ms) { timer.fired = true; timer.fn() }
+      }
+    },
+    restore() { globalThis.setTimeout = previous },
+  }
+}
+
+async function openEditor() {
+  const { edit } = await loadBoardViews()
+  const app = fakeDocument.querySelector('#app')
+  const dialog = fakeDocument.querySelector('dialog')
+  const notice = fakeDocument.querySelector('#notice')
+  app.innerHTML = ''
+  dialog.innerHTML = ''
+  dialog.open = false
+  notice.textContent = ''
+  const page = {
+    status:'saved', text:'第一版已保存的正文。',
+    revision:{ project, season:1, entry:'ep1', number:1 }, receipt:{ operation:'op-1' },
+  }
+  const book = { project:{ id:project, title:'渡口', market:'CN' }, entries:[{ project, season:1, episode:1 }] }
+  const target = { project, season:1, episode:1 }
+  const saves = []
+  let saveReply = errorResponse(409, '保存失败：磁盘不可写')
+  const routes = {
+    read: jsonResponse(page),
+    room: jsonResponse({ enabled:false, turns:[] }),
+    history: jsonResponse([{ base:0, operation:'op-1' }]),
+    lookup: jsonResponse(page),
+    '/api/save': body => { saves.push(body); return saveReply },
+  }
+  const previousWindow = globalThis.window
+  globalThis.window = { addEventListener() {}, scrollTo() {} }
+  const restoreFetch = mockFetch(routes)
+  try {
+    await edit(book, target, () => {})
+    await flushTurns()
+  } catch (error) {
+    restoreFetch()
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+    throw error
+  }
+  return {
+    app, routes, saves,
+    dialog: () => dialog,
+    notice: () => notice,
+    problem: () => app.querySelector('#problem'),
+    state: () => app.querySelector('#state'),
+    save: () => app.querySelector('#save'),
+    accept(response) { saveReply = response },
+    type(text) { const input = app.querySelector('#text'); input.value = text; input.oninput?.() },
+    close() {
+      restoreFetch()
+      if (previousWindow === undefined) delete globalThis.window
+      else globalThis.window = previousWindow
+      dialog.open = false
+      notice.textContent = ''
+      app.innerHTML = ''
+    },
+  }
+}
+
+const savedReply = (text, number) => jsonResponse({
+  status:'saved', text,
+  revision:{ project, season:1, entry:'ep1', number },
+  receipt:{ operation:'op-' + number }, readback:{ state:'confirmed' },
+})
+
+test('编辑器保存失败：错误留在既有状态区，跨过 3.8 秒短通知计时仍在，正式稿投影不变', async () => {
+  const editor = await openEditor()
+  const clock = captureTimers()
+  try {
+    editor.type('还没保存上的新文字。')
+    assert.equal(editor.state().textContent, '未保存')
+    editor.save().onclick()
+    await flushTurns()
+    assert.match(editor.problem().textContent, /保存失败：磁盘不可写/)
+    assert.equal(editor.state().textContent, '未保存')
+    assert.doesNotMatch(editor.state().textContent, /已保存/)
+    assert.equal(editor.notice().textContent, '')
+    assert.equal(editor.saves.length, 1)
+
+    clock.tick(3800)
+    assert.match(editor.problem().textContent, /保存失败：磁盘不可写/, '跨过 3.8 秒短通知计时后错误仍在状态区')
+    assert.equal(editor.state().textContent, '未保存', '失败不把正式稿投影成已保存')
+    assert.doesNotMatch(editor.state().textContent, /已保存|第 2 版/)
+    assert.equal(editor.saves.length, 1, '保存失败不自动重发')
+  } finally { clock.restore(); editor.close() }
+})
+
+test('编辑器保存失败：作者可关闭错误提示，再次失败换成新错误，再次成功后旧错误清掉', async () => {
+  const editor = await openEditor()
+  const clock = captureTimers()
+  try {
+    editor.type('还没保存上的新文字。')
+    editor.save().onclick()
+    await flushTurns()
+    assert.match(editor.problem().textContent, /保存失败：磁盘不可写/)
+
+    const close = editor.problem().querySelector('button')
+    assert.ok(close, '错误提示旁有最小的关闭动作')
+    assert.equal(close.textContent, '关闭')
+    clickFake(close)
+    assert.equal(editor.problem().textContent, '')
+    assert.equal(editor.state().textContent, '未保存', '关闭错误提示不改变未保存状态')
+
+    editor.accept(errorResponse(409, '保存失败：没有写入权限'))
+    editor.save().onclick()
+    await flushTurns()
+    assert.match(editor.problem().textContent, /保存失败：没有写入权限/)
+    assert.doesNotMatch(editor.problem().textContent, /磁盘不可写/)
+    assert.equal(editor.state().textContent, '未保存')
+
+    editor.accept(savedReply('还没保存上的新文字。', 2))
+    editor.save().onclick()
+    await flushTurns()
+    assert.equal(editor.problem().textContent, '', '再次保存成功后旧错误清掉')
+    assert.equal(editor.state().textContent, '已保存 · 第 2 版')
+    assert.equal(editor.notice().textContent, '已保存到这台电脑')
+    clock.tick(3800)
+    assert.equal(editor.notice().textContent, '', '成功短提示仍按原计时收起')
+    assert.equal(editor.state().textContent, '已保存 · 第 2 版')
+    assert.equal(editor.problem().textContent, '')
+    assert.equal(editor.saves.length, 3, '只在三次点击时保存，失败不自动重发')
+  } finally { clock.restore(); editor.close() }
+})
+
+test('编辑器保存失败：查看历史版本等与保存无关的操作不清掉状态区错误', async () => {
+  const editor = await openEditor()
+  try {
+    editor.type('还没保存上的新文字。')
+    editor.save().onclick()
+    await flushTurns()
+    assert.match(editor.problem().textContent, /保存失败：磁盘不可写/)
+
+    editor.type('第一版已保存的正文。')
+    assert.equal(editor.state().textContent, '已保存 · 第 1 版')
+    clickFake(editor.app.querySelector('[data-move="versions"]'))
+    await flushTurns()
+    const dialog = editor.dialog()
+    assert.equal(dialog.open, true, '历史版本对话框照常打开')
+    assert.match(dialog.textContent, /历史版本/)
+    assert.match(dialog.textContent, /第 1 版/)
+    assert.match(editor.problem().textContent, /保存失败：磁盘不可写/, '与保存无关的操作不清掉失败提示')
+    assert.equal(editor.state().textContent, '已保存 · 第 1 版')
+    dialog.close()
+    assert.match(editor.problem().textContent, /保存失败：磁盘不可写/)
+  } finally { editor.close() }
+})
+
+test('编辑器保存：原稿有更新时照旧打开比较弹窗，状态区旧错误不残留', async () => {
+  const editor = await openEditor()
+  try {
+    editor.type('还没保存上的新文字。')
+    editor.save().onclick()
+    await flushTurns()
+    assert.match(editor.problem().textContent, /保存失败：磁盘不可写/)
+
+    editor.routes.read = jsonResponse({
+      status:'saved', text:'另一处刚保存的新版本。',
+      revision:{ project, season:1, entry:'ep1', number:2 }, receipt:{ operation:'op-2' },
+    })
+    editor.accept({ ok:false, status:409, json:async () => ({ code:'edited', message:'原稿有更新' }) })
+    editor.save().onclick()
+    await flushTurns()
+    const dialog = editor.dialog()
+    assert.equal(dialog.open, true)
+    assert.match(dialog.textContent, /原稿有更新/)
+    assert.match(dialog.textContent, /当前已保存/)
+    assert.equal(editor.problem().textContent, '')
+  } finally { editor.close() }
+})
+
+test('编辑器正常保存成功：状态与成功短提示不变，无错误残留', async () => {
+  const editor = await openEditor()
+  const clock = captureTimers()
+  try {
+    assert.equal(editor.state().textContent, '已保存 · 第 1 版')
+    assert.equal(editor.problem().textContent, '')
+    editor.type('正常保存的新文字。')
+    assert.equal(editor.state().textContent, '未保存')
+    editor.accept(savedReply('正常保存的新文字。', 2))
+    editor.save().onclick()
+    await flushTurns()
+    assert.equal(editor.problem().textContent, '')
+    assert.equal(editor.state().textContent, '已保存 · 第 2 版')
+    assert.equal(editor.notice().textContent, '已保存到这台电脑')
+    assert.equal(editor.saves.length, 1)
+    assert.equal(editor.saves[0].action, 'save')
+    assert.equal(editor.saves[0].base.number, 1)
+    clock.tick(3800)
+    assert.equal(editor.notice().textContent, '')
+    assert.equal(editor.state().textContent, '已保存 · 第 2 版')
+    assert.equal(editor.problem().textContent, '')
+  } finally { clock.restore(); editor.close() }
 })

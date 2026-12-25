@@ -5,7 +5,7 @@ import {
 import { planningLabel } from '../planning/candidate-core.mjs'
 import { mapAdoption, mapAdoptionMatches, mapSelectionOf } from '../planning/adoption.mjs'
 import { parseMap, serializeMap } from '../planning/story-map-core.mjs'
-import { manuscript } from './writing-material.mjs'
+import { manuscript } from '../planning/material-plan-core.mjs'
 
 function requireThat(valid) {
   if (!valid) throw new RangeError('操作与当前作品不一致')

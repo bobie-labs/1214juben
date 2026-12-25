@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { emptyMap, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
 import { resolveEpisodeDependencies, setEpisodePlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
-import { writingMaterialPlan } from '../../apps/desktop/agent/writing-material.mjs'
+import { materialPlan } from '../../apps/desktop/planning/material-plan-core.mjs'
 
 const project = '11111111-1111-4111-8111-111111111111'
 const otherProject = '22222222-2222-4222-8222-222222222222'
@@ -97,7 +97,7 @@ test('普通作者取材计划：必要材料保留、理由和版本依赖可�
   const before = JSON.stringify({ task, snapshot })
   freeze(snapshot)
   freeze(task)
-  const plan = writingMaterialPlan({ task, snapshot })
+  const plan = materialPlan({ task, snapshot })
   assert.equal(JSON.stringify({ task, snapshot }), before, '纯规则不得改写任务规格或已读快照')
 
   assert.deepEqual(plan.target, targets.current)
@@ -173,7 +173,7 @@ test('普通作者取材计划：总结为空才回退灵感，空页仍保留�
     ],
     memory: { available: false },
   }
-  const plan = writingMaterialPlan({
+  const plan = materialPlan({
     task: { project, season, part, kind: 'compose', prompt: '写第一集', revision, history: [] },
     snapshot,
   })
@@ -220,7 +220,7 @@ test('普通作者取材计划：提议只带选定且仍有效的讨论，未�
     ],
     history: [],
   }
-  const plan = writingMaterialPlan({ task, snapshot })
+  const plan = materialPlan({ task, snapshot })
   assert.deepEqual(plan.discussion.map(turn => turn.operation), ['talk-selected'])
   const visible = JSON.stringify(plan.discussion)
   assert.equal(visible.includes('NOT_SENT_SECRET') || visible.includes('UNSELECTED_SECRET') ||
@@ -231,7 +231,7 @@ test('普通作者取材计划：提议只带选定且仍有效的讨论，未�
 test('普通作者取材计划不完整快照只请求需要读取的页，不猜版次', () => {
   const season = 1, part = 1, revision = 0
   const current = page({ project, season, episode: part }, '', revision)
-  const result = writingMaterialPlan({
+  const result = materialPlan({
     task: { project, season, part, kind: 'compose', prompt: '写第一集', revision, history: [] },
     snapshot: { current, pages: [], memory: { available: false } },
   })
@@ -240,13 +240,21 @@ test('普通作者取材计划不完整快照只请求需要读取的页，不�
   assert.deepEqual(result.needs[0].target, { project, document: 'map' })
 })
 
-test('边界：写作取材纯规则模块不依赖 Shelf/session/journal 且可直接脱离存储调用', async () => {
-  const source = readFileSync(fileURLToPath(new URL('../../apps/desktop/agent/writing-material.mjs', import.meta.url)), 'utf8')
+test('边界：材料计划纯规则模块只 import planning、不依赖 Shelf/session/journal 且可直接脱离存储调用', async () => {
+  const source = readFileSync(fileURLToPath(new URL('../../apps/desktop/planning/material-plan-core.mjs', import.meta.url)), 'utf8')
   const specifiers = [...source.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)].map(match => match[1])
+  assert.ok(specifiers.length > 0)
   for (const spec of specifiers) {
-    assert.ok(!/(?:shelf|session|journal|writing\.mjs)/i.test(spec), '不得导入存储/会话依赖: ' + spec)
+    assert.ok(spec.startsWith('./') && spec.endsWith('.mjs'), '只准 import planning 内模块: ' + spec)
+    assert.ok(!/(?:shelf|session|journal|writing\.mjs|handoff)/i.test(spec), '不得导入存储/会话/委派依赖: ' + spec)
   }
   assert.doesNotMatch(source, /\bDate\b|randomUUID|Math\.random|\.read\(|shelf|journal|session/i)
-  const module = await import(new URL('../../apps/desktop/agent/writing-material.mjs?boundary=1', import.meta.url).href)
-  assert.equal(typeof module.writingMaterialPlan, 'function')
+  assert.doesNotMatch(source, /from\s+['"]\.\.\/(?:agent|ui)/)
+  const module = await import(new URL('../../apps/desktop/planning/material-plan-core.mjs?boundary=1', import.meta.url).href)
+  assert.equal(typeof module.materialPlan, 'function')
+  assert.equal(typeof module.delegatedMaterialPlan, 'function')
+  assert.equal(typeof module.manuscript, 'function')
+  assert.equal(typeof module.citesSource, 'function')
+  assert.equal(typeof module.basisCheck, 'function')
+  assert.equal(typeof module.retained, 'function')
 })

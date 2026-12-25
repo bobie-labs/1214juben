@@ -1,8 +1,7 @@
 import { retake } from './retake.mjs'
-import { hasMapEntryMetadata, mapEntryPresentation } from './handoff-cards.mjs'
-import { manuscript, basisCheck, writingMaterialPlan } from './writing-material.mjs'
+import { materialPlan, delegatedMaterialPlan, manuscript, basisCheck } from '../planning/material-plan-core.mjs'
 
-export { manuscript, citesSource, sameTarget } from './writing-material.mjs'
+export const WRITING_INSTRUCTION_VERSION = 'writing-instruction-v1'
 
 const pages = {
   characters:'全剧人物。只写真正推动戏的人。各自想得到什么、特殊说话习惯、关键关系、知情边界、遇到两难会怎么做。别按集数凑人。',
@@ -101,10 +100,10 @@ export async function prepareWriting({ key, project, request, read, history, met
   const snapshot = { current, pages:[], memory: memory ? { available:true } : { available:false } }
   const task = { project:key.project, season:key.season, part, kind, prompt, revision, range, proposal, conversation, history,
     cut: request.cut }
-  let materialPlan
+  let materialPlanResult
   for (;;) {
-    const result = writingMaterialPlan({ task, snapshot })
-    if (!result.needs) { materialPlan = result; break }
+    const result = materialPlan({ task, snapshot })
+    if (!result.needs) { materialPlanResult = result; break }
     const [need] = result.needs
     if (need.kind === 'page') {
       const page = await read({ action:'read', target:need.target })
@@ -117,18 +116,18 @@ export async function prepareWriting({ key, project, request, read, history, met
       throw new RangeError('未知取材请求')
     }
   }
-  const dependencies = materialPlan.dependencies
-  const material = materialPlan.cards.map(({name,text})=>({name,text}))
-  const plan = materialPlan.plan
-  const planReferences = materialPlan.planReferences
-  const distant = materialPlan.recall
-  const discussion = materialPlan.discussion
-  const requirement = materialPlan.requirement
+  const dependencies = materialPlanResult.dependencies
+  const material = materialPlanResult.cards.map(({name,text})=>({name,text}))
+  const plan = materialPlanResult.plan
+  const planReferences = materialPlanResult.planReferences
+  const distant = materialPlanResult.recall
+  const discussion = materialPlanResult.discussion
+  const requirement = materialPlanResult.requirement
   // A fresh take skips discussion, old fixes and summaries extracted from this scene,
   // but still draws on matched earlier originals from this request and the kept edges.
   if (kind==='retake') {
-    const sides = materialPlan.retakeSides
-    return {target,base:current.revision,dependencies,planReferences,
+    const sides = materialPlanResult.retakeSides
+    return {target,base:current.revision,dependencies,planReferences,instructionVersion:WRITING_INSTRUCTION_VERSION,
       ...retake(sides,material,project,target,prompt,distant?.memory)}
   }
   const hints = techniques(methods,project.market,purpose,request)
@@ -163,7 +162,8 @@ export async function prepareWriting({ key, project, request, read, history, met
     })
   }
   const { context, messages } = promptFor(optional)
-  return { target,base:current.revision,dependencies,planReferences,context,discussion:discussion.map(t=>t.operation),
+  return { target,base:current.revision,dependencies,planReferences,instructionVersion:WRITING_INSTRUCTION_VERSION,
+    context,discussion:discussion.map(t=>t.operation),
     references:reference,messages,withoutMethod:()=>promptFor([]).messages }
 }
 
@@ -171,46 +171,14 @@ export async function prepareWriting({ key, project, request, read, history, met
 // Skips auto world/characters/outline/recent episodes/discuss/proposal/memory recall/method cards
 // and any unselected endpoint. Called only after session resolved handoff against the formal store.
 function prepareDelegatedWriting({ handoff, key, project, target, current, kind }) {
-  if (!Array.isArray(handoff.cards) || typeof handoff.commission !== 'string' || !handoff.commission.trim() ||
-      typeof handoff.handoffId !== 'string' || !Number.isSafeInteger(handoff.handoffRevision) || handoff.handoffRevision <= 0)
+  if (typeof handoff.handoffId !== 'string' || !Number.isSafeInteger(handoff.handoffRevision) || handoff.handoffRevision <= 0)
     throw new RangeError('DELEGATED_CONTEXT_INVALID')
   const prompt = handoff.commission
-  const dependencies = [...(handoff.dependencies ?? [])]
-  const material = handoff.cards.map(card => {
-    if (card.kind === 'map-entry') {
-      if (!hasMapEntryMetadata(card))
-        throw new RangeError('MAP_CARD_METADATA_MISSING: 地图条目卡缺少位置 position 或区间 range，拒绝出站')
-      const pres = mapEntryPresentation({
-        layer:card.layer, kind:card.entryKind, body:card.text,
-        position:card.position, range:card.range,
-      })
-      return {
-        name:pres.label, text:pres.displayText,
-        layer:card.layer, entryKind:card.entryKind,
-        ...(card.position ? { position:card.position } : {}),
-        ...(card.range ? { range:card.range,
-          rangeText:`第 ${card.range.start.season} 季第 ${card.range.start.episode} 集至第 ${card.range.end.season} 季第 ${card.range.end.episode} 集` } : {}),
-        card:{
-          kind:'map-entry', entryId:card.entryId, entryRevision:card.entryRevision, quoteHash:card.quoteHash,
-          layer:card.layer, entryKind:card.entryKind,
-          position:card.position ?? null, range:card.range ?? null,
-        },
-      }
-    }
-    const row = {
-      name:card.name, text:card.text,
-      card:{
-        kind:card.kind,
-        ...(card.entryId ? { entryId:card.entryId, entryRevision:card.entryRevision, quoteHash:card.quoteHash } : {}),
-        ...(card.target ? { target:card.target, revision:card.revision } : {}),
-        ...(card.reportId ? { reportId:card.reportId, savedRevision:card.savedRevision ?? null } : {}),
-      },
-    }
-    if (Array.isArray(card.claims) && card.claims.length) row.claims = card.claims
-    if (Array.isArray(card.conflicts) && card.conflicts.length) row.conflicts = card.conflicts
-    return row
-  })
   const plan = handoff.plan ?? null
+  const { material, dependencies, planReferences } = delegatedMaterialPlan({
+    cards: handoff.cards, commission: handoff.commission, current, plan,
+    dependencies: handoff.dependencies ?? [], planReferences: handoff.planReferences ?? [],
+  })
   const guide = [
     '本次是上级显式选卡交接：只能依据本次给出的授权卡、当前已授权计划摘录、本集已有稿和上级委托写作；未提供的整页、近集、讨论、方法卡或检索前情一律视为未提供，不得声称读过或自行补出未授权秘密。计划与已发生结果严格分开：正式结果只认 kind 为 formal-result 的上级已核验已发生结果卡；map-entry 是带 position/range 范围的计划（注意集号与季集区间，不把别集计划套到本集）；unverified-report、coordination、人物主张（claims）和未解决冲突（conflicts）均非已发生事实，只能作为待核线索或角色说法使用。',
     ...writingRules,
@@ -223,6 +191,7 @@ function prepareDelegatedWriting({ handoff, key, project, target, current, kind 
     prompt, guide, materialLabel:'本机已保存的素材（上级选卡）\n',
     handoff:{ id:handoff.handoffId, revision:handoff.handoffRevision },
   })
-  return { target, base:current.revision, dependencies, planReferences:handoff.planReferences ?? [],
-    context, discussion:[], references:[], messages, withoutMethod:() => messages }
+  return { target, base:current.revision, dependencies, planReferences,
+    context, discussion:[], references:[], messages, withoutMethod:() => messages,
+    instructionVersion:WRITING_INSTRUCTION_VERSION }
 }

@@ -1,5 +1,5 @@
 import { applyBatch } from '../author-flow.mjs'
-import { manuscript } from '../writing.mjs'
+import { manuscript } from '../../planning/material-plan-core.mjs'
 import { requireReplay } from './section.mjs'
 
 const target=(plan,part)=>manuscript({project:plan.project,season:plan.season},part)

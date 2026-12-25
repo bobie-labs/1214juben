@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { manuscript, currentSources, sameTarget } from '../writing.mjs'
+import { currentSources } from '../writing.mjs'
+import { manuscript, sameTarget } from '../../planning/material-plan-core.mjs'
 
 const keyOf = plan=>({project:plan.project,season:plan.season})
 const absentNote = dep => dep?.target?.document==='inspiration' && dep.revision?.number===0

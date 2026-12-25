@@ -850,6 +850,66 @@ test('F2：回报绑定当前正式稿 revision；源稿变版拒提交/拒出�
   assert.equal(depSave.value.code, 'stale_inputs')
 })
 
+test('#201 委派路补场次：两路写作输入都带知情变化与授权标注，钉了哪场就只出哪场', async t => {
+  const env = await makeEnv(t)
+  const { project, store, agent, modelCalls } = env
+  const BEAT_A = {
+    content:'当众开锁核验封条完好后当场重新落锁',
+    audience:'观众看见封条完好',
+    known:'简宁只知道封条有裂',
+    choice:'简宁选择先落锁',
+    knowledgeChange:'简宁：不知道封条有裂→知道封条有裂（当场开锁可见）\n简宁知道了',
+    authSource:'作者决定（走演）第2项',
+    authAction:'当众开锁核验封条完好后当场重新落锁',
+  }
+  const BEAT_B = {
+    content:'门外铃响，妹妹只听铃',
+    audience:'观众看见房东站在门外',
+    known:'妹妹不知道房东就在门外',
+    choice:'妹妹把火柴收进口袋',
+  }
+  const epId = epEntryId(env.getDoc())
+  const beatA = addBeat(env.getDoc(), epId, BEAT_A)
+  const beatB = addBeat(beatA.doc, epId, BEAT_B)
+  await env.setDoc(beatB.doc)
+
+  // 普通路：同一张图、同一场次
+  env.setReply('普通路原稿')
+  await agent.run({ project, season:1, part:9, kind:'compose', operation:randomUUID(), revision:0,
+    prompt:'按集纲写第9集' }, () => {})
+  const ordinary = modelCallsPayload(env)
+  const ordinaryScene = ordinary.plan.scenes.find(scene => scene.content === BEAT_A.content)
+  assert.ok(ordinaryScene, '普通路写作输入须带出该场次')
+  assert.equal(ordinaryScene.knowledgeChange, BEAT_A.knowledgeChange)
+  assert.equal(ordinaryScene.authSource, BEAT_A.authSource)
+  assert.equal(ordinaryScene.authAction, BEAT_A.authAction)
+  assert.deepEqual(ordinaryScene.knowledgeChangeIssues, [{ line:2, text:'简宁知道了', reason:'missing-separator' }],
+    '普通路不合行须标错并带行号原文')
+  assert.deepEqual(ordinaryScene.authorization, { provided:true, granted:true, source:BEAT_A.authSource,
+    action:BEAT_A.authAction, reason:'granted' })
+
+  // 委派路：只钉这一场
+  const h = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'writer-9', supervisorId:'arc-b-session', chiefId:'chief-editor',
+    episode:9, cardRefs:[mapEntryCardRef(env.docEntry(epId)), mapEntryCardRef(env.docEntry(beatA.beat.id))],
+    commission:COMMISSION_9, decisionRef:'d1',
+  })).value
+  env.setReply('委派路原稿')
+  await agent.run({ project, season:1, part:9, kind:'compose', operation:randomUUID(), revision:0,
+    delegation:{ handoffId:h.handoffId, handoffRevision:1 } }, () => {})
+  const delegated = modelCallsPayload(env)
+  const delegatedScene = delegated.plan.scenes.find(scene => scene.content === BEAT_A.content)
+  assert.ok(delegatedScene, '委派路写作输入须带出钉住的场次')
+  assert.deepEqual(delegatedScene, ordinaryScene, '两路同一场的场景对象须一致')
+  assert.equal(delegated.plan.scenes.length, 1, '没钉的场次不得进 scenes')
+  assert.deepEqual(delegatedScene.knowledgeChangeIssues, [{ line:2, text:'简宁知道了', reason:'missing-separator' }],
+    '委派路不合行须标错并带行号原文')
+  const whole = JSON.stringify(modelCalls.at(-1).messages)
+  assert.equal(whole.includes(BEAT_B.content), false, '没钉的场次不得进委派材料')
+  assert.ok(whole.includes('【知情变化】') && whole.includes('【授权来源】') && whole.includes('【获批动作】'),
+    '场次卡须带新字段标签')
+})
+
 test('F3：地图条目卡出站保留 position/range/层级标签/entryId，正文用可读标签口径；缺元数据拒绝', async t => {
   const env = await makeEnv(t)
   const { project, store, agent } = env
@@ -859,7 +919,9 @@ test('F3：地图条目卡出站保留 position/range/层级标签/entryId，正
   } })
   doc = setArc(doc, { id:ARC_B_ID, stageId:null, range:{ start:{ season:1, episode:7 }, end:{ season:2, episode:3 } },
     name:'跨季乙篇', fields:{ goal:'跨季目标' } })
-  doc = addBeat(doc, epEntryId(doc), { content:'第9集核对封存袋', audience:'观众看见袋号', known:'叶不知道内层信', choice:'叶决定暂存' }).doc
+  doc = addBeat(doc, epEntryId(doc), { content:'第9集核对封存袋', audience:'观众看见袋号', known:'叶不知道内层信', choice:'叶决定暂存',
+    knowledgeChange:'叶：不知道袋里有内层信→知道袋里有内层信（当场拆袋）',
+    authSource:'作者决定（走演）第2项', authAction:'第9集核对封存袋' }).doc
   await env.setDoc(doc)
   const ep177 = doc.entries.find(e => e.layer === 'episode' && e.position?.episode === 177)
   const arcB = env.docEntry(ARC_B_ID)
@@ -900,6 +962,8 @@ test('F3：地图条目卡出站保留 position/range/层级标签/entryId，正
   const rowBeat = mapRows.find(r => r.card.entryId === beat9.id)
   assert.deepEqual(rowBeat.position ?? rowBeat.card.position, beat9.position)
   assert.ok(rowBeat.text.includes('【动作与反应】'))
+  assert.ok(rowBeat.text.includes('【知情变化】') && rowBeat.text.includes('【授权来源】') && rowBeat.text.includes('【获批动作】'),
+    '场次卡须带知情变化与授权标注标签')
 
   // Missing required position/range metadata is explicitly rejected, never guessed.
   const badEpCard = { kind:'map-entry', entryId:'bad-ep', entryRevision:1, quoteHash:'a'.repeat(64),

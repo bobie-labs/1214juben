@@ -10,6 +10,10 @@ import {
 } from '../../apps/desktop/planning/material-plan-core.mjs'
 import { emptyMap, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
 import { setEpisodePlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
+import { setField } from '../../apps/desktop/planning/story-map-core.mjs'
+import { setStage } from '../../apps/desktop/planning/structure-core.mjs'
+import { setArc, setEpisodeArc } from '../../apps/desktop/planning/arc-core.mjs'
+import { addBeat, resolveEpisodeDependencies } from '../../apps/desktop/planning/episode-plan-core.mjs'
 
 // 离线材料契约反例：全部内存替身，不调真实模型、网关或作品库。
 const project = '11111111-1111-4111-8111-111111111111'
@@ -670,4 +674,581 @@ test('辅助：manuscript/citesSource/basisCheck 迁入 planning 后错误码与
     error => error instanceof RangeError && error.message === 'DELEGATED_CONTEXT_INVALID')
   assert.throws(() => delegatedMaterialPlan({ cards: [], commission: '  ' }),
     error => error instanceof RangeError && error.message === 'DELEGATED_CONTEXT_INVALID')
+})
+
+// ============================================================================
+// #201交接：跨篇交接离线预检按 08:55「接线决定」映射到现行 MaterialPlan（纯测试接线，不改生产）。
+// 语义槽→真实字段：已发生结果→plan.episode/plan.fromText + dependencies(plan-upstream) + planReferences；
+// 未清代价→依赖条目原文/修订与 planReferences；人物知情→citesSource/basisCheck 现行修订校验 +
+// recall facts.kind / 授权卡 claims 不升级；决策边界→delegatedMaterialPlan 授权卡归一与 position/range 校验。
+// 骨架六项只作合成夹具前提，不由 MaterialPlan 补造因果；全部内存替身，零真实模型/网关/私稿。
+// ============================================================================
+
+const ARC_END_ONLY_FIELDS = ['turn', 'result', 'cost', 'promise', 'reveal', 'character', 'impact']
+
+const LIN_CEN_STORY = {
+  premise: {
+    core: '修船工林岑为救被困的邻船水手，签下九十日内偿还的高息救援债。',
+    world: '河上渡船夜间容易断缆；官方拖船预计次日才到。',
+    characters: '林岑是修船工；师傅曾要求她无论如何守约偿债，林岑还没有答应。',
+    conflict: '先还债保住修船许可，还是先买缆修绞盘救渡船上的乘客。',
+  },
+  stage: {
+    name: '渡口阶段',
+    fields: { goal: '让林岑在债期届满时面对还债与救人的选择。', completion: 'STAGE-A-COMPLETION-SECRET' },
+  },
+  arc: {
+    name: '渡口篇',
+    fields: {
+      goal: '守住修船许可还是救下渡船乘客。', emotion: '紧张里带一点克制。',
+      turn: 'ARCA-END-TURN-SECRET', result: 'ARCA-END-RESULT-SECRET', cost: 'ARCA-END-COST-SECRET',
+      promise: 'ARCA-END-PROMISE-SECRET', reveal: 'ARCA-END-REVEAL-SECRET',
+      character: 'ARCA-END-CHARACTER-SECRET', impact: 'ARCA-END-IMPACT-SECRET',
+    },
+  },
+  ep1: {
+    fields: {
+      from: '前篇开场：邻船水手被困。',
+      action: '林岑为救被困的邻船水手，签下九十日内偿还的高息救援债。',
+      result: '出借方扣留林岑的修船许可作为担保；债期届满仍未还清。',
+      defer: '九十日债期已经届满。',
+      constraint: '还款到账前，修船许可仍被扣留；债主只在收到全额还款后解除担保。',
+    },
+    text: '第1集原文：林岑签下九十日高息救援债，修船许可被扣作担保；未还清前担保仍有效、许可仍被扣留。',
+    revision: 5,
+  },
+  ep10: {
+    fields: {
+      from: '承接第1集：救援债已签、修船许可仍作担保；债期已经届满，林岑已攒够全额还款。师傅的渡船已经断缆，十余名乘客仍被困河上。',
+      action: '林岑必须在两条路里亲自作出选择：先还债恢复修船资格，或先用足额存款买缆修绞盘救乘客。师傅此前明确要求她守约偿债，林岑没有答应或拒绝。',
+      result: '选择改变至少一项现实处境，并留下可见代价；不预定选哪边。',
+      defer: '官方拖船预计要到次日。',
+      constraint: '两种选择及其损失都要保留：先还债能恢复资格但救不了渡船；先买缆救乘客则债务逾期、许可会被收回。',
+    },
+    beats: [
+      { content: '林岑摊开存折和还款单据；债主只认全额到账才解除许可担保。', audience: '观众看见债期届满与足额存款。', known: '林岑知道自己攒够了钱；债主知道还款未到账。', choice: '先还债就能恢复资格，但渡船等不到官方拖船。' },
+      { content: '师傅的渡船缆绳已断，十余名乘客仍困在河上；师傅不在场。', audience: '观众看见断缆与被困乘客。', known: '林岑知道断缆；师傅此前要求守约，林岑尚未答应。', choice: '先买缆修绞盘救人就要承担逾期失证。' },
+    ],
+  },
+  recent: { 7: '近集7正文：债期只剩三天。', 8: '近集8正文：林岑攒够还款。', 9: '近集9正文：师傅的渡船夜里断缆。' },
+  summary: '本季约定：林岑的选择必须留下可见代价；师傅的要求只有林岑和师傅知道。',
+  world: '世界观正文：河上渡船与修船行。',
+  characters: '人物正文：林岑、师傅、债主、被困乘客。',
+  outline: '大纲正文：渡口篇从救援债走向选择。',
+  current: '第10集旧稿：林岑站在渡口，手里攥着存折。',
+  currentRevision: 4,
+  secrets: { end: 'EP50-ENDPOINT-SECRET', arc: 'ARCB-SECRET', person: 'UNRELATED-PERSON-SECRET' },
+}
+
+const ARCHIVIST_STORY = {
+  premise: {
+    core: '档案员为替同事承担误发公文责任，承诺一个月内补交更正，同事签字担保。',
+    world: '公文更正必须走公开更正程序；新水灾让旧公文再次影响一户居民的安置。',
+    characters: '档案员、签字担保的同事、受旧公文影响的居民；档案员的岗位资格仍暂停。',
+    conflict: '遵守公开更正程序，还是私下先帮居民撤离并承担关系或职业资格受损。',
+  },
+  stage: {
+    name: '档案科阶段',
+    fields: { goal: '让档案员在公开程序与居民安置之间作出选择。', completion: 'STAGE-D-COMPLETION-SECRET' },
+  },
+  arc: {
+    name: '公文篇',
+    fields: {
+      goal: '更正已提交但岗位资格仍暂停，旧公文继续影响居民安置。', emotion: '克制里的歉意。',
+      turn: 'ARCA-D-END-TURN-SECRET', result: 'ARCA-D-END-RESULT-SECRET', cost: 'ARCA-D-END-COST-SECRET',
+      promise: 'ARCA-D-END-PROMISE-SECRET', reveal: 'ARCA-D-END-REVEAL-SECRET',
+      character: 'ARCA-D-END-CHARACTER-SECRET', impact: 'ARCA-D-END-IMPACT-SECRET',
+    },
+  },
+  ep1: {
+    fields: {
+      from: '前篇开场：公文误发给居民。',
+      action: '档案员为替同事承担误发公文责任，承诺一个月内补交更正；同事签字担保。',
+      result: '后篇开始时更正已经提交，但同事的担保仍然有效，档案员的岗位资格仍暂停。',
+      defer: '公开更正程序仍待走完。',
+      constraint: '担保在更正归档前仍有效；岗位资格暂停未解除。',
+    },
+    text: '第1集原文：更正已经提交；同事的担保仍然有效，档案员的岗位资格仍暂停；公开更正程序不可绕过。',
+    revision: 6,
+  },
+  ep10: {
+    fields: {
+      from: '承接第1集：更正已经提交（已发生），同事的担保仍然有效（未清代价），档案员的岗位资格仍暂停。新水灾使旧公文内容再次影响一户居民的安置。',
+      action: '档案员必须在遵守公开更正程序与私下先帮居民撤离之间作出决定。',
+      result: '任何选择都会损害一段关系或职业资格；由档案员亲自作出选择。',
+      defer: '新水灾的安置仍在进行。',
+      constraint: '公开更正程序不可绕过，不能私下撤销公文；居民、同事、档案员各自所知都要保留，不把别人所知写成档案员所知。',
+    },
+    beats: [
+      { content: '档案员翻出已提交的更正回执；旧公文仍影响那户居民在新水灾中的安置。', audience: '观众看见更正已提交与安置受影响。', known: '档案员知道更正已提交、岗位资格仍暂停；居民知道旧公文影响安置；同事知道自己签了担保。', choice: '走公开更正程序会拖慢居民撤离，私下先帮居民撤离会损害关系或职业资格。' },
+      { content: '同事在走廊里把担保书折好递还，没有争辩；档案员把回执轻轻压在茶杯下。', audience: '观众看见这段安静的交流。', known: '同事知道担保仍有效；档案员知道同事没有撤回担保。', choice: '安静里带着歉意与克制，没有冲突升级。' },
+    ],
+  },
+  recent: { 7: '近集7正文：旧公文被居民翻出。', 8: '近集8正文：档案员补交更正。', 9: '近集9正文：新水灾淹到安置房。' },
+  summary: '本季约定：更正已提交，担保仍有效，岗位资格仍暂停。',
+  world: '世界观正文：档案科与公开更正程序。',
+  characters: '人物正文：档案员、签字担保的同事、受影响的居民。',
+  outline: '大纲正文：公文篇从补交更正走向程序与撤离的两难。',
+  current: '第10集旧稿：档案员站在档案科门口，手里拿着更正回执。',
+  currentRevision: 3,
+  secrets: { end: 'ARCHIVE-EP50-SECRET', arc: 'ARCHIVE-ARCB-SECRET', person: 'ARCHIVE-UNRELATED-PERSON-SECRET' },
+}
+
+function seasonRange(startEpisode, endEpisode) {
+  return { start: { season: 1, episode: startEpisode }, end: { season: 1, episode: endEpisode } }
+}
+
+// 合成第 10 集夹具：前篇第 1 集（已发生/未清代价）被本集集纲明确承接；别篇（第 40–50 集）与第 50 集原文、
+// 第 30 集证据页只作“存在但未请求”的诱饵，用来抓泄露与越界。
+function handoffFixture(story) {
+  let doc = emptyMap(project)
+  for (const kind of ['core', 'world', 'characters', 'conflict']) doc = setField(doc, kind, story.premise[kind])
+  doc = setStage(doc, { range: seasonRange(1, 12), name: story.stage.name, fields: story.stage.fields })
+  const stageId = doc.entries.find(entry => entry.layer === 'structure' && entry.kind === 'stage').id
+  doc = setArc(doc, { stageId, range: seasonRange(1, 12), name: story.arc.name, fields: story.arc.fields })
+  const arcId = doc.entries.find(entry => entry.layer === 'arc' && entry.range?.start?.episode === 1).id
+  doc = setEpisodePlan(doc, { season: 1, episode: 1, fields: story.ep1.fields })
+  doc = setEpisodePlan(doc, {
+    season: 1, episode: 10, fields: story.ep10.fields,
+    dependencies: resolveEpisodeDependencies(doc, 1, [1], 10),
+  })
+  const ep10 = doc.entries.find(entry => entry.layer === 'episode' && entry.position?.episode === 10)
+  for (const fields of story.ep10.beats) doc = addBeat(doc, ep10.id, fields).doc
+  doc = setEpisodeArc(doc, 1, 10, arcId)
+
+  doc = setStage(doc, { range: seasonRange(40, 50), name: '终局阶段', fields: { goal: '终局阶段目标。', completion: story.secrets.end + ' 阶段完成标志。' } })
+  const endStage = doc.entries.find(entry => entry.layer === 'structure' && entry.range?.start?.episode === 40)
+  doc = setArc(doc, {
+    stageId: endStage.id, range: seasonRange(40, 50), name: '终局篇',
+    fields: {
+      goal: story.secrets.arc + ' 终局目标。', turn: story.secrets.arc + ' 转折。',
+      result: story.secrets.arc + ' 结果。', cost: story.secrets.arc + ' 代价。', reveal: story.secrets.arc + ' 揭露。',
+    },
+  })
+  const endArc = doc.entries.find(entry => entry.layer === 'arc' && entry.range?.start?.episode === 40)
+  doc = setEpisodePlan(doc, {
+    season: 1, episode: 50,
+    fields: { from: '终局承接。', action: story.secrets.end + ' 第50集终点行动。', result: story.secrets.person + ' 无关人物。', defer: '', constraint: '' },
+  })
+  const ep50 = doc.entries.find(entry => entry.layer === 'episode' && entry.position?.episode === 50)
+  doc = addBeat(doc, ep50.id, { content: story.secrets.end + ' 第50集终点场次。' }).doc
+  doc = setEpisodeArc(doc, 1, 50, endArc.id)
+
+  const pages = episodePages({
+    part: 10, revision: story.currentRevision, mapText: serializeMap(doc, project),
+    summary: story.summary, world: story.world, characters: story.characters,
+    outline: story.outline, recent: story.recent, currentText: story.current,
+  })
+  pages.push(pageOf(episodeTarget(1), story.ep1.text, story.ep1.revision))
+  pages.push(pageOf(episodeTarget(50), story.secrets.end + ' 第50集秘密原文。', 9))
+  pages.push(pageOf(episodeTarget(30), '第30集证据页。', 7))
+  const current = pages.find(page => targetKey(page.target) === targetKey(episodeTarget(10)))
+  const task = { project, season: 1, part: 10, kind: 'compose', prompt: '写第10集。', revision: story.currentRevision, history: [] }
+  const snapshot = { current, pages, memory: { available: false } }
+  return { doc, pages, current, task, snapshot }
+}
+
+function assertNoSecrets(label, blob, story) {
+  for (const [slot, secret] of Object.entries(story.secrets))
+    assert.equal(blob.includes(secret), false, label + ' 不得出现别篇/无关人物标记 ' + slot)
+  assert.equal(blob.includes('第50集秘密原文'), false, label + ' 不得出现第50集秘密原文')
+}
+
+function assertNoArcEndSecrets(label, planExcerpt, story) {
+  for (const key of ARC_END_ONLY_FIELDS) {
+    const value = story.arc.fields[key]
+    assert.ok(value.includes('SECRET'), '夹具：篇章末字段须带秘密标记 ' + key)
+    assert.equal(planExcerpt.includes(value), false, label + ' 非篇末不得提前带出篇章末字段 ' + key)
+  }
+  assert.equal(planExcerpt.includes(story.stage.fields.completion), false, label + ' 非阶段末不得带出阶段完成标志')
+}
+
+test('#201交接 A 林岑样本·乙式完整交接：齐料带 target/依赖修订/planReferences，别篇秘密不外泄，人物主张不升级', () => {
+  const story = LIN_CEN_STORY
+  const { doc, pages, task, snapshot } = handoffFixture(story)
+  // 预期（先列后跑）：第 10 集齐料；map/summary/world/characters/outline/近集 7–9/前篇第 1 集依赖修订齐全；
+  // planReferences 只含本集归属链与明确承接；别篇终点与无关人物串不进输出；recall 里人物主张保持 kind=character_claim。
+  // 能抓旧错：取材只带当前集/近集而丢前篇已发生依赖与修订；planReferences 漏归属链；别篇/无关人物混进材料。
+  const plan = materialPlan({ task, snapshot })
+  assert.equal(Array.isArray(plan.needs), false, '乙式完整交接不得报缺料')
+  assert.deepEqual(plan.target, episodeTarget(10))
+  assert.deepEqual(plan.base, { number: story.currentRevision })
+
+  const pageByKey = new Map(pages.map(page => [targetKey(page.target), page]))
+  assert.deepEqual(plan.dependencies.map(dep => [targetKey(dep.target), dep.revision.number]), [
+    [targetKey(documentTarget('map')), 1],
+    [targetKey(documentTarget('summary', 1)), 2],
+    [targetKey(documentTarget('world')), 1],
+    [targetKey(documentTarget('characters')), 1],
+    [targetKey(documentTarget('outline', 1)), 1],
+    [targetKey(episodeTarget(7)), 1],
+    [targetKey(episodeTarget(8)), 1],
+    [targetKey(episodeTarget(9)), 1],
+    [targetKey(episodeTarget(1)), story.ep1.revision],
+  ])
+  for (const dep of plan.dependencies)
+    assert.deepEqual(dep.revision, pageByKey.get(targetKey(dep.target)).revision, '依赖修订须与快照一致：' + targetKey(dep.target))
+  assert.deepEqual(plan.reasons.map(row => row.reason), [
+    'episode-plan', 'season-summary', 'canon:world', 'canon:characters', 'canon:outline',
+    'recent-episode', 'recent-episode', 'recent-episode', 'plan-upstream',
+  ])
+
+  assert.deepEqual(plan.cards.map(card => card.name), ['summary', 'world', 'characters', 'outline', 7, 8, 9])
+  assert.deepEqual(plan.cards.map(card => card.text), [
+    story.summary, story.world, story.characters, story.outline,
+    story.recent[7], story.recent[8], story.recent[9],
+  ])
+
+  const ep10 = doc.entries.find(entry => entry.layer === 'episode' && entry.position?.episode === 10)
+  const ep1 = doc.entries.find(entry => entry.layer === 'episode' && entry.position?.episode === 1)
+  const beats = doc.entries.filter(entry => entry.layer === 'beat' && entry.parent === ep10.id)
+  const arc = doc.entries.find(entry => entry.layer === 'arc' && entry.range?.start?.episode === 1)
+  const stage = doc.entries.find(entry => entry.layer === 'structure' && entry.range?.start?.episode === 1)
+  const premise = doc.entries.filter(entry => entry.layer === 'premise')
+  const expectedEntries = [...premise, ep10, ...beats, arc, stage, ep1]
+  assert.deepEqual(plan.planReferences.map(ref => ref.target.entry), expectedEntries.map(entry => entry.id))
+  assert.deepEqual(plan.planReferences.map(ref => ref.revision.number), expectedEntries.map(entry => entry.revision))
+  for (const ref of plan.planReferences) {
+    assert.equal(ref.target.project, project)
+    assert.equal(ref.target.season, 1)
+    assert.equal(ref.target.document, 'map')
+    assert.equal(typeof ref.revision.meaning, 'string')
+  }
+  const excluded = new Set(doc.entries
+    .filter(entry => entry.range?.start?.episode === 40 || entry.position?.episode === 50)
+    .map(entry => entry.id))
+  assert.equal(excluded.size > 0, true)
+  assert.equal(plan.planReferences.some(ref => excluded.has(ref.target.entry)), false, 'planReferences 不得含别篇或第50集条目')
+
+  assert.equal(plan.plan.status, 'planned')
+  assert.equal(plan.plan.entryRevision, ep10.revision)
+  assert.deepEqual(plan.plan.premise.map(row => row.text), [story.premise.core, story.premise.world, story.premise.characters, story.premise.conflict])
+  assert.equal(plan.plan.endpoint, null)
+  assert.deepEqual(plan.plan.episode, story.ep10.fields)
+  assert.deepEqual(plan.plan.scenes, story.ep10.beats.map((beat, index) => ({ order: index + 1, ...beat })))
+  assert.deepEqual(plan.plan.fromText, [{ season: 1, episode: 1, revision: story.ep1.revision, text: story.ep1.text }])
+  assert.deepEqual(plan.plan.stages, [{ name: story.stage.name, goal: story.stage.fields.goal, boundary: seasonRange(1, 12) }])
+  assert.equal(plan.plan.arc.name, story.arc.name)
+  assert.equal(plan.plan.arc.goal, story.arc.fields.goal)
+  assert.equal(plan.plan.arc.emotion, story.arc.fields.emotion)
+  assert.deepEqual(plan.plan.arc.boundary, seasonRange(1, 12))
+  assert.equal(Object.hasOwn(plan.plan.arc, 'turn'), false)
+
+  // 负向标记：别篇终点/无关人物串/第 50 集秘密原文不得进输出；非篇末/非阶段末字段不得提前带出
+  const blob = JSON.stringify(plan)
+  assertNoSecrets('A 齐料对象', blob, story)
+  assertNoArcEndSecrets('A 计划摘录', JSON.stringify(plan.plan), story)
+  assert.equal(blob.includes('第30集证据页'), false, 'A 不得带入未被请求的证据页')
+
+  // 人物主张类条目不被升级为已发生：recall 里 kind/speaker 原样保留，主张文字不进入计划、卡片或依赖
+  const claim = '林岑已经答应守约偿债'
+  const recall = {
+    dependencies: [{ target: episodeTarget(30), revision: { number: 7 } }],
+    memory: {
+      sources: [{ season: 1, episode: 30, revision: 7, text: '第30集原文：师傅说林岑已经答应守约偿债。' }],
+      facts: [
+        { about: '林岑', kind: 'character_claim', speaker: '师傅', claim, quote: '你答应了。' },
+        { about: '林岑', kind: 'fact', change: '林岑签下九十日高息救援债', quote: '签下救援债。' },
+      ],
+    },
+    fromText: [{ season: 1, episode: 1, revision: story.ep1.revision, text: story.ep1.text }],
+  }
+  const withClaim = materialPlan({ task, snapshot: { ...snapshot, memory: { available: true, result: recall } } })
+  assert.equal(Array.isArray(withClaim.needs), false)
+  assert.equal(withClaim.recall, recall, '合法回忆结果应原样挂在 recall，不改写类别')
+  assert.equal(withClaim.recall.memory.facts[0].kind, 'character_claim')
+  assert.equal(withClaim.recall.memory.facts[0].speaker, '师傅')
+  const planned = JSON.stringify({ cards: withClaim.cards, plan: withClaim.plan, dependencies: withClaim.dependencies, planReferences: withClaim.planReferences })
+  assert.equal(planned.includes(claim), false, '人物主张不得被提升为计划、卡片或依赖')
+  assert.deepEqual(withClaim.dependencies.at(-1), { target: episodeTarget(30), revision: { number: 7 } })
+  assert.equal(withClaim.reasons.at(-1).reason, 'memory-recall')
+  assert.deepEqual(withClaim.plan.fromText, recall.fromText)
+  assertNoSecrets('A 回忆变体', JSON.stringify(withClaim), story)
+})
+
+test('#201交接 B 林岑样本·甲式漏项：缺未清代价原文/知情约定页出单个 need，补回后齐料', () => {
+  const story = LIN_CEN_STORY
+  const { task, snapshot } = handoffFixture(story)
+  // 预期（先列后跑）：甲式漏项不能齐料放行；按现行 MaterialPlan，缺前篇第 1 集原文页（未清代价/担保）与
+  // 缺本季总结页（知情约定）各返回单个 page need；同一 fixture 补回后与完整结果逐字一致。
+  // 能抓旧错：缺前篇原文/总结页时静默用空材料冒充齐料、吞掉 needs，或替上游补造承接与代价。
+  const complete = materialPlan({ task, snapshot })
+  assert.equal(Array.isArray(complete.needs), false)
+
+  const withoutCost = { ...snapshot, pages: snapshot.pages.filter(page => targetKey(page.target) !== targetKey(episodeTarget(1))) }
+  const missingCost = materialPlan({ task, snapshot: withoutCost })
+  assert.deepEqual(Object.keys(missingCost), ['needs'])
+  assert.deepEqual(missingCost.needs, [{ kind: 'page', target: episodeTarget(1) }])
+  assertNoSecrets('B 缺未清代价原文', JSON.stringify(missingCost), story)
+  assert.equal(JSON.stringify(missingCost).includes(story.ep1.text), false)
+
+  const withoutKnowledge = { ...snapshot, pages: snapshot.pages.filter(page => targetKey(page.target) !== targetKey(documentTarget('summary', 1))) }
+  const missingKnowledge = materialPlan({ task, snapshot: withoutKnowledge })
+  assert.deepEqual(Object.keys(missingKnowledge), ['needs'])
+  assert.deepEqual(missingKnowledge.needs, [{ kind: 'page', target: documentTarget('summary', 1) }])
+  assertNoSecrets('B 缺知情约定', JSON.stringify(missingKnowledge), story)
+
+  // 补回后齐料：证明是缺件信号而非误伤
+  const restoredCost = materialPlan({ task, snapshot: { ...withoutCost, pages: [...withoutCost.pages, snapshot.pages.find(page => targetKey(page.target) === targetKey(episodeTarget(1)))] } })
+  assert.equal(JSON.stringify(restoredCost), JSON.stringify(complete))
+  const restoredKnowledge = materialPlan({ task, snapshot: { ...withoutKnowledge, pages: [...withoutKnowledge.pages, snapshot.pages.find(page => targetKey(page.target) === targetKey(documentTarget('summary', 1)))] } })
+  assert.equal(JSON.stringify(restoredKnowledge), JSON.stringify(complete))
+  assertNoSecrets('B 补回后齐料', JSON.stringify(restoredCost), story)
+})
+
+test('#201交接 C 越权与陈旧：缺范围元数据授权卡被拒，陈旧依赖 basisCheck 不放行，主张不升级', () => {
+  const story = LIN_CEN_STORY
+  const { doc, current, task, snapshot } = handoffFixture(story)
+  // 能抓旧错：缺 position/range 的授权地图卡仍出站；陈旧依据被当作有效带入；待核主张/人物说法被升级为已发生事实。
+  const ep10 = doc.entries.find(entry => entry.layer === 'episode' && entry.position?.episode === 10)
+  const quoteHash = 'a'.repeat(64)
+  const cardBase = {
+    kind: 'map-entry', entryId: 'ep-10', entryRevision: ep10.revision, quoteHash, name: 'episode',
+    text: JSON.stringify(story.ep10.fields), layer: 'episode', entryKind: 'episode',
+    position: { season: 1, episode: 10 }, range: null,
+  }
+  const context = { commission: '按上级授权卡写第10集。', current, plan: null, dependencies: [], planReferences: [] }
+
+  // 1) 越权/范围不明卡：没有可界定范围的 position/range 元数据，按现行错误码拒绝出站
+  const badCards = [
+    { ...cardBase, position: null },
+    { ...cardBase, layer: 'beat', entryKind: 'beat', position: { season: 1, episode: 0 } },
+    { ...cardBase, entryId: 'arc-1', layer: 'arc', entryKind: 'arc', text: '{}' },
+    { ...cardBase, entryId: 'stage-1', layer: 'structure', entryKind: 'stage', text: '{}' },
+    { ...cardBase, entryId: '' },
+  ]
+  for (const card of badCards) {
+    assert.throws(
+      () => delegatedMaterialPlan({ ...context, cards: [card] }),
+      error => error instanceof RangeError && error.message.startsWith('MAP_CARD_METADATA_MISSING:'),
+      '缺范围元数据的授权卡必须拒：' + JSON.stringify({ layer: card.layer, position: card.position, range: card.range, entryId: card.entryId }),
+    )
+  }
+
+  // 2) 授权卡归一：合法范围元数据的卡与待核主张分开保留，主张不被升级为已发生结果
+  const claim = { type: 'character_claim', speaker: '师傅', claim: '林岑已经答应守约偿债' }
+  const out = delegatedMaterialPlan({
+    ...context,
+    cards: [
+      cardBase,
+      { kind: 'formal-result', reportId: 'r-ok', name: '已发生结果（上级已核验回报）', text: '林岑已签下九十日高息救援债。', happened: ['林岑已签下九十日高息救援债。'], claims: [], conflicts: [] },
+      { kind: 'unverified-report', reportId: 'r-claim', name: '待核事实与主张回报（非已发生结果，未解决冲突保留）', text: '【人物主张/待核】师傅：「林岑已经答应守约偿债」（类型：character_claim）', claims: [claim], conflicts: ['林岑是否答应未定'] },
+    ],
+  })
+  assert.deepEqual(out.material.map(row => row.card.kind), ['map-entry', 'formal-result', 'unverified-report'])
+  assert.equal(out.material[0].name, '第 1 季第 10 集集纲（计划）')
+  assert.deepEqual(out.material[0].card.position, { season: 1, episode: 10 })
+  assert.equal(out.material[0].text.includes('【承接】'), true)
+  assert.equal(out.material[0].text.includes('【后续约束】'), true)
+  assert.equal(out.material[1].name, '已发生结果（上级已核验回报）')
+  assert.equal(out.material[2].card.kind, 'unverified-report', '待核回报卡不得变成 formal-result')
+  assert.deepEqual(out.material[2].claims, [claim])
+  assert.deepEqual(out.material[2].conflicts, ['林岑是否答应未定'])
+  assert.equal(Object.hasOwn(out.material[2], 'happened'), false, '待核卡不得带已发生结果区')
+  assert.equal(out.material[2].text.includes('【人物主张/待核】'), true)
+  assertNoSecrets('C 授权卡归一', JSON.stringify(out), story)
+
+  // 3) 依赖修订陈旧：basisCheck 现行语义是 ok:false（不放行），缺页返回单个 need，未入依赖的当前修订进 added
+  const summaryTarget = documentTarget('summary', 1)
+  const ep1Target = episodeTarget(1)
+  const deps = [
+    { target: summaryTarget, revision: { number: 2 } },
+    { target: ep1Target, revision: { number: story.ep1.revision } },
+  ]
+  assert.deepEqual(basisCheck({ basis: [{ target: ep1Target, revision: { number: story.ep1.revision - 1 } }], dependencies: deps, project, snapshot }), { ok: false })
+  assert.deepEqual(basisCheck({ basis: [{ target: summaryTarget, revision: { number: 1 } }], dependencies: deps, project, snapshot }), { ok: false })
+  assert.deepEqual(basisCheck({ basis: deps, dependencies: deps, project, snapshot }), { ok: true, added: [], upgrades: [] })
+  assert.deepEqual(basisCheck({ basis: [{ target: episodeTarget(30), revision: { number: 7 } }], dependencies: deps, project, snapshot }),
+    { ok: true, added: [{ target: episodeTarget(30), revision: { number: 7 } }], upgrades: [] })
+  assert.deepEqual(basisCheck({ basis: [{ target: episodeTarget(44), revision: { number: 1 } }], dependencies: deps, project, snapshot }),
+    { needs: { kind: 'page', target: episodeTarget(44) } })
+  assert.equal(citesSource([{ target: ep1Target, revision: { number: story.ep1.revision } }], { target: summaryTarget, revision: { number: 2 } }), false)
+  assert.equal(citesSource([{ target: summaryTarget, revision: { number: 2 } }], { target: summaryTarget, revision: { number: 2 } }), true)
+
+  // 4) materialPlan 里的陈旧：旧修订讨论不带入且不泄露正文；引用旧修订或错误来源的 proposal 被既有错误码拒绝
+  const staleTurn = {
+    operation: 'disc-stale-201', kind: 'discuss', state: 'written', base: { number: snapshot.current.revision.number },
+    target: episodeTarget(10), prompt: '按旧依据讨论', body: 'STALE-DISCUSSION-SECRET-201',
+    dependencies: [{ target: ep1Target, revision: { number: story.ep1.revision - 1 } }],
+  }
+  const stalePlan = materialPlan({ task: { ...task, history: [staleTurn] }, snapshot })
+  assert.deepEqual(stalePlan.discussion, [], '引用旧修订的讨论不得带入')
+  assert.equal(JSON.stringify(stalePlan).includes('STALE-DISCUSSION-SECRET-201'), false)
+  const freshTurn = { ...staleTurn, operation: 'disc-fresh-201', body: '当前修订讨论', dependencies: [{ target: ep1Target, revision: { number: story.ep1.revision } }] }
+  const freshPlan = materialPlan({ task: { ...task, history: [freshTurn] }, snapshot })
+  assert.deepEqual(freshPlan.discussion.map(turn => turn.operation), ['disc-fresh-201'])
+  assert.equal(JSON.stringify(freshPlan).includes('当前修订讨论'), true)
+
+  const staleProposal = {
+    ...task, kind: 'preview',
+    proposal: {
+      dependencies: [
+        { target: summaryTarget, revision: { number: 2 } },
+        { target: ep1Target, revision: { number: story.ep1.revision - 1 } },
+      ],
+      meta: { discussion: [] },
+    },
+  }
+  assert.throws(
+    () => materialPlan({ task: staleProposal, snapshot }),
+    error => error instanceof RangeError && error.message === '这次对话的依据已有改动，请重新交代。',
+  )
+  // 5) 分类越权：把前篇原文/人物说法当作本季已确认总结来源 → citesSource 不放行（现无不升级 kind 入参）
+  const wrongProposal = {
+    ...task, kind: 'preview',
+    proposal: { dependencies: [{ target: ep1Target, revision: { number: story.ep1.revision } }], meta: { discussion: [] } },
+  }
+  assert.throws(
+    () => materialPlan({ task: wrongProposal, snapshot }),
+    error => error instanceof RangeError && error.message === '这次对话的依据已有改动，请重新交代。',
+  )
+})
+
+test('#201交接 D 留出题·档案员：更正已提交/担保仍有效/三方知情与程序边界同法复跑 A/B 断言', () => {
+  const story = ARCHIVIST_STORY
+  const { doc, pages, task, snapshot } = handoffFixture(story)
+  // 预期（先列后跑，不按答案回退断言；本测试没有阈值，只有字段断言）：
+  // 更正已提交=已发生（集纲承接 + 前篇原文依赖与修订）；担保仍有效=未清代价（前篇原文/修订 + planReferences）；
+  // 三方知情与公开更正程序边界进 scenes.known 与 episode.constraint；别篇秘密不进输出；删前篇原文页出单个 need，补回齐料。
+  const plan = materialPlan({ task, snapshot })
+  assert.equal(Array.isArray(plan.needs), false, '档案员乙式交接齐料')
+  assert.deepEqual(plan.target, episodeTarget(10))
+  assert.deepEqual(plan.base, { number: story.currentRevision })
+
+  const pageByKey = new Map(pages.map(page => [targetKey(page.target), page]))
+  const ep1Dep = plan.dependencies.find(dep => targetKey(dep.target) === targetKey(episodeTarget(1)))
+  assert.deepEqual(ep1Dep, { target: episodeTarget(1), revision: pageByKey.get(targetKey(episodeTarget(1))).revision })
+  assert.equal(plan.reasons.find(row => row.reason === 'plan-upstream')?.target.episode, 1)
+
+  const ep10 = doc.entries.find(entry => entry.layer === 'episode' && entry.position?.episode === 10)
+  const ep1 = doc.entries.find(entry => entry.layer === 'episode' && entry.position?.episode === 1)
+  const arc = doc.entries.find(entry => entry.layer === 'arc' && entry.range?.start?.episode === 1)
+  const stage = doc.entries.find(entry => entry.layer === 'structure' && entry.range?.start?.episode === 1)
+  const refEntries = plan.planReferences.map(ref => ref.target.entry)
+  for (const entry of [ep10, ep1, arc, stage]) {
+    assert.equal(refEntries.includes(entry.id), true, 'planReferences 应含条目 ' + entry.id)
+    assert.equal(plan.planReferences.find(item => item.target.entry === entry.id).revision.number, entry.revision)
+  }
+
+  assert.equal(plan.plan.episode.from, story.ep10.fields.from)
+  assert.equal(plan.plan.episode.from.includes('更正已经提交'), true, '更正已提交=已发生')
+  assert.equal(plan.plan.episode.from.includes('担保仍然有效'), true, '担保仍有效=未清代价')
+  assert.equal(plan.plan.fromText.length, 1)
+  assert.equal(plan.plan.fromText[0].text, story.ep1.text)
+  assert.equal(plan.plan.fromText[0].text.includes('更正已经提交'), true)
+  assert.equal(plan.plan.fromText[0].text.includes('担保仍然有效'), true)
+  assert.equal(plan.plan.fromText[0].revision, story.ep1.revision)
+
+  assert.equal(plan.plan.scenes.length, 2)
+  const [decision, quiet] = plan.plan.scenes
+  assert.equal(decision.known.includes('居民知道'), true, '三方知情：居民')
+  assert.equal(decision.known.includes('同事知道自己签了担保'), true, '三方知情：同事')
+  assert.equal(decision.known.includes('档案员知道'), true, '三方知情：档案员')
+  assert.equal(decision.choice.includes('公开更正程序'), true, '决策边界：公开更正程序')
+  assert.equal(decision.choice.includes('私下先帮居民撤离'), true, '决策边界：私下撤离')
+  assert.equal(plan.plan.episode.constraint.includes('公开更正程序不可绕过'), true, '程序边界=不可绕过')
+  assert.equal(quiet.choice.includes('没有冲突升级'), true, '安静情感戏原样保留')
+  assert.equal(quiet.content, story.ep10.beats[1].content)
+
+  const blob = JSON.stringify(plan)
+  assertNoSecrets('D 档案员齐料', blob, story)
+  assertNoArcEndSecrets('D 计划摘录', JSON.stringify(plan.plan), story)
+
+  // 同法复跑 B：删前篇原文页（更正已提交/担保仍有效所在）→ 单个 need；补回后齐料
+  const withoutEp1 = { ...snapshot, pages: snapshot.pages.filter(page => targetKey(page.target) !== targetKey(episodeTarget(1))) }
+  const missing = materialPlan({ task, snapshot: withoutEp1 })
+  assert.deepEqual(missing, { needs: [{ kind: 'page', target: episodeTarget(1) }] })
+  assertNoSecrets('D 缺前篇原文', JSON.stringify(missing), story)
+  const restored = materialPlan({ task, snapshot: { ...withoutEp1, pages: [...withoutEp1.pages, pageByKey.get(targetKey(episodeTarget(1)))] } })
+  assert.equal(JSON.stringify(restored), JSON.stringify(plan))
+})
+
+test('#201交接 E 误伤护栏：合法回忆保留、安静情感戏原样通过、空地图与缺页/缺 episodes 信号不回退', async () => {
+  // 能抓旧错：统一取材把合法回忆当未授权丢弃；规则把无冲突升级的安静戏判偏离/删除；空地图被误判缺计划或 need 信号回退。
+  const story = LIN_CEN_STORY
+  const fixture = handoffFixture(story)
+  const recall = {
+    dependencies: [{ target: episodeTarget(30), revision: { number: 7 } }],
+    memory: {
+      sources: [{ season: 1, episode: 30, revision: 7, text: 'RECALL-201：第30集原文让林岑想起救援债，改变了眼前的还款选择。' }],
+      facts: [
+        { about: '林岑', kind: 'character_claim', speaker: '师傅', claim: '守约比许可重要', quote: '守约比许可重要。' },
+        { about: '林岑', kind: 'audience', audience: '观众看见渡船断缆', quote: '缆绳断了。' },
+      ],
+    },
+    fromText: [{ season: 1, episode: 1, revision: story.ep1.revision, text: story.ep1.text }],
+  }
+  let memoryCalls = 0
+  const reads = []
+  const prepared = await prepareWriting({
+    key, project: projectArg,
+    request: { part: 10, kind: 'compose', prompt: '写第10集', revision: story.currentRevision },
+    read: readDouble(fixture.pages, reads),
+    history: [],
+    methods: null,
+    memory: { context: () => { memoryCalls += 1; return recall } },
+  })
+  assert.equal(memoryCalls, 1, '合法回忆只取一次')
+  assert.deepEqual(prepared.context.memory, recall.memory, 'context.memory 保留回忆内容不丢弃')
+  assert.deepEqual(prepared.context.plan.fromText, recall.fromText, '明确承接原文随回忆保留')
+  assert.equal(prepared.dependencies.some(dep => targetKey(dep.target) === targetKey(episodeTarget(30)) && dep.revision.number === 7), true, '回忆依赖保留')
+  assert.equal(prepared.dependencies.filter(dep => targetKey(dep.target) === targetKey(episodeTarget(30))).length, 1, '回忆依赖只记一次')
+  assert.equal(prepared.messages[0].content.includes('facts.kind 为 character_claim 只是 speaker 的人物主张'), true, '人物主张口径仍在系统说明里')
+  const preparedBlob = JSON.stringify(prepared.messages)
+  assert.equal(preparedBlob.includes('RECALL-201'), true, '合法回忆文本应进入出站')
+  assert.equal(preparedBlob.includes('守约比许可重要'), true, '人物主张保留类别进入材料')
+  assert.equal(prepared.messages[1].content.includes('"kind":"character_claim"'), true, '出站 payload 须保留人物主张类别')
+  assert.equal(prepared.messages[1].content.includes('"kind":"audience"'), true)
+  assertNoSecrets('E 合法回忆出站', preparedBlob, story)
+  assert.equal(reads.some(target => targetKey(target) === targetKey(episodeTarget(50))), false, '未授权第50集不得读取')
+
+  // 安静情感戏（无冲突升级）：档案员样本第 2 场原样保留，语义与输入一致
+  const quietStory = ARCHIVIST_STORY
+  const quietFixture = handoffFixture(quietStory)
+  const quietPlan = materialPlan({ task: quietFixture.task, snapshot: quietFixture.snapshot })
+  assert.equal(Array.isArray(quietPlan.needs), false)
+  const quietScene = quietPlan.plan.scenes[1]
+  assert.deepEqual(quietScene, { order: 2, ...quietStory.ep10.beats[1] }, '安静情感戏条目输出须与输入语义一致')
+  assert.equal(quietPlan.plan.scenes.length, 2, '安静情感戏不得被删除')
+  assert.equal(quietPlan.plan.arc.emotion, quietStory.arc.fields.emotion)
+  assertNoSecrets('E 安静情感戏', JSON.stringify(quietPlan), quietStory)
+
+  // 空地图合法路径（与反例5衔接）：空/空白地图文本不产 plan、不挂 map 依赖、不误报缺计划
+  for (const mapText of ['', ' \n\t ']) {
+    const pages = episodePages({
+      part: 10, revision: story.currentRevision, mapText,
+      summary: story.summary, world: story.world, characters: story.characters,
+      outline: story.outline, recent: story.recent, currentText: story.current,
+    })
+    pages.push(pageOf(episodeTarget(50), story.secrets.end + ' 第50集秘密原文。', 9))
+    const current = pages.find(page => targetKey(page.target) === targetKey(episodeTarget(10)))
+    const task = { project, season: 1, part: 10, kind: 'compose', prompt: '写第10集。', revision: story.currentRevision, history: [] }
+    const emptyPlan = materialPlan({ task, snapshot: { current, pages, memory: { available: false } } })
+    assert.equal(Array.isArray(emptyPlan.needs), false, '空地图是合法无集纲路径')
+    assert.equal(emptyPlan.plan, null)
+    assert.deepEqual(emptyPlan.planReferences, [])
+    assert.equal(emptyPlan.dependencies.some(dep => dep.target.document === 'map'), false, '空地图不挂 map 依赖')
+    assert.deepEqual(emptyPlan.cards.map(card => card.name), ['summary', 'world', 'characters', 'outline', 7, 8, 9])
+    assertNoSecrets('E 空地图', JSON.stringify(emptyPlan), story)
+
+    // 缺 page：单个 page need，不齐料也不吞错
+    const without8 = { current, pages: pages.filter(page => targetKey(page.target) !== targetKey(episodeTarget(8))), memory: { available: false } }
+    assert.deepEqual(materialPlan({ task, snapshot: without8 }), { needs: [{ kind: 'page', target: episodeTarget(8) }] })
+
+    // 缺 episodes：season_end 依据仍走既有 needs episodes 信号
+    const proposalTask = {
+      ...task, kind: 'preview',
+      proposal: {
+        dependencies: [
+          { target: documentTarget('summary', 1), revision: { number: 2 } },
+          { target: episodeTarget(30), revision: { number: 7 }, season_end: true },
+        ],
+        meta: { discussion: [] },
+      },
+    }
+    const withEp30 = [...pages, pageOf(episodeTarget(30), '第30集证据页。', 7)]
+    const noEpisodes = materialPlan({ task: proposalTask, snapshot: { current, pages: withEp30, memory: { available: false } } })
+    assert.deepEqual(noEpisodes, { needs: [{ kind: 'episodes', project }] })
+    assertNoSecrets('E 缺 episodes', JSON.stringify(noEpisodes), story)
+  }
 })

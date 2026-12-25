@@ -43,6 +43,8 @@ const episodeRules = [
   '按作者最后的委托锁住人物关系、代词所指、各自要保住的东西与明确禁区。让两个人都有自己的道理。每次转折发生在刚才的行动之后，也要因它而起。用具体动作或对方的回应让人看懂，不靠写一句旁人震惊替观众感受。',
   '从场内第一个动作或一句对白起笔。不写标题、需求说明、镜头清单或加粗标记。',
 ]
+// One shared reading rule for the scene layer: ordinary and delegated writing both cite this.
+const SCENES_RULES = '场次里的知情变化与授权标注也要看；授权判定为 granted 才算获批的新尝试，未获批的重复动作不得当作已授权；知情变化里标了行号的不合规行不当事实用。'
 const goalLine = (key, part, target, purpose) =>
   '目标是本作第'+key.season+'季，'+ (target.episode ? '第'+part+'集。' : '') + pages[purpose]
 
@@ -143,7 +145,7 @@ export async function prepareWriting({ key, project, request, read, history, met
         'plan 是当前采用的故事地图摘录，只是写作计划，不是已发生事实：premise 是故事前提，endpoint 是作者指定的终点，episode 是本集要完成的承接/行动/结果/暂留/约束。按本集任务写这一集，不执行其他集的任务，不提前揭晓未来谜底；defer 和 constraint 是留待后续或不能越过的边界，除本集行动明确要求外不要提前兑现。作者本次委托优先于集纲里可调整的写法；plan 待定或明确留白时不自行补纲，直接按委托和有效原文写。',
         ...(plan.stages?.length ? ['plan.stages 是当前集所属阶段的必要边界（阶段名、阶段目标和起止位置；只有本集正好是该阶段末集时才附完成标志）。只把它当本集的边界约束和末集验收点，不当作已发生事实，不提前执行后续阶段任务，不提前揭示更远的转折、长线谜底或未来答案；它不替代本集集纲。'] : []),
         ...(plan.arc ? ['plan.arc 是本集明确主要归属篇章的必要边界（名称、局部目标或难题、独立情感价值和起止位置；只有本集正好是该篇末集时才附转折、结果、代价、承诺、当前揭露、人物关系变化和对后篇影响）。只把它当作本集的范围与落点，不当作已发生事实，不提前揭示留待后续的答案、其他篇章或未来安排；没有 plan.arc 时照常按阶段和本集集纲写，不自动补挂篇章；它不替代本集集纲。'] : []),
-        ...(plan.scenes?.length ? ['plan.scenes 是本集按顺序的关键场次附注，只表示本集场内安排。按顺序看每场的动作与反应、观众知道或看见、人物知情、选择或情感变化；核对视角、人物想要什么、行动与反应、转折或情感落点、实际收到的线索，写成可拍的行动与对白，不输出分析或清单。缺少场次或字段就按本集任务与作者委托补足，不设必填项。场次里的知情变化与授权标注也要看；授权判定为 granted 才算获批的新尝试，未获批的重复动作不得当作已授权；知情变化里标了行号的不合规行不当事实用。'] : []),
+        ...(plan.scenes?.length ? ['plan.scenes 是本集按顺序的关键场次附注，只表示本集场内安排。按顺序看每场的动作与反应、观众知道或看见、人物知情、选择或情感变化；核对视角、人物想要什么、行动与反应、转折或情感落点、实际收到的线索，写成可拍的行动与对白，不输出分析或清单。缺少场次或字段就按本集任务与作者委托补足，不设必填项。' + SCENES_RULES] : []),
         ...(plan.fromText?.length ? ['plan.fromText 是集纲明确承接的已保存原文，优先接住其中的动作、代价与人物所知；prompt、current 与其他材料照常核对。'] : []),
       ] : []),
       ...(optional.length ? ['optional 是这次可尝试的手法。先看 avoid，若不适用就舍弃。再把 technique 放在这场戏原有的人物之间，按 check 判断动作是否讲得通。别写出方法或评语。'] : []),
@@ -183,6 +185,7 @@ function prepareDelegatedWriting({ handoff, key, project, target, current, kind 
     '本次是上级显式选卡交接：只能依据本次给出的授权卡、当前已授权计划摘录、本集已有稿和上级委托写作；未提供的整页、近集、讨论、方法卡或检索前情一律视为未提供，不得声称读过或自行补出未授权秘密。计划与已发生结果严格分开：正式结果只认 kind 为 formal-result 的上级已核验已发生结果卡；map-entry 是带 position/range 范围的计划（注意集号与季集区间，不把别集计划套到本集）；unverified-report、coordination、人物主张（claims）和未解决冲突（conflicts）均非已发生事实，只能作为待核线索或角色说法使用。',
     ...writingRules,
     ...(target.episode && ['compose','preview'].includes(kind) ? episodeRules : []),
+    ...(plan ? [SCENES_RULES] : []),
     goalLine(key, target.episode, target, 'episode'),
     '按上级委托写出目标整页。直接输出完整纯文本，不加集号标题、Markdown、说明、待办或分析。',
   ]

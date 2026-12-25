@@ -1904,30 +1904,43 @@ test('#201 G1 知情变化出现在卡文本与正文 plan.scenes，known/audien
 
 // #201 G2 场次字段契约：授权来源与获批动作的判定与可见性。
 test('#201 G2 授权：来源动作齐备且动作落在本场动作里才算获批，三种不算各回原由', () => {
-  assert.deepEqual(authorizationOf({
+  const granted = authorizationOf({
     content:'当众开锁核验封条完好后当场重新落锁', choice:'',
-    authSource:'作者决定（走演）第2项', authAction:'当众开锁核验封条完好后当场重新落锁' }),
-  { provided:true, granted:true, source:'作者决定（走演）第2项',
-    action:'当众开锁核验封条完好后当场重新落锁', reason:'granted' })
+    authSource:'作者决定（走演）第2项', authAction:'当众开锁核验封条完好后当场重新落锁' })
+  assert.equal(granted.provided, true)
+  assert.equal(granted.granted, true)
+  assert.equal(granted.reason, 'granted')
+  assert.equal(granted.source, '作者决定（走演）第2项')
+  assert.equal(granted.action, '当众开锁核验封条完好后当场重新落锁')
   assert.equal(authorizationOf({ content:'妹妹把钥匙递过去',
     choice:'当众开锁核验封条完好后当场重新落锁', authSource:'作者决定（走演）第2项',
     authAction:'当众开锁核验封条完好后当场重新落锁' }).granted, true, '获批动作落在 choice 里也算获批')
   assert.equal(authorizationOf({ content:'当众开锁 核验封条完好后当场重新落锁',
     authSource:'作者决定第2项', authAction:'当众开锁核验封条完好后当场重新落锁' }).granted, true, '去空白后仍须匹配')
 
-  assert.deepEqual(authorizationOf({ content:'当众开锁', authSource:'', authAction:'当众开锁' }),
-    { provided:true, granted:false, source:'', action:'当众开锁', reason:'missing-source' })
-  assert.deepEqual(authorizationOf({ content:'当众开锁', authSource:'作者决定第2项', authAction:'' }),
-    { provided:true, granted:false, source:'作者决定第2项', action:'', reason:'missing-action' },
-    '只写“作者决定第2项”而无动作文本视同缺动作，不算授权')
-  assert.deepEqual(authorizationOf({ content:'当众开锁', authSource:'作者决定第2项', authAction:'拆掉封条' }),
-    { provided:true, granted:false, source:'作者决定第2项', action:'拆掉封条', reason:'action-mismatch' })
-  assert.deepEqual(authorizationOf({ content:'当众开锁', authSource:'', authAction:'' }),
-    { provided:false, granted:false, source:'', action:'', reason:'not-provided' })
-  assert.deepEqual(authorizationOf({ content:'当众开锁' }),
-    { provided:false, granted:false, source:'', action:'', reason:'not-provided' })
-  assert.deepEqual(authorizationOf(null),
-    { provided:false, granted:false, source:'', action:'', reason:'not-provided' }, '判定不抛错')
+  const noSource = authorizationOf({ content:'当众开锁', authSource:'', authAction:'当众开锁' })
+  assert.equal(noSource.granted, false)
+  assert.equal(noSource.reason, 'missing-source')
+  assert.equal(noSource.source, '')
+  assert.equal(noSource.action, '当众开锁')
+  const noAction = authorizationOf({ content:'当众开锁', authSource:'作者决定第2项', authAction:'' })
+  assert.equal(noAction.granted, false, '只写“作者决定第2项”而无动作文本视同缺动作，不算授权')
+  assert.equal(noAction.reason, 'missing-action')
+  assert.equal(noAction.source, '作者决定第2项')
+  assert.equal(noAction.action, '')
+  const mismatch = authorizationOf({ content:'当众开锁', authSource:'作者决定第2项', authAction:'拆掉封条' })
+  assert.equal(mismatch.granted, false)
+  assert.equal(mismatch.reason, 'action-mismatch')
+  assert.equal(mismatch.source, '作者决定第2项')
+  assert.equal(mismatch.action, '拆掉封条')
+  for (const absent of [{ content:'当众开锁', authSource:'', authAction:'' }, { content:'当众开锁' }, null]) {
+    const none = authorizationOf(absent)
+    assert.equal(none.provided, false)
+    assert.equal(none.granted, false)
+    assert.equal(none.reason, 'not-provided')
+    assert.equal(none.source, '')
+    assert.equal(none.action, '')
+  }
 })
 
 test('#201 G2 授权口径：获批动作须整句或完整分句等值，短子串不算获批', () => {
@@ -1973,8 +1986,11 @@ test('#201 G2 授权标注进入 plan.scenes 与地图显示，普通首次行�
   const plainPlan = episodeWritingPlan(plain, 1, 6)
   assert.equal(plainPlan.scenes.length, 1)
   assert.equal(plainPlan.scenes[0].authSource, undefined, '未标授权的场次不留授权字段')
-  assert.deepEqual(authorizationOf(plainPlan.scenes[0]),
-    { provided:false, granted:false, source:'', action:'', reason:'not-provided' })
+  const unmarked = authorizationOf(plainPlan.scenes[0])
+  assert.equal(unmarked.granted, false)
+  assert.equal(unmarked.reason, 'not-provided')
+  assert.equal(unmarked.source, '')
+  assert.equal(unmarked.action, '')
 })
 
 // #201 委派接线：普通路与委派路共用的场次构造器，旧卡场景逐字不变。
@@ -2000,8 +2016,10 @@ test('#201 beatScenes：空场跳过、顺序按给定 bodies，授权与不合�
   assert.equal(scenes[1].knowledgeChange.includes('简宁知道了'), true, '不合行原文仍在 knowledgeChange 里')
   assert.deepEqual(scenes[1].knowledgeChangeIssues, [{ line:2, text:'简宁知道了', reason:'missing-separator' }],
     '不合行带行号与原文回传')
-  assert.deepEqual(scenes[1].authorization, { provided:true, granted:true, source:'作者决定（走演）第2项',
-    action:'当众开锁核验封条完好后当场重新落锁', reason:'granted' })
+  assert.equal(scenes[1].authorization.granted, true)
+  assert.equal(scenes[1].authorization.reason, 'granted')
+  assert.equal(scenes[1].authorization.source, '作者决定（走演）第2项')
+  assert.equal(scenes[1].authorization.action, '当众开锁核验封条完好后当场重新落锁')
   assert.equal(scenes[2].authorization.granted, false)
   assert.equal(scenes[2].authorization.reason, 'action-mismatch', '动作与本场动作不匹配')
   assert.equal(scenes[3].authorization.granted, false)

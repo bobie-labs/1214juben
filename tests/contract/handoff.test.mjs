@@ -887,6 +887,9 @@ test('#201 委派路补场次：两路写作输入都带知情变化与授权标
     '普通路不合行须标错并带行号原文')
   assert.deepEqual(ordinaryScene.authorization, { provided:true, granted:true, source:BEAT_A.authSource,
     action:BEAT_A.authAction, reason:'granted' })
+  const ordinaryText = modelCalls.at(-1).messages.map(message => message.content).join('\n')
+  assert.ok(ordinaryText.includes('授权判定为 granted 才算获批的新尝试'),
+    '普通路写作输入须看得见授权解读句')
 
   // 委派路：只钉这一场
   const h = (await store.registerHandoff({
@@ -908,6 +911,30 @@ test('#201 委派路补场次：两路写作输入都带知情变化与授权标
   assert.equal(whole.includes(BEAT_B.content), false, '没钉的场次不得进委派材料')
   assert.ok(whole.includes('【知情变化】') && whole.includes('【授权来源】') && whole.includes('【获批动作】'),
     '场次卡须带新字段标签')
+
+  // 公开行为：委派最终出站文本里看得见这解读句（同一处共享指引，两路一致）。
+  const delegatedText = modelCalls.at(-1).messages.map(message => message.content).join('\n')
+  assert.ok(delegatedText.includes('授权判定为 granted 才算获批的新尝试'),
+    '委派最终写作输入须看得见授权解读句')
+  assert.ok(delegatedText.includes('知情变化里标了行号的不合规行不当事实用'),
+    '委派最终写作输入须看得见知情变化解读句')
+  assert.ok(delegatedText.includes('未获批的重复动作不得当作已授权'),
+    '委派最终写作输入须看得见未获批动作的处置口径')
+
+  // 没钉场次时解读句照样在：委派按现状给规则，不靠改场次数据凑。
+  const plainHandoff = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'writer-9b', supervisorId:'arc-b-session', chiefId:'chief-editor',
+    episode:9, cardRefs:[mapEntryCardRef(env.docEntry(epId))],
+    commission:COMMISSION_9, decisionRef:'d2',
+  })).value
+  env.setReply('未钉场次的委派原稿')
+  await agent.run({ project, season:1, part:9, kind:'compose', operation:randomUUID(), revision:0,
+    delegation:{ handoffId:plainHandoff.handoffId, handoffRevision:1 } }, () => {})
+  const plainDelegated = modelCallsPayload(env)
+  assert.deepEqual(plainDelegated.plan.scenes, [], '没钉场次就没有 scenes')
+  const plainDelegatedText = modelCalls.at(-1).messages.map(message => message.content).join('\n')
+  assert.ok(plainDelegatedText.includes('授权判定为 granted 才算获批的新尝试'),
+    '没钉场次时委派仍须看得见授权解读句')
 })
 
 test('F3：地图条目卡出站保留 position/range/层级标签/entryId，正文用可读标签口径；缺元数据拒绝', async t => {

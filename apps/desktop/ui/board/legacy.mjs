@@ -182,7 +182,7 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive,
     editor.hidden = false
     const picked = snapshot && sources[snapshot.document] ? sources[snapshot.document] : available[0]
     snapshot = sources[picked.key]
-    sourceBox.innerHTML = ''
+    sourceBox.replaceChildren()
     docSelect.innerHTML = available.map(doc =>
       `<option value="${doc.key}">${esc(doc.label)} · 第 ${sources[doc.key].season} 季第 ${sources[doc.key].revision} 版</option>`).join('')
     docSelect.value = snapshot.document
@@ -215,7 +215,7 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive,
   function renderPreview() {
     const preview = flow.current
     if (!preview) {
-      previewArea.innerHTML = ''
+      previewArea.replaceChildren()
       return
     }
     const result = preview.result

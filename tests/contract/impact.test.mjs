@@ -1234,6 +1234,34 @@ test('板块总结读取成功且版本一致：候选采用入口照常出现',
   } finally { restore() }
 })
 
+test('故事地图候选提示条：无修改候选时隐藏清空，载入候选后出现，取消后再次隐藏清空', async () => {
+  const { before } = impactFixture()
+  const saved = { status:'saved', text:'本季灵感总结：欠条决定住处。', revision:{ number:2 } }
+  const { host, restore } = await openBoardPanel('premise', before, jsonResponse(saved))
+  try {
+    await flushTurns()
+    const readBar = () => host.querySelector('#map-draft')
+    assert.ok(readBar(), '应有候选提示条')
+    assert.equal(readBar().hidden, true, '未载入候选时提示条隐藏')
+    assert.equal(readBar().innerHTML, '', '未载入候选时提示条内容为空')
+    assert.equal(readBar().textContent.trim(), '')
+
+    const edit = host.querySelector('[data-map-edit="0"]')
+    assert.ok(edit, '版本一致时应有改一改入口')
+    clickFake(edit)
+    await flushTurns()
+    assert.equal(readBar().hidden, false, '载入候选后提示条出现')
+    assert.match(readBar().textContent, /正在修改候选：整理故事前提/)
+
+    clickFake(host.querySelector('[data-map-cancel-draft]'))
+    await flushTurns()
+    assert.equal(readBar().hidden, true, '取消候选后提示条隐藏')
+    assert.equal(readBar().innerHTML, '', '取消后提示条清空，不留旧文案')
+    assert.equal(readBar().textContent.trim(), '')
+    assert.doesNotMatch(readBar().textContent, /整理故事前提/)
+  } finally { fakeDocument.querySelector('#notice').textContent = ''; restore() }
+})
+
 test('改纲影响：正式稿依据保存未确认读回时不冒充成功，确认后照常记入', async () => {
   const { before, after, manuscript } = impactFixture()
   const e6 = before.entries.find(one => one.id === 'ep-6')

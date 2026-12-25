@@ -48,7 +48,7 @@ export function impactView({
     state.error = ''
     errorNode.textContent = ''
     summaryNode.textContent = '正在读取正式稿和候选…'
-    reportNode.innerHTML = ''
+    reportNode.replaceChildren()
     let manuscripts, episodes, session
     try {
       [manuscripts, episodes, session] = await Promise.all([
@@ -106,7 +106,7 @@ export function impactView({
   function showError() {
     errorNode.textContent = state.error
     summaryNode.textContent = '这次没能核对改纲影响：' + state.error
-    reportNode.innerHTML = ''
+    reportNode.replaceChildren()
   }
 
   function renderRefs(doc) {
@@ -142,7 +142,7 @@ export function impactView({
     renderRefs(doc)
     if (state.loading) {
       summaryNode.textContent = '正在读取正式稿和候选…'
-      reportNode.innerHTML = ''
+      reportNode.replaceChildren()
       return
     }
     if (state.error) {

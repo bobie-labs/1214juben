@@ -1803,3 +1803,144 @@ fn cross_project_references_are_rejected_before_publishing_manifest() {
         "unknown"
     );
 }
+
+#[test]
+fn damaged_work_is_marked_and_good_works_still_open() {
+    let shelf = Shelf::new();
+    let a = shelf.create();
+    let b = shelf.create();
+    let c = shelf.create();
+    shelf.run(shelf.edit(&a, "甲作品第一页"));
+    shelf.run(shelf.edit(&b, "乙作品第一页"));
+    shelf.run(shelf.edit(&c, "丙作品第一页"));
+
+    let dir_b = shelf.0.join(b["project"].as_str().unwrap());
+    let manifest_b = dir_b.join("project.json");
+    let truncated: &[u8] = b"{\"format\":1,\"history\":";
+    fs::write(&manifest_b, truncated).unwrap();
+    let listing = |dir: &PathBuf| -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        let mut texts: Vec<String> = fs::read_dir(dir.join("texts"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        texts.sort();
+        names.extend(texts.into_iter().map(|name| format!("texts/{name}")));
+        names
+    };
+    let listing_before = listing(&dir_b);
+
+    let catalog = shelf.run(json!({"action":"catalog"}));
+    let books = catalog.as_array().unwrap();
+    assert_eq!(books.len(), 3, "{catalog}");
+    let find = |target: &Value| {
+        books
+            .iter()
+            .find(|book| &book["project"]["id"] == &target["project"])
+            .unwrap()
+            .clone()
+    };
+    let keys = |value: &Value| {
+        let mut names: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(|name| name.as_str())
+            .collect();
+        names.sort();
+        names
+    };
+    for target in [&a, &c] {
+        let book = find(target);
+        assert_eq!(keys(&book), ["entries", "project", "updated_ms"], "{book}");
+        assert_eq!(keys(&book["project"]), ["id", "market", "title"], "{book}");
+        assert!(book["project"]["title"].is_string(), "{book}");
+        assert!(book["updated_ms"].as_u64().is_some(), "{book}");
+        assert!(book.get("damaged").is_none(), "{book}");
+        assert!(book.get("code").is_none(), "{book}");
+    }
+    let damaged = find(&b);
+    assert_eq!(keys(&damaged["project"]), ["id"], "{damaged}");
+    assert_eq!(damaged["project"]["id"], b["project"]);
+    assert!(damaged.get("updated_ms").is_none(), "{damaged}");
+    assert!(damaged.get("entries").is_none(), "{damaged}");
+    assert_eq!(damaged["damaged"], true, "{damaged}");
+    assert!(
+        damaged["code"]
+            .as_str()
+            .is_some_and(|code| !code.is_empty()),
+        "{damaged}"
+    );
+    assert_eq!(books[2]["project"]["id"], b["project"], "{catalog}");
+
+    assert_eq!(shelf.read(&a)["text"], "甲作品第一页");
+    assert_eq!(shelf.read(&c)["text"], "丙作品第一页");
+    assert_eq!(
+        shelf.call(json!({"action":"read","target":b}), false)["code"],
+        damaged["code"]
+    );
+    let mut listed: Vec<String> = shelf
+        .run(json!({"action":"list"}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|project| project["id"].as_str().unwrap().to_string())
+        .collect();
+    listed.sort();
+    let mut expected = vec![
+        a["project"].as_str().unwrap().to_string(),
+        c["project"].as_str().unwrap().to_string(),
+    ];
+    expected.sort();
+    assert_eq!(listed, expected);
+    shelf.run(json!({"action":"backup","project":a["project"]}));
+
+    assert_eq!(shelf.run(json!({"action":"catalog"})), catalog);
+    assert_eq!(fs::read(&manifest_b).unwrap(), truncated);
+    assert_eq!(listing(&dir_b), listing_before);
+}
+
+#[test]
+fn catalog_still_fails_globally_when_root_is_unreadable() {
+    let shelf = Shelf::new();
+    let invoke_at = |root: &PathBuf, request: Value| -> (bool, Value) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_studio-local"))
+            .arg(root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(request.to_string().as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        let value =
+            serde_json::from_slice(&output.stdout).unwrap_or_else(|e| panic!("{e}: {output:?}"));
+        (output.status.success(), value)
+    };
+
+    let file_root = shelf.0.join("not-a-directory");
+    fs::write(&file_root, b"not a shelf").unwrap();
+    let (ok, response) = invoke_at(&file_root, json!({"action":"catalog"}));
+    assert!(!ok, "{response}");
+    assert!(
+        response["code"]
+            .as_str()
+            .is_some_and(|code| !code.is_empty()),
+        "{response}"
+    );
+
+    let empty_root = shelf.0.join("empty-root");
+    fs::create_dir_all(&empty_root).unwrap();
+    let (ok, response) = invoke_at(&empty_root, json!({"action":"catalog"}));
+    assert!(ok, "{response}");
+    assert_eq!(response, json!([]));
+}

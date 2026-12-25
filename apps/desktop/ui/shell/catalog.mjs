@@ -11,7 +11,9 @@ export function pointer(id, season, part) {
 
 export function selectBooks(books, { query = '', region = '', section = 'home' }) {
   const search = query.trim().normalize('NFKC').toLocaleLowerCase()
-  return books.filter(({project, entries}) => {
+  return books.filter(book => {
+    if (book.damaged) return false
+    const {project, entries} = book
     if (region && project.market !== region) return false
     if (!project.title.normalize('NFKC').toLocaleLowerCase().includes(search)) return false
     if (section === 'home' || section === 'all') return true
@@ -19,9 +21,14 @@ export function selectBooks(books, { query = '', region = '', section = 'home' }
   })
 }
 
+export function damagedBooks(books) {
+  return books.filter(book => book.damaged)
+}
+
 export function counts(books) {
-  const result = { works: books.length, cn: 0, na: 0, episodes: 0, plans: 0, ideas: 0 }
-  for (const { project, entries } of books) {
+  const good = books.filter(book => !book.damaged)
+  const result = { works: good.length, cn: 0, na: 0, episodes: 0, plans: 0, ideas: 0 }
+  for (const { project, entries } of good) {
     result[project.market === 'CN' ? 'cn' : 'na']++
     for (const entry of entries) {
       if (entry.episode) result.episodes++
@@ -33,6 +40,7 @@ export function counts(books) {
 }
 
 export function destination(book, section) {
+  if (book.damaged) throw new Error('这部作品的清单损坏，暂时无法打开。')
   const match = book.entries.find(t => section === 'episodes' ? t.episode : t.document === section)
   return match ?? book.entries[0] ?? { project: book.project.id, season: 1, document: 'inspiration' }
 }
@@ -55,7 +63,8 @@ const activeTime = plan => plan.began ?? 0
 const doneTime = plan => plan.finished ?? 0
 
 export function resumeCards(books, plans = []) {
-  const targets = new Map(books.map((book,index)=>[book.project.id,{book,index}]))
+  const good = books.filter(book => !book.damaged)
+  const targets = new Map(good.map((book,index)=>[book.project.id,{book,index}]))
   const active = new Set()
   const done = new Map()
   const cards = []

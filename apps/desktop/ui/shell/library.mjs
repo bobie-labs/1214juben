@@ -1,5 +1,5 @@
 import { app, esc, events, market, targetLabel } from './common.mjs'
-import { counts, selectBooks, destination, pointer, resumeCards, progressTitle } from './catalog.mjs'
+import { counts, selectBooks, destination, pointer, resumeCards, progressTitle, damagedBooks } from './catalog.mjs'
 import { brand, dots, icon, motif } from './graphics.mjs'
 
 const sections = [
@@ -74,6 +74,12 @@ function table(books) {
       <strong>${projectTitle(book)}</strong><span>${market(book.project.market)}</span><span>${total(book)}</span>
       <span>${date(book.updated_ms)}</span></button>`).join('')}</section>`
 }
+function damagedSection(list) {
+  if (!list.length) return ''
+  return `<section class="damaged paper"><header><h2>无法打开的作品</h2><span class="live">${list.length} 部</span></header>
+    ${list.map(book => `<div class="damaged-row" data-damaged="${book.project.id}">
+      <strong>清单损坏暂时无法打开</strong><span>${esc(book.code ?? '')}</span></div>`).join('')}</section>`
+}
 function empty() {
   return `<section class="first"><div class="first-art" aria-hidden="true">${[1,4,0].map(i=>`<div class="tint-${i}">${motif(i)}</div>`).join('')}</div>
     <h2>你最想看到<span>哪一场戏？</span></h2>
@@ -123,6 +129,7 @@ export function library(books, filters, open, create, plans = []) {
       : items.length ? table(items) : books.length ? `<section class="zero paper"><h2>没有符合条件的作品</h2>
       <p>可以换个名字搜索，或回到作品首页。</p><button class="button" data-reset>查看全部作品</button></section>` : empty()
     desk.querySelector('#results').innerHTML = (books.length&&dashboard ? status(books) : '') + body
+      + (dashboard ? damagedSection(damagedBooks(books)) : '')
   }
   desk.querySelector('#search').oninput = e => { filters.query = e.target.value; draw() }
   events(desk, 'region', region => { filters.region = region; draw() })

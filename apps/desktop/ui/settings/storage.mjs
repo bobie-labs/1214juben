@@ -200,15 +200,18 @@ export async function storage(reload) {
   await perform('正在读取本机作品…',async()=>{
     const books=await shelf('catalog')
     if (!active()) return
-    if (!books.length) {
-      find('.store-choice').textContent='还没有本机作品，可以先恢复一份备份，或导入第一季散稿。'
+    const good=books.filter(book=>!book.damaged)
+    if (!good.length) {
+      find('.store-choice').textContent=books.length
+        ? '本机作品清单损坏，暂时无法备份，请回首页核对。'
+        : '还没有本机作品，可以先恢复一份备份，或导入第一季散稿。'
       return
     }
     find('.store-choice').innerHTML=`<label>要备份的作品<select>
-      ${books.map(book=>`<option value="${esc(book.project.id)}">${esc(bookName(book))}</option>`).join('')}
+      ${good.map(book=>`<option value="${esc(book.project.id)}">${esc(bookName(book))}</option>`).join('')}
     </select></label><button class="button save-book">下载作品备份 ${icon('arrow')}</button>`
     find('.save-book').onclick=()=>perform('核对历史版本中…',async()=>{
-      const {project}=books[find('select').selectedIndex]
+      const {project}=good[find('select').selectedIndex]
       const backup=await shelf('backup',{project:project.id})
       if (!active()) return
       const name=filename(project.title,'作品备份','juben')

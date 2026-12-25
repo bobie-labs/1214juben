@@ -193,7 +193,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       let project, entries
       if (kind === 'talk') {
         const book = (await read({ action:'catalog' })).find(item => item?.project?.id === key.project)
-        requireThat(book && Array.isArray(book.entries))
+        requireThat(book && !book.damaged && Array.isArray(book.entries))
         project = book.project
         entries = book.entries
       } else {

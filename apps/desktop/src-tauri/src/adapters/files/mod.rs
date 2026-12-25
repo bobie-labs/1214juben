@@ -192,9 +192,24 @@ pub struct LegacySnapshot {
 
 #[derive(Serialize, Debug)]
 pub struct Book {
-    pub project: Project,
-    pub updated_ms: u64,
-    pub entries: Vec<Target>,
+    pub project: BookProject,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entries: Option<Vec<Target>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub damaged: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<&'static str>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct BookProject {
+    pub id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub market: Option<Market>,
 }
 
 pub struct Shelf {
@@ -270,35 +285,73 @@ impl Shelf {
     }
 
     pub fn list(&self) -> Result<Vec<Project>> {
-        let mut projects: Vec<_> = self.catalog()?.into_iter().map(|b| b.project).collect();
+        let mut projects: Vec<_> = self
+            .catalog()?
+            .into_iter()
+            .filter_map(|b| {
+                let title = b.project.title?;
+                let market = b.project.market?;
+                Some(Project {
+                    id: b.project.id,
+                    title,
+                    market,
+                })
+            })
+            .collect();
         projects.sort_by(|a, b| a.title.cmp(&b.title).then(a.id.cmp(&b.id)));
         Ok(projects)
     }
 
     pub fn catalog(&self) -> Result<Vec<Book>> {
-        let mut books = Vec::new();
+        let mut good = Vec::new();
+        let mut bad = Vec::new();
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
             if let Ok(id) = Uuid::parse_str(name) {
                 if name == id.to_string() {
-                    let history = self.manifest(id)?.history;
-                    let modified = fs::metadata(self.dir(id).join("project.json"))?.modified()?;
-                    let updated_ms = modified
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_err(|e| Error::new("clock", e.to_string()))?
-                        .as_millis() as u64;
-                    books.push(Book {
-                        entries: history.recent_entries(),
-                        project: history.project,
-                        updated_ms,
-                    });
+                    let attempt = (|| -> Result<Book> {
+                        let history = self.manifest(id)?.history;
+                        let modified =
+                            fs::metadata(self.dir(id).join("project.json"))?.modified()?;
+                        let updated_ms = modified
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_err(|e| Error::new("clock", e.to_string()))?
+                            .as_millis() as u64;
+                        Ok(Book {
+                            entries: Some(history.recent_entries()),
+                            project: BookProject {
+                                id: history.project.id,
+                                title: Some(history.project.title),
+                                market: Some(history.project.market),
+                            },
+                            updated_ms: Some(updated_ms),
+                            damaged: None,
+                            code: None,
+                        })
+                    })();
+                    match attempt {
+                        Ok(book) => good.push(book),
+                        Err(error) => bad.push(Book {
+                            entries: None,
+                            project: BookProject {
+                                id,
+                                title: None,
+                                market: None,
+                            },
+                            updated_ms: None,
+                            damaged: Some(true),
+                            code: Some(error.code),
+                        }),
+                    }
                 }
             }
         }
-        books.sort_by_key(|b| (std::cmp::Reverse(b.updated_ms), b.project.id));
-        Ok(books)
+        good.sort_by_key(|b| (std::cmp::Reverse(b.updated_ms), b.project.id));
+        bad.sort_by_key(|b| b.project.id);
+        good.extend(bad);
+        Ok(good)
     }
 
     pub fn episodes(&self, project: Uuid) -> Result<Vec<Change>> {

@@ -340,6 +340,12 @@ class FakeNode {
   getAttribute(name) { return this.attrs.has(name.toLowerCase()) ? this.attrs.get(name.toLowerCase()) : null }
   hasAttribute(name) { return this.attrs.has(name.toLowerCase()) }
   append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node) } }
+  before(node) {
+    const parent = this.parent
+    if (!parent) return
+    parent.children.splice(parent.children.indexOf(this), 0, node)
+    node.parent = parent
+  }
   replaceChildren(...nodes) { this.children = []; this._text = ''; this._html = ''; this.append(...nodes) }
   matches(selector) { return String(selector).split(',').some(part => matchFakeSelector(this, part.trim())) }
   closest(selector) {
@@ -1641,4 +1647,146 @@ test('编辑器地图面板挂载期响应畸形：edit() 兜底 catch 把精确
     clickFake(problem.querySelector('button'))
     assert.equal(editor.problem().textContent, '', '点击关闭后问题槽清空')
   } finally { clock.restore(); editor.close() }
+})
+
+// 正文页依据区：地图读不到时依据区必须常驻明说读不到，作者不该以为本集本来就没有集纲；
+// 读到了但本集没有计划时不报错，读到了计划时照常显示本集集纲与篇章边界。
+const basisPage = () => ({
+  status:'saved', text:'第一版已保存的正文。',
+  revision:{ project, season:1, entry:'ep1', number:1 }, receipt:{ operation:'op-1' },
+})
+
+function plannedBasisMap() {
+  const stage = entry('basis-stage', 'structure', 'stage', {
+    body:JSON.stringify({ name:'失去住处', goal:'先找到住处' }),
+    range:{ start:{season:1,episode:1}, end:{season:1,episode:12} },
+  })
+  const arc = entry('basis-arc', 'arc', 'arc', {
+    parent:stage.id, body:JSON.stringify({ name:'债务上门', goal:'把欠条烧掉' }),
+    range:{ start:{season:1,episode:1}, end:{season:1,episode:12} },
+  })
+  const episode = entry('basis-ep-1', 'episode', 'episode', {
+    parent:arc.id, position:{ season:1, episode:1 },
+    body:JSON.stringify({ action:'烧掉欠条', result:'债主失去凭据' }),
+  })
+  const beat = entry('basis-beat-1', 'beat', 'beat', {
+    parent:episode.id, body:JSON.stringify({ content:'第 1 集场次：债主翻账本', choice:'决定先保住住处' }),
+  })
+  return toDoc([stage, arc, episode, beat])
+}
+
+function emptyBasisMap() {
+  const premise = entry('basis-premise', 'premise', 'core', { body:JSON.stringify({ name:'欠条决定住处。' }) })
+  const stage = entry('basis-empty-stage', 'structure', 'stage', {
+    body:JSON.stringify({ name:'失去住处' }),
+    range:{ start:{season:1,episode:1}, end:{season:1,episode:12} },
+  })
+  return toDoc([premise, stage])
+}
+
+async function openBasisEditor(mapReply) {
+  return openEditor({
+    page:basisPage(),
+    routes:{
+      room:jsonResponse({ enabled:true, turns:[], techniques:[], archiveOnly:false }),
+      read:body => body.target?.document === 'map' ? mapReply : jsonResponse(basisPage()),
+    },
+  })
+}
+
+test('正文页依据区：地图读取失败常驻明说读不到，不呈现成本集没有集纲', async () => {
+  await loadBoardViews()
+  const clock = captureTimers()
+  let editor
+  try {
+    editor = await openBasisEditor(errorResponse(503, '故事地图暂时读不出来'))
+    await flushTurns()
+    const basis = editor.app.querySelector('.episode-basis')
+    assert.ok(basis, '正文页挂了依据区')
+    assert.equal(basis.hidden, false, '读取失败时依据区常驻可见')
+    assert.match(basis.textContent, /没能读取本集集纲/, '读取失败要明说读不到')
+    assert.doesNotMatch(basis.textContent, /本集没有集纲|没有集纲|没有依据/, '不得呈现成本集没有集纲')
+    assert.equal(editor.notice().textContent, '', '不走 3.8 秒短通知')
+    clock.tick(3800)
+    assert.match(basis.textContent, /没能读取本集集纲/, '跨过 3.8 秒计时提示仍在')
+    assert.equal(editor.notice().textContent, '', '计时后也没有短通知残留')
+  } finally { clock.restore(); editor?.close() }
+})
+
+test('正文页依据区：地图解析失败也常驻明说读不到，不呈现成本集没有集纲', async () => {
+  await loadBoardViews()
+  const clock = captureTimers()
+  let editor
+  try {
+    editor = await openBasisEditor(jsonResponse({ status:'saved', text:'{ 这不是合法的故事地图' }))
+    await flushTurns()
+    const basis = editor.app.querySelector('.episode-basis')
+    assert.equal(basis.hidden, false, '解析失败时依据区常驻可见')
+    assert.match(basis.textContent, /没能读取本集集纲/, '解析失败也要明说读不到')
+    assert.doesNotMatch(basis.textContent, /本集没有集纲|没有集纲|没有依据/, '不得呈现成本集没有集纲')
+    assert.equal(editor.notice().textContent, '', '不走 3.8 秒短通知')
+    clock.tick(3800)
+    assert.match(basis.textContent, /没能读取本集集纲/, '跨过 3.8 秒计时提示仍在')
+    assert.equal(editor.notice().textContent, '', '计时后也没有短通知残留')
+  } finally { clock.restore(); editor?.close() }
+})
+
+// 依据区渲染出错不是「读不到」：只让依据区第一次 innerHTML 写入抛错（只抛一次，
+// 后面再写不抛），看渲染错误是不是进了本面板既有的错误区，而不是被冒充成
+// 「暂时没能读取本集集纲」。只抛一次，旧写法才会在 catch 里写下「读不到」文案，
+// 反例才能直接落在用户可见的呈现上。
+function hijackBasisRender() {
+  const descriptor = Object.getOwnPropertyDescriptor(FakeNode.prototype, 'innerHTML')
+  let armed = true
+  Object.defineProperty(FakeNode.prototype, 'innerHTML', {
+    get: descriptor.get,
+    set(html) {
+      if (armed && this.getAttribute('class') === 'episode-basis') {
+        armed = false
+        throw new Error('依据区渲染失败')
+      }
+      descriptor.set.call(this, html)
+    },
+    configurable: true,
+  })
+  return () => Object.defineProperty(FakeNode.prototype, 'innerHTML', descriptor)
+}
+
+test('正文页依据区：渲染出错不冒充读不到，错误进本面板既有错误区', async () => {
+  await loadBoardViews()
+  const restore = hijackBasisRender()
+  let editor
+  try {
+    editor = await openBasisEditor(jsonResponse({ status:'saved', text:serializeMap(plannedBasisMap()) }))
+    await flushTurns()
+    const panel = editor.app.querySelector('.writer')
+    const basis = editor.app.querySelector('.episode-basis')
+    assert.doesNotMatch(basis.textContent, /没能读取本集集纲/, '渲染出错不得冒充读不到')
+    assert.doesNotMatch(panel.textContent, /没能读取本集集纲/, '整个编剧面板不得出现读不到文案')
+    assert.equal(panel.querySelector('[role=alert]').textContent, '依据区渲染失败', '渲染出错进本面板既有错误区')
+    assert.equal(editor.notice().textContent, '', '不走 3.8 秒短通知')
+  } finally { restore(); editor?.close() }
+})
+
+test('正文页依据区：读到但本集没有计划不报错，读到计划照常显示集纲与篇章边界', async () => {
+  await loadBoardViews()
+  let empty
+  let planned
+  try {
+    empty = await openBasisEditor(jsonResponse({ status:'saved', text:serializeMap(emptyBasisMap()) }))
+    await flushTurns()
+    const emptyBasis = empty.app.querySelector('.episode-basis')
+    assert.equal(emptyBasis.hidden, true, '本集没有计划时依据区不出现')
+    assert.equal(emptyBasis.textContent.trim(), '', '本集没有计划时依据区不显示错误提示')
+
+    planned = await openBasisEditor(jsonResponse({ status:'saved', text:serializeMap(plannedBasisMap()) }))
+    await flushTurns()
+    const plannedBasis = planned.app.querySelector('.episode-basis')
+    assert.equal(plannedBasis.hidden, false, '有计划时依据区可见')
+    assert.match(plannedBasis.textContent, /本集集纲 · 第 1 集/, '显示本集集纲')
+    assert.match(plannedBasis.textContent, /烧掉欠条/, '显示本集行动')
+    assert.match(plannedBasis.textContent, /当前篇章边界/, '显示篇章边界')
+    assert.match(plannedBasis.textContent, /债务上门/, '显示篇章名')
+    assert.doesNotMatch(plannedBasis.textContent, /没能读取/, '读到了就不报读取失败')
+  } finally { planned?.close(); empty?.close() }
 })

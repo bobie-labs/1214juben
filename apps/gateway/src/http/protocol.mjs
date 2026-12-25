@@ -106,5 +106,6 @@ export function publicReceipt(result) {
     else receipt.status = 'incomplete'
   }
   if (Number.isSafeInteger(result.http)) receipt.http = result.http
+  if (result.replayed === true) receipt.replayed = true
   return receipt
 }

@@ -26,10 +26,12 @@ export function openLedger(file) {
       call TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES accounts,
       started INTEGER NOT NULL, route TEXT NOT NULL, state TEXT NOT NULL,
       rate INTEGER NOT NULL DEFAULT 1, model TEXT, task TEXT NOT NULL,
-      input INTEGER, output INTEGER, paid INTEGER, closed INTEGER
+      input INTEGER, output INTEGER, paid INTEGER, closed INTEGER, receipt TEXT
     );
     CREATE INDEX IF NOT EXISTS by_owner ON charges(owner,started DESC);
     CREATE INDEX IF NOT EXISTS by_task ON charges(owner,task);`)
+  if (!db.prepare('PRAGMA table_info(charges)').all().some(row => row.name === 'receipt'))
+    db.exec('ALTER TABLE charges ADD COLUMN receipt TEXT')
   function atomic(update) {
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -52,6 +54,19 @@ export function openLedger(file) {
   const account = db.prepare('SELECT balance FROM accounts WHERE owner=?')
   const outstanding = db.prepare("SELECT state FROM charges WHERE owner=? AND state IN ('running','unknown')")
   const find = db.prepare('SELECT * FROM charges WHERE call=?')
+  function snapshot(call, model, usage, details = null, fallbackStatus = 'written') {
+    const receipt = {
+      status: typeof details?.status === 'string' ? details.status : fallbackStatus,
+      slot: call.route,
+      requested: details ? typeof details.requested === 'string' ? details.requested : null : model,
+      reported: details ? typeof details.reported === 'string' ? details.reported : null : model,
+      usage,
+    }
+    if (Number.isSafeInteger(details?.http)) receipt.http = details.http
+    if (details?.proposal && typeof details.proposal === 'object' && !Array.isArray(details.proposal))
+      receipt.proposal = details.proposal
+    return JSON.stringify(receipt)
+  }
   function status(owner) {
     accountKey(owner)
     const value = account.get(owner)
@@ -61,8 +76,11 @@ export function openLedger(file) {
   }
   function taskUsage(owner, task) {
     accountKey(owner)
-    return db.prepare(`SELECT TOTAL(input+output) AS tokens, TOTAL(paid) AS paid,
-      COUNT(CASE WHEN state IN ('running','unknown') THEN 1 END) AS pending FROM charges WHERE owner=? AND task=?`).get(owner,task)
+    const usage = db.prepare(`SELECT TOTAL(CASE WHEN state='settled' THEN input+output END) AS tokens,
+      TOTAL(CASE WHEN state='settled' THEN paid END) AS paid,
+      COUNT(CASE WHEN state IN ('running','unknown') THEN 1 END) AS pending
+      FROM charges WHERE owner=? AND task=?`).get(owner,task)
+    return usage.pending ? { tokens:null, paid:null, pending:usage.pending } : usage
   }
   function issue() {
     const voucher = randomBytes(16).toString('hex')
@@ -97,7 +115,10 @@ export function openLedger(file) {
       const old = find.get(id)
       if (old) {
         verify(old.owner===owner && old.route===route && old.task===task,'调用归属冲突')
-        return { state:old.state, send:false }
+        const attempt = { state:old.state, send:false }
+        if (old.receipt && (old.state==='settled' || old.state==='rejected'))
+          attempt.receipt = JSON.parse(old.receipt)
+        return attempt
       }
       const current = status(owner)
       if (!current.activated) return { state:'inactive', send:false }
@@ -108,7 +129,7 @@ export function openLedger(file) {
       return { state:'running', send:true }
     })
   }
-  function finish(owner, id, receipt, model = null) {
+  function finish(owner, id, receipt, model = null, details = null) {
     accountKey(owner)
     verify(model === null || (typeof model==='string' && model.length<=256),'模型名称异常')
     return atomic(()=>{
@@ -131,20 +152,20 @@ export function openLedger(file) {
       }
       const paid = Math.min(account.get(owner).balance,tokens)
       db.prepare('UPDATE accounts SET balance=balance-? WHERE owner=?').run(paid,owner)
-      db.prepare(`UPDATE charges SET state='settled',input=?,output=?,paid=?,closed=?,model=? WHERE call=?`)
-        .run(input,output,paid,Date.now(),model,id)
+      db.prepare(`UPDATE charges SET state='settled',input=?,output=?,paid=?,closed=?,model=?,receipt=? WHERE call=?`)
+        .run(input,output,paid,Date.now(),model,snapshot(call,model,{input,output},details),id)
       return status(owner)
     })
   }
-  function reject(owner, id, model = null) {
+  function reject(owner, id, model = null, details = null) {
     accountKey(owner)
     verify(model === null || (typeof model==='string' && model.length<=256),'模型名称异常')
     return atomic(()=>{
       const call = find.get(id)
       verify(call && call.owner===owner,'调用归属不符')
       if (call.state==='running')
-        db.prepare("UPDATE charges SET state='rejected',closed=?,model=? WHERE call=?")
-          .run(Date.now(),model,id)
+        db.prepare("UPDATE charges SET state='rejected',closed=?,model=?,receipt=? WHERE call=?")
+          .run(Date.now(),model,snapshot(call,model,null,details,'rejected'),id)
       return status(owner)
     })
   }

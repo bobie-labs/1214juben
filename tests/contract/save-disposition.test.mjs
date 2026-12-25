@@ -366,6 +366,46 @@ test('失败响应：零笔与不带都不发笔数，界面不会显示空的�
   assert.equal('legacyCount' in plainSave.value.disposition, false, '没带就不发布笔数')
 })
 
+test('失败响应：笔数只有一个权威出口，顶层不再泄出 legacyCount', async () => {
+  const memory = createMemoryShelf()
+  const brokenShelf = request => {
+    if (request.action === 'save') throw new Error('子进程失联')
+    return memory(request)
+  }
+
+  for (const [label, extra, expected] of [
+    ['带两笔', { legacyCount: 2 }, 2],
+    ['带零笔', { legacyCount: 0 }, undefined],
+    ['不带', {}, undefined],
+  ]) {
+    const target = await freshTarget(memory)
+    const saved = await openAuthorFlow({ shelf: brokenShelf }).save({
+      action: 'save', target: target.target, operation: randomUUID(), base: target.blank,
+      text: '顶层不能出现笔数。', ...extra,
+    })
+    assert.equal(saved.value.code, 'verify')
+    assert.equal('legacyCount' in saved.value, false, `${label}时顶层不得出现 legacyCount`)
+    assert.equal(saved.value.disposition.legacyCount, expected, `${label}时笔数只由 disposition 给出`)
+    assert.equal('legacyCount' in saved.value.disposition, expected !== undefined,
+      `${label}时 disposition 里没有多余笔数键`)
+  }
+
+  const target = await freshTarget(memory)
+  const flow = openAuthorFlow({ shelf: memory })
+  const summaryTarget = { project: target.project, season: 1, document: 'summary' }
+  const summaryBlank = (await memory({ action: 'read', target: summaryTarget })).value.revision
+  await flow.save({
+    action: 'save', target: summaryTarget, operation: randomUUID(), base: summaryBlank, text: '总结一。',
+  })
+  const stale = await flow.save({
+    action: 'save', target: target.target, operation: randomUUID(), base: target.blank, text: '依据旧总结的正文。',
+    dependencies: [{ target: summaryTarget, revision: summaryBlank }], legacyCount: 2,
+  })
+  assert.equal(stale.value.code, 'stale_inputs')
+  assert.equal('legacyCount' in stale.value, false, '作品库直传的失败顶层也不得出现 legacyCount')
+  assert.equal(stale.value.disposition.legacyCount, 2)
+})
+
 test('旧作转入提示：主链只给一次文案，笔数与文案都出自同一处判定', () => {
   const spec = readFileSync(new URL('../../spec/产品行为.md', import.meta.url), 'utf8')
     .split('\n').find(line => line.includes('旧作转入是可选的作者手写入口'))

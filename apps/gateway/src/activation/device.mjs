@@ -10,7 +10,7 @@ export function bindDevice(ledger, owner, provider) {
     if (signal?.aborted) return { status:'stopped' }
     const attempt = ledger.begin(owner, operation, slot, task)
     if (!attempt.send) {
-      if (attempt.receipt) return attempt.receipt
+      if (attempt.receipt) return { ...attempt.receipt, replayed: true }
       return { status:attempt.state==='inactive' || attempt.state==='exhausted' || attempt.state==='rejected'
         ? attempt.state : 'locked', notSent:true }
     }

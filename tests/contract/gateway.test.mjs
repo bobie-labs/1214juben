@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -11,6 +11,9 @@ import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
 import { startGateway } from '../../apps/gateway/src/http/server.mjs'
+import { studioAgent } from '../../apps/desktop/agent/session.mjs'
+import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { createMemoryShelf } from './memory-shelf.mjs'
 import { newDeviceCredential, openGatewayClient } from '../../ops/preview/gateway-client.mjs'
 import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.mjs'
 
@@ -274,6 +277,7 @@ test('J79 流式字先于结束，缓存计入用量，一次操作只扣一次�
       status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2',
       usage: { input: 1_000_000, output: 100_000 },
     })
+    assert.equal(Object.hasOwn(result, 'replayed'), false)
 
     const balance = await clientA.balance()
     assert.equal(balance.balance, 198_900_000)
@@ -283,11 +287,15 @@ test('J79 流式字先于结束，缓存计入用量，一次操作只扣一次�
     assert.deepEqual({ ...await clientA.taskUsage('task-a') }, { tokens: 1_100_000, paid: 1_100_000, pending: 0 })
     assert.equal(control.calls.length, 1)
 
-    const duplicate = await clientA.write(task, () => assert.fail('重复操作不得再次输出'))
-    assert.deepEqual(duplicate, result)
+    let replayText = ''
+    const duplicate = await clientA.write(task, chunk => { replayText += chunk })
+    assert.equal(replayText, '')
+    assert.deepEqual(duplicate, { ...result, replayed: true })
     const reconnected = openGatewayClient({ origin: gateway.origin, credential: credentialA })
-    const replay = await reconnected.write(task, () => assert.fail('重连不得重发旧操作'))
-    assert.deepEqual(replay, result)
+    let reconnectText = ''
+    const replay = await reconnected.write(task, chunk => { reconnectText += chunk })
+    assert.equal(reconnectText, '')
+    assert.deepEqual(replay, { ...result, replayed: true })
     assert.equal(control.calls.length, 1)
     assert.equal((await clientA.balance()).balance, 198_900_000)
 
@@ -545,7 +553,7 @@ test('J79 同一 32 字节合成凭据沿用既有设备归属，旧 bindDevice 
       assert.fail('旧入口不得重发已经结算的调用')
     })
     assert.deepEqual(replay, { status: 'written', slot: 'primary', requested: 'writer',
-      reported: 'writer-v2', usage: { input: 1000, output: 200 } })
+      reported: 'writer-v2', usage: { input: 1000, output: 200 }, replayed: true })
   })
 })
 
@@ -631,6 +639,7 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
     usage: { input: 5, output: 2 } }
   const proposedReceipt = { status: 'proposed', slot: 'primary', requested: 'writer', reported: 'writer-v2',
     usage: { input: 5, output: 2 }, proposal: { episode: 1, destination: 'sample' } }
+  const replayedReceipt = { ...validReceipt, replayed: true }
   const scripts = new Map([
     ['only-status', receipt({ status: 'written' })],
     ['written-without-text', receipt(validReceipt)],
@@ -651,6 +660,12 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
     ['written-with-proposal', delta('字') + receipt({ ...validReceipt, proposal: { episode: 1, destination: 'sample' } })],
     ['incomplete-with-proposal', receipt({ status: 'incomplete', slot: 'primary', requested: 'writer',
       reported: 'writer-v2', usage: null, proposal: { episode: 1, destination: 'sample' } })],
+    ['replayed-valid', receipt(replayedReceipt)],
+    ['replayed-false', delta('字') + receipt({ ...validReceipt, replayed: false })],
+    ['replayed-string', delta('字') + receipt({ ...validReceipt, replayed: 'true' })],
+    ['replayed-with-text', delta('字') + receipt(replayedReceipt)],
+    ['replayed-with-whitespace', delta('   ') + receipt(replayedReceipt)],
+    ['replayed-proposed-with-text', delta('聊') + receipt({ ...proposedReceipt, replayed: true })],
   ])
   await withLoopback(async (req, res) => {
     const body = await requestJsonBody(req)
@@ -661,10 +676,10 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
     const client = openGatewayClient({ origin, credential, timeouts: { request: 200, write: 200 } })
     for (const [operation, expected, draft] of [
       ['only-status', 'interrupted'],
-      ['written-without-text', 'written'],
+      ['written-without-text', 'interrupted'],
       ['missing-usage', 'interrupted'],
       ['bad-usage', 'interrupted'],
-      ['whitespace-text', 'written'],
+      ['whitespace-text', 'interrupted'],
       ['extra-field', 'interrupted'],
       ['valid', 'written'],
       ['proposed-valid', 'proposed', true],
@@ -677,6 +692,12 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
       ['proposed-extra-field', 'interrupted', true],
       ['written-with-proposal', 'interrupted'],
       ['incomplete-with-proposal', 'interrupted'],
+      ['replayed-valid', 'written'],
+      ['replayed-false', 'interrupted'],
+      ['replayed-string', 'interrupted'],
+      ['replayed-with-text', 'interrupted'],
+      ['replayed-with-whitespace', 'interrupted'],
+      ['replayed-proposed-with-text', 'interrupted', true],
     ]) {
       let text = ''
       const result = await client.write({ ...task, operation, ...(draft === undefined ? {} : { episodeDraft: draft }) },
@@ -698,6 +719,12 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
         assert.equal(text, '')
         assert.equal(Object.hasOwn(result, 'proposal'), false)
       }
+      if (operation === 'replayed-valid') {
+        assert.equal(text, '')
+        assert.deepEqual(result, replayedReceipt)
+      }
+      if (operation.startsWith('replayed-') && expected === 'interrupted')
+        assert.deepEqual(result, { status: 'interrupted' })
     }
   })
   assert.deepEqual(writeHits, [
@@ -706,6 +733,8 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
     'proposed-valid', 'proposed-with-text', 'proposed-unrequested', 'proposed-disabled',
     'proposed-no-proposal', 'proposed-no-usage', 'proposed-extra-property', 'proposed-extra-field',
     'written-with-proposal', 'incomplete-with-proposal',
+    'replayed-valid', 'replayed-false', 'replayed-string', 'replayed-with-text',
+    'replayed-with-whitespace', 'replayed-proposed-with-text',
   ])
 })
 
@@ -742,9 +771,10 @@ test('J127 单集工具提议经回环 HTTP 与客户端交回独立状态和一
     assert.equal(after.last[0].model, 'writer-v2')
     assert.deepEqual({ ...await clientA.taskUsage('task-proposal') }, { tokens: 524, paid: 524, pending: 0 })
     const duplicate = await clientA.write(request, () => assert.fail('重复操作不得再次输出'))
-    assert.deepEqual(duplicate, result)
+    assert.deepEqual(duplicate, { ...result, replayed: true })
     const reconnected = openGatewayClient({ origin: gateway.origin, credential: credentialA })
-    assert.deepEqual(await reconnected.write(request, () => assert.fail('重连不得重发旧操作')), result)
+    assert.deepEqual(await reconnected.write(request, () => assert.fail('重连不得重发旧操作')),
+      { ...result, replayed: true })
     assert.equal(control.calls.length, 1)
     assert.equal((await clientA.balance()).balance, 200_000_000 - 524)
   })
@@ -984,6 +1014,7 @@ test('#285 明确未计费的 403 拒绝不扣费、不待核，新操作可写�
     assert.equal(rejected.usage, null)
     assert.equal(Object.hasOwn(rejected, 'billable'), false)
     assert.equal(Object.hasOwn(rejected, 'code'), false)
+    assert.equal(Object.hasOwn(rejected, 'replayed'), false)
     assert.equal(transportCalls, 1)
     assert.equal(control.calls.length, 0)
     assert.equal(ledger.status(owner).balance, 200_000_000)
@@ -1015,9 +1046,14 @@ test('#285 明确未计费的 403 拒绝不扣费、不待核，新操作可写�
     const rejectedSnapshot = { status: 'rejected', slot: 'primary', requested: 'writer',
       reported: null, usage: null, http: 403 }
     assert.deepEqual(await legacy.write(rejectedRequest, () => assert.fail('旧操作不得重发')),
-      rejectedSnapshot)
-    assert.deepEqual(await clientA.write(rejectedRequest, () => assert.fail('客户端重放旧操作不得重发')),
-      rejectedSnapshot)
+      { ...rejectedSnapshot, replayed: true })
+    let rejectedText = ''
+    const rejectedReplay = await clientA.write(rejectedRequest, chunk => { rejectedText += chunk })
+    assert.equal(rejectedText, '')
+    assert.equal(rejectedReplay.status, 'rejected')
+    assert.equal(rejectedReplay.replayed, true)
+    assert.equal(Object.hasOwn(rejectedReplay, 'notSent'), false)
+    assert.deepEqual(rejectedReplay, { ...rejectedSnapshot, replayed: true })
     assert.equal(transportCalls, 2)
     assert.equal(control.calls.length, 1)
     assert.equal(ledger.status(owner).balance, 200_000_000 - 120)
@@ -1095,7 +1131,7 @@ test('#285 数据库重开后 rejected 历史不变且新操作可发', async ()
     })
     assert.deepEqual(await device.write({ ...task, operation: 'reopen-old', task: 'task-reopen' },
       () => assert.fail('旧操作不得重发')), { status: 'rejected', slot: 'primary', requested: 'writer',
-      reported: null, usage: null, http: 403 })
+      reported: null, usage: null, http: 403, replayed: true })
     assert.equal(providerCalls, 1)
     const written = await device.write({ ...task, operation: 'reopen-new', task: 'task-reopen' }, () => {})
     assert.equal(written.status, 'written')
@@ -1128,6 +1164,7 @@ test('#306 未知待核重复锁定，reconcile 后重复回结算快照且不�
     })
     const unknown = await device.write({ ...task, operation: 's1-unknown-1', task: 'task-s1' }, () => {})
     assert.equal(unknown.status, 'interrupted')
+    assert.equal(Object.hasOwn(unknown, 'replayed'), false)
     assert.equal(calls, 1)
     assert.deepEqual({ ...ledger.taskUsage(owner, 'task-s1') }, { tokens: null, paid: null, pending: 1 })
     assert.deepEqual(await device.write({ ...task, operation: 's1-unknown-1', task: 'task-s1' },
@@ -1140,7 +1177,7 @@ test('#306 未知待核重复锁定，reconcile 后重复回结算快照且不�
     assert.deepEqual(await device.write({ ...task, operation: 's1-unknown-1', task: 'task-s1' },
       () => assert.fail('已结算不得重发')),
       { status: 'written', slot: 'primary', requested: 'writer-v2', reported: 'writer-v2',
-        usage: { input: 10, output: 5 } })
+        usage: { input: 10, output: 5 }, replayed: true })
     assert.equal(calls, 1)
     assert.equal(ledger.status(owner).balance, 200_000_000 - 15)
     assert.deepEqual({ ...ledger.taskUsage(owner, 'task-s1') }, { tokens: 15, paid: 15, pending: 0 })
@@ -1153,8 +1190,9 @@ test('#306 未知待核重复锁定，reconcile 后重复回结算快照且不�
     release()
     const written = await writing
     assert.equal(written.status, 'written')
+    assert.equal(Object.hasOwn(written, 'replayed'), false)
     assert.deepEqual(await device.write({ ...task, operation: 's1-running-1', task: 'task-s1' },
-      () => assert.fail('已结算不得重发')), written)
+      () => assert.fail('已结算不得重发')), { ...written, replayed: true })
     assert.equal(calls, 2)
     assert.equal(ledger.status(owner).balance, 200_000_000 - 30)
   } finally {
@@ -1289,6 +1327,106 @@ test('#285 旧谓词索引库升级迁移，重开后索引 sql 不再重建', a
     try { raw?.close() } catch {}
     try { ledger?.close() } catch {}
     removeTempDirectory(root, directory)
+  }
+})
+
+test('#306 日记有稿回放原文，日记缺稿重放记 unverified 不重发不保存', async () => {
+  const project = randomUUID()
+  const operation = randomUUID()
+  const originalText = '林夏把票放进窗缝，雨声压住站台。'
+  let providerCalls = 0
+  const provider = async (request, onText) => {
+    providerCalls++
+    await onText(originalText)
+    return { status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2',
+      usage: { input: 10, output: 5 } }
+  }
+  const memoryShelf = createMemoryShelf()
+  const saves = []
+  const shelf = async cmd => {
+    if (cmd.action === 'save' || cmd.action === 'restore') saves.push(cmd.action)
+    if (cmd.action === 'list')
+      return { ok: true, value: [{ id: project, title: '末班车', market: 'CN' }] }
+    return memoryShelf(cmd)
+  }
+  const journalWithText = openJournal(':memory:')
+  const journalMissingText = openJournal(':memory:')
+  const textOf = events => events.filter(event => event.type === 'TEXT_MESSAGE_CONTENT')
+    .map(event => event.delta).join('')
+  try {
+    await withGateway(async ({ ledger, clientA }) => {
+      await clientA.redeem(ledger.issue())
+      const req = { project, season: 1, part: 1, kind: 'compose', revision: 0, after: null,
+        operation, prompt: '写第一集开场。' }
+      const key = { project, season: 1 }
+
+      const agent = studioAgent({ shelf, journal: journalWithText, write: clientA.write })
+      const firstEvents = []
+      await agent.run(req, event => firstEvents.push(event))
+      const firstTurn = journalWithText.last(key, 1)
+      assert.equal(firstTurn.operation, operation)
+      assert.equal(firstTurn.state, 'written')
+      assert.equal(firstTurn.body, originalText)
+      assert.deepEqual(firstTurn.meta.usage, { input: 10, output: 5 })
+      assert.equal(providerCalls, 1)
+      assert.equal(firstEvents.some(event => event.type === 'RUN_FINISHED'), true)
+      assert.equal((await clientA.balance()).balance, 200_000_000 - 15)
+
+      const replayEvents = []
+      await agent.run(req, event => replayEvents.push(event))
+      assert.equal(textOf(replayEvents), originalText)
+      assert.equal(providerCalls, 1)
+      assert.equal(journalWithText.page(key, 1).length, 1)
+      const reopenedAgent = studioAgent({ shelf, journal: journalWithText, write: clientA.write })
+      const reopenedEvents = []
+      await reopenedAgent.run(req, event => reopenedEvents.push(event))
+      assert.equal(textOf(reopenedEvents), originalText)
+      assert.equal(providerCalls, 1)
+      assert.equal(journalWithText.page(key, 1).length, 1)
+
+      const missingAgent = studioAgent({ shelf, journal: journalMissingText, write: clientA.write })
+      const missingEvents = []
+      await missingAgent.run(req, event => missingEvents.push(event))
+      assert.equal(textOf(missingEvents), '')
+      assert.equal(missingEvents.some(event => event.type === 'RUN_FINISHED'), false)
+      assert.equal(missingEvents.some(event => event.type === 'RUN_ERROR' && event.code === 'unverified'), true)
+      assert.equal(providerCalls, 1)
+      assert.equal((await clientA.balance()).balance, 200_000_000 - 15)
+      assert.equal(journalMissingText.page(key, 1).length, 1)
+      const unverified = journalMissingText.last(key, 1)
+      assert.equal(unverified.operation, operation)
+      assert.equal(unverified.state, 'unverified')
+      assert.equal(unverified.body, '')
+      assert.equal(unverified.meta.proposal, undefined)
+      assert.deepEqual(unverified.meta.usage, { input: 10, output: 5 })
+      assert.equal(unverified.meta.route, 'primary')
+      assert.equal(unverified.meta.requested, 'writer')
+      assert.equal(unverified.meta.model, 'writer-v2')
+
+      await missingAgent.run(req, () => {})
+      assert.equal(providerCalls, 1)
+      assert.equal(journalMissingText.page(key, 1).length, 1)
+      assert.equal(journalMissingText.last(key, 1).state, 'unverified')
+
+      const freshAgent = studioAgent({ shelf, journal: journalMissingText, write: clientA.write })
+      await freshAgent.run(req, () => {})
+      assert.equal(providerCalls, 1)
+      assert.equal(journalMissingText.page(key, 1).length, 1)
+      const roomTurn = freshAgent.room({ project, season: 1, part: 1 }).turns
+        .find(turn => turn.operation === operation)
+      assert.equal(roomTurn.state, 'unverified')
+      assert.equal(roomTurn.body, '')
+
+      await assert.rejects(freshAgent.accept({ project, season: 1, part: 1, operation }),
+        /操作与当前作品不一致/)
+      assert.deepEqual(saves, [])
+      const page = (await shelf({ action: 'read', target: { project, season: 1, episode: 1 } })).value
+      assert.equal(page.status, 'empty')
+      assert.equal(page.text, '')
+    }, undefined, { provider })
+  } finally {
+    journalWithText.close()
+    journalMissingText.close()
   }
 })
 

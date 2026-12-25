@@ -9,7 +9,7 @@ const frameLimit = 4 * 1024 * 1024
 const defaultTimeouts = { request: 15_000, write: 200_000 }
 const accountKeys = new Set(['activated', 'balance', 'pending', 'last', 'added'])
 const rowKeys = new Set(['started', 'route', 'state', 'model', 'rate', 'input', 'output', 'paid'])
-const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'proposal', 'http'])
+const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'proposal', 'http', 'replayed'])
 const normalStatuses = new Set([
   'written', 'proposed', 'stopped', 'truncated', 'incomplete', 'empty', 'rejected', 'provider_error', 'interrupted', 'timeout',
 ])
@@ -84,12 +84,13 @@ function validUsage(value) {
   return object(value) && Object.keys(value).length === 2 && count(value.input) && count(value.output)
 }
 
-function validReceipt(value, hasText, allowProposal) {
+function validReceipt(value, hasText, allowProposal, hasDelta = false) {
   if (!object(value) || typeof value.status !== 'string') return false
   if (Object.hasOwn(value, 'notSent')) {
     return value.notSent === true && notSentStatuses.has(value.status) &&
       Object.keys(value).length === 2 && !hasText
   }
+  if (Object.hasOwn(value, 'replayed') && (value.replayed !== true || hasDelta)) return false
   if (!normalStatuses.has(value.status) || !onlyKeys(value, receiptKeys) ||
       !['status', 'slot', 'requested', 'reported', 'usage'].every(key => Object.hasOwn(value, key)) ||
       !(value.slot === null || ['primary', 'backup'].includes(value.slot)) ||
@@ -103,7 +104,8 @@ function validReceipt(value, hasText, allowProposal) {
   if (value.status === 'proposed') {
     if (!allowProposal || !hasProposal || !readEpisodeProposal(value.proposal) || value.usage === null) return false
   } else if (hasProposal) return false
-  return value.status !== 'written' || value.usage !== null
+  return value.status !== 'written' ||
+    (value.usage !== null && (value.replayed === true ? !hasDelta : hasText))
 }
 
 function validTaskUsage(value) {
@@ -262,6 +264,7 @@ async function writeStream(port, credential, request, onText, timeout) {
     let callbackError
     let buffer = ''
     let hasText = false
+    let hasDelta = false
     const consume = async frame => {
       let event
       let data
@@ -276,6 +279,7 @@ async function writeStream(port, credential, request, onText, timeout) {
       catch { throw new ResponseError('网关响应无效。') }
       if (event === 'delta') {
         if (typeof value?.text !== 'string' || !value.text) throw new ResponseError('网关响应无效。')
+        hasDelta = true
         if (value.text.trim()) hasText = true
         try { await onText(value.text) }
         catch (error) {
@@ -285,7 +289,7 @@ async function writeStream(port, credential, request, onText, timeout) {
         return
       }
       if (event === 'receipt') {
-        if (!validReceipt(value, hasText, request.episodeDraft === true)) throw new ResponseError('网关响应无效。')
+        if (!validReceipt(value, hasText, request.episodeDraft === true, hasDelta)) throw new ResponseError('网关响应无效。')
         receipt = value
         return
       }

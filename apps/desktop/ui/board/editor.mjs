@@ -131,10 +131,11 @@ export async function edit(book, start, home, resumeGoal = false) {
           const [{ text }, current] = await Promise.all([
             shelf('lookup', { target, operation:attempt.data.operation }), shelf('read', { target }),
           ])
-          clearProblem()
+          showProblem(e.message)
           compare(current, text, choice => {
             if (choice === 'mine' && map)
               map.keepAgainst(current, attempt.action === 'restore' ? text : undefined)
+            clearProblem()
             pending = undefined
             page = current
             if (choice === 'saved' || map) render(request, null, choice === 'mine')

@@ -997,6 +997,7 @@ const savedReply = (text, number) => jsonResponse({
   revision:{ project, season:1, entry:'ep1', number },
   receipt:{ operation:'op-' + number }, readback:{ state:'confirmed' },
 })
+const saveError = (code, message) => ({ ok:false, status:409, json:async () => ({ code, message }) })
 
 test('编辑器保存失败：错误留在既有状态区，跨过 3.8 秒短通知计时仍在，正式稿投影不变', async () => {
   const editor = await openEditor()
@@ -1080,7 +1081,7 @@ test('编辑器保存失败：查看历史版本等与保存无关的操作不�
   } finally { editor.close() }
 })
 
-test('编辑器保存：原稿有更新时照旧打开比较弹窗，状态区旧错误不残留', async () => {
+test('编辑器保存：原稿有更新时照旧打开比较弹窗，状态区换成本次 edited 说明且不残留旧错误', async () => {
   const editor = await openEditor()
   try {
     editor.type('还没保存上的新文字。')
@@ -1092,13 +1093,171 @@ test('编辑器保存：原稿有更新时照旧打开比较弹窗，状态区�
       status:'saved', text:'另一处刚保存的新版本。',
       revision:{ project, season:1, entry:'ep1', number:2 }, receipt:{ operation:'op-2' },
     })
-    editor.accept({ ok:false, status:409, json:async () => ({ code:'edited', message:'原稿有更新' }) })
+    editor.accept(saveError('edited', '原稿已经更新。本次文字另存为待对照副本，当前正式稿未被覆盖。'))
     editor.save().onclick()
     await flushTurns()
     const dialog = editor.dialog()
     assert.equal(dialog.open, true)
     assert.match(dialog.textContent, /原稿有更新/)
     assert.match(dialog.textContent, /当前已保存/)
+    assert.match(editor.problem().textContent, /原稿已经更新。本次文字另存为待对照副本，当前正式稿未被覆盖。/)
+    assert.doesNotMatch(editor.problem().textContent, /磁盘不可写/, '旧错误不残留')
+  } finally { editor.close() }
+})
+
+test('编辑器保存 edited：关掉比较弹窗后说明仍留在持久问题槽，点核对保存重开对照选我的修改保留草稿', async () => {
+  const editor = await openEditor()
+  try {
+    const draft = '还没保存上的新文字。'
+    editor.type(draft)
+    editor.routes.read = jsonResponse({
+      status:'saved', text:'另一处刚保存的新版本。',
+      revision:{ project, season:1, entry:'ep1', number:2 }, receipt:{ operation:'op-2' },
+    })
+    editor.routes.lookup = jsonResponse({ text:draft })
+    editor.accept(saveError('edited', '原稿已经更新。本次文字另存为待对照副本，当前正式稿未被覆盖。'))
+    editor.save().onclick()
+    await flushTurns()
+    const dialog = editor.dialog()
+    assert.equal(dialog.open, true)
+    assert.match(dialog.textContent, /当前已保存/)
+    assert.match(dialog.textContent, /另一处刚保存的新版本。/)
+    assert.match(dialog.textContent, /这次的修改/)
+    assert.match(dialog.textContent, /还没保存上的新文字。/)
+    assert.match(editor.problem().textContent, /原稿已经更新。本次文字另存为待对照副本，当前正式稿未被覆盖。/)
+
+    dialog.close()
+    assert.match(editor.problem().textContent, /原稿已经更新。本次文字另存为待对照副本，当前正式稿未被覆盖。/, '关掉对照弹窗后说明仍在持久问题槽')
+    assert.ok(editor.problem().querySelector('button'), '错误提示可关闭')
+    assert.equal(editor.state().textContent, '保存待核对')
+    assert.equal(editor.save().textContent, '核对保存')
+
+    editor.save().onclick()
+    await flushTurns()
+    assert.equal(editor.dialog().open, true, '点核对保存重新打开对照')
+    clickFake(editor.dialog().querySelector('#mine'))
+    assert.equal(editor.app.querySelector('#text').value, draft, '选我的修改后草稿回到编辑区')
+    assert.equal(editor.state().textContent, '未保存')
+    assert.equal(editor.problem().textContent, '')
+  } finally { editor.close() }
+})
+
+test('编辑器保存 edited：对照选回到已保存版本后编辑区是当前正式稿并标已保存', async () => {
+  const editor = await openEditor()
+  try {
+    const draft = '还没保存上的新文字。'
+    editor.type(draft)
+    editor.routes.read = jsonResponse({
+      status:'saved', text:'另一处刚保存的新版本。',
+      revision:{ project, season:1, entry:'ep1', number:2 }, receipt:{ operation:'op-2' },
+    })
+    editor.routes.lookup = jsonResponse({ text:draft })
+    editor.accept(saveError('edited', '原稿已经更新。本次文字另存为待对照副本，当前正式稿未被覆盖。'))
+    editor.save().onclick()
+    await flushTurns()
+    clickFake(editor.dialog().querySelector('#saved'))
+    await flushTurns()
+    assert.equal(editor.app.querySelector('#text').value, '另一处刚保存的新版本。')
+    assert.equal(editor.state().textContent, '已保存 · 第 2 版')
+    assert.equal(editor.problem().textContent, '')
+  } finally { editor.close() }
+})
+
+test('编辑器保存失败：stale_inputs 留持久可关闭说明，草稿保留，状态未保存，换新操作号重试成功', async () => {
+  const editor = await openEditor()
+  try {
+    const draft = '还没保存上的新文字。'
+    editor.type(draft)
+    editor.accept(saveError('stale_inputs', '写作时用到的前文已有修改。保留了这版草稿，尚未替换正文。'))
+    editor.save().onclick()
+    await flushTurns()
+    assert.match(editor.problem().textContent, /写作时用到的前文已有修改。保留了这版草稿，尚未替换正文。/)
+    assert.ok(editor.problem().querySelector('button'), '错误提示可关闭')
+    assert.equal(editor.state().textContent, '未保存')
+    assert.equal(editor.app.querySelector('#text').value, draft, '草稿保留在编辑区')
+    assert.equal(editor.save().textContent, '保存')
+
+    editor.accept(savedReply(draft, 2))
+    editor.save().onclick()
+    await flushTurns()
+    assert.notEqual(editor.saves[1].operation, editor.saves[0].operation, '已明确未保存后重试换新操作号')
+    assert.equal(editor.problem().textContent, '')
+    assert.equal(editor.state().textContent, '已保存 · 第 2 版')
+  } finally { editor.close() }
+})
+
+test('编辑器保存失败：operation_conflict 留持久可关闭说明，草稿保留，状态未保存', async () => {
+  const editor = await openEditor()
+  try {
+    const draft = '还没保存上的新文字。'
+    editor.type(draft)
+    editor.accept(saveError('operation_conflict', '同一操作号已保存了不同正文或基准，不能冒充本次采用；请重开核对。'))
+    editor.save().onclick()
+    await flushTurns()
+    assert.match(editor.problem().textContent, /同一操作号已保存了不同正文或基准，不能冒充本次采用；请重开核对。/)
+    assert.ok(editor.problem().querySelector('button'), '错误提示可关闭')
+    assert.equal(editor.state().textContent, '未保存')
+    assert.doesNotMatch(editor.state().textContent, /已保存/)
+    assert.equal(editor.app.querySelector('#text').value, draft, '草稿保留在编辑区')
+    assert.equal(editor.save().textContent, '保存')
+  } finally { editor.close() }
+})
+
+test('编辑器保存待核对：verify 与 readback_mismatch 保留待核对、同操作号核对成功后才标已保存', async () => {
+  const cases = [
+    { code:'verify', message:'还不能确认保存结果，请保留文字，再次保存会核对同一次操作。' },
+    { code:'readback_mismatch', message:'保存后的读回结果与提交内容不一致，不能确认已保存。' },
+  ]
+  for (const one of cases) {
+    const editor = await openEditor()
+    try {
+      const draft = '还没保存上的新文字。'
+      editor.type(draft)
+      editor.accept(saveError(one.code, one.message))
+      editor.save().onclick()
+      await flushTurns()
+      assert.ok(editor.problem().textContent.includes(one.message), one.code + ' 公开说明原样留在问题槽')
+      assert.ok(editor.problem().querySelector('button'), one.code + ' 错误提示可关闭')
+      assert.equal(editor.state().textContent, '保存待核对', one.code + ' 不冒充已保存')
+      assert.equal(editor.save().textContent, '核对保存', one.code)
+      assert.equal(editor.save().disabled, false, one.code + ' 核对保存入口可用')
+      assert.equal(editor.app.querySelector('#text').value, draft, one.code + ' 草稿保留在编辑区')
+      assert.equal(editor.app.querySelector('#text').readOnly, true, one.code + ' 待核对期间编辑区锁定，不会写出第二份草稿')
+
+      clickFake(editor.problem().querySelector('button'))
+      assert.equal(editor.problem().textContent, '', one.code + ' 关闭只收起说明文字')
+      assert.equal(editor.state().textContent, '保存待核对', one.code + ' 关闭说明不改变待核对状态')
+
+      editor.accept(savedReply(draft, 2))
+      editor.save().onclick()
+      await flushTurns()
+      assert.equal(editor.saves[1].operation, editor.saves[0].operation, one.code + ' 核对重试复用同一次操作')
+      assert.equal(editor.problem().textContent, '')
+      assert.equal(editor.state().textContent, '已保存 · 第 2 版')
+      assert.equal(editor.save().textContent, '保存')
+    } finally { editor.close() }
+  }
+})
+
+test('编辑器保存：无错误码的通用失败按结果未确认处理，不冒充已保存，草稿与核对入口保留', async () => {
+  const editor = await openEditor()
+  try {
+    const draft = '还没保存上的新文字。'
+    editor.type(draft)
+    editor.accept(saveError(undefined, '本机作品库连接已中断，请保留当前文字，重新打开工作台核对。'))
+    editor.save().onclick()
+    await flushTurns()
+    assert.match(editor.problem().textContent, /本机作品库连接已中断，请保留当前文字，重新打开工作台核对。/)
+    assert.equal(editor.state().textContent, '保存待核对')
+    assert.doesNotMatch(editor.state().textContent, /已保存 · 第 2 版/)
+    assert.equal(editor.app.querySelector('#text').value, draft, '草稿保留在编辑区')
+    assert.equal(editor.save().textContent, '核对保存')
+
+    editor.accept(savedReply(draft, 2))
+    editor.save().onclick()
+    await flushTurns()
+    assert.equal(editor.saves[1].operation, editor.saves[0].operation, '核对重试复用同一次操作')
+    assert.equal(editor.state().textContent, '已保存 · 第 2 版')
     assert.equal(editor.problem().textContent, '')
   } finally { editor.close() }
 })

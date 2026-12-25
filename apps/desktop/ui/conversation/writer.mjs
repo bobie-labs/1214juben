@@ -175,7 +175,14 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
         <dl class="basis-fields">${fields}</dl>${stages}${arc}${scenes}`
       basis.hidden = false
       basis.open = true
-    } catch {}
+    } catch {
+      // 依据读不到要明说：作者看不到集纲时不该以为本集本来就没有依据。
+      if (!root.isConnected || !basis.isConnected) return
+      basis.innerHTML = `<summary>本集集纲 · 第 ${esc(String(target.episode))} 集 · 暂时没能读取</summary>
+        <p>暂时没能读取本集集纲。可以先按你的要求写。</p>`
+      basis.hidden = false
+      basis.open = true
+    }
   }
   const input = $('textarea')
   input.value = keptInput

@@ -19,6 +19,7 @@ const answer = '听潮'
 
 function openBook(t) {
   const pages = new Map()
+  const versions = new Map()
   const project = randomUUID()
   const reads = []
   const originals = []
@@ -30,7 +31,9 @@ function openBook(t) {
     const number = (pages.get(name)?.revision.number ?? 0) + 1
     const receipt = { operation, target, sha256: digest(text) }
     const revision = { project: id, season: 's' + season, entry: 'ep' + episode, number }
-    pages.set(name, { receipt, revision, text, status: 'saved' })
+    const page = { receipt, revision, text, status: 'saved' }
+    pages.set(name, page)
+    versions.set(operation, page)
     return operation
   }
   function setMap(text) {
@@ -39,7 +42,9 @@ function openBook(t) {
     const operation = randomUUID()
     const number = (pages.get(key)?.revision.number ?? 0) + 1
     const revision = { project, season:'series', entry:'map', number }
-    pages.set(key, { receipt:{ operation, target, sha256:digest(text) }, revision, text, status:'saved' })
+    const page = { receipt:{ operation, target, sha256:digest(text) }, revision, text, status:'saved' }
+    pages.set(key, page)
+    versions.set(operation, page)
     return operation
   }
   const shelf = async request => {
@@ -73,8 +78,17 @@ function openBook(t) {
       const revision = { project: target.project,
         season: target.season !== undefined ? 's' + target.season : 'series',
         entry: target.episode !== undefined ? 'ep' + target.episode : target.document, number }
-      pages.set(name, { receipt, revision, text, status: 'saved' })
+      const page = { receipt, revision, text, status: 'saved' }
+      pages.set(name, page)
+      versions.set(operation, page)
       return { ok: true, value: { status: 'saved', text, revision, receipt } }
+    }
+    if (request.action === 'lookup') {
+      const page = versions.get(request.operation)
+      const same = page && ['project', 'season', 'episode', 'document']
+        .every(field => page.receipt.target[field] === request.target?.[field])
+      return same ? { ok: true, value: page }
+        : { ok: false, value: { code: 'unknown', message: '没有找到本集的操作记录' } }
     }
     assert.equal(request.action, 'read')
     const { target } = request

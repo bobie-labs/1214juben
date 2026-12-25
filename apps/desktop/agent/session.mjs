@@ -68,8 +68,9 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         methods({market:input.market,task:'episode',experiment:true})
           .map(({id,version,title,technique,example,avoid,source})=>({id,version,title,technique,example,avoid,source})) : []
       const archiveOnly=Number.isInteger(input.part) && (!write || !techniques.length) && trials.has(key,input.part)
+      const live = active.get(running(key))?.operation
       return { enabled:Boolean(write), techniques, archiveOnly, turns:turns.map(t => {
-        const state = recoveredRunState(t.state, { live:active.has(running(key)) })
+        const state = recoveredRunState(t.state, { live:live === t.operation })
         return state === t.state ? t : { ...t, state }
       }) }
     }

@@ -29,9 +29,7 @@ export function openLedger(file) {
       input INTEGER, output INTEGER, paid INTEGER, closed INTEGER
     );
     CREATE INDEX IF NOT EXISTS by_owner ON charges(owner,started DESC);
-    CREATE INDEX IF NOT EXISTS by_task ON charges(owner,task);
-    DROP INDEX IF EXISTS one_active;
-    CREATE UNIQUE INDEX IF NOT EXISTS one_active ON charges(owner) WHERE state NOT IN ('settled','rejected');`)
+    CREATE INDEX IF NOT EXISTS by_task ON charges(owner,task);`)
   function atomic(update) {
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -43,6 +41,14 @@ export function openLedger(file) {
       throw error
     }
   }
+  const activeIndex = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='one_active'").get()
+  if (!activeIndex?.sql)
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS one_active ON charges(owner) WHERE state NOT IN ('settled','rejected')")
+  else if (!activeIndex.sql.includes('rejected'))
+    atomic(()=>{
+      db.exec('DROP INDEX IF EXISTS one_active')
+      db.exec("CREATE UNIQUE INDEX one_active ON charges(owner) WHERE state NOT IN ('settled','rejected')")
+    })
   const account = db.prepare('SELECT balance FROM accounts WHERE owner=?')
   const outstanding = db.prepare("SELECT state FROM charges WHERE owner=? AND state IN ('running','unknown')")
   const find = db.prepare('SELECT * FROM charges WHERE call=?')
@@ -108,6 +114,10 @@ export function openLedger(file) {
     return atomic(()=>{
       const call = find.get(id)
       verify(call && call.owner===owner,'调用归属不符')
+      if (call.state==='rejected') {
+        if (!receipt) return status(owner)
+        verify(false,'回执冲突，请核对用量。')
+      }
       if (!receipt) {
         if (call.state!=='settled')
           db.prepare("UPDATE charges SET state='unknown' WHERE call=?").run(id)
@@ -145,6 +155,7 @@ export function openLedger(file) {
   function reconcile(id, receipt, model) {
     const call = find.get(id)
     verify(call && receipt && model,'请提供原调用与供应商确认回执')
+    verify(call.state!=='rejected','回执冲突，请核对用量。')
     finish(call.owner,id,receipt,model)
   }
   return { issue, redeem, status, begin, finish, reject, pending, reconcile, taskUsage, close:()=>db.close() }

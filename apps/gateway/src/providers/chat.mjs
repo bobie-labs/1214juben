@@ -2,12 +2,12 @@ import { loadRoutes } from './routes.mjs'
 import { dataEvents, readUsage } from './events.mjs'
 import { EPISODE_DRAFT_TOOL, readEpisodeProposal } from './episode-draft.mjs'
 
-const unbilledRejectCodes = new Set([
+const middlewareRejectCodes = new Set([
   'INSUFFICIENT_BALANCE', 'INVALID_API_KEY', 'API_KEY_REQUIRED', 'API_KEY_DISABLED',
   'API_KEY_EXPIRED', 'USER_NOT_FOUND', 'USER_INACTIVE', 'ACCESS_DENIED',
   'SUBSCRIPTION_NOT_FOUND', 'SUBSCRIPTION_MAINTENANCE_FAILED', 'API_KEY_QUOTA_EXHAUSTED',
   'INVALID_AUTH_RATE_LIMITED', 'API_KEY_AUTH_OVERLOADED', 'api_key_in_query_deprecated',
-  'GROUP_DELETED', 'GROUP_DISABLED', 'insufficient_quota',
+  'GROUP_DELETED', 'GROUP_DISABLED',
 ])
 
 function requestBody(route, { messages, maxTokens, direct, episodeDraft }) {
@@ -80,13 +80,19 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
           let code = null
           try {
             const parsed = JSON.parse(await response.text())
-            code = typeof parsed?.code === 'string' ? parsed.code
-              : typeof parsed?.error?.code === 'string' ? parsed.error.code : null
+            if (route.url.origin === 'https://api.limingai.top' &&
+                parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              if (typeof parsed.code === 'string' && typeof parsed.message === 'string' &&
+                  middlewareRejectCodes.has(parsed.code)) code = parsed.code
+              else if (typeof parsed.error?.code === 'string' &&
+                  parsed.error.code === 'insufficient_quota' &&
+                  typeof parsed.error.message === 'string') code = parsed.error.code
+            }
           } catch { code = null }
           if ((response.status === 402 || response.status === 403) && !hasText &&
               offset < route.keys.length - 1) continue
           return { ...result, status: 'rejected', http: response.status,
-            ...(code && unbilledRejectCodes.has(code) ? { billable: false, code } : {}) }
+            ...(code ? { billable: false, code } : {}) }
         }
         preferred.set(slot, keyIndex)
         let usage

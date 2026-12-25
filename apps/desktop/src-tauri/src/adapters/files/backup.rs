@@ -93,15 +93,15 @@ fn rebind_json_text(
     text: &str,
     project_map: &HashMap<String, String>,
     operation_map: &HashMap<String, String>,
-) -> Option<String> {
-    let mut value: Value = serde_json::from_str(text).ok()?;
+) -> Result<Option<String>> {
+    let mut value: Value = serde_json::from_str(text).map_err(|_| damaged())?;
     if !value.is_object() {
-        return None;
+        return Err(damaged());
     }
     if rebind_json_value(&mut value, project_map, operation_map) {
-        serde_json::to_string(&value).ok()
+        Ok(Some(serde_json::to_string(&value).map_err(|_| damaged())?))
     } else {
-        None
+        Ok(None)
     }
 }
 
@@ -187,7 +187,7 @@ impl Shelf {
             if !embeds_identity(change.target) {
                 continue;
             }
-            if let Some(next) = rebind_json_text(text, &project_map, &operation_map) {
+            if let Some(next) = rebind_json_text(text, &project_map, &operation_map)? {
                 if next != *text {
                     change.sha256 = digest(next.as_bytes());
                     *text = next;

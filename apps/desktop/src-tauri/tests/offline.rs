@@ -1,8 +1,11 @@
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use studio_work::work::history::History;
 use uuid::Uuid;
 
 struct Shelf(PathBuf);
@@ -593,6 +596,140 @@ fn no_partial_copy_or_backup_of_a_broken_version() {
     fs::write(old, "只破坏旧版").unwrap();
     assert_eq!(shelf.call(output, false)["code"], "integrity");
     assert_eq!(shelf.read(&first)["text"], "现在");
+}
+
+fn embedded_identity_index(backup: &Value, document: &str) -> usize {
+    backup["data"]["history"]["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|change| change["target"]["document"].as_str() == Some(document))
+        .unwrap()
+}
+
+// Rewrites one body and both digests so inspect accepts a backup whose embedded identity is broken.
+fn rehashed_backup(backup: &Value, index: usize, broken: &str) -> Value {
+    #[derive(Serialize, Deserialize)]
+    struct Content {
+        format: u32,
+        history: History,
+        texts: Vec<String>,
+    }
+    let mut data = backup["data"].clone();
+    data["texts"][index] = json!(broken);
+    data["history"]["changes"][index]["sha256"] =
+        json!(format!("{:x}", Sha256::digest(broken.as_bytes())));
+    let content: Content = serde_json::from_value(data).unwrap();
+    let sha256 = format!("{:x}", Sha256::digest(serde_json::to_vec(&content).unwrap()));
+    json!({"sha256": sha256, "data": content})
+}
+
+fn shelf_root_entries(shelf: &Shelf) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(&shelf.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn damaged_map_backup_with_matching_digest_is_rejected_before_creating_a_copy() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let old_id = id.as_str().unwrap().to_string();
+    let map = json!({"project":id,"document":"map"});
+    let map_text = json!({
+        "format": 1,
+        "project": old_id,
+        "entries": [{
+            "id": "premise-core",
+            "project": old_id,
+            "source": {"kind": "save", "operation": Uuid::new_v4()}
+        }]
+    })
+    .to_string();
+    shelf.run(shelf.edit(&map, &map_text));
+    let backup = shelf.run(json!({"action":"backup","project":id}));
+
+    let index = embedded_identity_index(&backup, "map");
+    let broken = "{\"format\":1,\"project\":";
+    let tampered = rehashed_backup(&backup, index, broken);
+    assert_eq!(tampered["data"]["texts"][index], json!(broken));
+    shelf.run(json!({"action":"inspect_backup","backup":tampered}));
+
+    let catalog_before = shelf.run(json!({"action":"catalog"}));
+    let root_before = shelf_root_entries(&shelf);
+    let original_map = shelf.read(&map);
+
+    let rejected = shelf.call(
+        json!({"action":"import_copy","backup":tampered,"title":"不应出现的损坏地图副本"}),
+        false,
+    );
+    assert_eq!(rejected["code"], "backup");
+    assert_eq!(shelf.run(json!({"action":"catalog"})), catalog_before);
+    assert_eq!(shelf_root_entries(&shelf), root_before);
+    assert!(shelf_root_entries(&shelf)
+        .iter()
+        .all(|name| !name.starts_with(".creating-")));
+    assert_eq!(shelf.read(&map), original_map);
+
+    let copy = shelf.run(json!({"action":"import_copy","backup":backup,"title":"合法副本"}));
+    let copy_id = copy["id"].as_str().unwrap();
+    assert_ne!(copy_id, old_id.as_str());
+    let copied_map = shelf.read(&json!({"project":copy["id"],"document":"map"}));
+    assert_eq!(copied_map["status"], "saved");
+    let copied_text = copied_map["text"].as_str().unwrap();
+    assert!(copied_text.contains(copy_id));
+    assert!(!copied_text.contains(old_id.as_str()));
+}
+
+#[test]
+fn damaged_handoff_backup_with_matching_digest_is_rejected_before_creating_a_copy() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let old_id = id.as_str().unwrap().to_string();
+    let handoff = json!({"project":id,"season":1,"document":"handoff"});
+    let handoff_text = json!({
+        "format": 2,
+        "kind": "j192-handoff-ledger",
+        "handoffs": [{
+            "handoffId": Uuid::new_v4(),
+            "project": old_id,
+            "cardRefs": [{
+                "kind": "page",
+                "target": {"project": old_id, "document": "world"},
+                "revision": {"project": old_id, "number": 1}
+            }]
+        }]
+    })
+    .to_string();
+    shelf.run(shelf.edit(&handoff, &handoff_text));
+    let backup = shelf.run(json!({"action":"backup","project":id}));
+
+    let index = embedded_identity_index(&backup, "handoff");
+    let broken = "[{\"project\":\"旧身份\",\"handoffs\":[]}]";
+    let tampered = rehashed_backup(&backup, index, broken);
+    assert_eq!(tampered["data"]["texts"][index], json!(broken));
+    shelf.run(json!({"action":"inspect_backup","backup":tampered}));
+
+    let catalog_before = shelf.run(json!({"action":"catalog"}));
+    let root_before = shelf_root_entries(&shelf);
+    let original_handoff = shelf.read(&handoff);
+
+    let rejected = shelf.call(
+        json!({"action":"import_copy","backup":tampered,"title":"不应出现的损坏交接副本"}),
+        false,
+    );
+    assert_eq!(rejected["code"], "backup");
+    assert_eq!(shelf.run(json!({"action":"catalog"})), catalog_before);
+    assert_eq!(shelf_root_entries(&shelf), root_before);
+    assert!(shelf_root_entries(&shelf)
+        .iter()
+        .all(|name| !name.starts_with(".creating-")));
+    assert_eq!(shelf.read(&handoff), original_handoff);
 }
 
 #[test]

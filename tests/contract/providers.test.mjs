@@ -473,6 +473,29 @@ test('402 后下一个密钥 429 不重试也不跳到第三个密钥', async ()
   assert.doesNotMatch(JSON.stringify(result), /multi-first|multi-second|multi-third|primary\.invalid|限流秘密/)
 })
 
+test('永不结束的拒绝流在停止信号下终止等待，不误报未计费', async () => {
+  const calls = []
+  let cancelled = 0
+  const control = new AbortController()
+  const encoder = new TextEncoder()
+  const write = await openModels({ file: multikeyFile, transport: (url, options) => {
+    calls.push(options.headers.Authorization)
+    if (options.headers.Authorization === 'Bearer multi-third') control.abort()
+    return new Response(new ReadableStream({
+      start(controller) { controller.enqueue(encoder.encode('余额不足')) },
+      cancel() { cancelled++ },
+    }), { status: 402 })
+  } })
+  const result = await write({ ...task, signal: control.signal },
+    () => assert.fail('停止不得输出正文'))
+  assert.equal(result.status, 'stopped')
+  assert.deepEqual(calls, ['Bearer multi-first', 'Bearer multi-second', 'Bearer multi-third'])
+  // 两次换钥各自取消；最后一把的正文读取被 stop 终止等待，其响应体此时已被 text() 锁定。
+  assert.equal(cancelled, 2)
+  assert.equal(Object.hasOwn(result, 'billable'), false)
+  assert.doesNotMatch(JSON.stringify(result), /multi-first|multi-second|multi-third/)
+})
+
 test('多密钥网络异常不换密钥，错误不泄露密钥或地址', async () => {
   let calls = 0
   const write = await openModels({ file: multikeyFile, transport: () => {

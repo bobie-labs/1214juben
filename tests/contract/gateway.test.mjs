@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
@@ -945,4 +946,313 @@ test('J79 调用端只接受回环地址且不跟随重定向，网关停下后�
     await assert.rejects(clientA.balance())
   })
   assert.ok(port > 0)
+})
+
+function writeModelsFile(directory, primaryBase) {
+  const file = join(directory, 'models.txt')
+  writeFileSync(file, `${primaryBase}\nsample-first\nwriter\n\nhttps://second.invalid\nsample-second\nspare\n`, 'utf8')
+  return file
+}
+
+test('#285 明确未计费的 403 拒绝不扣费、不待核，新操作可写且旧操作不重发', async t => {
+  const modelsDirectory = createTempDirectory(root, 'gateway-models-')
+  t.after(() => removeTempDirectory(root, modelsDirectory))
+  const control = supplier()
+  let transportCalls = 0
+  let rejectedOnce = false
+  const transport = (url, options) => {
+    transportCalls++
+    if (!rejectedOnce) {
+      rejectedOnce = true
+      return new Response(JSON.stringify({ code: 'INSUFFICIENT_BALANCE', message: 'x' }), {
+        status: 403, headers: { 'content-type': 'application/json' },
+      })
+    }
+    return control.transport(url, options)
+  }
+  const provider = await openModels({
+    file: writeModelsFile(modelsDirectory, 'https://api.limingai.top/v1'), transport,
+  })
+  await withGateway(async ({ ledger, credentialA, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    const owner = createHash('sha256').update(Buffer.from(credentialA, 'hex')).digest('hex')
+    const rejectedRequest = { ...task, operation: 'rejected-1', task: 'task-rejected' }
+    const rejected = await clientA.write(rejectedRequest, () => assert.fail('明确拒绝不得输出正文'))
+    assert.equal(rejected.status, 'rejected')
+    assert.equal(rejected.http, 403)
+    assert.equal(rejected.usage, null)
+    assert.equal(Object.hasOwn(rejected, 'billable'), false)
+    assert.equal(Object.hasOwn(rejected, 'code'), false)
+    assert.equal(transportCalls, 1)
+    assert.equal(control.calls.length, 0)
+    assert.equal(ledger.status(owner).balance, 200_000_000)
+    assert.equal(ledger.status(owner).pending, undefined)
+    assert.equal(ledger.status(owner).last[0].state, 'rejected')
+    assert.equal(ledger.pending().some(row => row.call === 'rejected-1'), false)
+    assert.deepEqual({ ...await clientA.taskUsage('task-rejected') }, { tokens: 0, paid: 0, pending: 0 })
+    const clientBalance = await clientA.balance()
+    assert.equal(clientBalance.balance, 200_000_000)
+    assert.equal(clientBalance.pending, undefined)
+    assert.equal(clientBalance.last[0].state, 'rejected')
+
+    const text = []
+    const writing = clientA.write(
+      { ...task, operation: 'after-rejected-1', task: 'task-rejected' }, delta => text.push(delta))
+    const call = await control.waitCall(0)
+    call.push('新正文')
+    call.usage({ prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 })
+    call.stop()
+    const written = await writing
+    assert.equal(written.status, 'written')
+    assert.deepEqual(text, ['新正文'])
+    assert.equal(transportCalls, 2)
+    assert.equal(control.calls.length, 1)
+    assert.equal(ledger.status(owner).balance, 200_000_000 - 120)
+    assert.deepEqual({ ...await clientA.taskUsage('task-rejected') }, { tokens: 120, paid: 120, pending: 0 })
+
+    const legacy = bindDevice(ledger, owner, provider)
+    assert.deepEqual(await legacy.write(rejectedRequest, () => assert.fail('旧操作不得重发')),
+      { status: 'rejected', notSent: true })
+    assert.deepEqual(await clientA.write(rejectedRequest, () => assert.fail('客户端重放旧操作不得重发')),
+      { status: 'rejected', notSent: true })
+    assert.equal(transportCalls, 2)
+    assert.equal(control.calls.length, 1)
+    assert.equal(ledger.status(owner).balance, 200_000_000 - 120)
+  }, control, { provider })
+})
+
+test('#285 未知码或无体的 403 仍记待核并锁住后续操作', async () => {
+  for (const [label, body, operation] of [
+    ['unknown-code', JSON.stringify({ code: 'INTERNAL_ERROR', message: 'x' }), 'unknown-code-1'],
+    ['no-body', null, 'no-body-1'],
+  ]) {
+    const control = supplier()
+    let transportCalls = 0
+    const transport = () => {
+      transportCalls++
+      return new Response(body, { status: 403, headers: { 'content-type': 'application/json' } })
+    }
+    const provider = await openModels({ file: models, transport })
+    await withGateway(async ({ ledger, credentialA, clientA }) => {
+      await clientA.redeem(ledger.issue())
+      const request = { ...task, operation, task: 'task-' + label }
+      const rejected = await clientA.write(request, () => assert.fail('未知拒绝不得输出正文'))
+      assert.equal(rejected.status, 'rejected', label)
+      assert.equal(rejected.http, 403, label)
+      assert.equal(rejected.usage, null, label)
+      assert.equal(transportCalls, 1, label)
+      const balance = await clientA.balance()
+      assert.equal(balance.balance, 200_000_000, label)
+      assert.equal(balance.pending, 'unknown', label)
+      assert.equal(balance.last[0].state, 'unknown', label)
+      assert.deepEqual({ ...await clientA.taskUsage(request.task) },
+        { tokens: 0, paid: 0, pending: 1 }, label)
+      assert.deepEqual(await clientA.write(request, () => assert.fail('旧操作不得重发')),
+        { status: 'locked', notSent: true }, label)
+      assert.deepEqual(await clientA.write({ ...request, operation: operation + '-next' },
+        () => assert.fail('待核期间不得新发')), { status: 'locked', notSent: true }, label)
+      assert.equal(transportCalls, 1, label)
+      assert.equal(control.calls.length, 0, label)
+    }, control, { provider })
+  }
+})
+
+test('#285 数据库重开后 rejected 历史不变且新操作可发', async () => {
+  const directory = createTempDirectory(root, 'gateway-reopen-')
+  const file = join(directory, 'gateway.sqlite')
+  const owner = 'a'.repeat(64)
+  let ledger = openLedger(file)
+  try {
+    ledger.redeem(owner, ledger.issue())
+    let providerCalls = 0
+    const rejectedDevice = bindDevice(ledger, owner, async () => {
+      providerCalls++
+      return { status: 'rejected', slot: 'primary', requested: 'writer', reported: null,
+        usage: null, http: 403, billable: false, code: 'INSUFFICIENT_BALANCE' }
+    })
+    const rejected = await rejectedDevice.write(
+      { ...task, operation: 'reopen-old', task: 'task-reopen' }, () => assert.fail('明确拒绝不得输出'))
+    assert.equal(rejected.status, 'rejected')
+    assert.equal(providerCalls, 1)
+    ledger.close()
+    ledger = null
+
+    ledger = openLedger(file)
+    assert.equal(ledger.status(owner).balance, 200_000_000)
+    assert.equal(ledger.status(owner).pending, undefined)
+    assert.equal(ledger.status(owner).last[0].state, 'rejected')
+    assert.deepEqual({ ...ledger.taskUsage(owner, 'task-reopen') }, { tokens: 0, paid: 0, pending: 0 })
+    assert.equal(ledger.pending().some(row => row.call === 'reopen-old'), false)
+
+    const device = bindDevice(ledger, owner, async (request, onText) => {
+      providerCalls++
+      await onText('重开后的正文')
+      return { status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2',
+        usage: { input: 10, output: 5 } }
+    })
+    assert.deepEqual(await device.write({ ...task, operation: 'reopen-old', task: 'task-reopen' },
+      () => assert.fail('旧操作不得重发')), { status: 'rejected', notSent: true })
+    assert.equal(providerCalls, 1)
+    const written = await device.write({ ...task, operation: 'reopen-new', task: 'task-reopen' }, () => {})
+    assert.equal(written.status, 'written')
+    assert.equal(providerCalls, 2)
+    assert.equal(ledger.status(owner).balance, 200_000_000 - 15)
+    assert.deepEqual({ ...ledger.taskUsage(owner, 'task-reopen') }, { tokens: 15, paid: 15, pending: 0 })
+  } finally {
+    try { ledger?.close() } catch {}
+    removeTempDirectory(root, directory)
+  }
+})
+
+test('#285 rejected 终态不可被 finish 或 reconcile 改写与结算', async () => {
+  const directory = createTempDirectory(root, 'gateway-terminal-')
+  const file = join(directory, 'gateway.sqlite')
+  const owner = 'd'.repeat(64)
+  let ledger = openLedger(file)
+  try {
+    ledger.redeem(owner, ledger.issue())
+    assert.deepEqual(ledger.begin(owner, 'terminal-1', 'primary', 'task-terminal'),
+      { state: 'running', send: true })
+    ledger.reject(owner, 'terminal-1', 'writer')
+    assert.equal(ledger.status(owner).last[0].state, 'rejected')
+    assert.equal(ledger.status(owner).last[0].model, 'writer')
+
+    assert.throws(() => ledger.finish(owner, 'terminal-1', { input: 10, output: 5 }, 'writer-v2'),
+      error => error instanceof RangeError && /回执冲突/.test(error.message))
+    assert.equal(ledger.status(owner).balance, 200_000_000)
+    assert.equal(ledger.status(owner).last[0].state, 'rejected')
+    assert.equal(ledger.status(owner).last[0].paid, null)
+
+    assert.throws(() => ledger.reconcile('terminal-1', { input: 10, output: 5 }, 'writer-v2'),
+      error => error instanceof RangeError && /回执冲突/.test(error.message))
+    assert.equal(ledger.status(owner).balance, 200_000_000)
+    assert.equal(ledger.status(owner).last[0].state, 'rejected')
+    assert.equal(ledger.status(owner).pending, undefined)
+
+    const returned = ledger.finish(owner, 'terminal-1', null, 'writer-v2')
+    assert.equal(returned.last[0].state, 'rejected')
+    assert.equal(returned.last[0].model, 'writer')
+    assert.equal(ledger.status(owner).balance, 200_000_000)
+    assert.equal(ledger.status(owner).pending, undefined)
+    assert.deepEqual({ ...ledger.taskUsage(owner, 'task-terminal') }, { tokens: 0, paid: 0, pending: 0 })
+    assert.equal(ledger.pending().some(row => row.call === 'terminal-1'), false)
+  } finally {
+    try { ledger?.close() } catch {}
+    removeTempDirectory(root, directory)
+  }
+})
+
+test('#285 旧谓词索引库升级迁移，重开后索引 sql 不再重建', async () => {
+  const directory = createTempDirectory(root, 'gateway-legacy-')
+  const file = join(directory, 'gateway.sqlite')
+  const mainOwner = 'b'.repeat(64)
+  const rejectedOwner = 'c'.repeat(64)
+  let raw = new DatabaseSync(file)
+  let ledger = null
+  try {
+    raw.exec(`PRAGMA journal_mode=WAL;
+      CREATE TABLE vouchers (
+        digest TEXT PRIMARY KEY, owner TEXT, redeemed INTEGER, grant_size INTEGER NOT NULL
+      );
+      CREATE TABLE accounts (
+        owner TEXT PRIMARY KEY, balance INTEGER NOT NULL CHECK(balance>=0)
+      );
+      CREATE TABLE charges (
+        call TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES accounts,
+        started INTEGER NOT NULL, route TEXT NOT NULL, state TEXT NOT NULL,
+        rate INTEGER NOT NULL DEFAULT 1, model TEXT, task TEXT NOT NULL,
+        input INTEGER, output INTEGER, paid INTEGER, closed INTEGER
+      );
+      CREATE INDEX by_owner ON charges(owner,started DESC);
+      CREATE INDEX by_task ON charges(owner,task);
+      CREATE UNIQUE INDEX one_active ON charges(owner) WHERE state!='settled';`)
+    raw.prepare('INSERT INTO accounts VALUES(?,?)').run(mainOwner, 500)
+    raw.prepare('INSERT INTO accounts VALUES(?,?)').run(rejectedOwner, 700)
+    const insert = raw.prepare('INSERT INTO charges VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+    insert.run('old-settled-1', mainOwner, 1000, 'primary', 'settled', 1, 'writer',
+      'fixture-task', 10, 5, 15, 1001)
+    insert.run('old-unknown-1', mainOwner, 2000, 'primary', 'unknown', 1, null,
+      'fixture-task', null, null, null, null)
+    // 旧唯一索引下每台设备至多一行非 settled，故 rejected 行归另一设备。
+    insert.run('old-rejected-1', rejectedOwner, 3000, 'primary', 'rejected', 1, 'writer',
+      'fixture-task', null, null, null, 3001)
+    raw.close()
+    raw = null
+
+    ledger = openLedger(file)
+    assert.equal(ledger.status(mainOwner).balance, 500)
+    assert.equal(ledger.status(mainOwner).pending, 'unknown')
+    assert.deepEqual(ledger.status(mainOwner).last.map(row => row.state), ['unknown', 'settled'])
+    assert.equal(ledger.status(rejectedOwner).balance, 700)
+    assert.equal(ledger.status(rejectedOwner).pending, undefined)
+    assert.equal(ledger.status(rejectedOwner).last[0].state, 'rejected')
+    assert.deepEqual(ledger.pending().map(row => row.call), ['old-unknown-1'])
+    assert.deepEqual({ ...ledger.taskUsage(mainOwner, 'fixture-task') }, { tokens: 15, paid: 15, pending: 1 })
+    assert.deepEqual(ledger.begin(mainOwner, 'after-upgrade-blocked', 'primary', 'fixture-task'),
+      { state: 'unknown', send: false })
+
+    ledger.reconcile('old-unknown-1', { input: 20, output: 5 }, 'writer-v2')
+    assert.equal(ledger.status(mainOwner).balance, 475)
+    assert.equal(ledger.status(mainOwner).pending, undefined)
+    assert.deepEqual(ledger.begin(mainOwner, 'after-upgrade-1', 'primary', 'fixture-task'),
+      { state: 'running', send: true })
+    ledger.reject(mainOwner, 'after-upgrade-1', 'writer')
+    ledger.close()
+    ledger = null
+
+    const readIndexSql = () => {
+      const db = new DatabaseSync(file)
+      try {
+        return db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='one_active'").get()?.sql
+      } finally { db.close() }
+    }
+    const sqlAfterUpgrade = readIndexSql()
+    assert.match(sqlAfterUpgrade, /rejected/)
+    ledger = openLedger(file)
+    ledger.close()
+    ledger = null
+    assert.equal(readIndexSql(), sqlAfterUpgrade)
+  } finally {
+    try { raw?.close() } catch {}
+    try { ledger?.close() } catch {}
+    removeTempDirectory(root, directory)
+  }
+})
+
+test('#285 非 Sub2API 主机同名码与嵌套冒充中间件码仍记待核', async t => {
+  for (const [label, primaryBase, body, operation] of [
+    ['other-host', 'https://other.example/v1',
+      JSON.stringify({ code: 'INSUFFICIENT_BALANCE', message: 'x' }), 'other-host-1'],
+    ['nested-spoof', 'https://api.limingai.top/v1',
+      JSON.stringify({ error: { code: 'INSUFFICIENT_BALANCE', message: 'x' } }), 'nested-spoof-1'],
+  ]) {
+    const modelsDirectory = createTempDirectory(root, 'gateway-models-')
+    t.after(() => removeTempDirectory(root, modelsDirectory))
+    const control = supplier()
+    let transportCalls = 0
+    const transport = () => {
+      transportCalls++
+      return new Response(body, { status: 403, headers: { 'content-type': 'application/json' } })
+    }
+    const provider = await openModels({ file: writeModelsFile(modelsDirectory, primaryBase), transport })
+    await withGateway(async ({ ledger, credentialA, clientA }) => {
+      await clientA.redeem(ledger.issue())
+      const request = { ...task, operation, task: 'task-' + label }
+      const rejected = await clientA.write(request, () => assert.fail('不符形状的拒绝不得当作未计费'))
+      assert.equal(rejected.status, 'rejected', label)
+      assert.equal(rejected.http, 403, label)
+      assert.equal(rejected.usage, null, label)
+      assert.equal(transportCalls, 1, label)
+      const balance = await clientA.balance()
+      assert.equal(balance.balance, 200_000_000, label)
+      assert.equal(balance.pending, 'unknown', label)
+      assert.equal(balance.last[0].state, 'unknown', label)
+      assert.deepEqual({ ...await clientA.taskUsage(request.task) },
+        { tokens: 0, paid: 0, pending: 1 }, label)
+      assert.deepEqual(await clientA.write({ ...request, operation: operation + '-next' },
+        () => assert.fail('待核期间不得新发')), { status: 'locked', notSent: true }, label)
+      assert.equal(transportCalls, 1, label)
+      assert.equal(control.calls.length, 0, label)
+    }, control, { provider })
+  }
 })

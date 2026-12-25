@@ -1494,3 +1494,175 @@ fn redirected_text_directory_is_rejected_before_writing() {
     assert_eq!(shelf.call(draft, false)["code"], "storage");
     assert_eq!(fs::read_dir(unrelated).unwrap().count(), 0);
 }
+
+#[test]
+fn same_project_references_roundtrip_through_save_batch_restore_and_backup() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let map = json!({"project":id,"document":"map"});
+    shelf.run(shelf.edit(&map, "{\"format\":1,\"entries\":[]}"));
+    let same_ref = json!({
+        "target":{"project":id,"season":1,"document":"map","entry":"ep9-entry"},
+        "revision":{"project":id.as_str().unwrap(),"season":"s1","entry":"ep9-entry","number":1}
+    });
+    let mut save_ep = shelf.edit(&first, "同作引用的第一版");
+    save_ep["references"] = json!([same_ref]);
+    let saved = shelf.run(save_ep);
+    assert_eq!(saved["revision"]["number"], 1);
+    assert_eq!(saved["receipt"]["references"], json!([same_ref]));
+
+    // Every call is a fresh process, so these read the saved references back from disk.
+    let read_back = shelf.read(&first);
+    assert_eq!(read_back["text"], "同作引用的第一版");
+    assert_eq!(read_back["revision"]["number"], 1);
+    assert_eq!(read_back["receipt"]["references"], json!([same_ref]));
+    let looked_up = shelf.run(json!({
+        "action":"lookup","target":first,"operation":saved["receipt"]["operation"]
+    }));
+    assert_eq!(looked_up, read_back);
+    let history = shelf.run(json!({"action":"history","target":first}));
+    assert_eq!(history.as_array().unwrap().len(), 1);
+    assert_eq!(history[0]["references"], json!([same_ref]));
+
+    // Batch revise inherits the published references and must keep them.
+    let revised = shelf.run(json!({
+        "action":"revise","project":id,
+        "edits":[{
+            "target":first,
+            "operation":Uuid::new_v4(),
+            "base":shelf.read(&first)["revision"],
+            "replacement":{"text":"同作引用的批量修订"}
+        }]
+    }));
+    assert_eq!(revised[0]["references"], json!([same_ref]));
+    let after_batch = shelf.read(&first);
+    assert_eq!(after_batch["text"], "同作引用的批量修订");
+    assert_eq!(after_batch["revision"]["number"], 2);
+    assert_eq!(after_batch["receipt"]["references"], json!([same_ref]));
+
+    // Restoring the first version also restores its references.
+    let restored = shelf.run(json!({
+        "action":"restore","target":first,
+        "operation":Uuid::new_v4(),
+        "base":shelf.read(&first)["revision"],
+        "from":1
+    }));
+    assert_eq!(restored["text"], "同作引用的第一版");
+    assert_eq!(restored["revision"]["number"], 3);
+    assert_eq!(restored["receipt"]["restored_from"], 1);
+    assert_eq!(restored["receipt"]["references"], json!([same_ref]));
+
+    let second = json!({"project":id,"season":1,"episode":2});
+    let mut save_second = shelf.edit(&second, "后续页正文");
+    save_second["references"] = json!([same_ref]);
+    let saved_second = shelf.run(save_second);
+    assert_eq!(saved_second["receipt"]["references"], json!([same_ref]));
+    assert_eq!(shelf.read(&second)["receipt"]["references"], json!([same_ref]));
+
+    let books = shelf.run(json!({"action":"catalog"}));
+    assert_eq!(books.as_array().unwrap().len(), 1);
+    let backup = shelf.run(json!({"action":"backup","project":id}));
+    let info = shelf.run(json!({"action":"inspect_backup","backup":backup}));
+    assert_eq!(info["versions"], 5);
+    assert_eq!(info["episodes"], 2);
+}
+
+#[test]
+fn cross_project_references_are_rejected_before_publishing_manifest() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let id = &first["project"];
+    let other = shelf.run(json!({"action":"create","title":"同名别作","market":"CN"}));
+    let other_id = &other["id"];
+    assert_ne!(id, other_id);
+    shelf.run(shelf.edit(&first, "作品甲第一版"));
+    shelf.run(shelf.edit(&first, "作品甲第二版"));
+
+    let dir = shelf.0.join(id.as_str().unwrap());
+    let manifest = dir.join("project.json");
+    let texts = dir.join("texts");
+    let text_files = || {
+        let mut names: Vec<String> = fs::read_dir(&texts)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    let manifest_before = fs::read(&manifest).unwrap();
+    let texts_before = text_files();
+    let read_before = shelf.read(&first);
+    let history_before = shelf.run(json!({"action":"history","target":first}));
+    assert_eq!(history_before.as_array().unwrap().len(), 2);
+    let catalog_before = shelf.run(json!({"action":"catalog"}));
+
+    let cross_ref = json!({
+        "target":{"project":other_id,"season":1,"document":"map","entry":"ep9-entry"},
+        "revision":{"project":other_id.as_str().unwrap(),"season":"s1","entry":"ep9-entry","number":1}
+    });
+    let mut crossed = shelf.edit(&first, "正常基准的跨作引用");
+    crossed["references"] = json!([cross_ref]);
+    assert_eq!(shelf.call(crossed, false)["code"], "different_entry");
+
+    assert_eq!(fs::read(&manifest).unwrap(), manifest_before);
+    assert_eq!(text_files(), texts_before);
+    let read_after = shelf.read(&first);
+    assert_eq!(read_after["text"], read_before["text"]);
+    assert_eq!(read_after["revision"], read_before["revision"]);
+    assert_eq!(read_after["receipt"], read_before["receipt"]);
+    let history_after = shelf.run(json!({"action":"history","target":first}));
+    assert_eq!(
+        history_after.as_array().unwrap().len(),
+        history_before.as_array().unwrap().len()
+    );
+    let catalog_after = shelf.run(json!({"action":"catalog"}));
+    assert_eq!(catalog_after, catalog_before);
+    assert!(catalog_after
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|book| book["project"]["id"] == *id));
+    let backup = shelf.run(json!({"action":"backup","project":id}));
+    let info = shelf.run(json!({"action":"inspect_backup","backup":backup}));
+    assert_eq!(info["versions"], 2);
+
+    // The same project can still save with an owned reference afterwards.
+    let same_ref = json!({
+        "target":{"project":id,"season":1,"document":"map","entry":"ep9-entry"},
+        "revision":{"project":id.as_str().unwrap(),"season":"s1","entry":"ep9-entry","number":1}
+    });
+    let mut allowed = shelf.edit(&first, "恢复正常同作引用");
+    allowed["references"] = json!([same_ref]);
+    let accepted = shelf.run(allowed);
+    assert_eq!(accepted["text"], "恢复正常同作引用");
+    assert_eq!(accepted["receipt"]["references"], json!([same_ref]));
+
+    // A stale base would normally keep an unpublished Edited candidate; cross-work references are refused before that.
+    let stale_base = shelf.read(&first)["revision"].clone();
+    shelf.run(shelf.edit(&first, "作品甲第三版"));
+    let manifest_before_stale = fs::read(&manifest).unwrap();
+    let texts_before_stale = text_files();
+    let history_before_stale = shelf.run(json!({"action":"history","target":first}));
+    let stale_operation = Uuid::new_v4();
+    let mut stale_crossed = json!({
+        "action":"save","target":first,"operation":stale_operation,
+        "base":stale_base,"text":"过期基准的跨作候选"
+    });
+    stale_crossed["references"] = json!([cross_ref]);
+    assert_eq!(shelf.call(stale_crossed, false)["code"], "different_entry");
+    assert_eq!(fs::read(&manifest).unwrap(), manifest_before_stale);
+    assert_eq!(text_files(), texts_before_stale);
+    let history_after_stale = shelf.run(json!({"action":"history","target":first}));
+    assert_eq!(
+        history_after_stale.as_array().unwrap().len(),
+        history_before_stale.as_array().unwrap().len()
+    );
+    assert_eq!(
+        shelf.call(
+            json!({"action":"lookup","target":first,"operation":stale_operation}),
+            false
+        )["code"],
+        "unknown"
+    );
+}

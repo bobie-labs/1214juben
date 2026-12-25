@@ -45,6 +45,12 @@ pub struct History {
     changes: Vec<Change>,
 }
 
+fn references_belong_to(references: &[Reference], project: Uuid) -> bool {
+    references
+        .iter()
+        .all(|reference| reference.target.project == project)
+}
+
 impl History {
     pub fn new(project: Project) -> Self {
         Self {
@@ -63,10 +69,7 @@ impl History {
         for change in &self.changes {
             if change.target.project() != expected
                 || !operations.insert(change.operation)
-                || change
-                    .references
-                    .iter()
-                    .any(|r| r.target.project != expected)
+                || !references_belong_to(&change.references, expected)
                 || change.sha256.len() != 64
                 || !change.sha256.bytes().all(|b| b.is_ascii_hexdigit())
             {
@@ -139,7 +142,10 @@ impl History {
             .next_back()
             .and_then(Change::revision)
             .unwrap_or_else(|| target.at(0));
-        if self.project.id != target.project() || !current.same_entry(&draft.base) {
+        if self.project.id != target.project()
+            || !references_belong_to(&references, self.project.id)
+            || !current.same_entry(&draft.base)
+        {
             return Err(Conflict::DifferentEntry);
         }
         let mut change = Change {

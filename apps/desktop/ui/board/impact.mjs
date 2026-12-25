@@ -41,7 +41,9 @@ export function impactView({
   const refsNode = host.querySelector('#impact-refs')
   const reportNode = host.querySelector('#impact-report')
 
+  let request = 0
   async function collect() {
+    const id = ++request
     state.loading = true
     state.error = ''
     errorNode.textContent = ''
@@ -55,11 +57,13 @@ export function impactView({
         room({ project, season, part:'map' }),
       ])
     } catch (error) {
+      if (id !== request) return
       state.loading = false
       state.error = error?.message || String(error)
       render()
       return
     }
+    if (id !== request) return
     const seen = new Map()
     for (const change of [...episodes, ...manuscripts]) {
       if (!change?.target || change.project_version == null) continue

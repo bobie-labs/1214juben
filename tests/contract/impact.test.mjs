@@ -622,6 +622,130 @@ test('改纲影响：失败后重新核对恢复成功，旧错误清掉并重�
   } finally { restore() }
 })
 
+test('改纲影响：刷新乱序时迟到的空集不覆盖已渲染的新结果', async () => {
+  const { before, after, manuscript } = impactFixture()
+  const routes = impactRoutes()
+  const slow = deferred()
+  routes.manuscripts = () => slow.promise
+  const { host, restore } = await openImpact({ doc:after, pageText:serializeMap(before), routes })
+  try {
+    await flushTurns()
+    const summary = host.querySelector('#impact-summary')
+    const report = host.querySelector('#impact-report')
+    assert.equal(summary.textContent, '正在读取正式稿和候选…')
+
+    routes.manuscripts = jsonResponse([manuscript])
+    clickFake(host.querySelector('#impact-refresh'))
+    await flushTurns()
+    assert.match(summary.textContent, /实质改动 1 项/)
+    assert.match(summary.textContent, /正式稿 1 份/)
+    assert.match(report.textContent, /第 1 季第 7 集正式稿/)
+
+    slow.resolve(jsonResponse([]))
+    await flushTurns()
+    assert.match(summary.textContent, /实质改动 1 项/)
+    assert.match(summary.textContent, /正式稿 1 份/)
+    assert.match(report.textContent, /第 1 季第 7 集正式稿/)
+    assert.doesNotMatch(host.textContent, /正式稿 0 份/)
+    assert.doesNotMatch(host.textContent, /没有已保存正式稿引用/)
+    assert.equal(host.querySelector('#impact-error').textContent, '')
+  } finally { restore() }
+})
+
+test('改纲影响：刷新乱序时迟到的旧请求失败不覆盖已渲染的新结果', async () => {
+  const { before, after, manuscript } = impactFixture()
+  const routes = impactRoutes()
+  const slow = deferred()
+  routes.manuscripts = () => slow.promise
+  const { host, restore } = await openImpact({ doc:after, pageText:serializeMap(before), routes })
+  try {
+    await flushTurns()
+    const summary = host.querySelector('#impact-summary')
+    const report = host.querySelector('#impact-report')
+    assert.equal(summary.textContent, '正在读取正式稿和候选…')
+
+    routes.manuscripts = jsonResponse([manuscript])
+    clickFake(host.querySelector('#impact-refresh'))
+    await flushTurns()
+    assert.match(summary.textContent, /实质改动 1 项/)
+    assert.match(summary.textContent, /正式稿 1 份/)
+    assert.match(report.textContent, /第 1 季第 7 集正式稿/)
+
+    slow.resolve(errorResponse(503, '迟到的旧请求失败，作品库暂时读不到正式稿列表'))
+    await flushTurns()
+    assert.equal(host.querySelector('#impact-error').textContent, '')
+    assert.doesNotMatch(host.textContent, /这次没能核对/)
+    assert.match(summary.textContent, /实质改动 1 项/)
+    assert.match(summary.textContent, /正式稿 1 份/)
+    assert.match(report.textContent, /第 1 季第 7 集正式稿/)
+  } finally { restore() }
+})
+
+test('改纲影响：刷新乱序时新请求失败后旧成功不覆盖错误状态', async () => {
+  const { before, after, manuscript } = impactFixture()
+  const routes = impactRoutes()
+  const slow = deferred()
+  routes.manuscripts = () => slow.promise
+  const { host, restore } = await openImpact({ doc:after, pageText:serializeMap(before), routes })
+  try {
+    await flushTurns()
+    const summary = host.querySelector('#impact-summary')
+    const report = host.querySelector('#impact-report')
+    assert.equal(summary.textContent, '正在读取正式稿和候选…')
+
+    routes.manuscripts = errorResponse(503, '重新核对时作品库断开')
+    clickFake(host.querySelector('#impact-refresh'))
+    await flushTurns()
+    assert.equal(host.querySelector('#impact-error').textContent, '重新核对时作品库断开')
+    assert.equal(summary.textContent, '这次没能核对改纲影响：重新核对时作品库断开')
+    assert.equal(report.innerHTML, '')
+
+    slow.resolve(jsonResponse([manuscript]))
+    await flushTurns()
+    assert.equal(host.querySelector('#impact-error').textContent, '重新核对时作品库断开')
+    assert.equal(summary.textContent, '这次没能核对改纲影响：重新核对时作品库断开')
+    assert.equal(report.innerHTML, '')
+    assert.doesNotMatch(host.textContent, /实质改动 1 项|正式稿 1 份/)
+  } finally { restore() }
+})
+
+test('改纲影响：新失败后再次刷新仍在读取时，更早的旧成功不提前渲染旧报告', async () => {
+  const { before, after, manuscript } = impactFixture()
+  const routes = impactRoutes()
+  const first = deferred()
+  routes.manuscripts = () => first.promise
+  const { host, restore } = await openImpact({ doc:after, pageText:serializeMap(before), routes })
+  try {
+    await flushTurns()
+    routes.manuscripts = errorResponse(503, '重新核对时作品库断开')
+    clickFake(host.querySelector('#impact-refresh'))
+    await flushTurns()
+    assert.equal(host.querySelector('#impact-error').textContent, '重新核对时作品库断开')
+
+    const latest = deferred()
+    routes.manuscripts = () => latest.promise
+    clickFake(host.querySelector('#impact-refresh'))
+    await flushTurns()
+    const summary = host.querySelector('#impact-summary')
+    const report = host.querySelector('#impact-report')
+    assert.equal(summary.textContent, '正在读取正式稿和候选…')
+    assert.equal(report.innerHTML, '')
+
+    first.resolve(jsonResponse([manuscript]))
+    await flushTurns()
+    assert.equal(summary.textContent, '正在读取正式稿和候选…')
+    assert.equal(report.innerHTML, '')
+    assert.doesNotMatch(host.textContent, /实质改动 1 项|正式稿 1 份/)
+
+    latest.resolve(jsonResponse([manuscript]))
+    await flushTurns()
+    assert.match(summary.textContent, /实质改动 1 项/)
+    assert.match(summary.textContent, /正式稿 1 份/)
+    assert.match(report.textContent, /第 1 季第 7 集正式稿/)
+    assert.equal(host.querySelector('#impact-error').textContent, '')
+  } finally { restore() }
+})
+
 function versionsFixture() {
   const { before, after, manuscript } = impactFixture()
   const target = { project, season:1, document:'map' }

@@ -50,6 +50,25 @@ function applyToolDelta(call, deltas, finished) {
   return true
 }
 
+// A rejection body may never end. No wait on it may outlive `stop`: racing the
+// abort signal bounds the read, and cancelling the body releases the stream.
+async function awaitWithStop(promise, stop) {
+  let onAbort
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      onAbort = () => reject(stop.reason)
+      if (stop.aborted) onAbort()
+      else stop.addEventListener('abort', onAbort, { once: true })
+    })])
+  } finally {
+    if (onAbort) stop.removeEventListener('abort', onAbort)
+  }
+}
+
+function cancelBody(response) {
+  try { return Promise.resolve(response.body?.cancel?.()) }
+  catch { return Promise.resolve() }
+}
 // This is a server-side adapter. The caller owns the request ID, quota and persistence.
 // Only an HTTP 402 or 403 before any text may try the next key. Never retry any other failure:
 // a broken stream can already have incurred provider usage.
@@ -77,9 +96,18 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + route.keys[keyIndex] },
         })
         if (!response.ok || !response.body) {
+          if ((response.status === 402 || response.status === 403) && !hasText &&
+              offset < route.keys.length - 1) {
+            // Rotate on the status alone. Reading the error body first would
+            // hang on a stream that never ends, so cancel it instead; billing
+            // evidence is only read when this rejection becomes the final one.
+            try { await awaitWithStop(cancelBody(response), stop) }
+            catch (error) { if (stop.aborted) throw error }
+            continue
+          }
           let code = null
           try {
-            const parsed = JSON.parse(await response.text())
+            const parsed = JSON.parse(await awaitWithStop(response.text(), stop))
             if (route.url.origin === 'https://api.limingai.top' &&
                 parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
               if (typeof parsed.code === 'string' && typeof parsed.message === 'string' &&
@@ -88,9 +116,10 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
                   parsed.error.code === 'insufficient_quota' &&
                   typeof parsed.error.message === 'string') code = parsed.error.code
             }
-          } catch { code = null }
-          if ((response.status === 402 || response.status === 403) && !hasText &&
-              offset < route.keys.length - 1) continue
+          } catch (error) {
+            if (stop.aborted) { cancelBody(response).catch(() => {}); throw error }
+            code = null
+          }
           return { ...result, status: 'rejected', http: response.status,
             ...(code ? { billable: false, code } : {}) }
         }

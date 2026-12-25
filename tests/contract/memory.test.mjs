@@ -8,7 +8,7 @@ import { prepareWriting } from '../../apps/desktop/agent/writing.mjs'
 import { createMemoryShelf } from './memory-shelf.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
-import { rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 
 function book(t) {
@@ -52,7 +52,7 @@ function book(t) {
   }
   const index = openIndex(':memory:',shelf)
   t.after(index.close)
-  return {add, project, index, seen}
+  return {add, project, index, seen, shelf}
 }
 
 test('P05 千集跨季按原文回查，改一集只补一集，写第 150 集不偷看未发生的事', async t=>{
@@ -301,7 +301,20 @@ test('作者纠错只以作品库 facts 文档为准：换机无本地索引库�
   assert.equal(list[0].episode, 2)
 })
 
-test('旧版本机索引库里的作者纠错只迁入作品库一次，随后删除旧文件也不丢', async t=>{
+// 模拟升级前用户机器上已存在的旧 ledger 文件与表（现行 openIndex 不再负责建表）。
+function seedLegacyLedger(ledgerFile, project, sourceKey, basis = '老机器确认') {
+  const legacyDb = new DatabaseSync(ledgerFile)
+  legacyDb.exec(`CREATE TABLE corrections(
+    project TEXT NOT NULL, season INTEGER NOT NULL, episode INTEGER NOT NULL,
+    source_key TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL,
+    PRIMARY KEY(project,season,episode,source_key)
+  );`)
+  legacyDb.prepare('INSERT INTO corrections(project,season,episode,source_key,data,created) VALUES(?,?,?,?,?,?)')
+    .run(project, 1, 3, sourceKey, JSON.stringify({ decision:'confirmed', basis }), Date.now())
+  legacyDb.close()
+}
+
+test('旧版本机索引库里的作者纠错读时只投影、显式保存时只迁入作品库一次，删旧文件不丢不复活', async t=>{
   const dir = createTempDirectory(workspaceRoot, 'facts-migrate-')
   let reopened = null
   t.after(() => {
@@ -313,24 +326,99 @@ test('旧版本机索引库里的作者纠错只迁入作品库一次，随后�
   const shelf = createMemoryShelf()
   const project = randomUUID()
   const sourceKey = createHash('sha256').update('旧账本票号').digest('hex')
-
-  openIndex(file, shelf).close()
-  // 直接向旧版账本表写一行历史数据（模拟升级前的用户机器）。
-  const legacyDb = new DatabaseSync(ledgerFile)
-  legacyDb.prepare('INSERT INTO corrections(project,season,episode,source_key,data,created) VALUES(?,?,?,?,?,?)')
-    .run(project, 1, 3, sourceKey, JSON.stringify({ decision:'confirmed', basis:'老机器确认' }), Date.now())
-  legacyDb.close()
+  seedLegacyLedger(ledgerFile, project, sourceKey)
+  const ledgerHash = () => createHash('sha256').update(readFileSync(ledgerFile)).digest('hex')
+  const seededHash = ledgerHash()
+  const factsOf = async () => (await shelf({ action:'read', target:{ project, document:'facts' } })).value
 
   const upgraded = openIndex(file, shelf)
   const firstList = await upgraded.corrections(project)
   assert.equal(firstList.length, 1)
   assert.equal(firstList[0].basis, '老机器确认')
-  assert.equal((await shelf({ action:'read', target:{ project, document:'facts' } })).value.status, 'saved')
+  assert.equal((await factsOf()).status, 'empty', '读路径不得把旧账本迁入正式 facts')
+  assert.equal((await upgraded.corrections(project)).length, 1)
+  assert.equal((await factsOf()).revision.number, 0, '纯读不得推进正式 facts 版本')
+  assert.equal(ledgerHash(), seededHash, '纯读不得改动旧账本文件')
+
+  // 作者显式保存一次：旧账本迁移与本次纠错只落盘一次，版本只推进一次。
+  const newKey = createHash('sha256').update('新纠错票号').digest('hex')
+  await upgraded.setCorrection(project, { season:1, episode:4, sourceKey:newKey, decision:'confirmed', basis:'新确认' })
+  let facts = await factsOf()
+  assert.equal(facts.status, 'saved')
+  assert.equal(facts.revision.number, 1)
+  assert.equal(JSON.parse(facts.text).corrections.length, 2)
+  assert.equal((await upgraded.corrections(project)).length, 2)
+  assert.equal((await factsOf()).revision.number, 1, '显式保存后的读不得再推进版本')
   await upgraded.deleteCorrection(project, { season:1, episode:3, sourceKey })
+  facts = await factsOf()
+  assert.equal(facts.revision.number, 2)
+  assert.equal(JSON.parse(facts.text).corrections.length, 1)
   upgraded.close()
 
   rmSync(ledgerFile, { force: true })
   reopened = openIndex(file, shelf)
   const after = await reopened.corrections(project)
-  assert.equal(after.length, 0, '已清空且 facts 已建立后，旧账本不得再次导入复活')
+  assert.equal(after.length, 1, '已清空且 facts 已建立后，旧账本不得再次导入复活')
+  assert.equal(after[0].sourceKey, newKey)
+  assert.equal((await factsOf()).revision.number, 2)
+})
+
+test('openIndex 与列表读取不新建旧 ledger 文件，不改正式 facts', async t=>{
+  const dir = createTempDirectory(workspaceRoot, 'facts-readonly-')
+  let index = null
+  t.after(() => {
+    try { index?.close() } catch {}
+    removeTempDirectory(workspaceRoot, dir)
+  })
+  const file = join(dir, 'story-index.sqlite')
+  const ledgerFile = join(dir, 'story-index-ledger.sqlite')
+  const { add, shelf, project } = book(t)
+  add(1, '票号 17。')
+  index = openIndex(file, shelf)
+  assert.equal(existsSync(ledgerFile), false, '打开索引不得新建旧 ledger')
+  const memory = storyMemory(index)
+  const looked = await memory.lookup({ project, query:'17' })
+  assert.deepEqual(looked.facts, [])
+  assert.equal(looked.states[0].state, 'unorganized')
+  assert.deepEqual(await index.corrections(project), [])
+  const facts = (await shelf({ action:'read', target:{ project, document:'facts' } })).value
+  assert.equal(facts.status, 'empty')
+  assert.equal(facts.revision.number, 0)
+  assert.equal(existsSync(ledgerFile), false, '只读路径不得新建旧 ledger')
+})
+
+test('纯读不被显式写失败拖死，显式保存失败明确报错不产生半成品', async t=>{
+  const dir = createTempDirectory(workspaceRoot, 'facts-write-fail-')
+  let index = null
+  t.after(() => {
+    try { index?.close() } catch {}
+    removeTempDirectory(workspaceRoot, dir)
+  })
+  const file = join(dir, 'story-index.sqlite')
+  const ledgerFile = join(dir, 'story-index-ledger.sqlite')
+  const inner = createMemoryShelf()
+  let factsSaveAttempts = 0
+  const shelf = async req => {
+    if (req.action === 'save' && req.target?.document === 'facts') {
+      factsSaveAttempts += 1
+      return { ok:false, value:{ code:'edited', message:'原稿已经更新' } }
+    }
+    return inner(req)
+  }
+  const project = randomUUID()
+  const sourceKey = createHash('sha256').update('旧账本票号').digest('hex')
+  seedLegacyLedger(ledgerFile, project, sourceKey)
+  index = openIndex(file, shelf)
+
+  const list = await index.corrections(project)
+  assert.equal(list.length, 1)
+  assert.equal(factsSaveAttempts, 0, '纯读不得尝试保存正式 facts')
+  await assert.rejects(
+    index.setCorrection(project, { season:1, episode:4, sourceKey:createHash('sha256').update('新票').digest('hex'), decision:'confirmed', basis:'新确认' }),
+    /作者纠正同时被其他窗口修改/,
+  )
+  assert.ok(factsSaveAttempts > 0)
+  const facts = (await inner({ action:'read', target:{ project, document:'facts' } })).value
+  assert.equal(facts.status, 'empty', '显式写失败不得产生半成品')
+  assert.equal((await index.corrections(project)).length, 1, '写失败后纯读仍返回内存投影')
 })

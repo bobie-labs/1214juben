@@ -286,7 +286,7 @@ export async function edit(book, start, home, resumeGoal = false) {
       inspiration({ root:room, book, season, dirty, open:(to,handoff=null)=>go(to,false,handoff),
         onDraft(value) { if (room.isConnected) chatDraft = value }
       }).catch(() => {
-        if (room.isConnected) notice('暂时没能打开对话。可以先把灵感记在这里。')
+        if (room.isConnected) showProblem('暂时没能打开对话。可以先把灵感记在这里。')
       })
     } else if (target.document === 'map') {
       storyMap({ root:room, book, season, page, draft:map, locked, perform, changed:refresh,
@@ -297,7 +297,7 @@ export async function edit(book, start, home, resumeGoal = false) {
           render(keep)
         }
       }).catch(() => {
-        if (room.isConnected) notice('暂时没能连接编剧。故事地图仍可手写保存。')
+        if (room.isConnected) showProblem('暂时没能连接编剧。故事地图仍可手写保存。')
       })
     } else {
       writer({ root:room, book, season, target, page, keptInput, dirty:()=>dirty() || busy || !!pending,
@@ -310,7 +310,7 @@ export async function edit(book, start, home, resumeGoal = false) {
           render(keep)
         }
       }).then(() => { if (room.isConnected) refresh() }).catch(() => {
-        if (room.isConnected) notice('暂时没能连接编剧。已保存的正文仍可阅读和修改。')
+        if (room.isConnected) showProblem('暂时没能连接编剧。已保存的正文仍可阅读和修改。')
       })
     }
     $('#save').onclick = () => commit()

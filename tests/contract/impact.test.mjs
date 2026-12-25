@@ -265,3 +265,474 @@ test('百万以上集号不会把第一季的阶段误记为第二季开场的�
   assert.deepEqual(planReferences(doc, 1, 1000001).map(ref => ref.target.entry), [s1.id])
   assert.deepEqual(planReferences(doc, 2, 1), [])
 })
+
+// 以下界面用例通过真实 impactView / versions 驱动轻量假 DOM 与模拟 fetch，
+// 覆核 manuscripts、episodes、room 读取失败时不会把伪空结果当成零影响。
+let fakeDocument = null
+let boardViews = null
+let timersQuiet = false
+
+class FakeEvent {
+  constructor(type, bubbles = false) { this.type = type; this.bubbles = bubbles }
+}
+
+class FakeNode {
+  constructor(tag, attrs = {}) {
+    this.tagName = tag.toUpperCase()
+    this.attrs = new Map(Object.entries(attrs).map(([key, value]) => [key.toLowerCase(), value]))
+    this.children = []
+    this.parent = null
+    this.listeners = new Map()
+    this._text = ''
+    this._html = ''
+    this._value = this.attrs.has('value') ? this.attrs.get('value') : undefined
+    this.hidden = this.attrs.has('hidden')
+    this.disabled = this.attrs.has('disabled')
+    this.isConnected = true
+  }
+  get id() { return this.attrs.get('id') ?? '' }
+  get className() { return this.attrs.get('class') ?? '' }
+  set className(value) { this.attrs.set('class', String(value)) }
+  get dataset() {
+    return new Proxy({}, {
+      get: (_, prop) => this.attrs.get('data-' + String(prop).replace(/[A-Z]/g, c => '-' + c.toLowerCase())),
+    })
+  }
+  get elements() {
+    const found = {}
+    for (const node of this.querySelectorAll('[name]')) found[node.getAttribute('name')] = node
+    return found
+  }
+  get value() {
+    if (this.tagName === 'SELECT' && this._value === undefined) return this.querySelector('option')?.value ?? ''
+    return this._value ?? ''
+  }
+  set value(next) { this._value = String(next) }
+  get textContent() { return this._text + this.children.map(child => child.textContent).join('') }
+  set textContent(next) { this._text = String(next); this.children = []; this._html = String(next) }
+  get innerHTML() { return this._html }
+  set innerHTML(html) {
+    this._html = String(html)
+    this._text = ''
+    this.children = []
+    parseFakeHtml(this, this._html)
+  }
+  setAttribute(name, value) { this.attrs.set(name.toLowerCase(), String(value)) }
+  getAttribute(name) { return this.attrs.has(name.toLowerCase()) ? this.attrs.get(name.toLowerCase()) : null }
+  hasAttribute(name) { return this.attrs.has(name.toLowerCase()) }
+  append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node) } }
+  matches(selector) { return String(selector).split(',').some(part => matchFakeSelector(this, part.trim())) }
+  closest(selector) {
+    for (let node = this; node; node = node.parent) if (node.matches?.(selector)) return node
+    return null
+  }
+  querySelectorAll(selector) {
+    const found = []
+    const visit = node => {
+      for (const child of node.children) {
+        if (child.matches(selector)) found.push(child)
+        visit(child)
+      }
+    }
+    visit(this)
+    return found
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null }
+  addEventListener(type, handler) {
+    const list = this.listeners.get(type) ?? []
+    list.push(handler)
+    this.listeners.set(type, list)
+  }
+  dispatchEvent(event) {
+    if (!event.target) event.target = this
+    for (let node = this; node; node = event.bubbles ? node.parent : null) {
+      if (typeof node['on' + event.type] === 'function') node['on' + event.type](event)
+      for (const handler of node.listeners.get(event.type) ?? []) handler(event)
+    }
+    return true
+  }
+}
+
+function matchFakeSelector(node, selector) {
+  if (!selector) return false
+  const match = selector.match(/^(?:#([a-z0-9_-]+))?([a-z0-9-]+)?(?:\.([a-z0-9_-]+))?(?:\[([a-z0-9_:-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]+)))?\])?$/i)
+  if (!match) throw new Error('unsupported fake selector: ' + selector)
+  const [, id, tag, cls, attr, quoted, single, bare] = match
+  if (id && node.getAttribute('id') !== id) return false
+  if (tag && node.tagName !== tag.toUpperCase()) return false
+  if (cls && !node.className.split(/\s+/).includes(cls)) return false
+  if (attr) {
+    if (!node.hasAttribute(attr)) return false
+    const expected = quoted ?? single ?? bare
+    if (expected !== undefined && node.getAttribute(attr) !== expected) return false
+  }
+  return true
+}
+
+function parseFakeHtml(parent, html) {
+  const voidTags = new Set(['input','br','img','meta','link','hr','source','area','base','col','embed','param','track','wbr'])
+  const token = /<!--[\s\S]*?-->|<\/?([a-zA-Z][\w:-]*)([^>]*)>|([^<]+)/g
+  const stack = [parent]
+  let match
+  while ((match = token.exec(html))) {
+    if (match[3] !== undefined) { stack[stack.length - 1]._text += match[3]; continue }
+    const full = match[0]
+    const tag = match[1]?.toLowerCase()
+    if (!tag) continue
+    if (full.startsWith('</')) {
+      for (let index = stack.length - 1; index > 0; index--) {
+        if (stack[index].tagName.toLowerCase() === tag) { stack.length = index; break }
+      }
+      continue
+    }
+    const attrs = {}
+    const attrPattern = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
+    let attr
+    while ((attr = attrPattern.exec(match[2] ?? ''))) {
+      if (attr[1] === '/') continue
+      attrs[attr[1].toLowerCase()] = attr[2] ?? attr[3] ?? attr[4] ?? ''
+    }
+    const element = new FakeNode(tag, attrs)
+    element.parent = stack[stack.length - 1]
+    stack[stack.length - 1].children.push(element)
+    if (!voidTags.has(tag) && !full.endsWith('/>')) stack.push(element)
+  }
+}
+
+function createFakeDocument() {
+  const special = {
+    app:new FakeNode('div'), dialog:new FakeNode('dialog'), notice:new FakeNode('p'),
+  }
+  special.dialog.open = false
+  special.dialog.showModal = () => { special.dialog.open = true }
+  special.dialog.close = () => { special.dialog.open = false }
+  return {
+    createElement: tag => new FakeNode(tag),
+    querySelector: selector => ({
+      '#app':special.app, dialog:special.dialog, '#notice':special.notice,
+    })[selector] ?? null,
+  }
+}
+
+async function loadBoardViews() {
+  if (!fakeDocument) {
+    fakeDocument = createFakeDocument()
+    globalThis.document = fakeDocument
+  }
+  if (!timersQuiet) {
+    timersQuiet = true
+    const original = globalThis.setTimeout
+    globalThis.setTimeout = (handler, delay, ...args) => {
+      const timer = original(handler, delay, ...args)
+      timer.unref?.()
+      return timer
+    }
+  }
+  boardViews ??= Promise.all([
+    import('../../apps/desktop/ui/board/impact.mjs'),
+    import('../../apps/desktop/ui/board/versions.mjs'),
+  ]).then(([impact, versions]) => ({ impactView:impact.impactView, versions:versions.versions }))
+  return boardViews
+}
+
+const jsonResponse = value => ({ ok:true, status:200, json:async () => value })
+const errorResponse = (status, message) => ({ ok:false, status, json:async () => ({ code:'storage', message }) })
+const deferred = () => {
+  let resolve, reject
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+const flushTurns = async () => {
+  for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve))
+}
+const clickFake = element => element.dispatchEvent(new FakeEvent('click', true))
+
+function mockFetch(routes) {
+  const previous = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    const body = init?.body ? JSON.parse(init.body) : {}
+    const key = url === '/api/shelf' ? body.action : url === '/api/room' ? 'room' : url
+    const handler = routes[key]
+    if (!handler) throw new Error('unexpected fetch: ' + url + ' ' + JSON.stringify(body))
+    return typeof handler === 'function' ? handler(body) : handler
+  }
+  return () => { globalThis.fetch = previous }
+}
+
+function impactFixture() {
+  const { premise, s1, a1, a2, e6, e7, b7, e5, e9, e20 } = sample()
+  const before = toDoc([premise, s1, a1, a2, e6, e7, b7, e5, e9, e20])
+  const after = changeEntry(before, e6.id, {
+    body:JSON.stringify({ name:'烧欠条', action:'改成第 8 集才烧欠条', result:'第 8 集才失去凭据' }),
+  })
+  const manuscript = {
+    target:{ project, season:1, episode:7 }, operation:'op-ep7', base:0, project_version:1,
+    references:[freshRef(before, e7.id), freshRef(before, e6.id)],
+  }
+  return { before, after, manuscript }
+}
+
+const impactRoutes = (overrides = {}) => ({
+  manuscripts:jsonResponse([]), episodes:jsonResponse([]), room:jsonResponse({ turns:[] }), ...overrides,
+})
+
+async function openImpact({ doc, pageText, routes }) {
+  const { impactView } = await loadBoardViews()
+  const restore = mockFetch(routes)
+  const host = new FakeNode('div')
+  const page = { text:pageText }
+  impactView({
+    host, book:{ project:{ id:project } }, season:1, page,
+    getDoc: () => doc, setDoc: next => { doc = next },
+  })
+  return { host, page, restore }
+}
+
+const zeroImpactWording = ['没有已保存正式稿引用', '没有候选引用', '没有改动条目', '实质改动 0 项', '没有影响']
+function assertNoZeroImpact(host, label) {
+  for (const phrase of zeroImpactWording)
+    assert.equal(host.textContent.includes(phrase), false, label + ' 不得出现：' + phrase)
+}
+
+test('改纲影响：正式稿、剧集或房间读取失败进入既有错误状态，不把失败当成零影响', async () => {
+  const { before, after } = impactFixture()
+  const pageText = serializeMap(before)
+  const cases = [
+    { name:'manuscripts 返回非 2xx', override:{ manuscripts:errorResponse(503, '作品库暂时读不到正式稿列表') }, error:'作品库暂时读不到正式稿列表' },
+    { name:'episodes 连接中断', override:{ episodes:() => Promise.reject(new Error('socket hang up')) }, error:'本机作品库连接已中断，请保留当前文字，重新打开工作台核对。' },
+    { name:'room 返回非 2xx', override:{ room:errorResponse(502, '房间记录暂时读不出来') }, error:'房间记录暂时读不出来' },
+    { name:'room 连接中断', override:{ room:() => Promise.reject(new Error('房间服务连接中断')) }, error:'房间服务连接中断' },
+  ]
+  for (const one of cases) {
+    const { host, restore } = await openImpact({ doc:after, pageText, routes:impactRoutes(one.override) })
+    try {
+      await flushTurns()
+      assert.equal(host.querySelector('#impact-error').textContent, one.error, one.name)
+      assert.equal(host.querySelector('#impact-summary').textContent, '这次没能核对改纲影响：' + one.error, one.name)
+      assert.equal(host.querySelector('#impact-report').innerHTML, '', one.name + ' 清空报告')
+      assert.equal(host.querySelector('#impact-report').textContent.trim(), '', one.name + ' 无残留报告文字')
+      assert.equal(host.querySelector('#impact-summary').textContent.includes('正在读取'), false, one.name)
+      assertNoZeroImpact(host, one.name)
+    } finally { restore() }
+  }
+})
+
+test('改纲影响：先前渲染过非零结论，重新核对失败时清掉旧成功结论和计数', async () => {
+  const { before, after, manuscript } = impactFixture()
+  const routes = impactRoutes({ manuscripts:jsonResponse([manuscript]) })
+  const { host, restore } = await openImpact({ doc:after, pageText:serializeMap(before), routes })
+  try {
+    await flushTurns()
+    const summary = host.querySelector('#impact-summary')
+    const report = host.querySelector('#impact-report')
+    assert.match(summary.textContent, /实质改动 1 项/)
+    assert.match(summary.textContent, /正式稿 1 份/)
+    assert.match(report.textContent, /第 1 季第 7 集正式稿/)
+    assert.equal(host.querySelector('#impact-error').textContent, '')
+
+    const gate = deferred()
+    routes.manuscripts = () => gate.promise
+    clickFake(host.querySelector('#impact-refresh'))
+    assert.equal(summary.textContent, '正在读取正式稿和候选…')
+    assert.equal(report.innerHTML, '')
+    assert.equal(host.querySelector('#impact-error').textContent, '')
+    assert.doesNotMatch(host.textContent, /实质改动 1 项/)
+
+    gate.resolve(errorResponse(503, '重新核对时作品库断开'))
+    await flushTurns()
+    assert.equal(host.querySelector('#impact-error').textContent, '重新核对时作品库断开')
+    assert.equal(summary.textContent, '这次没能核对改纲影响：重新核对时作品库断开')
+    assert.equal(report.innerHTML, '')
+    assert.doesNotMatch(summary.textContent, /实质改动|正式稿 1 份/)
+    assertNoZeroImpact(host, '先成功后失败')
+  } finally { restore() }
+})
+
+test('改纲影响：报告计算抛出错误时清掉上一次成功报告', async () => {
+  const { before, after, manuscript } = impactFixture()
+  const routes = impactRoutes({ manuscripts:jsonResponse([manuscript]) })
+  const { host, page, restore } = await openImpact({ doc:after, pageText:serializeMap(before), routes })
+  try {
+    await flushTurns()
+    const summary = host.querySelector('#impact-summary')
+    const report = host.querySelector('#impact-report')
+    assert.match(summary.textContent, /实质改动 1 项/)
+    page.text = '不是有效的故事地图'
+    clickFake(host.querySelector('#impact-refresh'))
+    await flushTurns()
+    const errorText = host.querySelector('#impact-error').textContent
+    assert.match(errorText, /故事地图格式无法核对/)
+    assert.equal(summary.textContent, '这次没能核对改纲影响：' + errorText)
+    assert.equal(report.innerHTML, '')
+    assert.doesNotMatch(host.textContent, /实质改动 1 项|正式稿 1 份/)
+    assertNoZeroImpact(host, '报告计算失败')
+  } finally { restore() }
+})
+
+test('改纲影响：三个读取都成功但为空时照常显示真实零影响', async () => {
+  const { before, after } = impactFixture()
+  const clean = await openImpact({ doc:before, pageText:serializeMap(before), routes:impactRoutes() })
+  try {
+    await flushTurns()
+    const summary = clean.host.querySelector('#impact-summary')
+    const report = clean.host.querySelector('#impact-report')
+    assert.match(summary.textContent, /实质改动 0 项/)
+    assert.match(report.textContent, /没有改动条目/)
+    assert.match(report.textContent, /没有已保存正式稿引用这些改动/)
+    assert.equal(clean.host.querySelector('#impact-error').textContent, '')
+    assert.doesNotMatch(clean.host.textContent, /没能核对/)
+  } finally { clean.restore() }
+
+  const changed = await openImpact({ doc:after, pageText:serializeMap(before), routes:impactRoutes() })
+  try {
+    await flushTurns()
+    const summary = changed.host.querySelector('#impact-summary')
+    const report = changed.host.querySelector('#impact-report')
+    assert.match(summary.textContent, /实质改动 1 项/)
+    assert.match(summary.textContent, /正式稿 0 份/)
+    assert.match(report.textContent, /没有已保存正式稿引用这些改动/)
+    assert.match(report.textContent, /没有候选引用这些改动/)
+    assert.equal(changed.host.querySelector('#impact-error').textContent, '')
+    assert.doesNotMatch(changed.host.textContent, /没能核对/)
+  } finally { changed.restore() }
+})
+
+test('改纲影响：失败后重新核对恢复成功，旧错误清掉并重新算出正确计数与清单', async () => {
+  const { before, after, manuscript } = impactFixture()
+  const routes = impactRoutes({ manuscripts:errorResponse(503, '作品库暂时读不到正式稿列表') })
+  const { host, restore } = await openImpact({ doc:after, pageText:serializeMap(before), routes })
+  try {
+    await flushTurns()
+    assert.equal(host.querySelector('#impact-error').textContent, '作品库暂时读不到正式稿列表')
+    assert.equal(host.querySelector('#impact-report').innerHTML, '')
+
+    routes.manuscripts = jsonResponse([manuscript])
+    clickFake(host.querySelector('#impact-refresh'))
+    assert.equal(host.querySelector('#impact-error').textContent, '')
+    assert.equal(host.querySelector('#impact-summary').textContent, '正在读取正式稿和候选…')
+    await flushTurns()
+    const summary = host.querySelector('#impact-summary')
+    const report = host.querySelector('#impact-report')
+    assert.equal(host.querySelector('#impact-error').textContent, '')
+    assert.doesNotMatch(summary.textContent, /没能核对/)
+    assert.match(summary.textContent, /实质改动 1 项/)
+    assert.match(summary.textContent, /正式稿 1 份/)
+    assert.match(report.textContent, /第 1 季第 7 集正式稿/)
+    assert.match(report.textContent, /第 1 季第 7 集集纲/)
+  } finally { restore() }
+})
+
+function versionsFixture() {
+  const { before, after, manuscript } = impactFixture()
+  const target = { project, season:1, document:'map' }
+  const history = [{ base:0, operation:'map-v1' }, { base:1, operation:'map-v2' }]
+  const pages = {
+    'map-v1': {
+      status:'saved', text:serializeMap(before),
+      revision:{ project, season:'s1', entry:'map', number:1 }, receipt:{ operation:'map-v1' },
+    },
+    'map-v2': {
+      status:'saved', text:serializeMap(after),
+      revision:{ project, season:'s1', entry:'map', number:2 }, receipt:{ operation:'map-v2' },
+    },
+  }
+  return { manuscript, target, history, pages, currentRevision:{ number:2 }, currentText:pages['map-v2'].text }
+}
+
+const versionsRoutes = (fixture, overrides = {}) => ({
+  history:jsonResponse(fixture.history),
+  lookup:body => jsonResponse(fixture.pages[body.operation]),
+  manuscripts:jsonResponse([]),
+  episodes:jsonResponse([]),
+  ...overrides,
+})
+
+test('历史版本恢复提示：正式稿或剧集读取失败显示未核实提示，旧版恢复按钮仍可用', async () => {
+  const fixture = versionsFixture()
+  for (const one of [
+    { name:'manuscripts 失败', override:{ manuscripts:errorResponse(503, '作品库暂时读不到正式稿列表') } },
+    { name:'episodes 失败', override:{ episodes:() => Promise.reject(new Error('socket hang up')) } },
+  ]) {
+    const restore = mockFetch(versionsRoutes(fixture, one.override))
+    try {
+      const { versions } = await loadBoardViews()
+      const applied = []
+      await versions(fixture.target, fixture.currentRevision, value => applied.push(value), null, fixture.currentText)
+      const dialog = fakeDocument.querySelector('dialog')
+      const form = dialog.querySelector('form')
+      const impact = form.querySelector('[data-restore-impact]')
+      const confirm = form.querySelector('button')
+      const select = form.elements.version
+      assert.equal(impact.textContent, '暂时没能核对这一版的明确引用影响；仍可恢复，原稿会保留。', one.name)
+      assert.equal(confirm.disabled, true, one.name + ' 当前版不可恢复')
+
+      select.value = '1'
+      select.dispatchEvent(new FakeEvent('change', true))
+      assert.equal(impact.textContent, '正在核对恢复这一版会影响哪些明确引用…', one.name + ' 切换时先清旧结论')
+      await flushTurns()
+      assert.equal(impact.textContent, '暂时没能核对这一版的明确引用影响；仍可恢复，原稿会保留。', one.name)
+      assert.doesNotMatch(dialog.textContent, /没有触发/)
+      assert.equal(confirm.disabled, false, one.name + ' 选旧版恢复按钮仍可用')
+      form.onsubmit({ preventDefault() {} })
+      assert.deepEqual(applied, [1], one.name + ' 旧版仍可提交恢复')
+      assert.equal(dialog.open, false)
+    } finally { restore() }
+  }
+})
+
+test('历史版本恢复提示：读取成功且都是空集时显示真实零影响', async () => {
+  const fixture = versionsFixture()
+  fixture.currentText = fixture.pages['map-v1'].text
+  const restore = mockFetch(versionsRoutes(fixture))
+  try {
+    const { versions } = await loadBoardViews()
+    await versions(fixture.target, fixture.currentRevision, () => {}, null, fixture.currentText)
+    const form = fakeDocument.querySelector('dialog').querySelector('form')
+    const impact = form.querySelector('[data-restore-impact]')
+    const select = form.elements.version
+    select.value = '1'
+    select.dispatchEvent(new FakeEvent('change', true))
+    await flushTurns()
+    assert.equal(impact.textContent, '恢复这一版没有触发已登记的明确引用或依赖计划。恢复会新存一个版本，当前稿仍可找回。')
+    assert.doesNotMatch(impact.textContent, /没能核对/)
+    assert.equal(form.querySelector('button').disabled, false)
+  } finally { restore() }
+})
+
+test('历史版本恢复提示：读取恢复成功后重新计算，先成功后失败不残留旧结论', async () => {
+  const fixture = versionsFixture()
+  const routes = versionsRoutes(fixture, { manuscripts:errorResponse(503, '作品库暂时读不到正式稿列表') })
+  const restore = mockFetch(routes)
+  try {
+    const { versions } = await loadBoardViews()
+    await versions(fixture.target, fixture.currentRevision, () => {}, null, fixture.currentText)
+    const form = fakeDocument.querySelector('dialog').querySelector('form')
+    const impact = form.querySelector('[data-restore-impact]')
+    const confirm = form.querySelector('button')
+    const select = form.elements.version
+    assert.equal(impact.textContent, '暂时没能核对这一版的明确引用影响；仍可恢复，原稿会保留。')
+
+    routes.manuscripts = jsonResponse([fixture.manuscript])
+    select.value = '1'
+    select.dispatchEvent(new FakeEvent('change', true))
+    assert.equal(impact.textContent, '正在核对恢复这一版会影响哪些明确引用…')
+    await flushTurns()
+    assert.equal(impact.textContent, '恢复这一版会影响 2 项依赖计划（改动 1 项条目），涉及 1 份正式稿；有 0 条依据版本差异待处理。旧稿和其他篇章不会自动改写。')
+    assert.equal(confirm.disabled, false)
+
+    select.value = '0'
+    select.dispatchEvent(new FakeEvent('change', true))
+    await flushTurns()
+    assert.equal(impact.textContent, '恢复这一版没有触发已登记的明确引用或依赖计划。恢复会新存一个版本，当前稿仍可找回。')
+    assert.equal(confirm.disabled, true)
+
+    routes.manuscripts = errorResponse(503, '作品库暂时读不到正式稿列表')
+    select.value = '1'
+    select.dispatchEvent(new FakeEvent('change', true))
+    assert.equal(impact.textContent, '正在核对恢复这一版会影响哪些明确引用…')
+    await flushTurns()
+    assert.equal(impact.textContent, '暂时没能核对这一版的明确引用影响；仍可恢复，原稿会保留。')
+    assert.doesNotMatch(form.textContent, /没有触发|恢复这一版会影响/)
+    assert.equal(confirm.disabled, false)
+  } finally { restore() }
+})

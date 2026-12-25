@@ -139,7 +139,11 @@ test('批量改稿应用用例：联动 basis 与打磨 dependencies 各构造�
   }
   const original = { ok: false, value: { code: 'stale_inputs', message: '其中一页已有改动，整组均未覆盖' } }
   const preserved = await applyBatch({ project, edits: goodEdits }, async () => original)
-  assert.equal(preserved, original, '作品库原错误原样返回')
+  assert.deepEqual({ code: preserved.value.code, message: preserved.value.message }, original.value,
+    '作品库原错误原样返回')
+  assert.deepEqual(preserved.value.disposition, { pending: false, keepPendingEntry: false, lockEditor: false,
+    needsConflictCompare: false, keepDraft: true, notice: '其中一页已有改动，整组均未覆盖' })
+  assert.deepEqual(preserved.value.outcome, { landed: 'not_written', reread: 'list' })
   await assert.rejects(() => applyBatch({ project, edits: goodEdits },
     async () => { throw new RangeError('作品库连接中断') }), /作品库连接中断/)
 })
@@ -195,7 +199,10 @@ test('批量改稿应用用例：任一页冲突整组不落，丢回执后同�
     return result
   }
   const lost = await applyBatch(intent, wire)
-  assert.deepEqual(lost, { ok: false, value: { code: 'verify', message: '响应丢失，保存结果待核对。' } })
+  assert.deepEqual(lost, { ok: false, value: { code: 'verify', message: '响应丢失，保存结果待核对。',
+    disposition: { pending: true, keepPendingEntry: true, lockEditor: true, needsConflictCompare: false, keepDraft: true },
+    outcome: { landed: 'unknown', reread: 'none',
+      notice: '保存结果待核对，凭操作编号查现存结果，禁止再次写稿或再扣款。' } } })
   const committed1 = ok(await memory({ action: 'read', target: first }))
   const committed2 = ok(await memory({ action: 'read', target: second }))
   assert.deepEqual([committed1.text, committed1.revision.number], ['第一集改稿。', 2])

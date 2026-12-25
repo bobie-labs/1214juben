@@ -398,7 +398,7 @@ test('S5 无匹配记录、未结清或未发出都不能报已结或零扣',asy
   assert.equal(unsettled.state,'unfinished')
   assert.equal(unsettled.charge,null)
   assert.deepEqual(unsettled.versions.map(({text})=>text),['前稿','半句'])
-  assert.deepEqual({...pending.ledger.taskUsage(pending.owner,partial.req.operation)},{tokens:26,paid:26,pending:1})
+  assert.deepEqual({...pending.ledger.taskUsage(pending.owner,partial.req.operation)},{tokens:null,paid:null,pending:1})
   await assert.rejects(partial.control('decide',{choice:0}))
   assert.deepEqual([partial.page.text,partial.saves.length],['她藏起船票。',0])
   pending.ledger.reconcile(pending.calls[1].operation,{input:24,output:2},'fixture')

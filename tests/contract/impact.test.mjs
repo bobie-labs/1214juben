@@ -1713,6 +1713,61 @@ test('正文页依据区：地图读取失败常驻明说读不到，不呈现�
   } finally { clock.restore(); editor?.close() }
 })
 
+test('正文页依据区：地图解析失败也常驻明说读不到，不呈现成本集没有集纲', async () => {
+  await loadBoardViews()
+  const clock = captureTimers()
+  let editor
+  try {
+    editor = await openBasisEditor(jsonResponse({ status:'saved', text:'{ 这不是合法的故事地图' }))
+    await flushTurns()
+    const basis = editor.app.querySelector('.episode-basis')
+    assert.equal(basis.hidden, false, '解析失败时依据区常驻可见')
+    assert.match(basis.textContent, /没能读取本集集纲/, '解析失败也要明说读不到')
+    assert.doesNotMatch(basis.textContent, /本集没有集纲|没有集纲|没有依据/, '不得呈现成本集没有集纲')
+    assert.equal(editor.notice().textContent, '', '不走 3.8 秒短通知')
+    clock.tick(3800)
+    assert.match(basis.textContent, /没能读取本集集纲/, '跨过 3.8 秒计时提示仍在')
+    assert.equal(editor.notice().textContent, '', '计时后也没有短通知残留')
+  } finally { clock.restore(); editor?.close() }
+})
+
+// 依据区渲染出错不是「读不到」：只让依据区第一次 innerHTML 写入抛错（只抛一次，
+// 后面再写不抛），看渲染错误是不是进了本面板既有的错误区，而不是被冒充成
+// 「暂时没能读取本集集纲」。只抛一次，旧写法才会在 catch 里写下「读不到」文案，
+// 反例才能直接落在用户可见的呈现上。
+function hijackBasisRender() {
+  const descriptor = Object.getOwnPropertyDescriptor(FakeNode.prototype, 'innerHTML')
+  let armed = true
+  Object.defineProperty(FakeNode.prototype, 'innerHTML', {
+    get: descriptor.get,
+    set(html) {
+      if (armed && this.getAttribute('class') === 'episode-basis') {
+        armed = false
+        throw new Error('依据区渲染失败')
+      }
+      descriptor.set.call(this, html)
+    },
+    configurable: true,
+  })
+  return () => Object.defineProperty(FakeNode.prototype, 'innerHTML', descriptor)
+}
+
+test('正文页依据区：渲染出错不冒充读不到，错误进本面板既有错误区', async () => {
+  await loadBoardViews()
+  const restore = hijackBasisRender()
+  let editor
+  try {
+    editor = await openBasisEditor(jsonResponse({ status:'saved', text:serializeMap(plannedBasisMap()) }))
+    await flushTurns()
+    const panel = editor.app.querySelector('.writer')
+    const basis = editor.app.querySelector('.episode-basis')
+    assert.doesNotMatch(basis.textContent, /没能读取本集集纲/, '渲染出错不得冒充读不到')
+    assert.doesNotMatch(panel.textContent, /没能读取本集集纲/, '整个编剧面板不得出现读不到文案')
+    assert.equal(panel.querySelector('[role=alert]').textContent, '依据区渲染失败', '渲染出错进本面板既有错误区')
+    assert.equal(editor.notice().textContent, '', '不走 3.8 秒短通知')
+  } finally { restore(); editor?.close() }
+})
+
 test('正文页依据区：读到但本集没有计划不报错，读到计划照常显示集纲与篇章边界', async () => {
   await loadBoardViews()
   let empty

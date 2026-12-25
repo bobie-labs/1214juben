@@ -41,16 +41,29 @@ export function impactView({
   const refsNode = host.querySelector('#impact-refs')
   const reportNode = host.querySelector('#impact-report')
 
+  let request = 0
   async function collect() {
+    const id = ++request
     state.loading = true
     state.error = ''
     errorNode.textContent = ''
     summaryNode.textContent = '正在读取正式稿和候选…'
-    const [manuscripts, episodes, session] = await Promise.all([
-      shelf('manuscripts', { project }).catch(() => []),
-      shelf('episodes', { project }).catch(() => []),
-      room({ project, season, part:'map' }).catch(() => ({ turns:[] })),
-    ])
+    reportNode.innerHTML = ''
+    let manuscripts, episodes, session
+    try {
+      [manuscripts, episodes, session] = await Promise.all([
+        shelf('manuscripts', { project }),
+        shelf('episodes', { project }),
+        room({ project, season, part:'map' }),
+      ])
+    } catch (error) {
+      if (id !== request) return
+      state.loading = false
+      state.error = error?.message || String(error)
+      render()
+      return
+    }
+    if (id !== request) return
     const seen = new Map()
     for (const change of [...episodes, ...manuscripts]) {
       if (!change?.target || change.project_version == null) continue
@@ -90,6 +103,12 @@ export function impactView({
     }
   }
 
+  function showError() {
+    errorNode.textContent = state.error
+    summaryNode.textContent = '这次没能核对改纲影响：' + state.error
+    reportNode.innerHTML = ''
+  }
+
   function renderRefs(doc) {
     const entries = [...doc.entries].sort((a, b) => entryLabel(a).localeCompare(entryLabel(b), 'zh-CN'))
     if (!entries.length) {
@@ -127,14 +146,12 @@ export function impactView({
       return
     }
     if (state.error) {
-      errorNode.textContent = state.error
-      summaryNode.textContent = '这次没能核对改纲影响：' + state.error
-      reportNode.innerHTML = ''
+      showError()
       return
     }
     errorNode.textContent = ''
     const report = reportNow()
-    if (!report) { errorNode.textContent = state.error; return }
+    if (!report) { showError(); return }
     const { counts, changes, titleOnlyChanges, affected, scenes, affectedManuscripts,
       affectedCandidates, staleManuscripts, staleEntries, stale, after } = report
     summaryNode.innerHTML = `<p data-impact-counts="1"><strong>改纲影响：</strong>

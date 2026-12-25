@@ -37,6 +37,7 @@ export async function versions(target, revision, apply, focus, currentText) {
   const output = form.querySelector('pre')
   const confirm = form.querySelector('button')
   const error = form.querySelector('[role=alert]')
+  const impactNode = form.querySelector('[data-restore-impact]')
   let request = 0
   async function show() {
     const id = ++request
@@ -44,6 +45,7 @@ export async function versions(target, revision, apply, focus, currentText) {
     confirm.disabled = true
     error.textContent = ''
     output.textContent = '正在读取…'
+    if (impactNode) impactNode.textContent = '正在核对恢复这一版会影响哪些明确引用…'
     try {
       const page = await shelf('lookup', { target, operation:entry.operation })
       if (request !== id || !form.isConnected) return
@@ -51,12 +53,11 @@ export async function versions(target, revision, apply, focus, currentText) {
         ? (mapDisplayText(page.text, target.project) || mapHistoryText(page.text, target.project))
         : page.text
       if (target.document === 'map') {
-        const impactNode = form.querySelector('[data-restore-impact]')
         try {
           const afterDoc = parseMap(page.text, target.project)
           const [manuscripts, episodes] = await Promise.all([
-            shelf('manuscripts', { project:target.project }).catch(() => []),
-            shelf('episodes', { project:target.project }).catch(() => []),
+            shelf('manuscripts', { project:target.project }),
+            shelf('episodes', { project:target.project }),
           ])
           const report = analyzeImpact({
             project:target.project, season:target.season ?? 1,
@@ -71,8 +72,9 @@ export async function versions(target, revision, apply, focus, currentText) {
           impactNode.textContent = report.counts.changed || report.counts.affected
             ? `恢复这一版会影响 ${report.counts.affected} 项依赖计划（改动 ${report.counts.changed} 项条目），涉及 ${report.counts.manuscripts} 份正式稿；有 ${report.counts.stale} 条依据版本差异待处理。旧稿和其他篇章不会自动改写。`
             : '恢复这一版没有触发已登记的明确引用或依赖计划。恢复会新存一个版本，当前稿仍可找回。'
-        } catch (error) {
-          if (request === id) impactNode.textContent = '暂时没能核对这一版的明确引用影响；仍可恢复，原稿会保留。'
+        } catch {
+          if (request !== id || !form.isConnected) return
+          impactNode.textContent = '暂时没能核对这一版的明确引用影响；仍可恢复，原稿会保留。'
         }
       }
       confirm.disabled = page.revision.number === revision.number

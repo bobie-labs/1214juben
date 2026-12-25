@@ -30,7 +30,8 @@ export function openLedger(file) {
     );
     CREATE INDEX IF NOT EXISTS by_owner ON charges(owner,started DESC);
     CREATE INDEX IF NOT EXISTS by_task ON charges(owner,task);
-    CREATE UNIQUE INDEX IF NOT EXISTS one_active ON charges(owner) WHERE state!='settled';`)
+    DROP INDEX IF EXISTS one_active;
+    CREATE UNIQUE INDEX IF NOT EXISTS one_active ON charges(owner) WHERE state NOT IN ('settled','rejected');`)
   function atomic(update) {
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -43,7 +44,7 @@ export function openLedger(file) {
     }
   }
   const account = db.prepare('SELECT balance FROM accounts WHERE owner=?')
-  const outstanding = db.prepare("SELECT state FROM charges WHERE owner=? AND state!='settled'")
+  const outstanding = db.prepare("SELECT state FROM charges WHERE owner=? AND state IN ('running','unknown')")
   const find = db.prepare('SELECT * FROM charges WHERE call=?')
   function status(owner) {
     accountKey(owner)
@@ -55,7 +56,7 @@ export function openLedger(file) {
   function taskUsage(owner, task) {
     accountKey(owner)
     return db.prepare(`SELECT TOTAL(input+output) AS tokens, TOTAL(paid) AS paid,
-      COUNT(*)-COUNT(paid) AS pending FROM charges WHERE owner=? AND task=?`).get(owner,task)
+      COUNT(CASE WHEN state IN ('running','unknown') THEN 1 END) AS pending FROM charges WHERE owner=? AND task=?`).get(owner,task)
   }
   function issue() {
     const voucher = randomBytes(16).toString('hex')
@@ -125,14 +126,26 @@ export function openLedger(file) {
       return status(owner)
     })
   }
+  function reject(owner, id, model = null) {
+    accountKey(owner)
+    verify(model === null || (typeof model==='string' && model.length<=256),'模型名称异常')
+    return atomic(()=>{
+      const call = find.get(id)
+      verify(call && call.owner===owner,'调用归属不符')
+      if (call.state==='running')
+        db.prepare("UPDATE charges SET state='rejected',closed=?,model=? WHERE call=?")
+          .run(Date.now(),model,id)
+      return status(owner)
+    })
+  }
   // Operator only. Never expose reconciliation through the author's API.
   function pending() {
-    return db.prepare("SELECT call,task,started,route,state FROM charges WHERE state!='settled'").all()
+    return db.prepare("SELECT call,task,started,route,state FROM charges WHERE state IN ('running','unknown')").all()
   }
   function reconcile(id, receipt, model) {
     const call = find.get(id)
     verify(call && receipt && model,'请提供原调用与供应商确认回执')
     finish(call.owner,id,receipt,model)
   }
-  return { issue, redeem, status, begin, finish, pending, reconcile, taskUsage, close:()=>db.close() }
+  return { issue, redeem, status, begin, finish, reject, pending, reconcile, taskUsage, close:()=>db.close() }
 }

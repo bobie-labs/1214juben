@@ -2,6 +2,14 @@ import { loadRoutes } from './routes.mjs'
 import { dataEvents, readUsage } from './events.mjs'
 import { EPISODE_DRAFT_TOOL, readEpisodeProposal } from './episode-draft.mjs'
 
+const unbilledRejectCodes = new Set([
+  'INSUFFICIENT_BALANCE', 'INVALID_API_KEY', 'API_KEY_REQUIRED', 'API_KEY_DISABLED',
+  'API_KEY_EXPIRED', 'USER_NOT_FOUND', 'USER_INACTIVE', 'ACCESS_DENIED',
+  'SUBSCRIPTION_NOT_FOUND', 'SUBSCRIPTION_MAINTENANCE_FAILED', 'API_KEY_QUOTA_EXHAUSTED',
+  'INVALID_AUTH_RATE_LIMITED', 'API_KEY_AUTH_OVERLOADED', 'api_key_in_query_deprecated',
+  'GROUP_DELETED', 'GROUP_DISABLED', 'insufficient_quota',
+])
+
 function requestBody(route, { messages, maxTokens, direct, episodeDraft }) {
   if (!Array.isArray(messages) || !messages.length ||
       !Number.isSafeInteger(maxTokens) || maxTokens < 1) throw new TypeError('缺少对话或输出预算')
@@ -69,10 +77,16 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + route.keys[keyIndex] },
         })
         if (!response.ok || !response.body) {
-          await response.body?.cancel()
+          let code = null
+          try {
+            const parsed = JSON.parse(await response.text())
+            code = typeof parsed?.code === 'string' ? parsed.code
+              : typeof parsed?.error?.code === 'string' ? parsed.error.code : null
+          } catch { code = null }
           if ((response.status === 402 || response.status === 403) && !hasText &&
               offset < route.keys.length - 1) continue
-          return { ...result, status: 'rejected', http: response.status }
+          return { ...result, status: 'rejected', http: response.status,
+            ...(code && unbilledRejectCodes.has(code) ? { billable: false, code } : {}) }
         }
         preferred.set(slot, keyIndex)
         let usage

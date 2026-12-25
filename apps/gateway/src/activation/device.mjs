@@ -9,13 +9,16 @@ export function bindDevice(ledger, owner, provider) {
     const { operation, slot = 'primary', task, signal } = request
     if (signal?.aborted) return { status:'stopped' }
     const attempt = ledger.begin(owner, operation, slot, task)
-    if (!attempt.send) return { status:attempt.state==='inactive' || attempt.state==='exhausted'
+    if (!attempt.send) return { status:attempt.state==='inactive' || attempt.state==='exhausted' || attempt.state==='rejected'
       ? attempt.state : 'locked', notSent:true }
     let result
     try {
       result = await provider(request, onText)
     } finally {
-      ledger.finish(owner,operation,result?.usage,result?.reported ?? result?.requested)
+      if (result?.billable===false)
+        ledger.reject(owner,operation,result?.reported ?? result?.requested)
+      else
+        ledger.finish(owner,operation,result?.usage,result?.reported ?? result?.requested)
     }
     return result
   }

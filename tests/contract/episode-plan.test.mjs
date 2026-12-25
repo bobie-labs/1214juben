@@ -7,7 +7,7 @@ import {
   BEAT_FIELDS, EPISODE_FIELDS, addBeat, applyEpisodeCandidate, applyEpisodeSelection, applySceneCandidate,
   beatEntries, beatFields, deleteBeat, episodeAdoptionStored, episodeEntries, episodeEntryAt, episodeFields,
   episodePlanText, episodeState, episodeWritingPlan, mapDisplayText, moveBeat, parseBeatBody, parseEpisodeBody,
-  parseEpisodePlanCandidate, parseSceneCandidate, removeEpisodePlan, reorderBeats, resolveEpisodeDependencies,
+  parseEpisodePlanCandidate, parseKnowledgeChange, parseSceneCandidate, removeEpisodePlan, reorderBeats, resolveEpisodeDependencies,
   setEpisodePlan, updateBeat,
 } from '../../apps/desktop/planning/episode-plan-core.mjs'
 import { analyzeImpact } from '../../apps/desktop/planning/impact-core.mjs'
@@ -1574,7 +1574,7 @@ test('只有前提、终点和手写第5集也能保存重开；同名作品与�
   assert.equal(episodeEntries(cross, 1).length, 2)
   assert.equal(episodeEntries(cross, 2).length, 1)
   assert.equal(EPISODE_FIELDS.length, 5)
-  assert.equal(BEAT_FIELDS.length, 4)
+  assert.equal(BEAT_FIELDS.length, 5)
 })
 class FakeEvent {
   constructor(type, bubbles = false) { this.type = type; this.bubbles = bubbles }
@@ -1853,4 +1853,51 @@ test('集纲取材不补猜归属：混窗、未绑定重叠越界留白、旧�
   assert.ok(JSON.stringify(legacy).includes('旧图前提。'))
   assert.equal(JSON.stringify(legacy).includes('旧图篇章'), false)
   assert.equal(JSON.stringify(legacy).includes('旧图阶段原文'), false)
+})
+
+// #201 G1 场次字段契约：知情变化的解析与可见性。
+test('#201 G1 知情变化：合法行回传记录，缺字段按未提供，非法行保留原文与行号且合法行同回', () => {
+  const ok = parseKnowledgeChange('简宁：未知→已知（简舟低声自述应承）')
+  assert.deepEqual(ok, {
+    provided:true, valid:true,
+    records:[{ who:'简宁', from:'未知', to:'已知', trigger:'简舟低声自述应承' }],
+    errors:[],
+  })
+  for (const absent of ['', '   ', undefined, null])
+    assert.deepEqual(parseKnowledgeChange(absent),
+      { provided:false, valid:true, records:[], errors:[] }, '旧卡缺该字段或空串按未提供，不伪造明确无变化')
+
+  const mixed = parseKnowledgeChange('简宁：未知→已知（简舟低声自述应承）\n简宁知道了')
+  assert.equal(mixed.provided, true)
+  assert.equal(mixed.valid, false)
+  assert.deepEqual(mixed.records, [{ who:'简宁', from:'未知', to:'已知', trigger:'简舟低声自述应承' }],
+    '合法行须与错误行同回，不许只留合法行')
+  assert.deepEqual(mixed.errors, [{ line:2, text:'简宁知道了', reason:'missing-separator' }],
+    '错误行须带行号与原文')
+
+  assert.equal(parseKnowledgeChange('简宁：未知→已知').errors[0].reason, 'missing-trigger')
+  assert.equal(parseKnowledgeChange('简宁：未知到已知（依据）').errors[0].reason, 'missing-arrow')
+  assert.equal(parseKnowledgeChange('简宁：未知→已知（依据）').valid, true)
+  assert.equal(parseKnowledgeChange('\n简宁：未知→已知（依据）\n\n').records.length, 1, '空行忽略')
+})
+
+test('#201 G1 知情变化出现在卡文本与正文 plan.scenes，known/audience 原值不改', () => {
+  const project = randomUUID()
+  let doc = setEpisodePlan(emptyMap(project), { season:1, episode:5, fields:{ action:'当众开锁核验封条' } })
+  const episode = episodeEntryAt(doc, 1, 5)
+  doc = addBeat(doc, episode.id, {
+    content:'当众开锁核验封条完好后当场重新落锁',
+    audience:'观众看见封条完好',
+    known:'简宁只知道封条有裂',
+    choice:'简宁选择先落锁',
+    knowledgeChange:'简宁：不知道封条有裂→知道封条有裂（当场开锁可见）',
+  }).doc
+  const plan = episodeWritingPlan(doc, 1, 5)
+  assert.equal(plan.scenes.length, 1)
+  assert.equal(plan.scenes[0].knowledgeChange, '简宁：不知道封条有裂→知道封条有裂（当场开锁可见）')
+  assert.equal(plan.scenes[0].known, '简宁只知道封条有裂', 'known 原值不被改写')
+  assert.equal(plan.scenes[0].audience, '观众看见封条完好', 'audience 原值不被改写')
+  const text = mapDisplayText(serializeMap(doc, project), project)
+  assert.ok(text.includes('知情变化：'), '地图显示须带知情变化标签')
+  assert.ok(text.includes('简宁：不知道封条有裂→知道封条有裂（当场开锁可见）'))
 })

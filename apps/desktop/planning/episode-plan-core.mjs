@@ -15,10 +15,12 @@ export const BEAT_FIELDS = [
   { key:'audience', label:'观众知道 / 看见' },
   { key:'known', label:'人物知情' },
   { key:'choice', label:'选择或情感变化' },
+  { key:'knowledgeChange', label:'知情变化' },
 ]
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 const positive = value => Number.isSafeInteger(value) && value > 0 && value <= 4294967295
 const nonempty = value => typeof value === 'string' && value.trim().length > 0
+const textOf = value => typeof value === 'string' ? value.trim() : ''
 
 function position(season, episode) {
   if (!positive(season) || !positive(episode)) throw new RangeError('请写有效的季号和集号')
@@ -110,6 +112,40 @@ function compactFields(fields, defs) {
     const value = fields?.[def.key]?.trim()
     return value ? [[def.key, fields[def.key]]] : []
   }))
+}
+
+// 单场知情变化逐行读「角色：原状态→后状态（触发依据）」；不合的行记错误并保留原文与行号。
+function knowledgeRecord(line) {
+  const separator = line.indexOf('：')
+  if (separator < 0) return { reason:'missing-separator' }
+  const who = line.slice(0, separator).trim()
+  const rest = line.slice(separator + 1)
+  const arrow = rest.indexOf('→')
+  if (arrow < 0) return { reason:'missing-arrow' }
+  const from = rest.slice(0, arrow).trim()
+  const tail = rest.slice(arrow + 1)
+  const open = tail.indexOf('（')
+  const close = tail.lastIndexOf('）')
+  if (open < 0 || close < open) return { reason:'missing-trigger' }
+  const to = tail.slice(0, open).trim()
+  const trigger = tail.slice(open + 1, close).trim()
+  if (!trigger) return { reason:'missing-trigger' }
+  if (!who || !from || !to || tail.slice(close + 1).trim()) return { reason:'invalid-line' }
+  return { record:{ who, from, to, trigger } }
+}
+
+export function parseKnowledgeChange(text) {
+  if (typeof text !== 'string' || !text.trim())
+    return { provided:false, valid:true, records:[], errors:[] }
+  const records = []
+  const errors = []
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (!line.trim()) return
+    const parsed = knowledgeRecord(line)
+    if (parsed.record) records.push(parsed.record)
+    else errors.push({ line:index + 1, text:line, reason:parsed.reason })
+  })
+  return { provided:true, valid:errors.length === 0, records, errors }
 }
 
 // One focused view of the adopted map for writing: premise, endpoint, this episode's

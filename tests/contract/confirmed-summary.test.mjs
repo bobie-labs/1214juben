@@ -98,7 +98,7 @@ function directEnv(b,plan,rows) {
     }
     return result.value
   }
-  return {plan,store,read,credits:b.credits,memory:b.memory,signal:new AbortController().signal}
+  return {plan,store,read,shelf:b.shelf,credits:b.credits,memory:b.memory,signal:new AbortController().signal}
 }
 async function polishRun(t,run,{seedOptions,episode}={}) {
   let b

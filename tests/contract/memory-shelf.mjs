@@ -47,6 +47,24 @@ export function createMemoryShelf() {
     ? { ok:false, value:shelfFailure('save', { code }) }
     : { ok:false, value:{ code, ...(message ? { message } : {}) } }
   const pageOf = target => pages.get(targetKey(target)) ?? blank(target)
+  const isManuscript = target => Boolean(target) &&
+    !['inspiration','brief','handoff','map','facts'].includes(target.document)
+  const latestManuscript = project => {
+    let latest = null
+    for (const page of pages.values()) {
+      if (page.status !== 'saved' || !page.receipt?.target || page.receipt.target.project !== project ||
+          !isManuscript(page.receipt.target)) continue
+      if (!latest || page.receipt.project_version > latest.project_version) latest = page.receipt
+    }
+    return latest
+  }
+  const inputsStale = (project, dependencies) => (dependencies ?? []).some(dep => {
+    if (!dep?.target || dep.target.project !== project) return true
+    const current = pageOf(dep.target).revision
+    return !dep.revision || current.number !== dep.revision.number ||
+      current.project !== dep.revision.project || current.entry !== dep.revision.entry ||
+      String(current.season) !== String(dep.revision.season)
+  })
 
   async function commit(request) {
     const { action, target, operation, base } = request
@@ -117,6 +135,82 @@ export function createMemoryShelf() {
     return ok(page)
   }
 
+  async function revise(request) {
+    const { project, edits, basis } = request
+    const dependencies = request.dependencies ?? []
+    if (!Array.isArray(edits) || edits.length === 0) return fail('empty', '没有改动')
+    const replay = operations.has(edits[0]?.operation)
+    if (!replay) {
+      if (basis !== undefined && latestManuscript(project)?.operation !== basis)
+        return fail('stale_inputs', '作品已有更新，整组未覆盖')
+      if (inputsStale(project, dependencies)) return fail('stale_inputs', '创作依据已有更新')
+    }
+    const seenTargets = new Set()
+    const seenOps = new Set()
+    const prepared = []
+    for (const edit of edits) {
+      const { target, operation, base, replacement } = edit ?? {}
+      if (!target || target.project !== project || !isManuscript(target) ||
+          (basis === undefined && target.episode === undefined) ||
+          !base || typeof base !== 'object' || !Number.isSafeInteger(base.number) || base.number === 0 ||
+          seenTargets.has(targetKey(target)))
+        return fail('different_entry', '作品、季或集不匹配')
+      seenTargets.add(targetKey(target))
+      if (seenOps.has(operation) || operations.has(operation) !== replay)
+        return fail('operation_conflict', '同一操作号对应不同写入')
+      seenOps.add(operation)
+      const key = targetKey(target)
+      const current = pageOf(target)
+      if (base.entry !== undefined && base.entry !== current.revision.entry)
+        return fail('different_entry', '作品、季或集不匹配')
+      const versions = history.get(key) ?? []
+      let text, restoredFrom
+      if (replacement && typeof replacement === 'object' && 'restore' in replacement) {
+        const version = versions.find(item => item.number === replacement.restore)
+        if (!version) return fail('unknown', '没有找到这个版本')
+        text = version.text
+        restoredFrom = replacement.restore
+      } else if (replacement && typeof replacement === 'object' && typeof replacement.text === 'string') {
+        text = replacement.text
+      } else return fail('format', '改稿内容不完整')
+      if (!text.trim()) return fail('empty', '没有用空白覆盖正文')
+      const print = JSON.stringify({ key: targetKey(target), base: base.number, text,
+        restored: restoredFrom ?? null })
+      if (operations.has(operation)) {
+        const prior = operations.get(operation)
+        if (!prior.published || prior.revise !== true || prior.fingerprint !== print)
+          return fail('operation_conflict', '同一操作号对应不同写入')
+        prepared.push({ receipt: prior.receipt })
+        continue
+      }
+      if (current.revision.number !== base.number)
+        return fail('stale_inputs', '其中一页已有改动，整组均未覆盖')
+      if (current.status === 'saved' && current.text === text)
+        return fail('unchanged', '没有变动的页不应重复存版')
+      prepared.push({ target: clone(target), operation, base: base.number, text, restoredFrom, print })
+    }
+    for (const item of prepared) {
+      if (item.receipt) continue
+      projectVersion += 1
+      const page = {
+        status: 'saved',
+        revision: targetRevision(item.target, item.base + 1),
+        text: item.text,
+        receipt: { operation: item.operation, target: item.target, base: item.base,
+          project_version: projectVersion,
+          ...(item.restoredFrom !== undefined ? { restored_from: item.restoredFrom } : {}) },
+      }
+      pages.set(targetKey(item.target), page)
+      const versions = history.get(targetKey(item.target)) ?? []
+      versions.push({ number: item.base + 1, text: item.text, operation: item.operation, references: [] })
+      history.set(targetKey(item.target), versions)
+      operations.set(item.operation, { target: clone(item.target), revise: true, fingerprint: item.print,
+        page: clone(page), receipt: clone(page.receipt), published: true })
+      item.receipt = page.receipt
+    }
+    return ok(prepared.map(item => item.receipt))
+  }
+
   async function shelf(request) {
     log.push(clone(request))
     if (request.action === 'read') return ok(pageOf(request.target))
@@ -126,6 +220,22 @@ export function createMemoryShelf() {
         return fail('unknown', '没有找到这个版本')
       return ok(entry.page)
     }
+    if (request.action === 'manuscripts')
+      return ok([...pages.values()].filter(page => page.status === 'saved' &&
+          page.receipt?.target?.project === request.project && isManuscript(page.receipt.target))
+        .sort((a, b) => b.receipt.project_version - a.receipt.project_version)
+        .map(page => page.receipt))
+    if (request.action === 'sources') {
+      const found = []
+      for (const operation of request.operations ?? []) {
+        const page = [...pages.values()].find(candidate =>
+          candidate.receipt?.operation === operation && candidate.receipt.target?.project === request.project)
+        if (!page) return fail('stale_inputs', '所选版本已不是当前正式稿')
+        found.push(page)
+      }
+      return ok(found)
+    }
+    if (request.action === 'revise') return revise(request)
     if (request.action === 'save' || request.action === 'restore') return commit(request)
     throw new Error('unexpected shelf action ' + request.action)
   }

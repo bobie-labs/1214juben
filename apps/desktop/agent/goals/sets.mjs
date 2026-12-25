@@ -1,3 +1,4 @@
+import { applyBatch } from '../author-flow.mjs'
 import { manuscript } from '../writing.mjs'
 import { requireReplay } from './section.mjs'
 
@@ -22,7 +23,7 @@ function rows(plan,store) {
   return {pages:freeze.pages,inputs,selected,retained}
 }
 
-export async function publish(plan,store,read,signal) {
+export async function publish(plan,store,read,shelf,signal) {
   const {pages,inputs,selected,retained}=rows(plan,store)
   const restoring=plan.phase==='restoring'
   const one=restoring && plan.restoringEpisode!=null ? plan.restoringEpisode : null
@@ -41,9 +42,15 @@ export async function publish(plan,store,read,signal) {
     const dependencies=restoring ? [] : [...pages,...inputs.values()]
     if (signal.aborted) return
     await requireReplay(plan,read,dependencies,edits)
-    const receipts=await read({action:'revise',project:plan.project,edits,dependencies})
-    if (receipts.length!==edits.length || receipts.some((r,n)=>r.operation!==edits[n].operation))
-      throw new Error('改稿保存结果待核实。')
+    const result=await applyBatch({project:plan.project,edits,dependencies},shelf)
+    if (!result.ok) {
+      if (result.value?.code==='stale_inputs') throw new RangeError('创作依据已有修改。已暂停，保留原稿。')
+      if (result.value?.code==='verify' || result.value?.code==='readback_mismatch')
+        throw new Error('改稿保存结果待核实。')
+      const error=new RangeError(result.value?.message ?? '改稿未保存，请核对作品版本。')
+      error.code=result.value?.code
+      throw error
+    }
   }
   const all=selected.map(({old})=>old.episode)
   let restoredList=plan.restored ?? []

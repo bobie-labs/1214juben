@@ -1,6 +1,6 @@
 import {
-  adoptionPlan, adoptionTarget, adoptionText, beforeSaveCheck, candidateReference, isAuthorWritingKind,
-  manualSaveIntent, readbackCheck, conversationBasis, sameTarget,
+  adoptionPlan, adoptionTarget, adoptionText, batchReceiptCheck, batchReviseIntent, beforeSaveCheck,
+  candidateReference, isAuthorWritingKind, manualSaveIntent, readbackCheck, conversationBasis, sameTarget,
 } from '../planning/author-flow-core.mjs'
 import { planningLabel } from '../planning/candidate-core.mjs'
 import { mapAdoption, mapAdoptionMatches, mapSelectionOf } from '../planning/adoption.mjs'
@@ -84,6 +84,17 @@ export async function applySave(plan, shelf) {
     return { ok: true, state: 'superseded', saved: result.value, current: readbackResult.value,
       currentRevision: checked.currentRevision }
   return { ok: true, state: 'saved', saved: result.value, current: readbackResult.value }
+}
+
+// The single formal batch application action: one revise request for one atomic works-library commit.
+export async function applyBatch(intent, shelf) {
+  const request = batchReviseIntent(intent)
+  const result = await shelf(request)
+  if (!result?.ok)
+    return result?.value?.code ? result : refusal('verify', '批量保存请求未完成，请保留改动并重新打开核对。')
+  const checked = batchReceiptCheck({ plan: request, receipts: result.value })
+  if (!checked.ok) return refusal(checked.code, checked.message)
+  return { ok: true, value: result.value }
 }
 
 function adoptionResult(result, message = '这版候选已保存过；当前稿件已有新版，没有覆盖。') {

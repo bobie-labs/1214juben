@@ -1,9 +1,16 @@
 import { randomUUID } from 'node:crypto'
+import { applyBatch } from '../author-flow.mjs'
 import { splitPages, linkRequest, readLinks, pagePlace } from './linked-pages.mjs'
 import { balanceOf } from './section.mjs'
 
 function check(condition,message='请重新打开联动改稿，核对这次决定。') {
   if (!condition) throw new RangeError(message)
+}
+
+function fail(message,code) {
+  const error=new RangeError(message)
+  error.code=code
+  throw error
 }
 
 function readSource(source) {
@@ -137,9 +144,13 @@ export function linkDesk({shelf,journal,credits}) {
       {target,base:{...base,number:base.number+1},operation:id,replacement:{restore:base.number}}:
       {target,base,operation,replacement:{text}})
     const basis=undo?changes.at(-1).operation:scope.basis
-    const result=await shelf({action:'revise',project,basis,edits})
-    check(result.ok,result.value?.code==='stale_inputs'?'手稿已有更新，整组未覆盖。':'保存待核对，请重开联动改稿查看结果。')
-    check(result.value.length===edits.length && result.value.every((r,i)=>r.operation===edits[i].operation))
+    const result=await applyBatch({project,basis,edits},shelf)
+    if (!result.ok) {
+      if (result.value?.code==='stale_inputs') fail('手稿已有更新，整组未覆盖。',result.value.code)
+      if (result.value?.code==='verify' || result.value?.code==='readback_mismatch')
+        fail('保存待核对，请重开联动改稿查看结果。',result.value.code)
+      fail(result.value?.message ?? '联动改稿未保存，请重开核对。',result.value?.code)
+    }
     return show(project,turn)
   }
 }

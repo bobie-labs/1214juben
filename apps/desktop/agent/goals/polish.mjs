@@ -26,7 +26,7 @@ async function context(plan,freeze,read,section) {
   return readGroup(plan,read,freeze.pages,group,nearby)
 }
 
-export async function finishStep({plan,store,credits,read,signal}) {
+export async function finishStep({plan,store,credits,read,shelf,signal}) {
   const {id,phase} = plan
   const pause=message=>store.save(plan,{state:'paused',message})
   if (phase==='prepare') {
@@ -44,7 +44,7 @@ export async function finishStep({plan,store,credits,read,signal}) {
     return store.save(plan,{phase:'outline',section:0,groups:Math.ceil(freeze.count/batchSize),
       total:freeze.count,finishedItems:0},{key:'snapshot',data:freeze})
   }
-  if (phase==='publish' || phase==='restoring') return publish(plan,store,read,signal)
+  if (phase==='publish' || phase==='restoring') return publish(plan,store,read,shelf,signal)
   const block=await unableToCall(plan,credits,signal)
   if (signal.aborted) return
   if (block) return store.save(plan,{pending:null,state:'paused',message:block})

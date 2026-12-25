@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { prepareWriting, WRITING_INSTRUCTION_VERSION } from '../../apps/desktop/agent/writing.mjs'
+import { prepareWriting, WRITING_INSTRUCTION_VERSION, currentBasis } from '../../apps/desktop/agent/writing.mjs'
 import { retake } from '../../apps/desktop/agent/retake.mjs'
 import {
   materialPlan, delegatedMaterialPlan, retained, recentEpisodeStart, manuscript, basisCheck, citesSource,
@@ -1250,5 +1250,55 @@ test('#201交接 E 误伤护栏：合法回忆保留、安静情感戏原样通�
     const noEpisodes = materialPlan({ task: proposalTask, snapshot: { current, pages: withEp30, memory: { available: false } } })
     assert.deepEqual(noEpisodes, { needs: [{ kind: 'episodes', project }] })
     assertNoSecrets('E 缺 episodes', JSON.stringify(noEpisodes), story)
+  }
+})
+
+test('#201交接 C5 改纲只重读受影响引用', async () => {
+  // 能抓旧错：未变引用也被重读；缺一页顺带重读未变页；陈旧页被当现行放行并写回依赖。
+  const ep30 = episodeTarget(30)
+  const ep31 = episodeTarget(31)
+  const ep30Page = pageOf(ep30, '第30集正式稿正文。', 6)
+  const ep31Page = pageOf(ep31, '第31集正式稿正文。', 3)
+  const basis = [
+    { target: ep30, revision: { number: 6 } },
+    { target: ep31, revision: { number: 3 } },
+  ]
+  // 同 writing.mjs sourceKey：project/season/episode/document 以换行连接。
+  const cacheKey = target => [target.project, target.season, target.episode ?? '', target.document ?? ''].join('\n')
+
+  // 1) 未变不读：dependencies 已含两条同修订，basisCheck 走 known 命中路径，cache 为空也不发 read，不追加重复依赖。
+  {
+    const deps = basis.map(({ target, revision }) => ({ target, revision }))
+    const reads = []
+    const cache = { pages: new Map() }
+    const ok = await currentBasis(basis, deps, readDouble([ep30Page, ep31Page], reads), cache, project)
+    assert.equal(ok, true, '同修订引用仍现行')
+    assert.deepEqual(reads, [], '未变引用不得重读')
+    assert.deepEqual(deps, basis, '依赖不追加重复或陈旧条目')
+  }
+
+  // 2) 只补缺页：缓存有 ep31(rev3)，ep30 不在依赖也不在缓存；只读 ep30 一次，补回同修订后放行。
+  {
+    const deps = []
+    const reads = []
+    const cache = { pages: new Map() }
+    cache.pages.set(cacheKey(ep31), ep31Page)
+    const ok = await currentBasis(basis, deps, readDouble([ep30Page, ep31Page], reads), cache, project)
+    assert.equal(ok, true, '补齐缺页后两引用同修订')
+    assert.deepEqual(reads, [ep30], '只读 ep30 一次，ep31 未被读')
+    assert.deepEqual(deps, basis, '按 basis 顺序各记一次，无重复无陈旧')
+  }
+
+  // 3) 陈旧拒绝：缓存有 ep31(rev3)，ep30 缺失而替身返回 rev7；只读 ep30 一次，拒绝且不写依赖。
+  {
+    const deps = []
+    const reads = []
+    const cache = { pages: new Map() }
+    cache.pages.set(cacheKey(ep31), ep31Page)
+    const staleEp30 = pageOf(ep30, '第30集新修订正文。', 7)
+    const ok = await currentBasis(basis, deps, readDouble([staleEp30, ep31Page], reads), cache, project)
+    assert.equal(ok, false, '读到高一修订页不得当现行放行')
+    assert.deepEqual(reads, [ep30], '只读 ep30 一次，ep31 未被读')
+    assert.deepEqual(deps, [], '拒绝时不得写入陈旧或任何依赖')
   }
 })

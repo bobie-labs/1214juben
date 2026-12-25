@@ -61,7 +61,14 @@ test('P09 创作与评审分笔算，缓存不打折，只信提供方用量', a
   assert.equal(record.balance,200_000_000)
   assert.equal(db.status(B).activated,false)
   const {usage} = await gateway.write(first)
-  assert.equal((await gateway.write(first)).status,'locked')
+  // #306 重复的 operation 返回原回执快照，不重发不重扣。
+  const replay = await gateway.write(first)
+  assert.equal(replay.status,'written')
+  assert.equal(replay.replayed,true)
+  assert.deepEqual(replay,{ status:'written', slot:'primary', requested:null, reported:'model-a',
+    usage:{ input:1_000_000, output:100_000 }, replayed:true })
+  assert.equal(count,1)
+  assert.equal(gateway.balance().balance,198_900_000)
   assert.equal(peer.finish(A,'write-1',usage).balance,198_900_000)
   assert.throws(()=>peer.finish(B,'write-1',usage))
   assert.throws(()=>peer.finish(A,'write-1',{input:0,output:0}))

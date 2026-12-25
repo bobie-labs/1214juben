@@ -1430,6 +1430,81 @@ test('#306 日记有稿回放原文，日记缺稿重放记 unverified 不重发
   }
 })
 
+test('#306 首次空正文不改态走 empty_candidate，重放空正文才落 unverified', async () => {
+  const project = randomUUID()
+  const key = { project, season: 1 }
+  const owner = 'f'.repeat(64)
+  let providerCalls = 0
+  // 假 provider：只交空白正文，全程零真实请求、零读凭据、零费用。
+  const provider = async () => {
+    providerCalls++
+    return { status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2',
+      usage: { input: 10, output: 5 } }
+  }
+  const memoryShelf = createMemoryShelf()
+  const saves = []
+  const shelf = async cmd => {
+    if (cmd.action === 'save' || cmd.action === 'restore') saves.push(cmd.action)
+    if (cmd.action === 'list')
+      return { ok: true, value: [{ id: project, title: '末班车', market: 'CN' }] }
+    return memoryShelf(cmd)
+  }
+  const ledger = openLedger(':memory:')
+  const device = bindDevice(ledger, owner, provider)
+  const operation = randomUUID()
+  const req = { project, season: 1, part: 1, kind: 'compose', revision: 0, after: null,
+    operation, prompt: '写第一集开场。' }
+  const firstJournal = openJournal(':memory:')
+  const replayJournal = openJournal(':memory:')
+  try {
+    await device.redeem(ledger.issue())
+    assert.equal(ledger.status(owner).balance, 200_000_000)
+
+    // 首次 written 回执正文为空：会话不改态，正文如实留空。
+    const firstAgent = studioAgent({ shelf, journal: firstJournal, write: device.write })
+    const firstEvents = []
+    await firstAgent.run(req, event => firstEvents.push(event))
+    assert.equal(providerCalls, 1)
+    const firstTurn = firstJournal.last(key, 1)
+    assert.equal(firstTurn.state, 'written')
+    assert.equal(firstTurn.body, '')
+    assert.deepEqual(firstTurn.meta.usage, { input: 10, output: 5 })
+    assert.equal(firstEvents.some(event => event.type === 'RUN_FINISHED'), true)
+    assert.equal(ledger.status(owner).balance, 200_000_000 - 15)
+
+    // 后续采用走既有 empty_candidate 文案：不冒充成稿、不锁死、不重复请求。
+    const refused = await firstAgent.accept({ ...key, part: 1, operation })
+    assert.equal(refused.ok, false)
+    assert.equal(refused.value.code, 'empty_candidate')
+    assert.match(refused.value.message, /没有新正文/)
+    assert.equal(providerCalls, 1)
+    assert.deepEqual(saves, [])
+    assert.equal(ledger.status(owner).balance, 200_000_000 - 15)
+
+    // 权威重放且正文为空：落 unverified，不重发、不保存、不采纳。
+    const replayAgent = studioAgent({ shelf, journal: replayJournal, write: device.write })
+    const replayEvents = []
+    await replayAgent.run(req, event => replayEvents.push(event))
+    assert.equal(providerCalls, 1)
+    assert.equal(replayEvents.some(event => event.type === 'RUN_FINISHED'), false)
+    assert.equal(replayEvents.some(event => event.type === 'RUN_ERROR' && event.code === 'unverified'), true)
+    const replayedTurn = replayJournal.last(key, 1)
+    assert.equal(replayedTurn.state, 'unverified')
+    assert.equal(replayedTurn.body, '')
+    assert.deepEqual(replayedTurn.meta.usage, { input: 10, output: 5 })
+    assert.equal(replayedTurn.meta.route, 'primary')
+    assert.equal(replayedTurn.meta.requested, 'writer')
+    assert.equal(replayedTurn.meta.model, 'writer-v2')
+    await assert.rejects(replayAgent.accept({ ...key, part: 1, operation }), RangeError)
+    assert.deepEqual(saves, [])
+    assert.equal(ledger.status(owner).balance, 200_000_000 - 15)
+  } finally {
+    firstJournal.close()
+    replayJournal.close()
+    ledger.close()
+  }
+})
+
 test('#285 非 Sub2API 主机同名码与嵌套冒充中间件码仍记待核', async t => {
   for (const [label, primaryBase, body, operation] of [
     ['other-host', 'https://other.example/v1',

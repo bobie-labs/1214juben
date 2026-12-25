@@ -270,7 +270,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         status: signal?.aborted ? 'stopped' : result.status,
         hasProposal: Boolean(proposal),
       })
-      if (state === 'written' && (result.replayed || !body.trim()))
+      if (state === 'written' && result.replayed)
         state = runRecordOutcome({ status: 'written', assembled: false })
       let draftOperation
       if (state === 'proposed') draftOperation = randomUUID()

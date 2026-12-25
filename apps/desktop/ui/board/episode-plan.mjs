@@ -50,8 +50,9 @@ function candidateUsage(turn) {
 function candidateBasis(turn, season, summaryPage) {
   const dep = (turn.dependencies ?? []).find(item => item?.target?.document === 'summary' && item.target.season === season)
   const rev = dep?.revision?.number ?? 0
-  const current = summaryPage.revision?.number ?? 0
   const kind = turn.scene ? `第 ${turn.scene.episode} 集选中场` : '选中第 ' + (turn.episodes ?? []).join('、') + ' 集'
+  if (!summaryPage) return `依据：${kind} · 第 ${season} 季灵感总结生成时第 ${rev} 版 · 当前版本暂时没能读取，无法核对是否已过期`
+  const current = summaryPage.revision?.number ?? 0
   return `依据：${kind} · 第 ${season} 季灵感总结生成时第 ${rev} 版 · 当前第 ${current} 版${rev !== current ? ' · 已过期' : ''}`
 }
 
@@ -60,7 +61,8 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, p
   const mapTarget = { project, document:'map' }
   const summaryTarget = { project, season, document:'summary' }
   let turns = []
-  let summaryPage = { status:'empty', text:'', revision:{ number:0 } }
+  let summaryPage = null
+  let summaryUnreadable = false
   let running = null
   let liveText = ''
   const dismissed = new Set()
@@ -207,14 +209,20 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, p
   function updateBasis() {
     const node = $('#plan-basis')
     if (!node) return
-    const current = summaryPage.revision?.number ?? 0
-    if (summaryPage.status === 'saved' && summaryPage.text.trim())
-      node.textContent = `依据：第 ${season} 季已保存灵感总结（第 ${current} 版）和本作品已保存的地图条目。只读这两份材料。`
+    if (!summaryPage)
+      node.textContent = summaryUnreadable
+        ? '本季灵感总结暂时没能读取，当前版本无法核对；集纲仍可手写保存。'
+        : '正在核对依据…'
+    else if (summaryPage.status === 'saved' && summaryPage.text.trim())
+      node.textContent = `依据：第 ${season} 季已保存灵感总结（第 ${summaryPage.revision?.number ?? 0} 版）和本作品已保存的地图条目。只读这两份材料。`
     else node.textContent = `本季还没有已保存的灵感总结；这次只读本作品已保存的地图条目和你的补充。`
   }
   function turnGate(turn) {
-    return candidateStatus(turn, { project, season, summaryRevision:summaryPage.revision?.number ?? 0,
+    const status = candidateStatus(turn, { project, season, summaryRevision:summaryPage?.revision?.number ?? -1,
       mapRevision:page.revision?.number ?? 0, mapOperation:page.receipt?.operation })
+    return !summaryPage && status && !status.adopted
+      ? { ...status, adoptable:false, code:'summary_unreadable',
+        reason:'本季灵感总结暂时没能读取，无法核对这版候选的依据，请重新读取。' } : status
   }
   function episodeCandidateHtml(turn, parsed, status) {
     return parsed.episodes.map(item => {
@@ -297,7 +305,12 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, p
       const fresh = await shelf('read', { target:summaryTarget })
       if (!host.isConnected) return false
       summaryPage = fresh
-    } catch {}
+      summaryUnreadable = false
+    } catch {
+      summaryPage = null
+      summaryUnreadable = true
+      if (host.isConnected) showProblem('本季灵感总结暂时没能读取，当前依据版本无法核对；集纲仍可手写保存。')
+    }
     if (!host.isConnected) return false
     updateBasis()
     renderCandidates()
@@ -497,6 +510,7 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, p
       const ep = Number(button.dataset.planUndo)
       const savedDoc = readSavedDoc()
       if (savedDoc) { restoreFromSaved(ep, savedDoc); renderEpisodes(); showProblem('') }
+      else showProblem('已保存的故事地图无法核对，无法恢复到已保存版本；原文件仍保留。')
       return
     }
     if (button.dataset.planAddBeat) {

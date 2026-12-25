@@ -66,6 +66,7 @@ function usageLine(turn) {
 function basisLine(turn, project, season, summaryPage) {
   const dep = summaryDependency(turn, project, season)
   const rev = dep?.revision?.number ?? 0
+  if (!summaryPage) return `依据：第 ${season} 季灵感总结 · 生成时第 ${rev} 版 · 当前版本暂时没能读取，无法核对是否已过期`
   const current = summaryPage.status === 'saved' && summaryPage.text.trim() ? '已保存' : '未保存'
   const old = dep && rev !== (summaryPage.revision?.number ?? 0) ? ' · 已过期' : ''
   return `依据：第 ${season} 季灵感总结 · 生成时第 ${rev} 版${rev ? '' : '（没有已保存总结）'} · 当前${current}第 ${summaryPage.revision?.number ?? 0} 版${old}`
@@ -92,8 +93,11 @@ function directionHtml(direction, index, turn, status) {
 }
 
 function turnHtml(turn, { project, season, summaryPage, mapRevision, mapOperation }) {
-  const status = candidateStatus(turn, { project, season, summaryRevision:summaryPage.revision?.number ?? 0,
+  const found = candidateStatus(turn, { project, season, summaryRevision:summaryPage?.revision?.number ?? -1,
     mapRevision, mapOperation })
+  const status = !summaryPage && found && !found.adopted
+    ? { ...found, adoptable:false, code:'summary_unreadable',
+      reason:'本季灵感总结暂时没能读取，无法核对这版候选的依据，请重新读取。' } : found
   const parsed = turn.state === 'written' ? parsePremiseCandidate(turn.body) : { ok:false, raw:turn.body }
   const warning = status.reason && status.reason !== '已采用'
     ? `<p class="map-warning" role="status">${esc(status.reason)}</p>` : ''
@@ -118,7 +122,8 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
   const mapTarget = { project, document:'map' }
   if (draft.invalidBaseline)
     notice('故事地图原文件格式无法核对，已保留原文件；请先备份或核对后再改。')
-  let summaryPage = { status:'empty', revision:{ number:0 }, text:'' }
+  let summaryPage = null
+  let summaryUnreadable = false
   let turns = []
   let running = null
   let liveText = ''
@@ -292,7 +297,11 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
   function updateBasis() {
     const node = area.querySelector('#map-basis')
     if (!node) return
-    if (summaryPage.status === 'saved' && summaryPage.text.trim())
+    if (!summaryPage)
+      node.textContent = summaryUnreadable
+        ? '本季灵感总结暂时没能读取，当前版本无法核对；故事地图仍可手写保存。'
+        : '正在核对依据…'
+    else if (summaryPage.status === 'saved' && summaryPage.text.trim())
       node.textContent = `依据：第 ${season} 季灵感总结 · 第 ${summaryPage.revision?.number ?? 0} 版。生成时只读这份总结和下面的补充。`
     else
       node.textContent = `本季还没有已保存的灵感总结。生成时只读你在下面写的补充；也可以先手写或保存一句灵感。`
@@ -302,9 +311,12 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     if (!bar) return
     const draftTurn = draft.turn
     if (!draftTurn) { bar.hidden = true; bar.innerHTML = ''; return }
-    const status = candidateStatus(draftTurn, { project, season,
-      summaryRevision:summaryPage.revision?.number ?? 0, mapRevision:page.revision?.number ?? 0,
+    const found = candidateStatus(draftTurn, { project, season,
+      summaryRevision:summaryPage?.revision?.number ?? -1, mapRevision:page.revision?.number ?? 0,
       mapOperation:page.receipt?.operation })
+    const status = !summaryPage && found && !found.adopted
+      ? { ...found, adoptable:false, code:'summary_unreadable',
+        reason:'本季灵感总结暂时没能读取，无法核对这版候选的依据，请重新读取。' } : found
     bar.hidden = false
     bar.innerHTML = `<p>正在修改候选：${esc(draftTurn.prompt)}</p>
       <div class="map-direction-actions">
@@ -370,7 +382,12 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
       const fresh = await shelf('read', { target:summaryTarget })
       if (!root.isConnected) return
       summaryPage = fresh
-    } catch {}
+      summaryUnreadable = false
+    } catch {
+      summaryPage = null
+      summaryUnreadable = true
+      if (root.isConnected) showProblem('本季灵感总结暂时没能读取，当前依据版本无法核对；故事地图仍可手写保存。')
+    }
     if (!root.isConnected) return
     updateBasis()
     renderDraftBar()
@@ -399,7 +416,10 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
       } catch (error) {
         if (!root.isConnected) return
         showProblem(error.message)
-        if (error.code === 'stale_inputs' || error.code === 'edited') await refreshRemote()
+        if (error.code === 'stale_inputs' || error.code === 'edited') {
+          await refreshRemote()
+          showProblem(error.message)
+        }
       }
     })
   }
@@ -421,7 +441,7 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     if (dirty()) return showProblem('请先保存或取消手里的修改，再请编剧构思。')
     const promptInput = area.querySelector('#map-prompt')
     const typed = promptInput.value.trim()
-    const hasSummary = summaryPage.status === 'saved' && summaryPage.text.trim()
+    const hasSummary = summaryPage?.status === 'saved' && summaryPage.text.trim()
     const prompt = typed || (hasSummary ? '请只依据本季灵感总结，整理故事前提，并给出具体人物选择。' : '')
     if (!prompt) return showProblem('先写一句灵感，或先保存本季灵感总结。')
     showProblem('')

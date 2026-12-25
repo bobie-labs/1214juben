@@ -110,7 +110,8 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
   const mapTarget = { project, document:'map' }
   const summaryTarget = { project, season, document:'summary' }
   let turns = []
-  let summaryPage = { status:'empty', text:'', revision:{ number:0 } }
+  let summaryPage = null
+  let summaryUnreadable = false
   let running = null
   let liveText = ''
   let lens = 'all'
@@ -336,22 +337,27 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
     if (!node) return
     const stage = stageList().find(item => item.id === resolveStage())
     const stageText = stage ? stageName(parseStageBody(stage.body) ?? { name:'' }) : '未选择阶段'
-    const summary = summaryPage.status === 'saved' && summaryPage.text.trim()
-      ? `第 ${summaryPage.revision?.number ?? 0} 版`
-      : '未保存（只读补充）'
+    const summary = !summaryPage
+      ? (summaryUnreadable ? '暂时没能读取，当前版本无法核对' : '正在核对…')
+      : summaryPage.status === 'saved' && summaryPage.text.trim()
+        ? `第 ${summaryPage.revision?.number ?? 0} 版`
+        : '未保存（只读补充）'
     node.textContent = `依据：本季灵感总结 ${summary}，以及作品前提、指定终点和选中阶段「${stageText}」；不读取其他阶段全文。`
   }
   function candidateHtml(turn) {
-    const status = candidateStatus(turn, { project, season,
-      summaryRevision:summaryPage.revision?.number ?? 0, mapRevision:page.revision?.number ?? 0,
+    const found = candidateStatus(turn, { project, season,
+      summaryRevision:summaryPage?.revision?.number ?? -1, mapRevision:page.revision?.number ?? 0,
       mapOperation:page.receipt?.operation })
+    const status = !summaryPage && found && !found.adopted
+      ? { ...found, adoptable:false, code:'summary_unreadable',
+        reason:'本季灵感总结暂时没能读取，无法核对这版候选的依据，请重新读取。' } : found
     const warning = status.reason && status.reason !== '已采用'
       ? `<p class="map-warning" role="status">${esc(status.reason)}</p>` : ''
     const adopted = status.adopted ? '<span class="map-chip">已采用</span>' : ''
     const dep = summaryDependency(turn, project, season)
     const depRev = dep?.revision?.number ?? 0
-    const summaryNow = summaryPage.revision?.number ?? 0
-    const basis = `依据：第 ${season} 季灵感总结生成时第 ${depRev} 版 · 当前第 ${summaryNow} 版${depRev !== summaryNow ? ' · 已过期' : ''}`
+    const summaryNow = summaryPage?.revision?.number ?? 0
+    const basis = `依据：第 ${season} 季灵感总结生成时第 ${depRev} 版 · ${summaryPage ? `当前第 ${summaryNow} 版${depRev !== summaryNow ? ' · 已过期' : ''}` : '当前版本暂时没能读取，无法核对是否已过期'}`
     const stage = stageList().find(item => item.id === turn.stageId)
     const stageNote = turn.stageId
       ? `<p class="map-meta">所属阶段：${esc(stage ? stageName(parseStageBody(stage.body) ?? { name:'' }) : '已改动或已删除')}</p>` : ''
@@ -407,7 +413,12 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
       const fresh = await shelf('read', { target:summaryTarget })
       if (!host.isConnected) return
       summaryPage = fresh
-    } catch {}
+      summaryUnreadable = false
+    } catch {
+      summaryPage = null
+      summaryUnreadable = true
+      if (host.isConnected) showProblem('本季灵感总结暂时没能读取，当前依据版本无法核对；篇章安排仍可手写保存。')
+    }
     if (!host.isConnected) return
     renderBasis()
     renderCandidates()
@@ -493,7 +504,10 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
           await refreshRemote()
           showProblem(error.message)
         }
-        else await refreshRemote()
+        else {
+          await refreshRemote()
+          showProblem(error.message)
+        }
       }
     })
   }

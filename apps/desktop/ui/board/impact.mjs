@@ -237,10 +237,13 @@ export function impactView({
       const at = refs.findIndex(ref => ref?.target?.entry === entryId)
       if (at < 0) throw new Error('这一版正式稿里没有登记这条引用。')
       refs[at] = decideReference(refs[at], choice, { entry })
-      await saveDraft({
+      const saved = await saveDraft({
         action:'save', target:item.target, operation:crypto.randomUUID(), base:current.revision,
         text:current.text, references:refs,
       })
+      const readbackState = saved?.readback?.state
+      if (readbackState !== 'confirmed' && readbackState !== 'superseded')
+        throw new Error('还不能确认保存结果，请再核对一次。')
       notice(choice === 'kept'
         ? '已保留原依据并记入版本记录，旧稿出处不变。'
         : '已改用新依据并记入版本记录，新版本保留旧稿出处。')

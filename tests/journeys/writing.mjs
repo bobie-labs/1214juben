@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { openShelf } from '../../ops/preview/shelf.mjs'
@@ -166,6 +166,32 @@ async function journey(page, shelf, origin) {
   await page.locator('.cover').nth(5).waitFor()
   await shot(page,'long-title')
   await backupJourney(page,button,shot,call,book.project,revision)
+  // A truncated manifest stays visible on home but cannot be opened, searched, or backed up.
+  const manifestPath = join(root, book.project.id, 'project.json')
+  const manifestBytes = await readFile(manifestPath)
+  await writeFile(manifestPath, '{"format":1,"history":')
+  try {
+    await page.goto(origin)
+    await page.locator('.damaged').waitFor()
+    assert.match(await page.locator('.damaged').innerText(), /清单损坏暂时无法打开/)
+    assert.equal(await page.locator('[data-project="' + book.project.id + '"]').count(), 0)
+    await page.getByLabel('搜索作品').fill('查不到的作品名')
+    await page.getByText('没有符合条件的作品').waitFor()
+    await page.locator('.damaged').waitFor()
+    assert.match(await page.locator('.damaged').innerText(), /清单损坏暂时无法打开/)
+    await button(page, '查看全部作品').click()
+    await button(page, '本机存储').click()
+    await page.getByLabel('要备份的作品').waitFor()
+    const options = await page.getByLabel('要备份的作品')
+      .evaluate(select => [...select.options].map(option => option.value))
+    assert.ok(!options.includes(book.project.id), '备份下拉不得出现坏作品')
+    await button(page, '关闭').click()
+  } finally {
+    await writeFile(manifestPath, manifestBytes)
+  }
+  await page.goto(origin)
+  await page.locator('.cover').first().waitFor()
+  assert.equal(await page.locator('.damaged').count(), 0)
   console.log('Journey verified: six covers, region, no result, narrow view, season and long title')
 }
 

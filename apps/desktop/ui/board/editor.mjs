@@ -195,6 +195,7 @@ export async function edit(book, start, home, resumeGoal = false) {
     if (reload) {
       const bookNow=(await shelf('catalog')).find(b=>b.project.id===id)
       if (!bookNow) throw new Error('没有找到这部作品，请回首页核对。')
+      if (bookNow.damaged) throw new Error('这部作品的清单损坏，无法打开，请回首页核对。')
       book.entries=bookNow.entries
     }
     const fresh=await shelf('read',{target:to})

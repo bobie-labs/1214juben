@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 
 function validate(page, project, operation) {
   const r = page?.receipt
@@ -23,20 +24,19 @@ export function openIndex(file, shelf) {
       note TEXT, PRIMARY KEY(project,season,episode), UNIQUE(project,operation)
     );`)
   const ledgerFile = correctionsFile(file)
-  const ledger = ledgerFile ? new DatabaseSync(ledgerFile) : db
-  ledger.exec(`PRAGMA busy_timeout=3000;
-    ${ledgerFile ? 'PRAGMA journal_mode=WAL;' : ''}
-    CREATE TABLE IF NOT EXISTS corrections(
-      project TEXT NOT NULL, season INTEGER NOT NULL, episode INTEGER NOT NULL,
-      source_key TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL,
-      PRIMARY KEY(project,season,episode,source_key)
-    );`)
+  // 旧 ledger 只在文件已存在时只读打开供内存投影；打开索引不得新建 ledger 文件或表。
+  let ledgerHandle = null
+  function legacyDb() {
+    if (!ledgerFile) return db
+    if (!ledgerHandle && existsSync(ledgerFile))
+      ledgerHandle = new DatabaseSync(ledgerFile, { readOnly: true })
+    return ledgerHandle
+  }
   const known = db.prepare('SELECT operation,digest FROM episodes WHERE project=?')
   const drop = db.prepare('DELETE FROM episodes WHERE project=? AND operation=?')
   const insert = db.prepare('INSERT INTO episodes VALUES(?,?,?,?,?,?,?,NULL)')
   const records = db.prepare('SELECT * FROM episodes WHERE project=? ORDER BY season,episode')
   const recordNote = db.prepare('UPDATE episodes SET note=? WHERE project=? AND operation=?')
-  const listCorrections = ledger.prepare('SELECT season,episode,source_key,data FROM corrections WHERE project=? ORDER BY season,episode')
   const read = async request => {
     const result = await shelf(request)
     if (!result.ok) throw new Error(result.value?.message || result.value?.code || '作品库读取失败')
@@ -145,9 +145,14 @@ export function openIndex(file, shelf) {
   }
 
   function legacyCorrections(project) {
-    return sortCorrections(listCorrections.all(project).map(row => ({
-      season: row.season, episode: row.episode, sourceKey: row.source_key, ...JSON.parse(row.data),
-    })))
+    const ledger = legacyDb()
+    if (!ledger) return []
+    const table = ledger.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='corrections'").get()
+    if (!table) return []
+    return sortCorrections(ledger.prepare('SELECT season,episode,source_key,data FROM corrections WHERE project=? ORDER BY season,episode')
+      .all(project).map(row => ({
+        season: row.season, episode: row.episode, sourceKey: row.source_key, ...JSON.parse(row.data),
+      })))
   }
 
   async function saveFacts(project, page, corrections) {
@@ -175,33 +180,23 @@ export function openIndex(file, shelf) {
   }
 
   const writeQueues = new Map()
-  function enqueueFactWrite(project, task) {
+  function enqueueFacts(project, task) {
     const prior = writeQueues.get(project) ?? Promise.resolve()
     const run = prior.then(task, task)
     writeQueues.set(project, run)
     return run.finally(() => { if (writeQueues.get(project) === run) writeQueues.delete(project) })
   }
 
+  // 纯读投影：已存正式 facts 优先，否则只读旧 ledger 在内存中投影；迁移只随下面的显式写入发生。
   function corrections(project) {
-    return enqueueFactWrite(project, async () => {
-      let page = await read({ action: 'read', target: factsTarget(project) })
-      if (parseFactsText(page.text)) return parseFactsText(page.text)
-      let list = await currentFactList(project, page)
-      if (list.length) {
-        for (let attempt = 0; attempt < 5; attempt++) {
-          if (await saveFacts(project, page, list)) return list
-          page = await read({ action: 'read', target: factsTarget(project) })
-          if (parseFactsText(page.text)) return parseFactsText(page.text)
-          list = await currentFactList(project, page)
-        }
-        throw new Error('作者纠正迁移未确认，请重试。')
-      }
-      return list
+    return enqueueFacts(project, async () => {
+      const page = await read({ action: 'read', target: factsTarget(project) })
+      return currentFactList(project, page)
     })
   }
 
   function mutateCorrection(project, update) {
-    return enqueueFactWrite(project, async () => {
+    return enqueueFacts(project, async () => {
       for (let attempt = 0; attempt < 5; attempt++) {
         const page = await read({ action: 'read', target: factsTarget(project) })
         const next = update(await currentFactList(project, page))
@@ -225,7 +220,7 @@ export function openIndex(file, shelf) {
   return {
     pages, store, confirm, rebuild, corrections, setCorrection, deleteCorrection,
     close() {
-      if (ledgerFile) ledger.close()
+      if (ledgerHandle) ledgerHandle.close()
       db.close()
     },
   }

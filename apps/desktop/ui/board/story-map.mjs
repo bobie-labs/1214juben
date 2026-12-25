@@ -310,7 +310,7 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     const bar = area.querySelector('#map-draft')
     if (!bar) return
     const draftTurn = draft.turn
-    if (!draftTurn) { bar.hidden = true; bar.innerHTML = ''; return }
+    if (!draftTurn) { bar.hidden = true; bar.replaceChildren(); return }
     const found = candidateStatus(draftTurn, { project, season,
       summaryRevision:summaryPage?.revision?.number ?? -1, mapRevision:page.revision?.number ?? 0,
       mapOperation:page.receipt?.operation })

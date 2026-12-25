@@ -606,6 +606,7 @@ class FakeNode {
   getAttribute(name) { return this.attrs.has(name.toLowerCase()) ? this.attrs.get(name.toLowerCase()) : null }
   hasAttribute(name) { return this.attrs.has(name.toLowerCase()) }
   append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node) } }
+  replaceChildren(...nodes) { this.children = []; this._text = ''; this._html = ''; this.append(...nodes) }
   matches(selector) {
     return String(selector).split(',').some(part => matchFakeSelector(this, part.trim()))
   }
@@ -866,6 +867,23 @@ test('D2 旧作界面事件：改选或清空选区使在途预览失效，同�
     host.querySelector('[data-legacy-text]').dispatchEvent(new FakeEvent('select'))
     await flushTurns()
     assert.equal(previewArea.innerHTML, duplicateShown, '旧预览迟到不能清掉新预览的选区绑定')
+  } finally { harness.restore() }
+})
+
+test('D2 旧作界面来源区：有可用来源时来源区为空且来源条目照常渲染', async () => {
+  const project = randomUUID()
+  const outlineText = '甲段：第 1 集交出欠条。'
+  const harness = createLegacyHarness({ project, outlineText })
+  try {
+    const host = await harness.open()
+    const sourceBox = host.querySelector('.legacy-sources')
+    assert.ok(sourceBox, '应有来源区')
+    assert.equal(sourceBox.innerHTML, '', '有可用来源时来源区清空，不留旧提示')
+    assert.equal(sourceBox.textContent.trim(), '')
+    assert.equal(host.querySelector('.legacy-editor').hidden, false, '有来源时编辑区可见')
+    assert.match(host.querySelector('[data-legacy-doc]').innerHTML, /故事大纲/, '来源下拉应渲染可用来源条目')
+    assert.equal(host.querySelector('[data-legacy-text]').value, outlineText, '原文应渲染为已保存来源文本')
+    assert.match(host.querySelector('[data-legacy-meta]').textContent, /来源：故事大纲 · 第 1 季 · 第 1 版/, '来源说明应渲染')
   } finally { harness.restore() }
 })
 

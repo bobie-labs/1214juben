@@ -935,7 +935,7 @@ function captureTimers() {
   }
 }
 
-async function openEditor() {
+async function openEditor(options = {}) {
   const { edit } = await loadBoardViews()
   const app = fakeDocument.querySelector('#app')
   const dialog = fakeDocument.querySelector('dialog')
@@ -944,12 +944,12 @@ async function openEditor() {
   dialog.innerHTML = ''
   dialog.open = false
   notice.textContent = ''
-  const page = {
+  const page = options.page ?? {
     status:'saved', text:'第一版已保存的正文。',
     revision:{ project, season:1, entry:'ep1', number:1 }, receipt:{ operation:'op-1' },
   }
   const book = { project:{ id:project, title:'渡口', market:'CN' }, entries:[{ project, season:1, episode:1 }] }
-  const target = { project, season:1, episode:1 }
+  const target = options.target ?? { project, season:1, episode:1 }
   const saves = []
   let saveReply = errorResponse(409, '保存失败：磁盘不可写')
   const routes = {
@@ -958,6 +958,7 @@ async function openEditor() {
     history: jsonResponse([{ base:0, operation:'op-1' }]),
     lookup: jsonResponse(page),
     '/api/save': body => { saves.push(body); return saveReply },
+    ...options.routes,
   }
   const previousWindow = globalThis.window
   globalThis.window = { addEventListener() {}, scrollTo() {} }
@@ -1161,18 +1162,22 @@ const boardCases = [
   { board:'premise', basis:'#map-basis', problem:'#map-problem', adopt:'[data-map-adopt]', emptyWording:'本季还没有已保存的灵感总结' },
 ]
 
-async function openBoardPanel(board, doc, summaryReply) {
+async function openBoardPanel(board, doc, summaryReply, options = {}) {
   const views = await loadBoardViews()
   if (board === 'episode')
     doc = parseMap(serializeMap({ ...doc, entries:doc.entries.filter(one => one.layer !== 'beat') }, project), project)
   const restore = mockFetch({
     room:jsonResponse({ turns:boardTurns[board] }),
-    read:body => body.target?.document === 'summary' ? summaryReply : jsonResponse(boardPage(doc)),
+    read:body => body.target?.document === 'summary'
+      ? (typeof summaryReply === 'function' ? summaryReply(body) : summaryReply)
+      : jsonResponse(boardPage(doc)),
+    ...options.routes,
   })
   const page = boardPage(doc)
+  if (options.pageText !== undefined) page.text = options.pageText
   const common = {
     book:{ project:{ id:project } }, season:1, page,
-    dirty:() => false, getDoc:() => doc, setDoc:() => {},
+    dirty:() => false, getDoc:() => doc, setDoc: options.setDoc ?? (() => {}),
     perform:fn => fn(), update:() => {},
   }
   let root = new FakeNode('div')
@@ -1260,4 +1265,162 @@ test('改纲影响：正式稿依据保存未确认读回时不冒充成功，�
     assert.equal(fakeDocument.querySelector('#notice').textContent, '已保留原依据并记入版本记录，旧稿出处不变。')
     assert.equal(host.querySelector('#impact-error').textContent, '')
   } finally { restore() }
+})
+
+// 采用失败保留原错误：失败后板块会立刻重读候选与总结再重画，问题槽不能因此丢掉原错误，
+// 也不能把没写成的候选标成已采用或弹出成功短提示。
+const adoptSummarySaved = number => ({ status:'saved', text:'本季灵感总结：欠条决定住处。', revision:{ number } })
+const adoptFailureTargets = [
+  { board:'arc', pick:'[data-arc-adopt]', basis:'#arc-basis', problem:'#arc-problem', operation:'op-arc-1',
+    generic:'采用失败：篇章安排暂时写不进去（唯一错误·arc通用）', stale:'采用失败：灵感总结已有更新（唯一错误·arc过期依据）' },
+  { board:'structure', pick:'[data-str-adopt]', basis:'#str-basis', problem:'#str-problem', operation:'op-str-1',
+    generic:'采用失败：全剧结构暂时写不进去（唯一错误·structure通用）', stale:'采用失败：灵感总结已有更新（唯一错误·structure过期依据）' },
+  { board:'premise', pick:'[data-map-adopt]', basis:'#map-basis', problem:'#map-problem', operation:'op-pre-1',
+    stale:'采用失败：灵感总结已有更新（唯一错误·story-map过期依据）' },
+]
+const adoptFailureScenarios = adoptFailureTargets.flatMap(one => [
+  ...(one.generic ? [
+    { ...one, name:one.board + ' 通用错误·刷新读取成功', code:'storage', message:one.generic, refresh:'ok' },
+    { ...one, name:one.board + ' 通用错误·刷新时房间读取失败', code:'storage', message:one.generic, refresh:'room-fails' },
+    { ...one, name:one.board + ' 通用错误·刷新时总结读取失败', code:'storage', message:one.generic, refresh:'summary-fails' },
+  ] : []),
+  { ...one, name:one.board + ' 过期依据·刷新读取成功', code:'stale_inputs', message:one.stale, refresh:'ok' },
+  { ...one, name:one.board + ' 过期依据·刷新时房间读取失败', code:'stale_inputs', message:one.stale, refresh:'room-fails' },
+  { ...one, name:one.board + ' 过期依据·刷新时总结读取失败', code:'stale_inputs', message:one.stale, refresh:'summary-fails' },
+])
+
+test('板块采用失败保留原错误：刷新读到新版本后问题槽仍是原错误，不标已采用、无成功短提示', async () => {
+  const { before } = impactFixture()
+  for (const one of adoptFailureScenarios) {
+    let summaryReads = 0
+    let roomReads = 0
+    const accepts = []
+    const { host, restore } = await openBoardPanel(one.board, before, () => {
+      summaryReads += 1
+      if (summaryReads > 1 && one.refresh === 'summary-fails') return errorResponse(503, '刷新时读不到灵感总结')
+      return jsonResponse(adoptSummarySaved(summaryReads === 1 ? 2 : 3))
+    }, {
+      routes: {
+        room: () => {
+          roomReads += 1
+          return roomReads === 1 || one.refresh !== 'room-fails'
+            ? jsonResponse({ turns:boardTurns[one.board] })
+            : errorResponse(503, '刷新时房间暂时读不到候选')
+        },
+        '/api/accept': body => {
+          accepts.push(body)
+          return { ok:false, status:409, json:async () => ({ code:one.code, message:one.message }) }
+        },
+      },
+    })
+    try {
+      const basis = () => host.querySelector(one.basis).textContent
+      const problem = () => host.querySelector(one.problem).textContent
+      assert.match(basis(), /第 2 版/, one.name + ' 采用前依据与候选依赖一致')
+      assert.ok(host.querySelector(one.pick), one.name + ' 采用入口先出现')
+      assert.equal(problem(), '', one.name + ' 采用前问题槽为空')
+      fakeDocument.querySelector('#notice').textContent = ''
+
+      clickFake(host.querySelector(one.pick))
+      await flushTurns()
+      assert.equal(accepts.length, 1, one.name + ' 只发出一次采用请求')
+      assert.equal(accepts[0].operation, one.operation, one.name + ' 采用请求对应这版候选')
+      assert.equal(roomReads, 2, one.name + ' 采用失败后重读了候选列表')
+      if (one.refresh === 'summary-fails')
+        assert.match(basis(), /暂时没能读取/, one.name + ' 刷新时总结读取失败已显示在界面')
+      else
+        assert.match(basis(), /第 3 版/, one.name + ' 刷新读到的新版本已显示在界面')
+      assert.equal(problem(), one.message, one.name + ' 刷新后问题槽完整保留原错误')
+      assert.equal(host.textContent.includes('已采用'), false, one.name + ' 候选没有被标为已采用')
+      assert.equal(fakeDocument.querySelector('#notice').textContent, '', one.name + ' 没有成功短提示冒充采用成功')
+    } finally { restore() }
+  }
+})
+
+test('集纲恢复已保存版本：已保存地图无法核对时明说不能恢复，不冒充恢复，原稿与请求不变', async () => {
+  const { before } = impactFixture()
+  const writes = []
+  let saves = 0
+  const { host, restore } = await openBoardPanel('episode', before, jsonResponse(adoptSummarySaved(2)), {
+    pageText:'这份已保存的故事地图文本无法核对',
+    setDoc:next => writes.push(next),
+    routes:{ '/api/save': () => { saves += 1; return jsonResponse({}) } },
+  })
+  try {
+    const undo = host.querySelector('[data-plan-undo="6"]')
+    assert.ok(undo, '存在可点的恢复按钮')
+    const problem = () => host.querySelector('#plan-problem').textContent
+    const episodeText = () => host.querySelector('[data-plan-episode="6"]').textContent
+    assert.equal(problem(), '', '打开时没有错误')
+    const beforeText = episodeText()
+    fakeDocument.querySelector('#notice').textContent = ''
+    writes.length = 0
+
+    clickFake(undo)
+    await flushTurns()
+    assert.equal(problem(), '已保存的故事地图无法核对，无法恢复到已保存版本；原文件仍保留。')
+    assert.equal(writes.length, 0, '没有把恢复写回文档')
+    assert.equal(saves, 0, '没有发出保存请求')
+    assert.equal(episodeText(), beforeText, '当前文档条目保持不变')
+    assert.equal(fakeDocument.querySelector('#notice').textContent, '', '没有成功短提示冒充恢复')
+  } finally { restore() }
+})
+
+test('集纲恢复已保存版本：已保存地图可核对时照旧恢复为已保存条目', async () => {
+  const { before } = impactFixture()
+  const savedDoc = parseMap(serializeMap({ ...before, entries:before.entries.filter(one => one.layer !== 'beat') }, project), project)
+  const changed = parseMap(serializeMap({
+    ...savedDoc,
+    entries:savedDoc.entries.map(one => one.id === 'ep-6'
+      ? { ...one, body:JSON.stringify({ name:'烧欠条', action:'草稿里改过的第6集任务', result:'草稿结果' }), revision:one.revision + 1 }
+      : one),
+  }, project), project)
+  const writes = []
+  const { host, restore } = await openBoardPanel('episode', changed, jsonResponse(adoptSummarySaved(2)), {
+    pageText:serializeMap(savedDoc),
+    setDoc:next => writes.push(next),
+  })
+  try {
+    assert.match(host.querySelector('[data-plan-episode="6"]').textContent, /草稿里改过的第6集任务/)
+    fakeDocument.querySelector('#notice').textContent = ''
+
+    clickFake(host.querySelector('[data-plan-undo="6"]'))
+    await flushTurns()
+    assert.equal(writes.length, 1, '恢复把文档写回一次')
+    const restored = writes[0].entries.find(one => one.id === 'ep-6')
+    assert.deepEqual(restored, savedDoc.entries.find(one => one.id === 'ep-6'), '第6集回到已保存条目')
+    assert.equal(host.querySelector('#plan-problem').textContent, '', '恢复成功不报不能恢复')
+    assert.equal(fakeDocument.querySelector('#notice').textContent, '', '恢复成功不靠短暂提示冒充')
+  } finally { restore() }
+})
+
+// 编辑器面板挂载失败：灵感与正文两个面板在挂载期读对话列表失败，拒绝要进持久问题槽，
+// 不能只靠 3.8 秒就收起的短通知。
+const editorMountFailures = [
+  { name:'灵感', target:{ project, season:1, document:'inspiration' },
+    page:{ status:'saved', text:'想写一个关于借条的故事。',
+      revision:{ project, season:1, document:'inspiration', number:1 }, receipt:{ operation:'op-idea-1' } },
+    message:'暂时没能打开对话。可以先把灵感记在这里。' },
+  { name:'正文', target:{ project, season:1, episode:1 },
+    message:'暂时没能连接编剧。已保存的正文仍可阅读和修改。' },
+]
+
+test('编辑器面板挂载失败进持久问题槽：灵感与正文入口保留精确文案，跨过 3.8 秒仍在，可关闭', async () => {
+  for (const one of editorMountFailures) {
+    const editor = await openEditor({ target:one.target, ...(one.page ? { page:one.page } : {}),
+      routes:{ room:errorResponse(503, '对话服务暂时连不上') } })
+    const clock = captureTimers()
+    try {
+      const problem = editor.problem()
+      assert.equal(problem.querySelector('span')?.textContent, one.message, one.name + ' 精确文案进问题槽')
+      assert.ok(problem.querySelector('button'), one.name + ' 带既有「关闭」按钮')
+      assert.equal(problem.querySelector('button').textContent, '关闭', one.name)
+      assert.equal(editor.notice().textContent, '', one.name + ' 不走 3.8 秒短通知')
+      clock.tick(3800)
+      assert.equal(problem.querySelector('span')?.textContent, one.message, one.name + ' 跨过 3.8 秒计时错误仍在')
+      assert.equal(editor.notice().textContent, '', one.name + ' 计时后也没有短通知残留')
+      clickFake(problem.querySelector('button'))
+      assert.equal(editor.problem().textContent, '', one.name + ' 点击关闭后问题槽清空')
+    } finally { clock.restore(); editor.close() }
+  }
 })

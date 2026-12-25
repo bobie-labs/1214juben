@@ -1,5 +1,6 @@
 import { closingText } from './shots.mjs'
-import { currentSources, currentBasis, citesSource, sameTarget } from './writing.mjs'
+import { currentSources, currentBasis } from './writing.mjs'
+import { citesSource, sameTarget } from '../planning/material-plan-core.mjs'
 import { conversationBasis } from '../planning/author-flow-core.mjs'
 import { parseMap } from '../planning/story-map-core.mjs'
 import { arcMaterial, episodePlanMaterial, structureMaterial } from '../planning/material.mjs'

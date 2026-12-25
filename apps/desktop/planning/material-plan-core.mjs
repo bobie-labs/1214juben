@@ -1,14 +1,41 @@
-import { retained } from './retake.mjs'
-import { recentEpisodeStart } from './memory/scope.mjs'
-import { parseMap } from '../planning/story-map-core.mjs'
-import { episodeWritingPlan } from '../planning/episode-plan-core.mjs'
-import { sameTarget, recordedDependencies } from '../planning/author-flow-core.mjs'
-import { planReferences as planEntryReferences } from '../planning/impact-core.mjs'
+// Pure material planning rules for ordinary and delegated writing.
+// Planning only: no store, no UI, no model and no prompt assembly.
+
+import { FIELD_DEFS, entryMeaning, parseMap } from './story-map-core.mjs'
+import { episodeWritingPlan, episodeFields, episodePlanText, beatFields, BEAT_FIELDS } from './episode-plan-core.mjs'
+import { parseArcBody, arcName, arcRangeText, ARC_FIELDS } from './arc-core.mjs'
+import { parseStageBody, stageName, stageRangeText, STAGE_FIELDS } from './structure-core.mjs'
+import { sameTarget, recordedDependencies } from './author-flow-core.mjs'
+import { planReferences as planEntryReferences } from './impact-core.mjs'
 
 export { sameTarget }
 
 const validPurposes = new Set(['characters', 'world', 'outline', 'episode'])
-const NEED = Symbol('writing-material-need')
+const NEED = Symbol('material-plan-need')
+
+const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+const positiveInt = value => Number.isSafeInteger(value) && value > 0
+const nonEmpty = value => typeof value === 'string' && Boolean(value.trim())
+const validPosition = p => isObject(p) && positiveInt(p.season) && positiveInt(p.episode)
+const validRange = r => isObject(r) && validPosition(r.start) && validPosition(r.end)
+const pointText = p => `第 ${p.season} 季第 ${p.episode} 集`
+
+export function recentEpisodeStart(episode = 1) {
+  return Math.max(1, episode - 3)
+}
+
+// Offsets address the exact saved UTF-16 string, including original line endings.
+export function retained(current,cut) {
+  const {start,end}=cut
+  const before=current.slice(0,start),middle=current.slice(start,end),after=current.slice(end)
+  if (end>current.length || !middle.trim() || !before.isWellFormed() || !after.isWellFormed() ||
+    (before.endsWith('\r') && middle.startsWith('\n')) || (middle.endsWith('\r') && after.startsWith('\n')))
+    throw new RangeError('请重新选中要另写的完整文字。')
+  return {
+    left:before+middle.slice(0,middle.length-middle.trimStart().length),
+    right:middle.slice(middle.trimEnd().length)+after,
+  }
+}
 
 export function manuscript(key, part) {
   if (Number.isSafeInteger(part) && part>0 && part<=4294967295) return { ...key, episode:part }
@@ -128,8 +155,15 @@ function buildPlan(task, snapshot) {
   if (target.episode && ['compose','preview','review'].includes(kind)) {
     const mapTarget = { project, document: 'map' }
     const mapPage = requirePage(mapTarget)
-    let doc
-    try { doc = parseMap(mapPage.text, project) } catch {}
+    // Empty map text is a legal no-plan path. Non-empty text that does not parse stops assembly.
+    let doc = null
+    if (!(typeof mapPage.text === 'string' && !mapPage.text.trim())) {
+      try { doc = parseMap(mapPage.text, project) }
+      catch (error) {
+        throw new RangeError('MAP_UNREADABLE: 故事地图页无法解析，已停止装配：' +
+          (error?.message ?? String(error)), { cause: error })
+      }
+    }
     const found = doc ? episodeWritingPlan(doc, season, part) : null
     if (found) {
       addDependency({ target: mapTarget, revision: mapPage.revision }, 'episode-plan')
@@ -270,11 +304,101 @@ function buildPlan(task, snapshot) {
   }
 }
 
-export function writingMaterialPlan({ task, snapshot }) {
+export function materialPlan({ task, snapshot }) {
   try {
     return buildPlan(task, snapshot)
   } catch (error) {
     if (error && typeof error === 'object' && NEED in error) return { needs: [error[NEED]] }
     throw error
   }
+}
+
+export function hasMapEntryMetadata(card) {
+  if (card?.kind !== 'map-entry' || !nonEmpty(card.entryId) || !nonEmpty(card.layer) || !nonEmpty(card.entryKind))
+    return false
+  if (card.layer === 'episode' || card.layer === 'beat') return validPosition(card.position)
+  if (card.layer === 'arc' || (card.layer === 'structure' && card.entryKind === 'stage')) return validRange(card.range)
+  return true
+}
+
+// Single display projection for a pinned map entry: Chinese field labels, explicit scope, no raw JSON body.
+export function mapEntryPresentation(entry) {
+  const layer = entry.layer, kind = entry.kind
+  const pos = entry.position ?? null
+  const range = entry.range ?? null
+  const rangeText = range ? stageRangeText(range) : ''
+  const fieldLabel = FIELD_DEFS.find(def => def.layer === layer && def.kind === kind)?.label
+  const lines = []
+  let label = fieldLabel ?? kind
+  if (layer === 'episode' && kind === 'episode') {
+    label = `第 ${pos?.season} 季第 ${pos?.episode} 集集纲（计划）`
+    lines.push(episodePlanText(entry))
+  } else if (layer === 'beat' && kind === 'beat') {
+    label = `第 ${pos?.season} 季第 ${pos?.episode} 集关键场次（计划）`
+    const fields = beatFields(entry)
+    lines.push(fields
+      ? BEAT_FIELDS.filter(def => fields[def.key]?.trim()).map(def => `【${def.label}】${fields[def.key]}`).join('\n')
+      : entry.body)
+  } else if (layer === 'arc') {
+    const fields = parseArcBody(entry.body)
+    const head = `【篇章】${arcName(fields ?? {})}（${range ? arcRangeText(range) : '区间待定'}）`
+    label = head
+    const bodyText = fields
+      ? ARC_FIELDS.filter(def => fields[def.key]?.trim()).map(def => `【${def.label}】${fields[def.key]}`).join('\n') || '（空白篇章）'
+      : entry.body
+    lines.push(head, bodyText)
+  } else if (layer === 'structure' && kind === 'stage') {
+    const fields = parseStageBody(entry.body)
+    label = `阶段·${stageName(fields ?? {})}（${rangeText || '区间待定'}）`
+    lines.push(fields
+      ? STAGE_FIELDS.filter(def => fields[def.key]?.trim()).map(def => `【${def.label}】${fields[def.key]}`).join('\n') || '（空白阶段）'
+      : entry.body)
+  } else {
+    const scope = pos ? `（${pointText(pos)}）` : rangeText ? `（${rangeText}）` : ''
+    label = `【${fieldLabel ?? kind}】${scope}`
+    lines.push(entry.body)
+  }
+  return { label, displayText:lines.filter(Boolean).join('\n') }
+}
+
+// Pure normalization of already-verified authorization cards. No page reads and no recall.
+// current, plan and commission stay in the caller's contract; normalization only reads the cards and lists.
+export function delegatedMaterialPlan({ cards, commission, current, plan, dependencies = [], planReferences = [] }) {
+  if (!Array.isArray(cards) || typeof commission !== 'string' || !commission.trim())
+    throw new RangeError('DELEGATED_CONTEXT_INVALID')
+  const material = cards.map(card => {
+    if (card.kind === 'map-entry') {
+      if (!hasMapEntryMetadata(card))
+        throw new RangeError('MAP_CARD_METADATA_MISSING: 地图条目卡缺少位置 position 或区间 range，拒绝出站')
+      const pres = mapEntryPresentation({
+        layer:card.layer, kind:card.entryKind, body:card.text,
+        position:card.position, range:card.range,
+      })
+      return {
+        name:pres.label, text:pres.displayText,
+        layer:card.layer, entryKind:card.entryKind,
+        ...(card.position ? { position:card.position } : {}),
+        ...(card.range ? { range:card.range,
+          rangeText:`第 ${card.range.start.season} 季第 ${card.range.start.episode} 集至第 ${card.range.end.season} 季第 ${card.range.end.episode} 集` } : {}),
+        card:{
+          kind:'map-entry', entryId:card.entryId, entryRevision:card.entryRevision, quoteHash:card.quoteHash,
+          layer:card.layer, entryKind:card.entryKind,
+          position:card.position ?? null, range:card.range ?? null,
+        },
+      }
+    }
+    const row = {
+      name:card.name, text:card.text,
+      card:{
+        kind:card.kind,
+        ...(card.entryId ? { entryId:card.entryId, entryRevision:card.entryRevision, quoteHash:card.quoteHash } : {}),
+        ...(card.target ? { target:card.target, revision:card.revision } : {}),
+        ...(card.reportId ? { reportId:card.reportId, savedRevision:card.savedRevision ?? null } : {}),
+      },
+    }
+    if (Array.isArray(card.claims) && card.claims.length) row.claims = card.claims
+    if (Array.isArray(card.conflicts) && card.conflicts.length) row.conflicts = card.conflicts
+    return row
+  })
+  return { material, dependencies: [...(dependencies ?? [])], planReferences: planReferences ?? [] }
 }

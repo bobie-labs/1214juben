@@ -1,16 +1,3 @@
-// Offsets address the exact saved UTF-16 string, including original line endings.
-export function retained(current,cut) {
-  const {start,end}=cut
-  const before=current.slice(0,start),middle=current.slice(start,end),after=current.slice(end)
-  if (end>current.length || !middle.trim() || !before.isWellFormed() || !after.isWellFormed() ||
-    (before.endsWith('\r') && middle.startsWith('\n')) || (middle.endsWith('\r') && after.startsWith('\n')))
-    throw new RangeError('请重新选中要另写的完整文字。')
-  return {
-    left:before+middle.slice(0,middle.length-middle.trimStart().length),
-    right:middle.slice(middle.trimEnd().length)+after,
-  }
-}
-
 export function retake({left,right},material,project,target,prompt,memory) {
   return {
     messages:[

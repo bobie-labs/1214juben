@@ -1,4 +1,5 @@
 import { loadRoutes } from './routes.mjs'
+import { windowsCredential } from './credential.mjs'
 import { dataEvents, readUsage } from './events.mjs'
 import { EPISODE_DRAFT_TOOL, readEpisodeProposal } from './episode-draft.mjs'
 
@@ -72,8 +73,8 @@ function cancelBody(response) {
 // This is a server-side adapter. The caller owns the request ID, quota and persistence.
 // Only an HTTP 402 or 403 before any text may try the next key. Never retry any other failure:
 // a broken stream can already have incurred provider usage.
-export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transport = fetch } = {}) {
-  const routes = await loadRoutes(file)
+export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transport = fetch, readKey = windowsCredential } = {}) {
+  const routes = await loadRoutes(file, readKey)
   const preferred = new Map()
   return async function write(request, onText) {
     const { slot = 'primary', signal } = request

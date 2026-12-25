@@ -1844,7 +1844,7 @@ fn damaged_work_is_marked_and_good_works_still_open() {
             .unwrap()
             .clone()
     };
-    let keys = |value: &Value| {
+    fn keys(value: &Value) -> Vec<&str> {
         let mut names: Vec<&str> = value
             .as_object()
             .unwrap()
@@ -1853,7 +1853,7 @@ fn damaged_work_is_marked_and_good_works_still_open() {
             .collect();
         names.sort();
         names
-    };
+    }
     for target in [&a, &c] {
         let book = find(target);
         assert_eq!(keys(&book), ["entries", "project", "updated_ms"], "{book}");

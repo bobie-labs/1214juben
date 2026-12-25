@@ -387,12 +387,9 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
       } catch (error) {
         if (!host.isConnected) return
         showProblem(error.message)
-        if (error.code === 'edited') await refreshMapPage(error.message)
-        else if (error.code === 'stale_inputs') {
-          await refreshRemote()
-          showProblem(error.message)
-        }
-        else {
+        // 主链结论决定要重读哪一层；没有结论就不刷新，界面不按错误码自己推断。
+        if (error.outcome?.reread === 'current_page') await refreshMapPage(error.message)
+        else if (error.outcome?.reread === 'list') {
           await refreshRemote()
           showProblem(error.message)
         }

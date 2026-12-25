@@ -416,7 +416,8 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
       } catch (error) {
         if (!root.isConnected) return
         showProblem(error.message)
-        if (error.code === 'stale_inputs' || error.code === 'edited') {
+        // 主链结论决定要不要重读；这块没有独立地图页，重读一律走远端。
+        if (error.outcome?.reread === 'current_page' || error.outcome?.reread === 'list') {
           await refreshRemote()
           showProblem(error.message)
         }

@@ -13,6 +13,9 @@ async function post(path, payload) {
   if (!response.ok) {
     const error = new Error(result.message || '操作未完成，请重新打开作品核对。')
     error.code = result.code
+    // 主链给出的处置结论原样带到错误上，界面只投影它，不按错误码自己推断。
+    error.disposition = result.disposition
+    error.outcome = result.outcome
     throw error
   }
   return result

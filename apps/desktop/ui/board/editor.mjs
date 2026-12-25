@@ -127,7 +127,8 @@ export async function edit(book, start, home, resumeGoal = false) {
       try {
         saved = await saveDraft({ action:attempt.action, ...attempt.data })
       } catch (e) {
-        if (e.code === 'edited') {
+        // 主链结论说原稿有更新才开对照；界面不再按错误码名单判断。
+        if (e.disposition?.needsConflictCompare) {
           const [{ text }, current] = await Promise.all([
             shelf('lookup', { target, operation:attempt.data.operation }), shelf('read', { target }),
           ])
@@ -152,7 +153,8 @@ export async function edit(book, start, home, resumeGoal = false) {
             `${e.message} 有 ${attempt.legacyCount} 笔未保存的旧作转入需要核对：请在旧作转入页重新预览同一段并确认当前版本，或在故事地图里删除/替换那笔旧稿文字后再保存。草稿仍保留在页面，磁盘地图、历史与正文没有改动。`,
           ), { code:e.code })
         }
-        if (e.code && !['verify','readback_mismatch'].includes(e.code)) pending = undefined
+        // 只有主链明确说这次没留下待核对时才清入口；没有结论就不推断，这次可能已经写入。
+        if (e.disposition && !e.disposition.pending) pending = undefined
         throw e
       }
       const state = saved.readback?.state

@@ -401,11 +401,13 @@ export function episodePlan({ host, book, season, page, dirty, getDoc, setDoc, p
       } catch (error) {
         if (!host.isConnected) return
         let message = error.message
-        if (error.code === 'stale_inputs' || error.code === 'edited') {
+        // 主链结论决定要重读哪一层；没有结论就不刷新，界面不按错误码自己推断。
+        const reread = error.outcome?.reread
+        if (reread === 'current_page') {
           try { await refreshMapPage() } catch (refreshError) {
             message = error.message + ' 刷新最新地图失败：' + refreshError.message + ' 请重新打开作品核对后再采用。'
           }
-        } else if (error.code !== 'verify' && error.code !== 'selection_conflict') {
+        } else if (reread === 'list') {
           await refreshRemote()
         }
         showProblem(message)

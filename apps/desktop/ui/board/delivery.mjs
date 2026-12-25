@@ -66,7 +66,8 @@ export async function deliver({id:project,title},season,episode) {
         else download(name,plainCopy(title,pages,skips),'text/plain')
         message.textContent='已请求下载「'+name+'」。请在下载列表核对。'
       } catch(e) {
-        if (active()) message.textContent=e.code==='stale_inputs'?'有新稿保存，请重新打开导出。':e.message
+        // 作品库原文直接给作者看；界面不再按错误码自造第二口径文案。
+        if (active()) message.textContent=e.message
       } finally {box.inert=false}
     }
   } catch(e) {

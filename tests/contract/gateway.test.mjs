@@ -868,6 +868,24 @@ test('J127 普通请求不声明工具，文字与工具同在时文字仍是聊
   })
 })
 
+test('J128 reasoningEffort medium 透传为启用思考请求', async () => {
+  await withGateway(async ({ ledger, control, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    const text = []
+    const writing = clientA.write({ ...task, operation: 'reasoning-medium-1', task: 'task-reasoning-medium',
+      direct: false, reasoningEffort: 'medium' }, value => text.push(value))
+    const call = await control.waitCall(0)
+    assert.equal(call.body.reasoning_effort, 'medium')
+    assert.deepEqual(call.body.thinking, { type: 'enabled' })
+    call.push('正文')
+    call.usage({ prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 })
+    call.stop()
+    const result = await writing
+    assert.equal(result.status, 'written')
+    assert.deepEqual(text, ['正文'])
+  })
+})
+
 test('J127 坏工具不交提议仍结算后续真实用量，缺用量仍记待核且不重发', async () => {
   await withGateway(async ({ ledger, control, clientA }) => {
     await clientA.redeem(ledger.issue())

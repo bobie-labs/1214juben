@@ -11,7 +11,7 @@ const middlewareRejectCodes = new Set([
   'GROUP_DELETED', 'GROUP_DISABLED',
 ])
 
-function requestBody(model, { messages, maxTokens, direct, episodeDraft }) {
+function requestBody(model, { messages, maxTokens, direct, reasoningEffort, episodeDraft }) {
   if (!Array.isArray(messages) || !messages.length ||
       !Number.isSafeInteger(maxTokens) || maxTokens < 1) throw new TypeError('缺少对话或输出预算')
   const turns = messages.map(({ role, content }) => {
@@ -27,7 +27,9 @@ function requestBody(model, { messages, maxTokens, direct, episodeDraft }) {
     stream: true,
     stream_options: { include_usage: true },
     ...(episodeDraft === true ? { tools: [EPISODE_DRAFT_TOOL] } : {}),
-    ...(direct ? { thinking: { type: 'disabled' } } : {}),
+    ...(reasoningEffort === undefined
+      ? (direct ? { thinking: { type: 'disabled' } } : {})
+      : { reasoning_effort: reasoningEffort, thinking: { type: 'enabled' } }),
   })
 }
 
@@ -82,6 +84,10 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
     if (!Object.hasOwn(routes, slot)) throw new TypeError(`模型线路未配置：${slot}`)
     const model = request.model === undefined ? DEFAULT_MODEL : request.model
     if (!isKnownModel(model)) throw new Error(`未知模型：${model}`)
+    if (request.reasoningEffort !== undefined &&
+        !['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(request.reasoningEffort)) {
+      throw new TypeError('思考档位无效。')
+    }
     const route = routes[slot]
     const body = requestBody(model, request)
     const result = { slot, requested: model, reported: null, usage: null,

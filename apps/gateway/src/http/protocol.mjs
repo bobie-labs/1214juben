@@ -6,7 +6,7 @@ export const MAX_WRITE_BODY = 4 * 1024 * 1024
 
 const operationKey = /^[a-zA-Z0-9_-]{1,128}$/
 const roles = new Set(['system', 'user', 'assistant'])
-const writeKeys = new Set(['operation', 'task', 'slot', 'messages', 'maxTokens', 'direct', 'episodeDraft', 'model',
+const writeKeys = new Set(['operation', 'task', 'slot', 'messages', 'maxTokens', 'direct', 'reasoningEffort', 'episodeDraft', 'model',
   'authority', 'inputBoundary', 'outputBoundary'])
 const businessErrors = new Set([
   '设备凭据无效', '请核对兑换码。', '没有找到这个兑换码。', '兑换码已绑定另一台电脑。',
@@ -81,6 +81,8 @@ export function parseWrite(value) {
   })
   if (!Number.isSafeInteger(value.maxTokens) || value.maxTokens < 1 || value.maxTokens > 100_000) invalid()
   if (Object.hasOwn(value, 'direct') && typeof value.direct !== 'boolean') invalid()
+  if (Object.hasOwn(value, 'reasoningEffort') &&
+      !['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(value.reasoningEffort)) invalid()
   if (Object.hasOwn(value, 'episodeDraft') && typeof value.episodeDraft !== 'boolean') invalid()
   if (Object.hasOwn(value, 'authority') &&
       (typeof value.authority !== 'string' || !value.authority.trim() || value.authority.length > 128)) invalid()
@@ -94,6 +96,7 @@ export function parseWrite(value) {
     messages,
     maxTokens: value.maxTokens,
     ...(Object.hasOwn(value, 'direct') ? { direct: value.direct } : {}),
+    ...(Object.hasOwn(value, 'reasoningEffort') ? { reasoningEffort: value.reasoningEffort } : {}),
     ...(Object.hasOwn(value, 'episodeDraft') ? { episodeDraft: value.episodeDraft } : {}),
     ...(Object.hasOwn(value, 'authority') ? { authority: value.authority } : {}),
     ...(Object.hasOwn(value, 'inputBoundary') ? { inputBoundary: value.inputBoundary } : {}),

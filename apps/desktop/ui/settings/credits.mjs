@@ -4,7 +4,7 @@ import { activationProjection, activationState } from './activation-core.mjs'
 import { balanceLabel } from './balance-core.mjs'
 
 const format = new Intl.NumberFormat('zh-CN')
-export const amount = points => points == null ? '未知' : format.format(points)
+export const amount = tokens => tokens == null ? '未知' : format.format(tokens / 100_000)
 const when = time => new Date(time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 
 export function notSent(t) {
@@ -18,6 +18,41 @@ export function creditNotice(t) {
   return line+'未发出新请求。<button class="mini" data-guide="wallet">积分与兑换</button>'
 }
 
+export async function requireActivation(read = () => credits(), redeem = code => credits(code)) {
+  let current
+  let initialError = ''
+  try { current = await read() }
+  catch (error) { initialError = error.message || '服务端激活状态读取失败。' }
+  const projection = activationProjection(current)
+  if (!projection.blocked) return current
+  return new Promise(resolve => {
+    modal('激活本机', `<section class="wallet activation" aria-live="polite">
+      <p>${projection.message}</p>
+      <form><label>兑换码<input name="voucher" type="password" autocomplete="off" required maxlength="64" placeholder="输入服务端发放的兑换码"></label>
+        <button class="button">激活</button></form>
+      <p role="alert">${esc(initialError)}</p>
+    </section>`)
+    dialog.querySelector('#dismiss').onclick = event => event.preventDefault()
+    const form = dialog.querySelector('form')
+    form.onsubmit = async event => {
+      event.preventDefault()
+      const button = form.querySelector('button')
+      if (button.disabled) return
+      button.disabled = true
+      const alert = form.querySelector('[role=alert]')
+      alert.textContent = '正在向服务端核对激活状态…'
+      try {
+        const result = await redeem(form.elements.voucher.value.trim())
+        if (activationState(result) !== 'active') throw new Error('服务端尚未确认这台电脑已激活。')
+        dialog.close()
+        resolve(result)
+      } catch (error) {
+        alert.textContent = error.message || '激活失败，请稍后重试。'
+      } finally { button.disabled = false }
+    }
+  })
+}
+
 export async function wallet() {
   modal('积分与兑换','<div class="wallet" aria-live="polite"><p>正在核对本机余额…</p></div>')
   const panel = dialog.querySelector('.wallet')
@@ -29,12 +64,12 @@ export async function wallet() {
         panel.innerHTML = '<p>暂时读不到服务端激活与余额状态。保存在本机的稿件仍能阅读、修改。</p>'
         return
       }
-      const added = info.added == null ? '' : info.added ? '本次到账 '+format.format(info.added)+' 积分' : '本机已兑换过此码，余额未重复增加'
+      const added = info.added == null ? '' : info.added ? '本次到账 '+amount(info.added)+' 积分' : '本机已兑换过此码，余额未重复增加'
       const state = info.pending==='running' ? '有一笔用量正在确认。' : info.pending ? '上一笔用量待核，已暂停新调用。' : ''
       const rows = (Array.isArray(info.last) ? info.last : []).map(r => `<li>
         <span>${when(r.started)} · ${r.route==='backup'?'备用':'主力'}</span>
         <strong>${r.state==='settled'?'−'+amount(r.paid)+' 分':'待核'}</strong>
-        ${r.state==='settled'?`<small>输入 ${format.format(r.input)}　输出 ${format.format(r.output)} 积分
+        ${r.state==='settled'?`<small>输入 ${amount(r.input)}　输出 ${amount(r.output)} 积分
           ${r.paid < r.input+r.output ? ' · 本次扣至零' : ''}</small>`:''}
       </li>`).join('')
       panel.innerHTML = `<div class="balance">

@@ -5,14 +5,12 @@ import { icon } from './graphics.mjs'
 import { marketDesk } from './market.mjs'
 import { library } from './library.mjs'
 import { edit } from '../board/editor.mjs'
-import { credits } from '../bridge/assistant.mjs'
-import { wallet } from '../settings/credits.mjs'
-import { activationProjection } from '../settings/activation-core.mjs'
+import { wallet, requireActivation } from '../settings/credits.mjs'
 import { updates } from '../settings/updates.mjs'
 import { storage } from '../settings/storage.mjs'
 
 const filters = { query: '', region: '', section: 'home' }
-let activation = activationProjection()
+let activation
 
 async function home() {
   app.setAttribute('aria-busy', 'true')
@@ -101,8 +99,7 @@ document.addEventListener('keydown', e => {
   if (search) { e.preventDefault(); search.focus(); search.select() }
 })
 async function boot() {
-  try { activation = activationProjection(await credits()) }
-  catch { activation = activationProjection() }
+  activation = await requireActivation()
   await home()
 }
 boot()

@@ -18,6 +18,9 @@ import { openJourney } from './window.mjs'
 import { exportJourney } from './export.mjs'
 import { backupJourney } from './backup.mjs'
 import { longStoryJourney } from './long-story.mjs'
+import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
+import { activeCredits, inactiveCredits } from './activation-harness.mjs'
 
 // Reject other directories and linked parents before loading this run's dependency or writing.
 const dir = controlledPreviewDirectory(
@@ -196,13 +199,10 @@ async function journey(page, shelf, origin) {
 }
 
 let browser, server, page
+const ledger = openLedger(':memory:')
 try {
   const shelf = await openShelf(join(dir,'studio-local.exe'),root)
-  const credits = {
-    async balance() { return { activated:true, balance:200_000_000, last:[] } },
-    async redeem() { throw new Error('测试旅程不执行兑换码操作。') },
-  }
-  server = await startPreview({shelf, credits})
+  const owner = deviceIdentity(root)
   browser = await chromium.launch({
     headless:true, timeout:30000, args:['--disable-background-networking'],
   })
@@ -210,6 +210,16 @@ try {
   page = await browser.newPage({viewport, locale:'zh-CN',reducedMotion:'reduce'})
   page.setDefaultTimeout(10000)
   page.on('pageerror', e => errors.push(e.message))
+  const inactiveHost = await startPreview({shelf, credits:inactiveCredits(ledger,owner)})
+  await page.goto(inactiveHost.origin)
+  await page.getByRole('dialog').waitFor()
+  await button(page,'新建第一部作品').waitFor({ state:'detached' })
+  await button(page,'市场情报').waitFor({ state:'detached' })
+  await inactiveHost.close()
+  const credits = await activeCredits(ledger,owner)
+  server = await startPreview({shelf, credits})
+  await page.goto(server.origin)
+  await button(page,'新建第一部作品').waitFor()
   await journey(page,shelf,server.origin)
   await inspirationJourney(page,shelf,shot,dir)
   await structureJourney(page,shelf,shot,dir)
@@ -233,6 +243,7 @@ try {
   try { await browser?.close() }
   finally {
     await server?.close()
+    ledger.close()
     await rm(root,{recursive:true,force:true,maxRetries:2})
   }
 }

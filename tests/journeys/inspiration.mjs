@@ -8,6 +8,7 @@ import { linkDesk } from '../../apps/desktop/agent/goals/linked.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { activeCredits } from './activation-harness.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
@@ -64,7 +65,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const ledger = openLedger(':memory:')
   const owner = deviceIdentity(deviceDir)
   assert.equal(owner === deviceIdentity(deviceDir), true)
-  const credits = bindDevice(ledger,owner,async (input,output) => {
+  const credits = await activeCredits(ledger,owner,async (input,output) => {
     const planMessage = input.messages?.[1]?.content
     if (planMessage?.startsWith('故事资料（JSON）\n')) {
       const material = JSON.parse(planMessage.slice(planMessage.indexOf('\n') + 1))

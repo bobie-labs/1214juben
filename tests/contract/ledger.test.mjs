@@ -343,6 +343,22 @@ test('P06 跨季同集号与同名两书分别取证，范围上限不串证据'
   assert.deepEqual(throughSecond.facts.map(f => f.season), [1, 2])
 })
 
+test('P06 引文不在原稿时报错，编出来的原句进不了事实账本', () => {
+  const body = '阿贵说票号是 17。\n票号刻的是 71。'
+  assert.equal(checkFact(
+    { about: '票号', knowledge: '票号是 71。', quote: '票号刻的是 71。' }, { body },
+  ).quote, '票号刻的是 71。')
+  assert.throws(() => checkFact(
+    { about: '票号', knowledge: '票号是 17。', quote: '票号刻的是 17。' }, { body },
+  ), RangeError)
+})
+
+test('P06 同一句引文在原稿出现多次时报错，定位不到就不入账', () => {
+  const entry = { about: '阿好', knowledge: '阿好信任妹妹照顾孩子。', quote: '阿好信任妹妹照顾孩子。' }
+  assert.equal(checkFact(entry, { body: '阿好信任妹妹照顾孩子。' }).quote, '阿好信任妹妹照顾孩子。')
+  assert.throws(() => checkFact(entry, { body: '阿好信任妹妹照顾孩子。\n阿好信任妹妹照顾孩子。' }), RangeError)
+})
+
 test('F4 人物主张、待核证据与观众知情不被 checkFact 归一为 confirmed 客观事实', async t => {
   const { add, shelf, project, index } = book(t)
   add(1, '阿贵说票号是 17。\n桌上放着半张烧焦的存单。\n林川把铜铃藏进袖中。\n票号刻的是 71。')

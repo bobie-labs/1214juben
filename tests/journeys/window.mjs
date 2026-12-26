@@ -11,8 +11,6 @@ export async function openJourney(page,dir) {
   const bin=join(dir,'studio-local.exe')
   const button=name=>page.getByRole('button',{name,exact:true})
   const first=Promise.withResolvers(), second=Promise.withResolvers(), secondClose=Promise.withResolvers()
-  const activeAwake=Promise.withResolvers()
-  const activeClose=Promise.withResolvers()
   let opens=0
   const awake=Promise.withResolvers()
   function show(origin) {
@@ -41,9 +39,9 @@ export async function openJourney(page,dir) {
   ledger.redeem(owner,ledger.issue())
   ledger.close()
 
-  const active=await workstation({folder,bin,show(origin){activeAwake.resolve(origin);return activeClose.promise}})
+  const active=await workstation({folder,bin,show})
   try {
-    const origin=await activeAwake.promise
+    const origin=await second.promise
     await page.goto(origin)
     await button('新建第一部作品').waitFor()
     await button('新建作品').click()
@@ -59,7 +57,7 @@ export async function openJourney(page,dir) {
     assert.equal(await second.promise,origin)
     assert.equal(opens,2)
     secondClose.resolve()
-  } finally { activeClose.resolve(); await active.finished }
+  } finally { secondClose.resolve(); await active.finished }
   const again=Promise.withResolvers()
   const close=Promise.withResolvers()
   const reopened=await workstation({folder,bin,show(origin){again.resolve(origin);return close.promise}})

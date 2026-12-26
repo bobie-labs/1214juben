@@ -1,11 +1,9 @@
 import { dialog, esc, modal } from '../shell/common.mjs'
 import { credits } from '../bridge/assistant.mjs'
 import { activationProjection, activationState } from './activation-core.mjs'
-import { balanceLabel } from './balance-core.mjs'
+import { amount } from './amount-core.mjs'
 
-const format = new Intl.NumberFormat('zh-CN')
-const amountFormat = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:5})
-export const amount = tokens => tokens == null ? '未知' : amountFormat.format(tokens / 100_000)
+export { amount }
 const tokenAmount = tokens => tokens == null ? '未知' : format.format(tokens)+' Token'
 const when = time => new Date(time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 
@@ -101,7 +99,7 @@ export async function wallet() {
       </li>`).join('')
       panel.innerHTML = `<div class="balance">
         <span>${activationState(info)==='active'?'本机余额':'尚未激活'}</span>
-        <div><b>${balanceLabel(info)}</b></div>
+        <div><b>${amount(info.balance)} 积分</b></div>
         <small>${added || '以服务端余额读回为准'}</small>
       </div>
       <p>${state}余额、档位和用量均以服务端读回为准；缓存命中按 0 计量。余额不足仍可手写。</p>

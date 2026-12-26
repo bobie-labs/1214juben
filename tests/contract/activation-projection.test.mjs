@@ -72,6 +72,21 @@ test('#349 activation-core 通过唯一入口保存服务端状态版本并在�
   assert.equal(offline.balance, null)
 })
 
+test('#349 非法服务端状态版本进入待核且不写入投影', async t => {
+  const dir = fixture(t)
+  const current = projection(dir)
+  const result = await readActivationAccount({
+    store: current,
+    fetchAccount: async () => ({ activation_state: 'active', balance_tokens: 12, state_version: '' }),
+  })
+  assert.equal(result.verification, 'pending')
+  assert.equal(result.reason, 'invalid')
+  assert.equal(result.state, null)
+  assert.equal(result.balance, null)
+  assert.equal(result.saved, false)
+  assert.equal(await current.read(), null)
+})
+
 test('#349 服务端撤销、失效或停用后重开不得显示 active', async t => {
   const dir = fixture(t)
   const current = projection(dir)

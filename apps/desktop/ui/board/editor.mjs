@@ -112,13 +112,14 @@ export async function edit(book, start, home, resumeGoal = false) {
       const request = $('.writer form textarea')?.value
       if (!pending) {
         const common = { target, operation:crypto.randomUUID(), base:page.revision }
-        if (from) pending = { action:'restore', data:{ ...common, from }, legacyCount:0 }
+        if (from) pending = { action:'restore', data:{ ...common, from } }
         else {
           const draft = map ? map.submission() : { text:field.value, dependencies:[], legacyCount:0 }
           pending = {
             action:'save',
-            data:{ ...common, text:draft.text, ...(draft.dependencies.length ? { dependencies:draft.dependencies } : {}) },
-            legacyCount:draft.legacyCount,
+            data:{ ...common, text:draft.text,
+              ...(draft.dependencies.length ? { dependencies:draft.dependencies } : {}),
+              ...(draft.legacyCount > 0 ? { legacyCount:draft.legacyCount } : {}) },
           }
         }
       }
@@ -127,7 +128,8 @@ export async function edit(book, start, home, resumeGoal = false) {
       try {
         saved = await saveDraft({ action:attempt.action, ...attempt.data })
       } catch (e) {
-        if (e.code === 'edited') {
+        // 主链结论说原稿有更新才开对照；界面不再按错误码名单判断。
+        if (e.disposition?.needsConflictCompare) {
           const [{ text }, current] = await Promise.all([
             shelf('lookup', { target, operation:attempt.data.operation }), shelf('read', { target }),
           ])
@@ -146,14 +148,16 @@ export async function edit(book, start, home, resumeGoal = false) {
           })
           return
         }
-        if (e.code === 'stale_inputs' && attempt.legacyCount) {
-          pending = undefined
-          throw Object.assign(new Error(
-            `${e.message} 有 ${attempt.legacyCount} 笔未保存的旧作转入需要核对：请在旧作转入页重新预览同一段并确认当前版本，或在故事地图里删除/替换那笔旧稿文字后再保存。草稿仍保留在页面，磁盘地图、历史与正文没有改动。`,
-          ), { code:e.code })
-        }
-        if (e.code && !['verify','readback_mismatch'].includes(e.code)) pending = undefined
-        throw e
+        // 主链说有旧作转入笔数才显示旧作转入指引，笔数与指引都由主链给；界面不再按错误码自拼。
+        // 这里只造错误文案，不动待核对入口：笔数与待核对是两段结论，清入口只听 disposition.pending。
+        const failure = e.disposition?.legacyCount > 0
+          ? Object.assign(new Error(e.disposition.notice
+              ? `${e.message} 旧作转入 ${e.disposition.legacyCount} 笔：${e.disposition.notice}`
+              : e.message), { code:e.code })
+          : e
+        // 只有主链明确说这次没留下待核对时才清入口；没有结论就不推断，这次可能已经写入。
+        if (e.disposition && !e.disposition.pending) pending = undefined
+        throw failure
       }
       const state = saved.readback?.state
       if (state !== 'confirmed' && state !== 'superseded')

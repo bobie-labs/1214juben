@@ -324,6 +324,8 @@ class FakeNode {
   set value(next) { this._value = String(next) }
   get checked() { return this._checked }
   set checked(next) { this._checked = Boolean(next) }
+  get selectedIndex() { return this.tagName === 'SELECT' ? (this._selectedIndex ?? 0) : -1 }
+  set selectedIndex(value) { this._selectedIndex = Number(value) }
   focus() {}
   scrollIntoView() {}
   setSelectionRange() {}
@@ -487,10 +489,12 @@ async function loadBoardViews() {
     import('../../apps/desktop/ui/board/episode-plan.mjs'),
     import('../../apps/desktop/ui/board/story-map.mjs'),
     import('../../apps/desktop/ui/board/map-draft.mjs'),
-  ]).then(([impact, versions, editor, arc, structure, episodePlan, storyMap, mapDraft]) => ({
+    import('../../apps/desktop/ui/board/delivery.mjs'),
+  ]).then(([impact, versions, editor, arc, structure, episodePlan, storyMap, mapDraft, delivery]) => ({
     impactView:impact.impactView, versions:versions.versions, edit:editor.edit,
     arcView:arc.arcView, structureView:structure.structureView,
     episodePlan:episodePlan.episodePlan, storyMap:storyMap.storyMap, mapDraft:mapDraft.mapDraft,
+    deliver:delivery.deliver,
   }))
   return boardViews
 }
@@ -957,7 +961,7 @@ async function openEditor(options = {}) {
   const book = { project:{ id:project, title:'渡口', market:'CN' }, entries:[{ project, season:1, episode:1 }] }
   const target = options.target ?? { project, season:1, episode:1 }
   const saves = []
-  let saveReply = errorResponse(409, '保存失败：磁盘不可写')
+  let saveReply = saveError('storage', '保存失败：磁盘不可写')
   const routes = {
     read: jsonResponse(page),
     room: jsonResponse({ enabled:false, turns:[] }),
@@ -1003,7 +1007,73 @@ const savedReply = (text, number) => jsonResponse({
   revision:{ project, season:1, entry:'ep1', number },
   receipt:{ operation:'op-' + number }, readback:{ state:'confirmed' },
 })
-const saveError = (code, message) => ({ ok:false, status:409, json:async () => ({ code, message }) })
+// 主链给出的两段结论：界面只投影它，不按错误码名单自己推断。
+// 下面是作者主链公开契约的固定样本，不随主链实现现算；主链改契约字段时同步更新本夹具。
+// 样本抄的是主链公开契约的全字段：界面以后开始读取 disposition/outcome 的新字段时，
+// 必须同步补进本样本，抄漏会读到 undefined。
+// legacyCount 是主链在保存失败时发布的旧作转入笔数：笔数大于 0 时 disposition 带 legacyCount，
+// stale_inputs 的 disposition.notice 换成主链的旧作转入指引原文；缺省或 0 都不带笔数键。
+// noticeFromError 表示主链通用兜底把原错误文案放进 outcome.notice；
+// dispositionNoticeFromError 表示原错误文案落在 disposition.notice 上（主链只给 stale_inputs 这样放）。
+// 主链的旧作转入指引原文，逐字抄自 planning/author-flow-core.mjs 与 spec/产品行为.md。
+const LEGACY_TRANSFER_NOTICE = '可在旧作转入页重新预览同一段并显式确认当前版本，' +
+  '或删掉、替换对应旧稿文字后保存，保留草稿，磁盘地图、历史与正文不被改写'
+const mainChainConclusionSamples = {
+  storage: {
+    disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
+    outcome:{ landed:'not_written', reread:'none' }, noticeFromError:true,
+  },
+  stale_inputs: {
+    disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
+    outcome:{ landed:'not_written', reread:'list' }, dispositionNoticeFromError:true,
+    legacyTransferNotice:true,
+  },
+  edited: {
+    disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:true, keepDraft:true },
+    outcome:{ landed:'not_written', reread:'current_page' },
+  },
+  verify: {
+    disposition:{ pending:true, keepPendingEntry:true, lockEditor:true, needsConflictCompare:false, keepDraft:true },
+    outcome:{ landed:'unknown', reread:'none',
+      notice:'保存结果待核对，凭操作编号查现存结果，禁止再次写稿或再扣款。' },
+  },
+  readback_mismatch: {
+    disposition:{ pending:true, keepPendingEntry:true, lockEditor:true, needsConflictCompare:false, keepDraft:true },
+    outcome:{ landed:'unknown', reread:'none',
+      notice:'保存结果待核对，凭操作编号查现存结果，禁止再次写稿或再扣款。' },
+  },
+  selection_conflict: {
+    disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
+    outcome:{ landed:'not_written', reread:'none' },
+  },
+  operation_conflict: {
+    disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
+    outcome:{ landed:'not_written', reread:'none' }, noticeFromError:true,
+  },
+}
+// 主链通用兜底：不在逐码表里的错误码按「没写入、不重读」处理。
+const genericConclusionSample = {
+  disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
+  outcome:{ landed:'not_written', reread:'none' }, noticeFromError:true,
+}
+const mainChainConclusion = (code, message, legacyCount = 0) => {
+  const sample = mainChainConclusionSamples[code] ?? genericConclusionSample
+  const disposition = { ...sample.disposition }
+  const count = Number.isSafeInteger(legacyCount) && legacyCount > 0 ? legacyCount : 0
+  if (count > 0) {
+    disposition.legacyCount = count
+    if (sample.legacyTransferNotice) disposition.notice = LEGACY_TRANSFER_NOTICE
+  } else if (sample.dispositionNoticeFromError && message) disposition.notice = message
+  const outcome = { ...sample.outcome }
+  if (sample.noticeFromError && message) outcome.notice = message
+  return { disposition, outcome }
+}
+// 主链的保存失败：有错误码就带两段结论；没有错误码（例如 bridge 本地错误）就没有结论。
+const saveError = (code, message, legacyCount = 0) => ({ ok:false, status:409, json:async () => ({
+  code, message, ...(code ? mainChainConclusion(code, message, legacyCount) : {}),
+}) })
+// 有错误码却没有主链结论：界面没有结论就不推断，不能按码清掉待核对入口。
+const saveErrorWithoutConclusion = (code, message) => ({ ok:false, status:409, json:async () => ({ code, message }) })
 
 test('编辑器保存失败：错误留在既有状态区，跨过 3.8 秒短通知计时仍在，正式稿投影不变', async () => {
   const editor = await openEditor()
@@ -1043,7 +1113,7 @@ test('编辑器保存失败：作者可关闭错误提示，再次失败换成�
     assert.equal(editor.problem().textContent, '')
     assert.equal(editor.state().textContent, '未保存', '关闭错误提示不改变未保存状态')
 
-    editor.accept(errorResponse(409, '保存失败：没有写入权限'))
+    editor.accept(saveError('storage', '保存失败：没有写入权限'))
     editor.save().onclick()
     await flushTurns()
     assert.match(editor.problem().textContent, /保存失败：没有写入权限/)
@@ -1462,6 +1532,7 @@ test('改纲影响：正式稿依据保存未确认读回时不冒充成功，�
 
 // 采用失败保留原错误：失败后板块会立刻重读候选与总结再重画，问题槽不能因此丢掉原错误，
 // 也不能把没写成的候选标成已采用或弹出成功短提示。
+// expectRoomReads 是固定预期：storage 主链说不重读（只读 1 次），stale_inputs 主链说要重读候选列表（读 2 次）。
 const adoptSummarySaved = number => ({ status:'saved', text:'本季灵感总结：欠条决定住处。', revision:{ number } })
 const adoptFailureTargets = [
   { board:'arc', pick:'[data-arc-adopt]', basis:'#arc-basis', problem:'#arc-problem', operation:'op-arc-1',
@@ -1473,13 +1544,13 @@ const adoptFailureTargets = [
 ]
 const adoptFailureScenarios = adoptFailureTargets.flatMap(one => [
   ...(one.generic ? [
-    { ...one, name:one.board + ' 通用错误·刷新读取成功', code:'storage', message:one.generic, refresh:'ok' },
-    { ...one, name:one.board + ' 通用错误·刷新时房间读取失败', code:'storage', message:one.generic, refresh:'room-fails' },
-    { ...one, name:one.board + ' 通用错误·刷新时总结读取失败', code:'storage', message:one.generic, refresh:'summary-fails' },
+    { ...one, name:one.board + ' 通用错误·刷新读取成功', code:'storage', message:one.generic, refresh:'ok', expectRoomReads:1 },
+    { ...one, name:one.board + ' 通用错误·刷新时房间读取失败', code:'storage', message:one.generic, refresh:'room-fails', expectRoomReads:1 },
+    { ...one, name:one.board + ' 通用错误·刷新时总结读取失败', code:'storage', message:one.generic, refresh:'summary-fails', expectRoomReads:1 },
   ] : []),
-  { ...one, name:one.board + ' 过期依据·刷新读取成功', code:'stale_inputs', message:one.stale, refresh:'ok' },
-  { ...one, name:one.board + ' 过期依据·刷新时房间读取失败', code:'stale_inputs', message:one.stale, refresh:'room-fails' },
-  { ...one, name:one.board + ' 过期依据·刷新时总结读取失败', code:'stale_inputs', message:one.stale, refresh:'summary-fails' },
+  { ...one, name:one.board + ' 过期依据·刷新读取成功', code:'stale_inputs', message:one.stale, refresh:'ok', expectRoomReads:2 },
+  { ...one, name:one.board + ' 过期依据·刷新时房间读取失败', code:'stale_inputs', message:one.stale, refresh:'room-fails', expectRoomReads:2 },
+  { ...one, name:one.board + ' 过期依据·刷新时总结读取失败', code:'stale_inputs', message:one.stale, refresh:'summary-fails', expectRoomReads:2 },
 ])
 
 test('板块采用失败保留原错误：刷新读到新版本后问题槽仍是原错误，不标已采用、无成功短提示', async () => {
@@ -1502,7 +1573,9 @@ test('板块采用失败保留原错误：刷新读到新版本后问题槽仍�
         },
         '/api/accept': body => {
           accepts.push(body)
-          return { ok:false, status:409, json:async () => ({ code:one.code, message:one.message }) }
+          return { ok:false, status:409, json:async () => ({
+            code:one.code, message:one.message, ...mainChainConclusion(one.code, one.message),
+          }) }
         },
       },
     })
@@ -1518,8 +1591,11 @@ test('板块采用失败保留原错误：刷新读到新版本后问题槽仍�
       await flushTurns()
       assert.equal(accepts.length, 1, one.name + ' 只发出一次采用请求')
       assert.equal(accepts[0].operation, one.operation, one.name + ' 采用请求对应这版候选')
-      assert.equal(roomReads, 2, one.name + ' 采用失败后重读了候选列表')
-      if (one.refresh === 'summary-fails')
+      // 主链结论说不用重读就不重读；说要重读列表才重读候选与总结（读场景表里的固定预期）。
+      assert.equal(roomReads, one.expectRoomReads, one.name + ' 按主链结论的固定预期决定要不要重读候选列表')
+      if (one.expectRoomReads === 1)
+        assert.match(basis(), /第 2 版/, one.name + ' 主链说不用重读时依据保持原版本')
+      else if (one.refresh === 'summary-fails')
         assert.match(basis(), /暂时没能读取/, one.name + ' 刷新时总结读取失败已显示在界面')
       else
         assert.match(basis(), /第 3 版/, one.name + ' 刷新读到的新版本已显示在界面')
@@ -1789,4 +1865,329 @@ test('正文页依据区：读到但本集没有计划不报错，读到计划�
     assert.match(plannedBasis.textContent, /债务上门/, '显示篇章名')
     assert.doesNotMatch(plannedBasis.textContent, /没能读取/, '读到了就不报读取失败')
   } finally { planned?.close(); empty?.close() }
+})
+
+// ── 处置结论投影 ────────────────────────────────────────────────
+// 界面只投影主链给出的两段结论：disposition 决定编辑器留不留「核对保存」入口，
+// outcome 决定板块要不要重读、重读哪一层。界面不再按错误码名单自己推断。
+
+test('处置结论·编辑器：主链说这次要核对，待核对入口仍在、编辑区锁定、不出现已保存', async () => {
+  const editor = await openEditor()
+  try {
+    const draft = '还没保存上的新文字。'
+    editor.type(draft)
+    editor.accept(saveError('verify', '还不能确认保存结果，请保留文字，再次保存会核对同一次操作。'))
+    editor.save().onclick()
+    await flushTurns()
+    assert.equal(editor.state().textContent, '保存待核对', '待核对入口仍在')
+    assert.equal(editor.save().textContent, '核对保存')
+    assert.equal(editor.save().disabled, false, '核对保存入口可点')
+    assert.equal(editor.app.querySelector('#text').readOnly, true, '编辑区锁定，不会写出第二份草稿')
+    assert.doesNotMatch(editor.state().textContent, /已保存/, '不冒充已保存')
+    assert.equal(editor.app.querySelector('#text').value, draft, '草稿保留在编辑区')
+    assert.ok(editor.problem().textContent.includes('还不能确认保存结果'), '主链原文留在问题槽')
+  } finally { editor.close() }
+})
+
+test('处置结论·编辑器：主链说这次没写入，待核对入口清掉、草稿保留、不冒充已保存', async () => {
+  const editor = await openEditor()
+  try {
+    const draft = '还没保存上的新文字。'
+    editor.type(draft)
+    editor.accept(saveError('storage', '作品库暂时写不进去，请保留文字。'))
+    editor.save().onclick()
+    await flushTurns()
+    assert.equal(editor.state().textContent, '未保存', '主链说没写入就不留待核对入口')
+    assert.equal(editor.save().textContent, '保存', '入口回到普通保存')
+    assert.doesNotMatch(editor.state().textContent, /已保存/, '不冒充已保存')
+    assert.equal(editor.app.querySelector('#text').value, draft, '草稿保留在编辑区')
+    assert.ok(editor.problem().textContent.includes('作品库暂时写不进去'), '失败原因留在问题槽')
+  } finally { editor.close() }
+})
+
+test('处置结论·编辑器：没有主链结论就不推断，待核对入口不被误清', async () => {
+  const cases = [
+    { name:'bridge 本地错误（网络中断，没有错误码也没有结论）',
+      routes:{ '/api/save': () => { throw new Error('连接断了') } },
+      message:'本机作品库连接已中断，请保留当前文字，重新打开工作台核对。' },
+    { name:'有错误码但没有主链结论',
+      reply:saveErrorWithoutConclusion('storage', '作品库暂时写不进去，这次可能已经写入，请核对。'),
+      message:'作品库暂时写不进去，这次可能已经写入，请核对。' },
+  ]
+  for (const one of cases) {
+    const editor = await openEditor(one.routes ? { routes:one.routes } : {})
+    try {
+      const draft = '还没保存上的新文字。'
+      editor.type(draft)
+      if (one.reply) editor.accept(one.reply)
+      editor.save().onclick()
+      await flushTurns()
+      assert.equal(editor.state().textContent, '保存待核对', one.name + ' 保留待核对入口')
+      assert.equal(editor.save().textContent, '核对保存', one.name + ' 入口文案不变')
+      assert.equal(editor.app.querySelector('#text').readOnly, true, one.name + ' 编辑区锁定')
+      assert.equal(editor.app.querySelector('#text').value, draft, one.name + ' 草稿保留')
+      assert.ok(editor.problem().textContent.includes(one.message), one.name + ' 错误原文留在问题槽')
+    } finally { editor.close() }
+  }
+})
+
+test('处置结论·编辑器：主链说要对照，仍打开「原稿有更新」对照弹窗', async () => {
+  const editor = await openEditor()
+  try {
+    const draft = '还没保存上的新文字。'
+    editor.type(draft)
+    editor.routes.read = jsonResponse({
+      status:'saved', text:'另一处刚保存的新版本。',
+      revision:{ project, season:1, entry:'ep1', number:2 }, receipt:{ operation:'op-2' },
+    })
+    editor.routes.lookup = jsonResponse({ text:draft })
+    editor.accept(saveError('edited', '原稿已经更新。本次文字另存为待对照副本，当前正式稿未被覆盖。'))
+    editor.save().onclick()
+    await flushTurns()
+    assert.equal(editor.dialog().open, true, '对照弹窗打开')
+    assert.match(editor.dialog().textContent, /当前已保存/)
+    assert.match(editor.dialog().textContent, /这次的修改/)
+    assert.ok(editor.problem().textContent.includes('原稿已经更新。'), '主链原文留在问题槽')
+  } finally { editor.close() }
+})
+
+// 旧作转入被拒：主链给笔数与旧作转入指引，桌面只投影这两项，不再按错误码自拼旧文案。
+const legacyOutlineText = '第一段：第 1 集交出欠条。'
+const legacyOutlinePage = () => ({
+  status:'saved', text:legacyOutlineText,
+  revision:{ project, season:'s1', entry:'outline', number:1 },
+  receipt:{ operation:'outline-op-1' },
+})
+
+// 故事地图页：在旧作转入页采用一段旧稿，地图草稿待保存，这次保存才带得上旧作转入笔数。
+async function openLegacyMapEditor() {
+  const mapPage = {
+    status:'saved', text:serializeMap(toDoc([])),
+    revision:{ project, season:'series', entry:'map', number:1 }, receipt:{ operation:'map-op-1' },
+  }
+  return openEditor({
+    target:{ project, document:'map' }, page:mapPage,
+    routes:{
+      room: jsonResponse({ enabled:false, turns:[] }),
+      read: body => {
+        if (body.target?.document === 'outline') return jsonResponse(legacyOutlinePage())
+        if (body.target?.document === 'summary') return jsonResponse({
+          status:'saved', text:'旧总结：欠条还没有被烧掉。',
+          revision:{ project, season:'s1', entry:'summary', number:1 },
+          receipt:{ operation:'summary-op-1' },
+        })
+        return jsonResponse(mapPage)
+      },
+    },
+  })
+}
+
+async function adoptLegacyQuote(editor) {
+  clickFake(editor.app.querySelector('[data-map-tab="legacy"]'))
+  await flushTurns()
+  const text = editor.app.querySelector('[data-legacy-text]')
+  assert.ok(text, '旧作转入面板已挂载')
+  text.selectionStart = 0
+  text.selectionEnd = legacyOutlineText.length
+  clickFake(editor.app.querySelector('[data-legacy-preview]'))
+  await flushTurns()
+  const adopt = editor.app.querySelector('[data-legacy-adopt]')
+  assert.ok(adopt, '预览后有采用按钮')
+  assert.equal(adopt.disabled, false, '预览通过后可以采用')
+  clickFake(adopt)
+  await flushTurns()
+}
+
+test('处置结论·编辑器：旧作转入被拒，保存请求带笔数，问题槽显示主链给的旧作转入指引', async () => {
+  const editor = await openLegacyMapEditor()
+  try {
+    await adoptLegacyQuote(editor)
+    editor.accept(saveError('stale_inputs', '写作时用到的前文已有修改。保留了这版草稿，尚未替换正文。', 1))
+    editor.save().onclick()
+    await flushTurns()
+    assert.equal(editor.saves.length, 1, '只发了一次保存')
+    assert.equal(editor.saves[0].legacyCount, 1, '保存请求带上旧作转入笔数')
+    assert.ok(editor.saves[0].text.includes(legacyOutlineText), '草稿还在地图里')
+    const shown = editor.problem().textContent
+    assert.ok(shown.includes(LEGACY_TRANSFER_NOTICE), '主链的旧作转入指引原文进问题槽')
+    assert.ok(shown.includes('1 笔'), '问题槽带笔数')
+    assert.ok(shown.includes('写作时用到的前文已有修改'), '作品库原始原因留在问题槽')
+    assert.doesNotMatch(shown, /未保存的旧作转入需要核对|在故事地图里删除\/替换/, '界面不再自造旧作转入文案')
+    assert.doesNotMatch(editor.state().textContent, /已保存/, '不冒充已保存')
+    assert.equal(editor.state().textContent, '未保存', '主链说这次没写入')
+    assert.equal(editor.save().textContent, '保存', '主链说这次没写入，待核对入口不保留')
+  } finally { editor.close() }
+})
+
+test('处置结论·编辑器：主链没给旧作转入笔数，就不显示旧作转入指引', async () => {
+  const editor = await openEditor()
+  try {
+    editor.type('还没保存上的新文字。')
+    editor.accept(saveError('stale_inputs', '写作时用到的前文已有修改。保留了这版草稿，尚未替换正文。'))
+    editor.save().onclick()
+    await flushTurns()
+    const shown = editor.problem().textContent
+    assert.ok(shown.includes('写作时用到的前文已有修改'), '只显示失败原因')
+    assert.doesNotMatch(shown, /旧作转入页|旧作转入/, '没有笔数就不出现旧作转入指引')
+    assert.equal(editor.state().textContent, '未保存')
+  } finally { editor.close() }
+})
+
+// 旧作转入笔数与待核对结论同时出现时，待核对入口必须留下：
+// 主链说这次可能已经写入，界面就不能给「再存一次」的机会，否则会重复写稿、重复扣款。
+// 清待核对入口只有一个判断点：主链的 disposition.pending；笔数不参与这个判断。
+// 走故事地图路径：旧作转入笔数只随地图草稿的保存请求走，正文页没有笔数可谈。
+const pendingWithLegacyCases = [
+  { code:'verify', message:'还不能确认保存结果，请保留文字，再次保存会核对同一次操作。' },
+  { code:'readback_mismatch', message:'保存后的读回结果与提交内容不一致，不能确认已保存。' },
+]
+test('处置结论·编辑器：主链同时给旧作转入笔数与待核对结论，待核对入口与地图锁都留下，不会重复写稿', async () => {
+  for (const one of pendingWithLegacyCases) {
+    const editor = await openLegacyMapEditor()
+    try {
+      await adoptLegacyQuote(editor)
+      editor.accept(saveError(one.code, one.message, 1))
+      editor.save().onclick()
+      await flushTurns()
+      assert.equal(editor.saves.length, 1, one.code + ' 这次失败只发了一次写请求')
+      assert.equal(editor.saves[0].legacyCount, 1, one.code + ' 写请求带着旧作转入笔数')
+      assert.equal(editor.state().textContent, '保存待核对', one.code + ' 有笔数也不清待核对，不冒充已保存')
+      assert.doesNotMatch(editor.state().textContent, /已保存/, one.code + ' 不出现已保存')
+      assert.equal(editor.save().textContent, '核对保存', one.code + ' 仍是核对保存')
+      assert.equal(editor.save().disabled, false, one.code + ' 核对保存入口可用')
+      assert.equal(editor.app.querySelector('#story-map-root').inert, true,
+        one.code + ' 地图区锁住，作者写不出第二份稿')
+      const shown = editor.problem().textContent
+      assert.ok(shown.includes(one.message), one.code + ' 作品库给的原始原因原样留在问题槽')
+      assert.doesNotMatch(shown, /未保存的旧作转入需要核对|在故事地图里删除\/替换/,
+        one.code + ' 界面不自造旧作转入文案')
+      // 核对入口重试复用同一次操作：主链按操作号去重，不会再写一次稿、再扣一次款。
+      editor.save().onclick()
+      await flushTurns()
+      assert.equal(editor.saves.length, 2, one.code + ' 点核对保存才再发一次')
+      assert.equal(editor.saves[1].operation, editor.saves[0].operation,
+        one.code + ' 核对重试复用同一次操作，不会再写一次稿')
+      assert.equal(editor.state().textContent, '保存待核对', one.code + ' 重试仍是待核对')
+      assert.equal(editor.save().textContent, '核对保存', one.code + ' 重试仍是核对保存')
+    } finally { editor.close() }
+  }
+})
+
+// 板块采用失败：主链结论决定重读哪一层，这里数清候选列表与地图页各读了几次。
+const boardAdoptButton = {
+  arc:'[data-arc-adopt]', structure:'[data-str-adopt]',
+  episode:'[data-plan-adopt-turn]', premise:'[data-map-adopt]',
+}
+async function adoptWithConclusion(board, doc, failure) {
+  const view = board === 'episode'
+    ? parseMap(serializeMap({ ...doc, entries:doc.entries.filter(one => one.layer !== 'beat') }), project)
+    : doc
+  let roomReads = 0
+  let mapReads = 0
+  const { host, restore } = await openBoardPanel(board, doc, adoptSummarySaved(2), {
+    routes: {
+      room: () => { roomReads += 1; return jsonResponse({ turns:boardTurns[board] }) },
+      read: body => {
+        if (body.target?.document === 'map') mapReads += 1
+        return jsonResponse(body.target?.document === 'summary' ? adoptSummarySaved(2) : boardPage(view))
+      },
+      '/api/accept': () => failure,
+    },
+  })
+  try {
+    fakeDocument.querySelector('#notice').textContent = ''
+    const button = host.querySelector(boardAdoptButton[board])
+    assert.ok(button, board + ' 有采用入口')
+    clickFake(button)
+    await flushTurns()
+  } catch (error) { restore(); throw error }
+  return { host, roomReads, mapReads, restore }
+}
+
+test('处置结论·篇章与结构：主链说要重读当前页，刷新当前地图页', async () => {
+  const { before } = impactFixture()
+  const message = '原操作只查到未正式入库的冲突副本，当前地图没有被覆盖；候选可回看，请核对最新版本。'
+  for (const board of ['arc','structure']) {
+    const { host, roomReads, mapReads, restore } = await adoptWithConclusion(board, before, saveError('edited', message))
+    try {
+      assert.equal(mapReads, 1, board + ' 重读了当前地图页')
+      assert.equal(roomReads, 1, board + ' 重读地图页不重读候选列表')
+      assert.ok(host.querySelector(board === 'arc' ? '#arc-problem' : '#str-problem').textContent
+        .includes(message), board + ' 主链原文留在问题槽')
+    } finally { restore() }
+  }
+})
+
+test('处置结论·篇章与结构：主链说不用重读，不刷新远端，只显示错误', async () => {
+  const { before } = impactFixture()
+  const message = '采用失败：暂时写不进去。'
+  for (const board of ['arc','structure']) {
+    const { host, roomReads, mapReads, restore } = await adoptWithConclusion(board, before, saveError('storage', message))
+    try {
+      assert.equal(roomReads, 1, board + ' 没有重读候选列表')
+      assert.equal(mapReads, 0, board + ' 没有重读地图页')
+      assert.ok(host.querySelector(board === 'arc' ? '#arc-problem' : '#str-problem').textContent
+        .includes(message), board + ' 错误留在问题槽')
+      assert.equal(fakeDocument.querySelector('#notice').textContent, '', board + ' 没有成功短提示')
+      assert.equal(host.textContent.includes('已采用'), false, board + ' 不把候选标成已采用')
+    } finally { restore() }
+  }
+})
+
+test('处置结论·集纲：主链说要重读列表，刷新列表，不再刷新地图页', async () => {
+  const { before } = impactFixture()
+  const message = '写作时用到的前文已有修改。保留了这版草稿，尚未替换正文。'
+  const { host, roomReads, mapReads, restore } = await adoptWithConclusion('episode', before, saveError('stale_inputs', message))
+  try {
+    assert.equal(roomReads, 2, '重读了候选列表')
+    assert.equal(mapReads, 0, '不再重读地图页')
+    assert.ok(host.querySelector('#plan-problem').textContent.includes(message), '主链原文留在问题槽')
+  } finally { restore() }
+})
+
+test('处置结论·集纲：主链说不用重读，不刷新（verify / selection_conflict）', async () => {
+  const { before } = impactFixture()
+  const cases = [
+    { code:'verify', message:'还不能确认这版集纲是否已保存，候选已保留；请稍后重新打开核对，不要重复提交。' },
+    { code:'selection_conflict', message:'同一候选只能按一次选择提交；换选择不能冒充同一次成功，请重新生成候选。' },
+  ]
+  for (const one of cases) {
+    const { host, roomReads, mapReads, restore } = await adoptWithConclusion('episode', before, saveError(one.code, one.message))
+    try {
+      assert.equal(roomReads, 1, one.code + ' 没有重读候选列表')
+      assert.equal(mapReads, 0, one.code + ' 没有重读地图页')
+      assert.ok(host.querySelector('#plan-problem').textContent.includes(one.message), one.code + ' 主链原文留在问题槽')
+    } finally { restore() }
+  }
+})
+
+test('处置结论·故事地图：主链说要重读列表，刷新远端', async () => {
+  const { before } = impactFixture()
+  const message = '写作时用到的前文已有修改。保留了这版草稿，尚未替换正文。'
+  const { host, roomReads, restore } = await adoptWithConclusion('premise', before, saveError('stale_inputs', message))
+  try {
+    assert.equal(roomReads, 2, '重读了候选列表')
+    assert.ok(host.querySelector('#map-problem').textContent.includes(message), '主链原文留在问题槽')
+  } finally { restore() }
+})
+
+test('处置结论·导出：作品库原文直接显示，界面不再自造「有新稿保存，请重新打开导出。」', async () => {
+  const { deliver } = await loadBoardViews()
+  const message = '写作时用到的前文已有修改。保留了这版草稿，尚未替换正文。'
+  const restore = mockFetch({
+    episodes: jsonResponse([{ target:{ project, season:1, episode:1 }, operation:'op-ep-1' }]),
+    sources: { ok:false, status:409, json:async () => ({ code:'stale_inputs', message }) },
+  })
+  const dialog = fakeDocument.querySelector('dialog')
+  try {
+    await deliver({ id:project, title:'渡口' }, 1)
+    await flushTurns()
+    const box = dialog.querySelector('.delivery')
+    assert.ok(box, '导出面板已打开')
+    const status = box.querySelector('[role=status]')
+    clickFake(box.querySelector('[data-format="txt"]'))
+    await flushTurns()
+    assert.equal(status.textContent, message, '作品库原文直接显示')
+    assert.doesNotMatch(status.textContent, /有新稿保存，请重新打开导出。/, '界面不再自造第二口径文案')
+  } finally { restore() }
 })

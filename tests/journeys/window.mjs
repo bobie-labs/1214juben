@@ -26,14 +26,17 @@ export async function openJourney(page,dir) {
   process.env.STUDIO_MODELS_FILE=join(folder,'missing-test-config')
   const app=await workstation({folder,bin,show})
   delete process.env.STUDIO_MODELS_FILE
-  assert.equal(app.existing,false)
-  const inactiveOrigin=await awake.promise
-  await page.goto(inactiveOrigin)
-  await page.getByRole('dialog').waitFor()
-  await button('新建第一部作品').waitFor({ state:'detached' })
-  await button('市场情报').waitFor({ state:'detached' })
-  first.resolve()
-  await app.finished
+  try {
+    assert.equal(app.existing,false)
+    const inactiveOrigin=await awake.promise
+    await page.goto(inactiveOrigin)
+    await page.getByRole('dialog').waitFor()
+    await button('新建第一部作品').waitFor({ state:'detached' })
+    await button('市场情报').waitFor({ state:'detached' })
+  } finally {
+    first.resolve()
+    await app.finished
+  }
 
   const ledger=openLedger(join(folder,'设备','gateway.sqlite'))
   const owner=deviceIdentity(join(folder,'设备'))

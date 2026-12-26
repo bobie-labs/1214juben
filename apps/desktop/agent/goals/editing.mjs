@@ -4,6 +4,26 @@ const focus = new Map([
   ['deep','精细打磨。可跨集看弧光、伏笔与兑现。回查人物在各场所知、叙事节拍、前后因果。可以在授权的几集间配合调整铺垫和回收，保持作者决定，避免重复的爽点。'],
 ])
 
+export function editingAuthority(handoff, range) {
+  if (!handoff?.authority) return null
+  const context = {
+    authority:handoff.authority,
+    role:handoff.role,
+    handoffId:handoff.handoffId,
+    handoffRevision:handoff.handoffRevision,
+    decisionRef:handoff.decisionRef,
+    inputBoundary:{ source:'goal-selected-material', autoRecall:false, callerPrompt:true },
+    outputBoundary:{
+      scope:'batch', kinds:['preview'],
+      ...(range ? { start:range.start, end:range.end } : {}),
+    },
+  }
+  if (!handoff.handoffId || !Number.isSafeInteger(handoff.handoffRevision) ||
+      !['episode-editor','arc-editor','chief'].includes(handoff.role))
+    throw new RangeError('改稿阶段没有有效的 handoff 记录。')
+  return context
+}
+
 export function requireLevel(level) {
   if (!focus.has(level)) throw new RangeError('请选择打磨程度。')
 }

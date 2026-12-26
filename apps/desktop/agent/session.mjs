@@ -320,5 +320,9 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     }
     return memory.lookup(options,signal)
   }
-  return { room, run, accept, save, remember, comparison }
+  return {
+    room, run, accept, save, remember, comparison,
+    registerHandoff: input => getHandoffStore().registerHandoff(input),
+    readHandoff: input => getHandoffStore().readHandoff(input),
+  }
 }

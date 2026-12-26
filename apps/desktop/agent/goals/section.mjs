@@ -85,14 +85,18 @@ export async function unableToCall(plan,credits,signal) {
 }
 
 // Store the billed response before evaluating it. Reopening must never resubmit a completed call.
-export async function doCall(plan,store,credits,messages) {
+export async function doCall(plan,store,credits,messages,authority) {
+  const runtimeAuthority = authority ?? null
   if (plan.pending?.returned) return store.get(plan.id,'receipt/'+plan.pending.operation).reply
   const operation=randomUUID()
   store.save(plan,{pending:{operation},message:null})
   let reply=''
   const result=await credits.write({operation,task:plan.id,slot:'primary',direct:true,
+    ...(runtimeAuthority ? { authority:runtimeAuthority.authority,
+      inputBoundary:runtimeAuthority.inputBoundary, outputBoundary:runtimeAuthority.outputBoundary } : {}),
     messages,maxTokens:5000},delta=>{reply+=delta})
-  const row={operation,state:result.status,model:result.reported ?? result.requested,usage:result.usage,reply}
+  const row={operation,state:result.status,model:result.reported ?? result.requested,usage:result.usage,
+    ...(runtimeAuthority ? { authority:runtimeAuthority } : {}),reply}
   const pending=result.status==='written' && reply ? {operation,returned:true} : null
   store.save(plan,{pending},{key:'receipt/'+operation,data:row})
   if (result.status!=='written') return

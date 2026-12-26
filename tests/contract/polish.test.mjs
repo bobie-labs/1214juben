@@ -31,6 +31,17 @@ function book(t,count=50) {
     }
   }
   const calls=[]
+  const handoffRecords={
+    outline:{handoffId:randomUUID(),handoffRevision:1,authority:'episode-edit',role:'episode-editor',decisionRef:'episode-edit-1'},
+    edit:{handoffId:randomUUID(),handoffRevision:1,authority:'arc-merge',role:'arc-editor',decisionRef:'arc-merge-1'},
+    audit:{handoffId:randomUUID(),handoffRevision:1,authority:'chief-edit',role:'chief',decisionRef:'chief-edit-1'},
+  }
+  const agent={
+    readHandoff:async ({handoffId,handoffRevision})=>{
+      const record=Object.values(handoffRecords).find(item=>item.handoffId===handoffId)
+      return record && record.handoffRevision===handoffRevision ? {ok:true,value:record} : {ok:false,code:'STALE_HANDOFF'}
+    },
+  }
   const credits={
     balance:()=>({balance:50000}),
     taskUsage:()=>({paid:calls.length*75}),
@@ -46,9 +57,11 @@ function book(t,count=50) {
       return {status:'written',usage:{input:50,output:25}}
     },
   }
-  const app=openGoals({file:':memory:',shelf,credits})
+  const app=openGoals({file:':memory:',shelf,credits,agent})
   t.after(()=>app.close())
   const status=()=>app.execute({...key,action:'status'})
+  plan.handoffRefs=Object.fromEntries(Object.entries(handoffRecords).map(([phase,record])=>
+    [phase,{handoffId:record.handoffId,handoffRevision:record.handoffRevision}]))
   return {app,calls,iterations,plan,opts,status,credits}
 }
 
@@ -63,6 +76,11 @@ test('P11 五十集分段列计划，三档各做一遍。审读追加意见不�
     assert.equal(status().usage.paid,7*3*75)
     assert.equal(iterations.length,1)
     assert.ok(iterations[0].every(e=>e.replacement.text.includes('信揉平')))
+    assert.deepEqual([...new Set(calls.map(call=>call.request.authority))].sort(),
+      ['arc-merge','chief-edit','episode-edit'])
+    assert.ok(calls.every(call => call.request.inputBoundary.source === 'goal-selected-material' &&
+      call.request.inputBoundary.callerPrompt === true && call.request.outputBoundary.scope === 'batch' &&
+      Array.isArray(call.request.outputBoundary.kinds)))
     app.execute({...status(),action:'restore'})
     await app.wait()
     assert.equal(status().phase,'restored')

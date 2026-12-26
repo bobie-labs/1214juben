@@ -81,6 +81,11 @@ export async function serveAssistant(path, request, agent, res, reply, offlineSa
       const result = await save(request)
       return reply(res,result.ok ? 200 : 409,result.value)
     }
+    if (path === '/api/handoff') {
+      if (typeof agent?.registerHandoff !== 'function') return reply(res,409,{message:'当前没有连接交接入口。'})
+      const result = await agent.registerHandoff(request)
+      return reply(res,result.ok ? 200 : 409,result.ok ? result.value : result)
+    }
     // Home progress is read-only; an offline preview has no plans and must not enable goal commands.
     if (path === '/api/goal' && request?.action === 'progress' && !agent?.goals) return reply(res,200,[])
     if (!agent) return reply(res,409,{ message:'当前可以手写，暂未连接编剧。' })

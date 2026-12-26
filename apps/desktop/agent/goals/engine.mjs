@@ -79,7 +79,7 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
     return usage && typeof usage.then==='function' ? usage.then(shape) : shape(usage)
   }
   function execute(input) {
-    const { project,season,start,end,prompt,id,action,level } = input ?? {}
+    const { project,season,start,end,prompt,id,action,level,handoffRefs } = input ?? {}
     if (action==='progress') {
       requirePlan(!closed,'这次未连接连续写作。')
       return progress()
@@ -117,12 +117,13 @@ export function openGoals({file,journal,agent,shelf,credits,memory}) {
           typeof row?.sha256==='string' && /^[a-f0-9]{64}$/i.test(row.sha256)),
         '请先确认整部原稿的范围和版本。')
       plan = store.create({project,season,start,end,prompt,requestId:id,level:onlyPolish ? level : undefined,
-        onlyPolish,confirmed,standalone})
+        onlyPolish,confirmed,standalone,handoffRefs})
       launch(plan)
     } else if (action==='start') {
       requirePlan(plan.start===start && plan.end===end && plan.prompt===prompt &&
         plan.level===(onlyPolish ? level : undefined) && !!plan.onlyPolish===onlyPolish &&
         JSON.stringify(input?.confirmed ?? null)===JSON.stringify(plan.confirmed ?? null) &&
+        JSON.stringify(input?.handoffRefs ?? null)===JSON.stringify(plan.handoffRefs ?? null) &&
         (input?.standalone===true)===(plan.standalone===true),
         '这份委托已登记，要求变更请先核对原计划。')
     } else if (action!=='status') {

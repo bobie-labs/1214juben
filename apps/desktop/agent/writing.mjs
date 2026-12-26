@@ -192,7 +192,12 @@ function prepareDelegatedWriting({ handoff, key, project, target, current, kind 
   const { context, messages } = writingPrompt({
     key, project, part:target.episode, current, material, plan, optional:[],
     prompt, guide, materialLabel:'本机已保存的素材（上级选卡）\n',
-    handoff:{ id:handoff.handoffId, revision:handoff.handoffRevision },
+    handoff:{ id:handoff.handoffId, revision:handoff.handoffRevision,
+      ...(handoff.role ? { role:handoff.role } : {}),
+      ...(handoff.authority ? { authority:handoff.authority } : {}),
+      ...(handoff.inputBoundary ? { inputBoundary:handoff.inputBoundary } : {}),
+      ...(handoff.outputBoundary ? { outputBoundary:handoff.outputBoundary } : {}),
+    },
   })
   return { target, base:current.revision, dependencies, planReferences,
     context, discussion:[], references:[], messages, withoutMethod:() => messages,

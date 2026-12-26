@@ -1,6 +1,6 @@
 import { publish } from './sets.mjs'
 import { randomUUID } from 'node:crypto'
-import { applyExcerpts, direction, readDecision } from './editing.mjs'
+import { applyExcerpts, direction, editingAuthority, readDecision } from './editing.mjs'
 import { basics, doCall, readGroup, unableToCall } from './section.mjs'
 
 // Save only references to the authoritative revisions. No second copy of the manuscript.
@@ -26,7 +26,7 @@ async function context(plan,freeze,read,section) {
   return readGroup(plan,read,freeze.pages,group,nearby)
 }
 
-export async function finishStep({plan,store,credits,read,shelf,signal}) {
+export async function finishStep({plan,store,credits,read,shelf,signal,agent}) {
   const {id,phase} = plan
   const pause=message=>store.save(plan,{state:'paused',message})
   if (phase==='prepare') {
@@ -55,7 +55,18 @@ export async function finishStep({plan,store,credits,read,shelf,signal}) {
   section.inputs=inputs
   if (signal.aborted) return
   const messages=direction(plan,{...section,stage:phase},material)
-  const reply=await doCall(plan,store,credits,messages)
+  const handoffRef=plan.handoffRefs?.[phase]
+  let handoff=null
+  if (handoffRef) {
+    if (typeof agent?.readHandoff !== 'function') return pause('改稿交接入口未连接。')
+    const found=await agent.readHandoff({ project:plan.project, season:plan.season,
+      handoffId:handoffRef.handoffId, handoffRevision:handoffRef.handoffRevision })
+    if (!found?.ok) return pause('改稿交接已失效，请重新登记当前版本。')
+    handoff=found.value
+  }
+  const scope=material.本次范围
+  const range=scope.length ? { start:scope[0].episode, end:scope.at(-1).episode } : undefined
+  const reply=await doCall(plan,store,credits,messages,editingAuthority(handoff,range))
   if (!reply) return pause('这一步没有完整返回。继续时只会重做这一步。')
   let decision
   try {

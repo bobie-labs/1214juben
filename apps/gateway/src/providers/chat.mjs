@@ -84,7 +84,10 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
     if (!isKnownModel(model)) throw new Error(`未知模型：${model}`)
     const route = routes[slot]
     const body = requestBody(model, request)
-    const result = { slot, requested: model, reported: null, usage: null }
+    const result = { slot, requested: model, reported: null, usage: null,
+      ...(request.authority ? { authority:request.authority } : {}),
+      ...(request.inputBoundary ? { inputBoundary:request.inputBoundary } : {}),
+      ...(request.outputBoundary ? { outputBoundary:request.outputBoundary } : {}) }
     let finish
     let delivering = false
     const until = AbortSignal.timeout(180_000)

@@ -443,6 +443,33 @@ test('J84 独立网关经 openAssistant 原组合接入预览，兑换、流式�
     }
   })
 
+test('#349 独立网关余额读回经 connectGateway 写入激活投影', async t => {
+  const work = tempDir(t, 'activation-work-')
+  const service = tempDir(t, 'activation-service-')
+  const device = tempDir(t, 'activation-device-')
+  const shelf = async () => ({ ok: true, value: {} })
+  const ledger = openLedger(join(service, 'gateway.sqlite'))
+  const control = supplier()
+  const gateway = await startGateway({ ledger, provider: control.provider })
+  let assistant
+  try {
+    assistant = await openAssistant(shelf, work, undefined, undefined, { origin: gateway.origin, device })
+    const account = await assistant.credits.balance()
+    assert.deepEqual({ activated: account.activated, balance: account.balance, last: account.last },
+      { activated: false, balance: 0, last: [] })
+    const file = join(device, 'activation-projection.json')
+    assert.equal(existsSync(file), true)
+    const projection = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(projection.owner, deviceIdentity(device))
+    assert.equal(projection.state, 'unactivated')
+    assert.equal(projection.balance, 0)
+  } finally {
+    await assistant?.close()
+    await gateway.close()
+    ledger.close()
+  }
+})
+
 test('J84 openAssistant 独立网关分支也拒绝进程内模型或账本环境混入', { skip: !windows, timeout: 10000 }, async t => {
   const work = tempDir(t, 'preview-mix-')
   const device = tempDir(t, 'preview-mix-device-')

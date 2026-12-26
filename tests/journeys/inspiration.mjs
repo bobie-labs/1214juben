@@ -7,6 +7,8 @@ import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { linkDesk } from '../../apps/desktop/agent/goals/linked.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
@@ -41,7 +43,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const handScene = '第2集手写场：妹妹把票箱塞到座位底下。'
   const planUsage = { input:20, output:6 }
   const planCost = planUsage.input + planUsage.output
-  const expectedBalance = writingCalls => 200_000_000 - writingCalls * 26 - planCost
+const expectedBalance = writingCalls => 100_000_000 - writingCalls * 26 - planCost
   const chatTitle = '雨夜末班车'
   const chatSummary = '本季约定：妹妹知道票号 71，姐姐不知道。'
   const chatFirst = '窗玻璃一晃。林夏手里的票，是 71 号。'
@@ -64,7 +66,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const ledger = openLedger(':memory:')
   const owner = deviceIdentity(deviceDir)
   assert.equal(owner === deviceIdentity(deviceDir), true)
-  const credits = bindDevice(ledger,owner,async (input,output) => {
+  const credits = openDeviceClient(bindDevice(ledger,owner,async (input,output) => {
     const planMessage = input.messages?.[1]?.content
     if (planMessage?.startsWith('故事资料（JSON）\n')) {
       const material = JSON.parse(planMessage.slice(planMessage.indexOf('\n') + 1))
@@ -285,7 +287,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     } else if (calls.length === 10) output('车站那根杆上系着父亲的领带。')
     else output('妹妹把 71 号票夹回本子。')
     return { status:'written', usage:{input:20,output:6}, reported:'fixture' }
-  })
+  }), deviceKeyFromCredential(owner), owner)
   const index = openIndex(':memory:',shelf)
   const memory=storyMemory(index,credits.write)
   const agent = studioAgent({ shelf, journal, write:credits.write, memory, methods:selectMethods, taskUsage:credits.taskUsage })

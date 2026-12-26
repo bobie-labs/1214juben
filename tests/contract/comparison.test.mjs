@@ -1,12 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { selectMethods } from '../../apps/research/knowledge/select.mjs'
 import { stream } from '../../apps/desktop/ui/bridge/assistant.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 
 function stage(t,reply,options={}) {
   const journal=openJournal(':memory:')
@@ -255,21 +257,23 @@ const written=usage=>(input,emit,calls)=>{
   return {status:'written',usage,reported:'fixture'}
 }
 
-function ledgerFor(t,{owner='a'.repeat(64),balance=200_000_000,provider}={}) {
+function ledgerFor(t,{owner='a'.repeat(64),balance=100_000_000,provider}={}) {
   const ledger=openLedger(':memory:')
   t.after(()=>ledger.close())
   const calls=[]
-  const device=bindDevice(ledger,owner,provider && ((input,emit)=>{
+  const session=bindDevice(ledger,owner,provider && ((input,emit)=>{
     calls.push(input)
     return provider(input,emit,calls)
   }))
-  device.redeem(ledger.issue())
-  const drain=200_000_000-balance
+  const credential=createHash('sha256').update(owner).digest('hex')
+  const device=openDeviceClient(session,deviceKeyFromCredential(credential),credential)
+  device.redeem(ledger.issue(1,'test'))
+  const drain=100_000_000-balance
   if(drain>0) {
     assert.equal(ledger.begin(owner,'seed','primary','seed').send,true)
     ledger.finish(owner,'seed',{input:drain,output:0},'seed')
   }
-  assert.equal(ledger.status(owner).balance,balance)
+  assert.equal(ledger.balance(owner).balance_tokens,balance)
   return {ledger,owner,device,calls}
 }
 
@@ -281,7 +285,7 @@ test('S5 触底试写按整组实扣显示，原始 Token 与耗时逐版保留'
   await agent.run(req,()=>{})
   assert.equal(calls.length,2)
   assert.deepEqual({...ledger.taskUsage(owner,req.operation)},{tokens:52,paid:39,pending:0})
-  assert.equal(ledger.status(owner).balance,0)
+  assert.equal(ledger.balance(owner).balance_tokens,0)
   const blind=await control('status')
   assert.deepEqual(blind.versions,[{text:'试稿1'},{text:'试稿2'}])
   assert.equal(Object.hasOwn(blind,'charge'),false)
@@ -299,7 +303,7 @@ test('S5 触底试写按整组实扣显示，原始 Token 与耗时逐版保留'
   assert.deepEqual({...reopened.charge},{tokens:52,paid:39,pending:0})
   assert.deepEqual(reopened.versions.map(({text})=>text),['试稿1','试稿2'])
   await agent.run(req,()=>{})
-  assert.deepEqual([calls.length,ledger.status(owner).balance,page.text,saves.length],[2,0,'她藏起船票。',0])
+  assert.deepEqual([calls.length,ledger.balance(owner).balance_tokens,page.text,saves.length],[2,0,'她藏起船票。',0])
 })
 
 test('S5 正常实扣和历史不同操作号各按记录自己的 operation 读取整组 paid',async t=>{

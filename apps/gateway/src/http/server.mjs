@@ -1,13 +1,14 @@
 import { createServer } from 'node:http'
 import { bindDevice } from '../activation/device.mjs'
 import {
-  MAX_WRITE_BODY, ownerFromAuthorization, parseCredits, parseUsage, parseWrite, publicErrorMessage, publicReceipt,
+  MAX_WRITE_BODY, ownerFromAuthorization, parseActivation, parseScope, parseUsage, parseVoucher, parseWrite,
+  publicActivation, publicChallenge, publicErrorMessage, publicReceipt, publicVoucher,
 } from './protocol.mjs'
 
 const JSON_TYPE = 'application/json; charset=utf-8'
 const SSE_TYPE = 'text/event-stream; charset=utf-8'
 const SMALL_BODY = 4096
-const routes = new Set(['/v1/credits', '/v1/usage', '/v1/write'])
+const routes = new Set(['/v1/activation', '/v1/voucher', '/v1/challenge', '/v1/usage', '/v1/write'])
 
 class BodyError extends Error {
   constructor(status, message) {
@@ -183,11 +184,35 @@ export async function startGateway({ ledger, provider, port = 0 } = {}) {
       return sendJson(res, error.status, { message: error.message }, error.status === 413 ? { Connection: 'close' } : {})
     }
     const device = bindDevice(ledger, owner, provider)
-    if (req.url === '/v1/credits') {
+    if (req.url === '/v1/activation') {
       let input
-      try { input = parseCredits(body) }
+      try { input = parseActivation(body) }
       catch { return sendJson(res, 400, { message: '请求内容无效。' }) }
-      try { sendJson(res, 200, input.action === 'redeem' ? device.redeem(input.voucher) : device.balance()) }
+      try { sendJson(res, 200, publicActivation(device.activation())) }
+      catch (error) {
+        const message = publicErrorMessage(error)
+        if (!message) throw error
+        sendJson(res, 409, { message })
+      }
+      return
+    }
+    if (req.url === '/v1/challenge') {
+      let input
+      try { input = parseScope(body) }
+      catch { return sendJson(res, 400, { message: '请求内容无效。' }) }
+      try { sendJson(res, 200, publicChallenge(device.challenge(input.scope))) }
+      catch (error) {
+        const message = publicErrorMessage(error)
+        if (!message) throw error
+        sendJson(res, 409, { message })
+      }
+      return
+    }
+    if (req.url === '/v1/voucher') {
+      let input
+      try { input = parseVoucher(body) }
+      catch { return sendJson(res, 400, { message: '请求内容无效。' }) }
+      try { sendJson(res, 200, publicVoucher(device.redeem(input.voucher, input))) }
       catch (error) {
         const message = publicErrorMessage(error)
         if (!message) throw error

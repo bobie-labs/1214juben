@@ -4,6 +4,8 @@ import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { parseMap, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
@@ -59,7 +61,7 @@ export async function arcJourney(page, shelf, shot, deviceDir) {
     }
     return { status:'written', usage:{ input:43 + calls.length, output:12 }, reported:'fixture' }
   }
-  const credits = bindDevice(ledger, owner, reply)
+  const credits = openDeviceClient(bindDevice(ledger, owner, reply), deviceKeyFromCredential(owner), owner)
   await credits.redeem(ledger.issue())
   const agent = studioAgent({ shelf, journal, write:credits.write })
   const host = await startPreview({ shelf, agent, credits })

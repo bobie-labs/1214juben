@@ -321,8 +321,8 @@ test('J84 独立网关经 openAssistant 原组合接入预览，兑换、流式�
       assert.equal(fresh.status, 200)
       assert.deepEqual(await fresh.json(), { enabled: true, activated: false, balance: 0, last: [] })
 
-      const otherCode = ledger.issue()
-      assert.equal((await other.redeem(otherCode)).added, 200_000_000)
+      const otherCode = ledger.issue(1,'test')
+      assert.equal((await other.redeem(otherCode)).added, 100_000_000)
       const bound = await creditsPost({ voucher: otherCode })
       assert.equal(bound.status, 409)
       assert.deepEqual(await bound.json(), { message: '兑换码已绑定另一台电脑。' })
@@ -335,16 +335,16 @@ test('J84 独立网关经 openAssistant 原组合接入预览，兑换、流式�
       assert.equal(missing.status, 409)
       assert.deepEqual(await missing.json(), { message: '没有找到这个兑换码。' })
 
-      const code = ledger.issue()
+      const code = ledger.issue(1,'test')
       const paid = await creditsPost({ voucher: code })
       assert.equal(paid.status, 200)
       const record = await paid.json()
       assert.deepEqual([record.enabled, record.activated, record.added, record.balance],
-        [true, true, 200_000_000, 200_000_000])
+        [true, true, 100_000_000, 100_000_000])
       const replayCode = await creditsPost({ voucher: code })
       assert.equal(replayCode.status, 200)
       assert.deepEqual([(await replayCode.json()).added, (await other.balance()).activated], [0, true])
-      assert.equal((await other.balance()).balance, 200_000_000)
+      assert.equal((await other.balance()).balance, 100_000_000)
 
       const request = {
         project, season: 1, kind: 'talk', operation: randomUUID(), prompt: '姐妹俩坐末班车。', after: null,
@@ -381,7 +381,7 @@ test('J84 独立网关经 openAssistant 原组合接入预览，兑换、流式�
       await readUntil(() => text.includes('妹妹捏紧车票，'), '第一段文字')
       assert.equal(ended, false)
       const mid = await assistant.credits.balance()
-      assert.equal(mid.balance, 200_000_000)
+      assert.equal(mid.balance, 100_000_000)
       assert.equal(mid.pending, 'running')
       await call.write('她是怕姐姐看见谁的名字？')
       call.release.resolve({
@@ -393,11 +393,11 @@ test('J84 独立网关经 openAssistant 原组合接入预览，兑换、流式�
       assert.match(text, /RUN_FINISHED/)
       assert.doesNotMatch(text, /RUN_ERROR/)
       const settled = await assistant.credits.balance()
-      assert.equal(settled.balance, 199_999_974)
+      assert.equal(settled.balance, 99_999_974)
       assert.equal(settled.pending, undefined)
       assert.deepEqual([settled.last[0].state, settled.last[0].input, settled.last[0].output, settled.last[0].model],
         ['settled', 20, 6, 'writer-v2'])
-      assert.equal(ledger.status(owner).balance, 199_999_974)
+      assert.equal(ledger.balance(owner).balance_tokens, 99_999_974)
       assert.equal(control.calls.length, 1)
 
       const replay = await send('/api/write', request)
@@ -405,7 +405,7 @@ test('J84 独立网关经 openAssistant 原组合接入预览，兑换、流式�
       assert.match(replay.text, /妹妹捏紧车票，.*她是怕姐姐看见谁的名字？/s)
       assert.match(replay.text, /RUN_FINISHED/)
       assert.equal(control.calls.length, 1)
-      assert.equal((await assistant.credits.balance()).balance, 199_999_974)
+      assert.equal((await assistant.credits.balance()).balance, 99_999_974)
 
       await gateway.close()
       await ledger.close()
@@ -529,7 +529,7 @@ test('J84 独立网关断线后实际组合仍读回已完成 Goal，用量未�
         outputs.push(text)
         return { status: response.status, body: JSON.parse(text) }
       }
-      const paid = await post(host.origin, '/api/credits', { voucher: ledger.issue() })
+      const paid = await post(host.origin, '/api/credits', { voucher: ledger.issue(1,'test') })
       outputs.push(await paid.text())
       assert.equal(paid.status, 200)
       assert.equal((await goal(request)).status, 200)

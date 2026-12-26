@@ -6,6 +6,8 @@ import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { emptyMap, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
@@ -34,7 +36,7 @@ export async function polishJourney(page, shelf, shot) {
   const journal=openJournal(':memory:')
   const ledger=openLedger(':memory:')
   const owner='e'.repeat(64)
-  const credits=bindDevice(ledger,owner,async (input,output)=>{
+  const credits=openDeviceClient(bindDevice(ledger,owner,async (input,output)=>{
     const data=polishPayload(input)
     if (data) {
       allRequests.push(input)
@@ -54,7 +56,7 @@ export async function polishJourney(page, shelf, shot) {
     writingRequests.push(input)
     output('第1集交卷正文：欠条压在票箱下。')
     return {status:'written',usage:{input:20,output:6},reported:'fixture'}
-  })
+  }), deviceKeyFromCredential(owner), owner)
   credits.redeem(ledger.issue())
   const index=openIndex(':memory:',shelf)
   const memory=storyMemory(index,credits.write)

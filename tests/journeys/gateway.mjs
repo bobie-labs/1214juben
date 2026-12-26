@@ -66,7 +66,7 @@ export async function gatewayJourney(page, dir) {
     gateway = await startGateway({ ledger, provider })
     const otherCode = ledger.issue()
     const other = openGatewayClient({ origin: gateway.origin, credential: newDeviceCredential() })
-    assert.equal((await other.redeem(otherCode)).added, 200_000_000)
+    assert.equal((await other.redeem(otherCode)).added, 100_000_000)
 
     const env = { ...process.env }
     delete env.STUDIO_MODELS_FILE
@@ -132,16 +132,16 @@ export async function gatewayJourney(page, dir) {
     await click('发送')
     await page.getByText('妹妹捏紧车票，', { exact: true }).waitFor()
     await button('停一下').waitFor()
-    const mid = ledger.status(owner)
-    assert.equal(mid.balance, 200_000_000)
+    const mid = ledger.balance(owner)
+    assert.equal(mid.balance_tokens, 100_000_000)
     assert.equal(mid.pending, 'running')
     assert.equal(calls.length, 1)
     assert.ok(calls[0].messages.at(-1).content.includes('71 号票'))
     finish.resolve()
     await page.getByText(/谁的名字/).waitFor()
-    await until(() => ledger.status(owner).pending === undefined)
-    const settled = ledger.status(owner)
-    assert.equal(settled.balance, 199_999_974)
+    await until(() => ledger.balance(owner).pending === undefined)
+    const settled = ledger.balance(owner)
+    assert.equal(settled.balance_tokens, 99_999_974)
     assert.deepEqual([settled.last[0].state, settled.last[0].input, settled.last[0].output, settled.last[0].model],
       ['settled', 20, 6, 'writer-fixture'])
     await page.locator('.inspiration .stop').waitFor({ state: 'hidden' })

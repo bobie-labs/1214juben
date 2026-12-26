@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto'
+import { challengePayload, deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { redemptionKey, projectAccount } from '../../apps/gateway/src/activation/device-client.mjs'
 import { isPublicBusinessMessage } from '../../apps/gateway/src/http/protocol.mjs'
 import { readEpisodeProposal } from '../../apps/gateway/src/providers/episode-draft.mjs'
 
@@ -7,10 +9,14 @@ const jsonLimit = 1024 * 1024
 const frameLimit = 4 * 1024 * 1024
 // Writes must outlast openModels' 180s supplier deadline; other calls fail fast.
 const defaultTimeouts = { request: 15_000, write: 200_000 }
-const accountKeys = new Set(['activated', 'balance', 'pending', 'last', 'added'])
 const rowKeys = new Set(['started', 'route', 'state', 'model', 'rate', 'input', 'output', 'paid'])
-const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'proposal', 'http', 'replayed',
-  'authority', 'inputBoundary', 'outputBoundary'])
+const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'proposal', 'http', 'replayed'])
+const activationKeys = new Set(['state', 'code_id', 'device_key_digest', 'first_activation_at',
+  'activation_receipt_id', 'revoked_at', 'expired_at'])
+const serverBalanceKeys = new Set(['grant_total_tokens', 'consumed_tokens', 'balance_tokens',
+  'cache_input_tokens', 'cache_counted_tokens', 'pending', 'last'])
+const redemptionKeys = new Set(['code_id', 'tier', 'grant_tokens', 'added', 'redeemed_at',
+  'activation_receipt_id', 'replayed'])
 const normalStatuses = new Set([
   'written', 'proposed', 'stopped', 'truncated', 'incomplete', 'empty', 'rejected', 'provider_error', 'interrupted', 'timeout',
 ])
@@ -72,14 +78,6 @@ function validRow(row) {
     ['input', 'output', 'paid'].every(key => row[key] === null || count(row[key]))
 }
 
-function validAccount(value, added) {
-  if (!object(value) || !onlyKeys(value, accountKeys) || typeof value.activated !== 'boolean' ||
-      !count(value.balance) || !Array.isArray(value.last) || value.last.length > 6 ||
-      !value.last.every(validRow)) return false
-  if (Object.hasOwn(value, 'pending') && !['running', 'unknown'].includes(value.pending)) return false
-  return added ? Object.hasOwn(value, 'added') && count(value.added) : !Object.hasOwn(value, 'added')
-}
-
 function validUsage(value) {
   if (value === null) return true
   return object(value) && Object.keys(value).length === 2 && count(value.input) && count(value.output)
@@ -101,10 +99,6 @@ function validReceipt(value, hasText, allowProposal, hasDelta = false) {
   if (Object.hasOwn(value, 'http') && !(Number.isSafeInteger(value.http) && value.http >= 100 && value.http <= 599)) {
     return false
   }
-  if (Object.hasOwn(value, 'authority') &&
-      (typeof value.authority !== 'string' || !value.authority.trim() || value.authority.length > 128)) return false
-  if (Object.hasOwn(value, 'inputBoundary') && !object(value.inputBoundary)) return false
-  if (Object.hasOwn(value, 'outputBoundary') && !object(value.outputBoundary)) return false
   const hasProposal = Object.hasOwn(value, 'proposal')
   if (value.status === 'proposed') {
     if (!allowProposal || !hasProposal || !readEpisodeProposal(value.proposal) || value.usage === null) return false
@@ -119,6 +113,49 @@ function validTaskUsage(value) {
     count(value.pending) &&
     (value.pending ? value.tokens === null && value.paid === null
       : count(value.tokens) && count(value.paid))
+}
+
+function validActivation(value) {
+  return object(value) && Object.keys(value).length === activationKeys.size && onlyKeys(value, activationKeys) &&
+    ['unactivated', 'active', 'revoked', 'expired'].includes(value.state) &&
+    (value.code_id === null || typeof value.code_id === 'string') &&
+    (value.device_key_digest === null || typeof value.device_key_digest === 'string') &&
+    (value.first_activation_at === null || Number.isSafeInteger(value.first_activation_at)) &&
+    (value.activation_receipt_id === null || typeof value.activation_receipt_id === 'string') &&
+    (value.revoked_at === null || Number.isSafeInteger(value.revoked_at)) &&
+    (value.expired_at === null || Number.isSafeInteger(value.expired_at))
+}
+
+function validServerBalance(value) {
+  return object(value) && onlyKeys(value, serverBalanceKeys) &&
+    count(value.grant_total_tokens) && count(value.consumed_tokens) && count(value.balance_tokens) &&
+    count(value.cache_input_tokens) && value.cache_counted_tokens === 0 &&
+    (!Object.hasOwn(value, 'pending') || ['running', 'unknown'].includes(value.pending)) &&
+    Array.isArray(value.last) && value.last.length <= 6 && value.last.every(validRow)
+}
+
+function validReadback(value) {
+  return object(value) && Object.keys(value).length === 2 &&
+    validActivation(value.activation) && validServerBalance(value.balance)
+}
+
+function validRedemption(value) {
+  return object(value) && Object.keys(value).length === 3 &&
+    object(value.receipt) && onlyKeys(value.receipt, redemptionKeys) &&
+    (value.receipt.code_id === null || typeof value.receipt.code_id === 'string') &&
+    (value.receipt.tier === null || Number.isSafeInteger(value.receipt.tier)) &&
+    count(value.receipt.grant_tokens) && count(value.receipt.added) &&
+    (value.receipt.redeemed_at === null || Number.isSafeInteger(value.receipt.redeemed_at)) &&
+    (value.receipt.activation_receipt_id === null || typeof value.receipt.activation_receipt_id === 'string') &&
+    typeof value.receipt.replayed === 'boolean' &&
+    validActivation(value.activation) && validServerBalance(value.balance)
+}
+
+function validChallenge(value) {
+  return object(value) && Object.keys(value).length === 3 &&
+    typeof value.id === 'string' && value.id.length > 0 &&
+    typeof value.nonce === 'string' && /^[0-9a-f]{32}$/.test(value.nonce) &&
+    Number.isSafeInteger(value.expires_at)
 }
 
 function deadline(ms, external) {
@@ -169,8 +206,8 @@ async function responseMessage(response) {
   }
 }
 
-async function requestJson(port, path, body, credential, timeout, validate) {
-  const limit = deadline(timeout)
+async function requestJson(port, path, body, credential, timeout, validate, signal) {
+  const limit = deadline(timeout, signal)
   try {
     let response
     try {
@@ -215,11 +252,11 @@ async function requestJson(port, path, body, credential, timeout, validate) {
   }
 }
 
-async function writeStream(port, credential, request, onText, timeout) {
+async function writeStream(port, credential, request, onText, timeout, prepare) {
   if (!request || typeof request !== 'object') throw new TypeError('缺少请求内容')
   if (typeof onText !== 'function') throw new TypeError('缺少输出目标')
   if (request.signal?.aborted) return { status: 'stopped' }
-  const body = {
+  let body = {
     operation: request.operation,
     ...(request.task === undefined ? {} : { task: request.task }),
     ...(request.slot === undefined ? {} : { slot: request.slot }),
@@ -231,14 +268,19 @@ async function writeStream(port, credential, request, onText, timeout) {
     maxTokens: request.maxTokens,
     ...(request.direct === undefined ? {} : { direct: request.direct }),
     ...(request.episodeDraft === undefined ? {} : { episodeDraft: request.episodeDraft }),
-    ...(request.authority === undefined ? {} : { authority: request.authority }),
-    ...(request.inputBoundary === undefined ? {} : { inputBoundary: request.inputBoundary }),
-    ...(request.outputBoundary === undefined ? {} : { outputBoundary: request.outputBoundary }),
   }
   const limit = deadline(timeout, request.signal)
   const failure = () => request.signal?.aborted ? { status: 'stopped' }
     : limit.timedOut() ? { status: 'timeout' } : { status: 'interrupted' }
   try {
+    if (prepare) {
+      try {
+        body = { ...body, challenge: await prepare(request.operation) }
+      } catch (error) {
+        if (error instanceof GatewayRejection) throw error
+        return failure()
+      }
+    }
     let response
     try {
       response = await fetch(`http://127.0.0.1:${port}/v1/write`, {
@@ -349,12 +391,34 @@ export function openGatewayClient({ origin, credential, timeouts } = {}) {
     throw new RangeError('设备凭据无效。')
   }
   const limits = readTimeouts(timeouts)
+  const key = deviceKeyFromCredential(credential)
+  const sign = (scope, challenge) => ({
+    id: challenge.id,
+    nonce: challenge.nonce,
+    signature: key.sign(challengePayload(challenge.id, challenge.nonce, scope)),
+  })
   return {
-    balance: () => requestJson(port, '/v1/credits', {}, credential, limits.request, value => validAccount(value, false)),
-    redeem: voucher => typeof voucher === 'string' && voucher.length <= 128
-      ? requestJson(port, '/v1/credits', { voucher }, credential, limits.request, value => validAccount(value, true))
-      : Promise.reject(new RangeError('请核对兑换码。')),
+    balance: async () => projectAccount(
+      await requestJson(port, '/v1/activation', {}, credential, limits.request, validReadback)),
+    redeem: async voucher => {
+      if (typeof voucher !== 'string' || !voucher.trim() || voucher.length > 128) {
+        throw new RangeError('请核对兑换码。')
+      }
+      const scope = 'redeem'
+      const challenge = await requestJson(port, '/v1/challenge', { scope }, credential, limits.request, validChallenge)
+      const redeemed = await requestJson(port, '/v1/voucher', {
+        voucher: voucher.trim(),
+        idempotencyKey: redemptionKey(credential, voucher),
+        devicePublicKey: key.publicKey,
+        challenge: sign(scope, challenge),
+      }, credential, limits.request, validRedemption)
+      return projectAccount(redeemed, redeemed.receipt.replayed ? 0 : redeemed.receipt.added)
+    },
     taskUsage: task => requestJson(port, '/v1/usage', { task }, credential, limits.request, validTaskUsage),
-    write: (request, onText) => writeStream(port, credential, request, onText, limits.write),
+    write: (request, onText) => writeStream(port, credential, request, onText, limits.write, async scope => {
+      const challenge = await requestJson(port, '/v1/challenge', { scope }, credential,
+        limits.write, validChallenge, request.signal)
+      return sign(scope, challenge)
+    }),
   }
 }

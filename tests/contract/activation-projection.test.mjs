@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { openDeviceActivationProjection, readActivationAccount } from '../../apps/desktop/local/activation-projection.mjs'
 import { openActivationCore } from '../../apps/desktop/local/activation-core.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { projectAccount } from '../../apps/gateway/src/activation/device-client.mjs'
+import { challengePayload, deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { serveCredits } from '../../ops/preview/credits.mjs'
 import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.mjs'
@@ -292,17 +294,23 @@ test('#349 对齐现行网关账户读回', async t => {
   await mkdir(device, { recursive: true })
   const owner = 'd'.repeat(64)
   const gateway = bindDevice(db, owner)
-  db.redeem(owner, db.issue())
+  const key = deviceKeyFromCredential(owner)
+  const issued = db.issueChallenge(owner, 'redeem')
+  db.redeem(owner, db.issue(), {
+    idempotencyKey: 'projection-redeem-1', devicePublicKey: key.publicKey,
+    challenge: { id: issued.id, nonce: issued.nonce,
+      signature: key.sign(challengePayload(issued.id, issued.nonce, 'redeem')) },
+  })
 
   // 本机设备归属摘要与服务端 owner 同源，同一台机器读回同一个账户。
   const current = projection(device, owner)
   const result = await readActivationAccount({
     store: current,
-    fetchAccount: async () => gateway.balance(),
+    fetchAccount: async () => projectAccount(gateway.activation()),
   })
   assert.equal(result.verification, 'verified')
   assert.equal(result.state, 'active')
-  assert.equal(result.balance, 200_000_000)
+  assert.equal(result.balance, 100_000_000)
   assert.equal(result.pending, null)
 
   // 另一台设备没有兑换过：服务端说是未激活，本机不得按上一台的余额呈现。
@@ -311,7 +319,7 @@ test('#349 对齐现行网关账户读回', async t => {
   await mkdir(otherDevice, { recursive: true })
   const fresh = await readActivationAccount({
     store: projection(otherDevice, other),
-    fetchAccount: async () => bindDevice(db, other).balance(),
+    fetchAccount: async () => projectAccount(bindDevice(db, other).activation()),
   })
   assert.equal(fresh.state, 'unactivated')
   assert.equal(fresh.balance, 0)

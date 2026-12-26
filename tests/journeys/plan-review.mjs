@@ -4,6 +4,8 @@ import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { emptyMap, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
@@ -23,10 +25,9 @@ export async function planReviewJourney(page, shelf, shot, deviceDir) {
   const mapTarget = { project:'', document:'map' }
   const ledger = openLedger(':memory:')
   const owner = deviceIdentity(deviceDir)
-  ledger.redeem(owner, ledger.issue())
   const calls = []
   let phase = 'planned'
-  const credits = bindDevice(ledger, owner, async (input, output) => {
+  const credits = openDeviceClient(bindDevice(ledger, owner, async (input, output) => {
     calls.push(input)
     const payload = JSON.parse(input.messages[1].content)
     const pages = payload.本集及参考原文
@@ -57,7 +58,8 @@ export async function planReviewJourney(page, shelf, shot, deviceDir) {
       }))
     }
     return { status:'written', usage:{ input:40, output:25 }, reported:'fixture' }
-  })
+  }), deviceKeyFromCredential(owner), owner)
+  credits.redeem(ledger.issue())
 
   const created = await call({ action:'create', title:'对照计划', market:'CN' })
   const project = created.id

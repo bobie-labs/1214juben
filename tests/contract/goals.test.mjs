@@ -142,10 +142,9 @@ test('P10 重开从磁盘恢复已付费的草稿，跨项目看不到，重复�
 })
 
 test('P10 只剩一集额度时先停，兑换再续。委托变了不能沿用同一编号',async t=>{
-  const {goals,request,calls,pages,credits,status,ledger} = fixture(t)
-  const owner = 'b'.repeat(64)
+  const {goals,request,calls,pages,credits,status,ledger,owner} = fixture(t)
   ledger.begin(owner,'previous','primary')
-  ledger.finish(owner,'previous',{input:199_999_969,output:1})
+  ledger.finish(owner,'previous',{input:99_999_969,output:1})
   assert.throws(()=>goals.execute({...request,id:null}))
   assert.throws(()=>goals.execute({...request,start:4}))
   goals.execute(request)
@@ -155,7 +154,7 @@ test('P10 只剩一集额度时先停，兑换再续。委托变了不能沿用�
   assert.match(status().message,/用完/)
   assert.equal(calls.length,1)
   assert.equal(pages.size,1)
-  credits.redeem(ledger.issue())
+  credits.redeem(ledger.issue(1,'test'))
   goals.execute({...status(),action:'resume'})
   await goals.wait()
   assert.equal(status().saved,3)
@@ -185,17 +184,16 @@ test('P10 空回复仍如实报告并保留进度，不冒充成稿',async t=>{
   assert.equal(pages.get(1).text,'场景1')
 })
 
-test('P09 异步账本等回150000000余额和350000000充值，Goal 写完再展示任务用量',async t=>{
-  const {goals,request,calls,pages,status,credits,ledger} = fixture(t)
-  const owner = 'b'.repeat(64)
+test('P09 异步账本等回50000000余额和150000000充值，Goal 写完再展示任务用量',async t=>{
+  const {goals,request,calls,pages,status,credits,ledger,owner} = fixture(t)
   ledger.begin(owner,'spent','primary')
   ledger.finish(owner,'spent',{input:49_999_999,output:1})
-  assert.equal(credits.balance().balance,150_000_000)
+  assert.equal(credits.balance().balance,50_000_000)
   asyncLedger(credits)
-  assert.equal((await credits.balance()).balance,150_000_000)
-  const record = await credits.redeem(ledger.issue())
-  assert.equal(record.added,200_000_000)
-  assert.equal(record.balance,350_000_000)
+  assert.equal((await credits.balance()).balance,50_000_000)
+  const record = await credits.redeem(ledger.issue(1,'test'))
+  assert.equal(record.added,100_000_000)
+  assert.equal(record.balance,150_000_000)
   let reads = 0
   const tally = credits.taskUsage
   credits.taskUsage = async task=>{ reads++; return tally(task) }
@@ -208,7 +206,7 @@ test('P09 异步账本等回150000000余额和350000000充值，Goal 写完再�
   assert.equal(calls.length,3)
   assert.deepEqual({...view.usage},{tokens:90,paid:90,pending:0})
   assert.match(JSON.stringify(view),/"usage":\{"tokens":90,"paid":90,"pending":0\}/)
-  assert.equal((await credits.balance()).balance,349_999_910)
+  assert.equal((await credits.balance()).balance,149_999_910)
   assert.equal(pages.get(1).text,'场景1')
   const seen = reads
   assert.deepEqual(await goals.execute({...request,project:randomUUID(),action:'status'}),{state:'idle'})
@@ -259,8 +257,7 @@ test('P10 网关异常不冒充零和未激活，Goal 暂停后可续',async t=>
 })
 
 test('P09 异步余额不足先停，等回兑换后再续且不重发',async t=>{
-  const {goals,request,calls,status,credits,ledger} = fixture(t)
-  const owner = 'b'.repeat(64)
+  const {goals,request,calls,status,credits,ledger,owner} = fixture(t)
   ledger.begin(owner,'empty','primary')
   ledger.finish(owner,'empty',{input:199_999_999,output:1})
   assert.equal(credits.balance().balance,0)
@@ -271,8 +268,8 @@ test('P09 异步余额不足先停，等回兑换后再续且不重发',async t=
   assert.equal(view.state,'paused')
   assert.match(view.message,/用完/)
   assert.equal(calls.length,0)
-  const record = await credits.redeem(ledger.issue())
-  assert.equal(record.balance,200_000_000)
+  const record = await credits.redeem(ledger.issue(1,'test'))
+  assert.equal(record.balance,100_000_000)
   await goals.execute({...view,action:'resume'})
   await goals.wait()
   view = await status()

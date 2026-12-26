@@ -74,7 +74,9 @@ test('激活窗拦截 Esc，服务不可用可重试读回并在恢复后进入'
     await retry.onclick()
     assert.equal(reads, 2, '重试动作重新读取服务端激活事实')
     assert.equal(dialog.open, false, '只有恢复为 active 才关闭激活窗')
-    assert.deepEqual(await gate, { activated:true })
+    assert.deepEqual(await gate, {
+      activated:true, state:'active', blocked:false, label:'已激活', message:''
+    })
   } finally {
     delete globalThis.document
   }

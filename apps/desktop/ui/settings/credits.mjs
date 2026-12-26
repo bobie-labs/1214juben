@@ -5,6 +5,7 @@ import { balanceLabel } from './balance-core.mjs'
 
 const format = new Intl.NumberFormat('zh-CN')
 export const amount = tokens => tokens == null ? '未知' : format.format(tokens / 100_000)
+const tokenAmount = tokens => tokens == null ? '未知' : format.format(tokens)+' Token'
 const when = time => new Date(time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 
 export function notSent(t) {
@@ -45,7 +46,7 @@ export async function requireActivation(read = () => credits(), redeem = code =>
       }
       dialog.close()
       dialog.oncancel = null
-      resolve(result)
+      resolve({ ...result, ...activationProjection(result) })
     }
     retry.onclick = async () => {
       if (retry.disabled) return
@@ -66,7 +67,7 @@ export async function requireActivation(read = () => credits(), redeem = code =>
         if (activationState(result) !== 'active') throw new Error('服务端尚未确认这台电脑已激活。')
         dialog.close()
         dialog.oncancel = null
-        resolve(result)
+        resolve({ ...result, ...activationProjection(result) })
       } catch (error) {
         alert.textContent = error.message || '激活失败，请稍后重试。'
       } finally { button.disabled = false }
@@ -89,8 +90,8 @@ export async function wallet() {
       const state = info.pending==='running' ? '有一笔用量正在确认。' : info.pending ? '上一笔用量待核，已暂停新调用。' : ''
       const rows = (Array.isArray(info.last) ? info.last : []).map(r => `<li>
         <span>${when(r.started)} · ${r.route==='backup'?'备用':'主力'}</span>
-        <strong>${r.state==='settled'?'−'+amount(r.paid)+' 分':'待核'}</strong>
-        ${r.state==='settled'?`<small>输入 ${amount(r.input)}　输出 ${amount(r.output)} 积分
+        <strong>${r.state==='settled'?'−'+tokenAmount(r.paid):'待核'}</strong>
+        ${r.state==='settled'?`<small>输入 ${tokenAmount(r.input)}　输出 ${tokenAmount(r.output)}
           ${r.paid < r.input+r.output ? ' · 本次扣至零' : ''}</small>`:''}
       </li>`).join('')
       panel.innerHTML = `<div class="balance">

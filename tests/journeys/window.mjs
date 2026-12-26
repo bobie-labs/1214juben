@@ -12,6 +12,7 @@ export async function openJourney(page,dir) {
   const button=name=>page.getByRole('button',{name,exact:true})
   const first=Promise.withResolvers(), second=Promise.withResolvers()
   const activeAwake=Promise.withResolvers()
+  const activeClose=Promise.withResolvers()
   let opens=0
   const awake=Promise.withResolvers()
   function show(origin) {
@@ -39,7 +40,7 @@ export async function openJourney(page,dir) {
   ledger.redeem(owner,ledger.issue())
   ledger.close()
 
-  const active=await workstation({folder,bin,show(origin){activeAwake.resolve(origin);return first.promise}})
+  const active=await workstation({folder,bin,show(origin){activeAwake.resolve(origin);return activeClose.promise}})
   try {
     const origin=await activeAwake.promise
     await page.goto(origin)
@@ -56,7 +57,7 @@ export async function openJourney(page,dir) {
     assert.equal(another.existing,true)
     assert.equal(await second.promise,origin)
     assert.equal(opens,2)
-  } finally { first.resolve(); await active.finished }
+  } finally { activeClose.resolve(); await active.finished }
   const again=Promise.withResolvers()
   const close=Promise.withResolvers()
   const reopened=await workstation({folder,bin,show(origin){again.resolve(origin);return close.promise}})

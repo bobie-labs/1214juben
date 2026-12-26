@@ -148,10 +148,10 @@ export async function gatewayJourney(page, dir) {
     await until(async () => (await input.inputValue()) === '')
     await click('作品首页')
     await click('积分与兑换')
-    await page.getByText('1,999.99974', { exact: true }).waitFor()
+    await page.getByText('2,000 积分', { exact: true }).waitFor()
     const recent = await page.locator('.wallet').innerText()
-    assert.match(recent, /输入 20/)
-    assert.match(recent, /输出 6/)
+    assert.match(recent, /输入 20 Token/)
+    assert.match(recent, /输出 6 Token/)
     await click('关闭')
     console.log('Journey verified: first streamed text before usage, gateway receipt settles once')
 

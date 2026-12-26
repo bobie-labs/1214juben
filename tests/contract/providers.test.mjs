@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
 import { CredentialError } from '../../apps/gateway/src/providers/credential.mjs'
 import { DEFAULT_MODEL, MODEL_CATALOG, RouteConfigError, loadRoutes } from '../../apps/gateway/src/providers/routes.mjs'
@@ -622,5 +624,19 @@ test('S3-甲 拒绝码仍按主机与形状白名单透传，不因重构放宽'
     assert.equal(result.http, 403, label)
     assert.equal(result.code ?? null, label === '同主机同形状' ? 'INSUFFICIENT_BALANCE' : null, label)
     assert.equal(Object.hasOwn(result, 'billable'), label === '同主机同形状', label)
+  }
+})
+
+test('S3-甲 旧口径已清零：文档不再描述密钥行与多密钥轮换，旧配置夹具已删除', () => {
+  const doc = readFileSync(fileURLToPath(new URL('../../docs/设计/架构与目录.md', import.meta.url)), 'utf8')
+  for (const stale of ['末行为模型名', '中间 1 到多个非空行都是密钥', '切换下一个密钥', '多个密钥时按文件顺序使用',
+    '旧三行单密钥格式仍兼容', '多密钥']) {
+    assert.equal(doc.includes(stale), false, stale + ' 不得再描述已删除的旧行为')
+  }
+  for (const current of ['Windows 凭据管理器', '配置只保留地址一行', '模型目录', '显式选模', '不回落主力']) {
+    assert.ok(doc.includes(current), current + ' 必须写明现行口径')
+  }
+  for (const fixture of ['./model-slots.fixture', './model-multikey.fixture']) {
+    assert.equal(existsSync(new URL(fixture, import.meta.url)), false, fixture + ' 旧配置夹具应已删除')
   }
 })

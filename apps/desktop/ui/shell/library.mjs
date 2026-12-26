@@ -101,6 +101,7 @@ export function library(books, filters, open, create, plans = []) {
         <label class="search">${icon('search')}<input id="search" aria-label="搜索作品" type="search" placeholder="搜索作品…" value="${esc(filters.query)}">
         <kbd>${/Mac/.test(navigator.platform)?'⌘':'Ctrl '}K</kbd></label>
         <button class="profile" data-guide="wallet" aria-label="积分与兑换"><span>本机作者<small>积分与兑换</small></span><b>作</b></button>
+        <button class="button" data-guide="update">检查更新</button>
       </div>
       <header class="heading"><div><div class="eyebrow">创作工作台　·　AI 漫剧</div><h1></h1><p class="scope"></p></div>
       <div class="controls"><div class="segmented">${[['','全部市场'],['CN','中国'],['NA','北美']].map(([id,t])=>`<button data-region="${id}">${t}</button>`).join('')}</div>

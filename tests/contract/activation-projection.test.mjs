@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { openDeviceActivationProjection, readActivationAccount } from '../../apps/desktop/local/activation-projection.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { serveCredits } from '../../ops/preview/credits.mjs'
 import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -278,4 +279,18 @@ test('#349 对齐现行网关账户读回', async t => {
   })
   assert.equal(fresh.state, 'unactivated')
   assert.equal(fresh.balance, 0)
+})
+
+test('#349 正式 credits 入口消费激活投影，不把服务端不可用伪装成当前余额', async () => {
+  const pending = {
+    verification: 'pending', reason: 'unavailable', state: null, balance: null,
+    pending: null, readAt: null, saved: false, lastKnown: null,
+  }
+  const result = await serveCredits({
+    balance: async () => ({ activated: true, balance: 99 }),
+    activation: async () => pending,
+  }, {})
+  assert.equal(result.verification, 'pending')
+  assert.equal(result.balance, null)
+  assert.equal(result.lastKnown, null)
 })

@@ -217,6 +217,32 @@ test('纯规则：委派参数白名单、角色与范围、页卡 target/revisi
   }).code, 'CARD_ENTRY_REVISION_STALE')
 })
 
+test('#201 运行时角色边界：authority 决定任务类型与输入输出边界，而不是只写在提示词里', async t => {
+  const env = await makeEnv(t)
+  const { project, store, agent, modelCalls } = env
+  const registered = await store.registerHandoff({
+    project, season:1, role:'episode-editor', authority:'episode-edit', sessionId:'episode-editor-9',
+    supervisorId:'arc-editor', episode:9, cardRefs:[], commission:'只改第9集的连续性问题', decisionRef:'edit-1',
+  })
+  assert.equal(registered.ok, true, JSON.stringify(registered))
+  const handoff = registered.value
+  const operation = randomUUID()
+  await agent.run({ project, season:1, part:9, kind:'preview', operation, revision:0,
+    delegation:{ handoffId:handoff.handoffId, handoffRevision:1 } }, () => {})
+  const outbound = JSON.stringify(modelCalls.at(-1).messages)
+  assert.match(outbound, /episode-editor/)
+  assert.match(outbound, /episode-edit/)
+  assert.match(outbound, /handoff-cards-only/)
+  assert.match(outbound, /episode/)
+  await assert.rejects(agent.run({ project, season:1, part:9, kind:'compose', operation:randomUUID(), revision:0,
+    delegation:{ handoffId:handoff.handoffId, handoffRevision:1 } }, () => {}), /HANDOFF_ROLE_KIND_FORBIDDEN/)
+  const mismatched = await store.registerHandoff({
+    project, season:1, role:'chief', authority:'episode-edit', sessionId:'chief-9',
+    supervisorId:'chief-editor', episode:9, cardRefs:[], commission:'越权', decisionRef:'edit-2',
+  })
+  assert.equal(mismatched.code, 'HANDOFF_AUTHORITY_ROLE_MISMATCH')
+})
+
 test('纯规则：commit 默认模型原文、author_edit 显式标记、复核禁止自审/抢审/旧版混入', () => {
   const turn = { body:'模型原文', meta:{ delegation:{ handoffId:'h', handoffRevision:1, decisionRef:'d1' } } }
   const handoff = { handoffRevision:1, decisionRef:'d1' }

@@ -9,6 +9,7 @@ import {
   HANDOFF_STATE_FORMAT, hashText, positiveInt, isUuid, sameTarget,
   handoffStateTarget, ok, fail, checkHandoffRegistration, findHandoff,
   checkDelegationRequest, checkDelegationAccess, checkDelegatedCommit,
+  authorityContext,
   lateReportCode, checkReportSubmission, checkUpstreamReports, checkUpstreamReportSource,
   renderVerifiedReportPrompt, listCoordinationReports, reviewReportTransition,
   buildMissingCardRequest, decideMissingCardTransition,
@@ -124,6 +125,7 @@ export function createHandoffStore({ shelf, journal = null, chiefSupervisorId = 
       const record = {
         handoffId, handoffRevision:existing ? existing.handoffRevision + 1 : 1,
         project:input.project, season:input.season, role:input.role,
+        ...(reg.value.authority ? { authority:reg.value.authority } : {}),
         sessionId:input.sessionId, supervisorId,
         chiefId:input.chiefId ?? existing?.chiefId ?? chiefSupervisorId,
         arcId:input.arcId ?? null, episode:input.episode ?? null,
@@ -183,8 +185,10 @@ export function createHandoffStore({ shelf, journal = null, chiefSupervisorId = 
     return {
       handoffId:handoff.handoffId, handoffRevision:handoff.handoffRevision,
       role:handoff.role, sessionId:handoff.sessionId, supervisorId:handoff.supervisorId,
+      ...(handoff.authority ? { authority:handoff.authority } : {}),
       commission:handoff.commission, decisionRef:handoff.decisionRef,
       taskId:handoff.taskId, cards, dependencies, planReferences, plan,
+      ...(authorityContext(handoff.authority) ?? {}),
     }
   }
 

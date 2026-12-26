@@ -5,7 +5,22 @@ import { createHash } from 'node:crypto'
 
 export const HANDOFF_STATE_FORMAT = 1
 export const HANDOFF_DOCUMENT = 'handoff'
-export const HANDOFF_ROLES = ['chief', 'arc-editor', 'episode-writer']
+export const HANDOFF_ROLES = ['chief', 'arc-editor', 'episode-writer', 'episode-editor']
+export const HANDOFF_AUTHORITIES = Object.freeze({
+  'episode-draft': Object.freeze({ role:'episode-writer', kinds:['compose'], output:'draft' }),
+  'episode-edit': Object.freeze({ role:'episode-editor', kinds:['preview'], output:'episode' }),
+  'arc-merge': Object.freeze({ role:'arc-editor', kinds:['preview'], output:'arc' }),
+  'chief-edit': Object.freeze({ role:'chief', kinds:['preview'], output:'series' }),
+})
+export function authorityContext(authority) {
+  const capability = HANDOFF_AUTHORITIES[authority]
+  if (!capability) return null
+  return {
+    authority,
+    inputBoundary:{ source:'handoff-cards-only', autoRecall:false, callerPrompt:false },
+    outputBoundary:{ scope:capability.output, kinds:[...capability.kinds] },
+  }
+}
 const uuidPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 
 export const hashText = value => createHash('sha256').update(String(value), 'utf8').digest('hex')
@@ -42,7 +57,15 @@ export function checkHandoffRegistration(input, chiefSupervisorId) {
   const project = input.project
   if (typeof project !== 'string' || !isUuid(project)) return fail('INVALID_PROJECT')
   if (!positiveInt(input.season)) return fail('INVALID_SEASON')
-  if (!HANDOFF_ROLES.includes(input.role)) return fail('HANDOFF_ROLE_FORBIDDEN', '交接角色必须是 chief/arc-editor/episode-writer')
+  if (!HANDOFF_ROLES.includes(input.role))
+    return fail('HANDOFF_ROLE_FORBIDDEN', '交接角色必须是 chief/arc-editor/episode-writer/episode-editor')
+  const authority = input.authority === undefined ? null : HANDOFF_AUTHORITIES[input.authority]
+  if (input.authority !== undefined && !authority)
+    return fail('HANDOFF_AUTHORITY_FORBIDDEN', '交接 authority 无效')
+  if (authority && authority.role !== input.role)
+    return fail('HANDOFF_AUTHORITY_ROLE_MISMATCH', '交接 authority 与 role 不匹配')
+  if (authority?.output === 'episode' && input.episode === undefined)
+    return fail('HANDOFF_EPISODE_REQUIRED', 'episode-edit 必须绑定单集')
   if (!nonEmpty(input.sessionId)) return fail('INVALID_SESSION_ID', '交接须指定执行会话 sessionId')
   const supervisorId = input.supervisorId ?? chiefSupervisorId
   if (!nonEmpty(supervisorId)) return fail('INVALID_SUPERVISOR')
@@ -54,7 +77,7 @@ export function checkHandoffRegistration(input, chiefSupervisorId) {
   if (range && (!positiveInt(range.start) || !positiveInt(range.end) || range.start > range.end))
     return fail('HANDOFF_EPISODE_OUT_OF_SCOPE', 'allowedEpisodeRange 无效')
   if (!Array.isArray(input.cardRefs)) return fail('INVALID_CARD_REF', 'cardRefs 必须是数组')
-  return ok({ supervisorId, range })
+  return ok({ supervisorId, range, authority:input.authority ?? null })
 }
 
 export function findHandoff(state, handoffId, handoffRevision) {
@@ -92,6 +115,12 @@ export function checkDelegationAccess({ handoff, key, kind, part, prompt, delega
   if (handoff.handoffRevision !== delegation.handoffRevision)
     return fail('STALE_HANDOFF', `交接当前版本为 ${handoff.handoffRevision}，请求的是 ${delegation.handoffRevision}`)
   if (!HANDOFF_ROLES.includes(handoff.role)) return fail('HANDOFF_ROLE_FORBIDDEN', '交接角色无效')
+  const authority = handoff.authority ? HANDOFF_AUTHORITIES[handoff.authority] : null
+  if (handoff.authority && !authority) return fail('HANDOFF_AUTHORITY_FORBIDDEN', '交接 authority 无效')
+  if (authority && authority.role !== handoff.role)
+    return fail('HANDOFF_AUTHORITY_ROLE_MISMATCH', '交接 authority 与 role 不匹配')
+  if (authority && !authority.kinds.includes(kind))
+    return fail('HANDOFF_ROLE_KIND_FORBIDDEN', `${handoff.authority} 不能执行 ${kind}`)
   if (kind !== 'compose' && kind !== 'preview') return fail('HANDOFF_KIND_FORBIDDEN', '委派写作只支持 compose 或 preview')
   if (!Number.isSafeInteger(part) || part < (handoff.allowedEpisodeRange?.start ?? 1) ||
       part > (handoff.allowedEpisodeRange?.end ?? 4294967295))
@@ -102,13 +131,22 @@ export function checkDelegationAccess({ handoff, key, kind, part, prompt, delega
     return fail('TASK_ID_MISMATCH', 'taskId 与交接登记不符')
   if (prompt !== undefined && prompt !== '' && prompt !== handoff.commission)
     return fail('DELEGATION_PROMPT_OVERRIDE', '委派任务不能使用调用方 prompt 覆盖交接委托词')
-  return ok({ prompt:handoff.commission })
+  return ok({ prompt:handoff.commission, ...(authorityContext(handoff.authority) ?? {}) })
 }
 
 export function checkDelegatedCommit({ turn, text, authorEdit, handoff, staleCardCode = null }) {
   const delegation = turn?.meta?.delegation
   if (!delegation) return fail('NOT_DELEGATED')
   if (!handoff) return fail('UNKNOWN_HANDOFF')
+  const authority = handoff.authority ? HANDOFF_AUTHORITIES[handoff.authority] : null
+  if (handoff.authority && !authority) return fail('HANDOFF_AUTHORITY_FORBIDDEN', '交接 authority 无效')
+  if (authority && authority.role !== handoff.role)
+    return fail('HANDOFF_AUTHORITY_ROLE_MISMATCH', '交接 authority 与 role 不匹配')
+  if (authority && !authority.kinds.includes(turn.kind))
+    return fail('HANDOFF_ROLE_KIND_FORBIDDEN', `${handoff.authority} 不能采用 ${turn.kind}`)
+  if (authority?.output === 'episode' &&
+      (!turn.target || turn.target.episode !== handoff.episode))
+    return fail('HANDOFF_OUTPUT_SCOPE', '单集改稿只能保存交接绑定的单集')
   if (handoff.handoffRevision !== delegation.handoffRevision)
     return fail('STALE_HANDOFF', '交接已升版，旧交接产出的候选不能直接采用')
   if (turn.meta.delegation.decisionRef !== undefined &&

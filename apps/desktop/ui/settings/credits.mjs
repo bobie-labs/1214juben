@@ -24,7 +24,7 @@ export async function requireActivation(read = () => credits(), redeem = code =>
   try { current = await read() }
   catch (error) { initialError = error.message || '服务端激活状态读取失败。' }
   const projection = activationProjection(current)
-  if (!projection.blocked) return current
+  if (!projection.blocked) return { ...current, ...projection }
   return new Promise(resolve => {
     modal('激活本机', `<section class="wallet activation" aria-live="polite">
       <p>${projection.message}</p>

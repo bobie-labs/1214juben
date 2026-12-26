@@ -1,6 +1,8 @@
 import { workstation } from '../../ops/preview/workstation.mjs'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
+import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 
 // Keep the real local host, device protection, and portable work library.
 // Only the window opener is substituted by the isolated CI browser.
@@ -9,6 +11,7 @@ export async function openJourney(page,dir) {
   const bin=join(dir,'studio-local.exe')
   const button=name=>page.getByRole('button',{name,exact:true})
   const first=Promise.withResolvers(), second=Promise.withResolvers()
+  const activeAwake=Promise.withResolvers()
   let opens=0
   const awake=Promise.withResolvers()
   function show(origin) {
@@ -23,8 +26,22 @@ export async function openJourney(page,dir) {
   const app=await workstation({folder,bin,show})
   delete process.env.STUDIO_MODELS_FILE
   assert.equal(app.existing,false)
+  const inactiveOrigin=await awake.promise
+  await page.goto(inactiveOrigin)
+  await page.getByRole('dialog').waitFor()
+  await button('新建第一部作品').waitFor({ state:'detached' })
+  await button('市场情报').waitFor({ state:'detached' })
+  first.resolve()
+  await app.finished
+
+  const ledger=openLedger(join(folder,'设备','gateway.sqlite'))
+  const owner=deviceIdentity(join(folder,'设备'))
+  ledger.redeem(owner,ledger.issue())
+  ledger.close()
+
+  const active=await workstation({folder,bin,show(origin){activeAwake.resolve(origin);return first.promise}})
   try {
-    const origin=await awake.promise
+    const origin=await activeAwake.promise
     await page.goto(origin)
     await button('新建第一部作品').waitFor()
     await button('新建作品').click()
@@ -39,10 +56,7 @@ export async function openJourney(page,dir) {
     assert.equal(another.existing,true)
     assert.equal(await second.promise,origin)
     assert.equal(opens,2)
-  } finally {
-    first.resolve()
-    await app.finished
-  }
+  } finally { first.resolve(); await active.finished }
   const again=Promise.withResolvers()
   const close=Promise.withResolvers()
   const reopened=await workstation({folder,bin,show(origin){again.resolve(origin);return close.promise}})

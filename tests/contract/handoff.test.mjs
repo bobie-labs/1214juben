@@ -561,6 +561,102 @@ test('已授权卡改版拒绝出站与保存；地图页依赖沿 check_inputs 
     delegation:{ handoffId:hMap.handoffId, handoffRevision:1 } }, () => {}), /CARD_ENTRY_REVISION_STALE/)
 })
 
+// #201 P1-2: the one chain nobody wrote down. A card pinned at revision 1 goes stale
+// after its source is revised, the stale card must be refused with a named code and
+// must not rewrite the author's body, and re-pinning the same card at revision 2 has
+// to move the downstream dependency to revision 2 instead of keeping revision 1.
+test('#201 P1-2 反例：卡被拒 → 以 rev2 重钉 → 后篇依赖带 revision 2，旧正文不被静默改写', async t => {
+  const env = await makeEnv(t)
+  const { project, store, agent, modelCalls } = env
+  const commission = '按 world 卡写第11集：只整理听证材料，不得公开露面。'
+  const worldTarget = { project, document:'world' }
+  const ep11Target = { project, season:1, episode:11 }
+  const worldV1 = env.pageOf(worldTarget).text
+  const worldV2 = '世界规则已改版：公证处改为预约制；无关反派=' + S.unrelatedPerson
+
+  // 1) Pin the world page card at revision 1 and write the later episode from it.
+  const rev1 = env.pageOf(worldTarget).revision
+  assert.equal(rev1.number, 1, '合成 world 页首版即 revision 1')
+  const handoff = (await store.registerHandoff({
+    project, season:1, role:'episode-writer', sessionId:'writer-11', supervisorId:'chief',
+    episode:11, cardRefs:[{ kind:'page', target:worldTarget, revision:rev1, name:'world' }],
+    commission, decisionRef:'d1',
+  })).value
+  const op1 = randomUUID()
+  await agent.run({ project, season:1, part:11, kind:'compose', operation:op1, revision:0,
+    delegation:{ handoffId:handoff.handoffId, handoffRevision:1 } }, () => {})
+  const turn1 = env.journal.find(op1).turn
+  const dep1 = turn1.dependencies.find(dep => dep.target.document === 'world')
+  assert.ok(dep1, '后篇必须带 world 页依赖')
+  assert.equal(dep1.revision.number, 1, 'rev1 取材时依赖钉 revision 1')
+  assert.ok(JSON.stringify(modelCalls.at(-1).messages).includes(worldV1), 'rev1 取材必须用当时的世界观正文')
+
+  const saved1 = await agent.accept({ project, season:1, part:11, operation:op1, text:turn1.body })
+  assert.equal(saved1.ok, true, JSON.stringify(saved1))
+  const bodyV1 = env.pageOf(ep11Target).text
+  assert.equal(bodyV1, turn1.body, '第11集正文按 rev1 依据落库')
+  const write1 = env.actions.filter(a => a.action === 'save' && a.target?.episode === 11).at(-1)
+  assert.equal(write1.dependencies.find(dep => dep.target.document === 'world').revision.number, 1,
+    '落库依赖钉 revision 1')
+
+  // 2) The pinned source is revised: world page becomes revision 2 and the old card dies.
+  const worldV2Page = await env.seed(worldTarget, worldV2)
+  assert.equal(worldV2Page.revision.number, 2, '来源改版后为 revision 2')
+
+  // 2a) The stale card may not go out: CARD_REVISION_STALE, and nothing reaches the model.
+  const callsBeforeReject = modelCalls.length
+  await assert.rejects(agent.run({ project, season:1, part:11, kind:'compose', operation:randomUUID(), revision:1,
+    delegation:{ handoffId:handoff.handoffId, handoffRevision:1 } }, () => {}), /CARD_REVISION_STALE/)
+  assert.equal(modelCalls.length, callsBeforeReject, '旧卡被拒时不得出站')
+
+  // 2b) The stale card may not be adopted either: stale_inputs naming CARD_REVISION_STALE,
+  // and the author's already written body must stay exactly as it was.
+  const staleAccept = await agent.accept({ project, season:1, part:11, operation:op1, text:turn1.body })
+  assert.equal(staleAccept.ok, false)
+  assert.equal(staleAccept.value.code, 'stale_inputs')
+  assert.match(staleAccept.value.message, /CARD_REVISION_STALE/)
+  const ep11AfterReject = env.pageOf(ep11Target)
+  assert.equal(ep11AfterReject.text, bodyV1, '被拒不得静默改写作者已写正文')
+  assert.equal(ep11AfterReject.revision.number, 1, '被拒不得推进第11集版本')
+  assert.equal(env.pageOf(worldTarget).text, worldV2, '被拒不得改写来源正文')
+
+  // 3) Re-pin the same card at revision 2 through the formal missing-card approval.
+  const missing = await store.requestMissingCard({
+    project, season:1, handoffId:handoff.handoffId, handoffRevision:1,
+    target:worldTarget, reason:'来源已改版，请按新 revision 重新钉卡',
+  })
+  assert.equal(missing.ok, true, JSON.stringify(missing))
+  const approved = await store.decideMissingCard({
+    project, season:1, requestId:missing.value.requestId, approverId:'chief',
+  })
+  assert.equal(approved.ok, true, JSON.stringify(approved))
+  assert.equal(approved.value.grantedHandoffRevision, 2, '重钉后交接升版')
+  assert.equal(approved.value.pinnedRef.revision.number, 2, '重钉必须钉住 revision 2')
+
+  // 3a) Re-materialling: the later episode now depends on revision 2, not revision 1.
+  const op2 = randomUUID()
+  await agent.run({ project, season:1, part:11, kind:'compose', operation:op2, revision:1,
+    delegation:{ handoffId:handoff.handoffId, handoffRevision:2 } }, () => {})
+  const turn2 = env.journal.find(op2).turn
+  const dep2 = turn2.dependencies.find(dep => dep.target.document === 'world')
+  assert.ok(dep2, '重钉后后篇仍须带 world 页依赖')
+  assert.equal(dep2.revision.number, 2, '重钉后依赖必须带 revision 2，不得沿用 revision 1')
+  assert.equal(dep2.revision.number, env.pageOf(worldTarget).revision.number, '依赖必须指向当前来源修订')
+  const out2 = JSON.stringify(modelCalls.at(-1).messages)
+  assert.ok(out2.includes(worldV2), '重钉后重新取材必须用 revision 2 的来源正文')
+  assert.ok(!out2.includes(worldV1), '重钉后不得再用 revision 1 的来源正文')
+  const payload2 = JSON.parse(modelCalls.at(-1).messages[1].content.split('\n').slice(1).join('\n'))
+  assert.equal(payload2.material[0].card.revision.number, 2, '重钉后的授权卡必须带 revision 2')
+
+  // 3b) The write that lands carries revision 2 as well.
+  const saved2 = await agent.accept({ project, season:1, part:11, operation:op2, text:turn2.body })
+  assert.equal(saved2.ok, true, JSON.stringify(saved2))
+  const write2 = env.actions.filter(a => a.action === 'save' && a.target?.episode === 11).at(-1)
+  assert.equal(write2.dependencies.find(dep => dep.target.document === 'world').revision.number, 2,
+    '落库依赖必须带 revision 2')
+  assert.equal(env.pageOf(ep11Target).revision.number, 2, '第11集按新依据推进一版')
+})
+
 test('合法筹备、回忆、同名另案、未定位动机不误伤；prepareWriting 仅在有效 handoff 参数下走委派装配', async t => {
   const env = await makeEnv(t)
   const { project, store, agent } = env

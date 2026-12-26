@@ -5,6 +5,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openDeviceActivationProjection, readActivationAccount } from '../../apps/desktop/local/activation-projection.mjs'
+import { openActivationCore } from '../../apps/desktop/local/activation-core.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { serveCredits } from '../../ops/preview/credits.mjs'
@@ -48,7 +49,27 @@ test('#349 服务端读回后关闭重开能读回已保存的非敏感状态', 
   assert.equal(record.readAt, result.readAt)
 
   const body = await readFile(first.file, 'utf8')
-  assert.deepEqual(Object.keys(JSON.parse(body)).sort(), ['balance', 'owner', 'pending', 'readAt', 'state'])
+  assert.deepEqual(Object.keys(JSON.parse(body)).sort(), ['balance', 'owner', 'pending', 'readAt', 'state', 'stateVersion'])
+})
+
+test('#349 activation-core 通过唯一入口保存服务端状态版本并在重开时读回', async t => {
+  const dir = fixture(t)
+  const core = openActivationCore({
+    directory: dir,
+    classify: () => 'unavailable',
+    fetchAccount: async () => ({ activation_state: 'active', balance_tokens: 12, state_version: 7 }),
+  })
+  const saved = await core.read()
+  assert.equal(saved.verification, 'verified')
+  assert.equal(saved.stateVersion, 7)
+  const reopened = openActivationCore({
+    directory: dir,
+    fetchAccount: async () => { throw new Error('断网') },
+  })
+  const offline = await reopened.read()
+  assert.equal(offline.verification, 'pending')
+  assert.equal(offline.lastKnown.stateVersion, 7)
+  assert.equal(offline.balance, null)
 })
 
 test('#349 服务端撤销、失效或停用后重开不得显示 active', async t => {

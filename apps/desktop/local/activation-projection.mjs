@@ -7,12 +7,15 @@ import { deviceIdentity } from './windows-device.mjs'
 export const activationStates = Object.freeze(['unactivated', 'active', 'revoked', 'expired', 'disabled'])
 const pendingStates = new Set(['running', 'unknown'])
 const failureReasons = new Set(['unavailable', 'rejected', 'unsupported', 'invalid'])
-const recordKeys = ['owner', 'state', 'balance', 'pending', 'readAt']
+const recordKeys = ['owner', 'state', 'balance', 'pending', 'stateVersion', 'readAt']
 const ownerPattern = /^[0-9a-f]{64}$/
 
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const tokens = value => Number.isSafeInteger(value) && value >= 0
 const ownerDigest = value => typeof value === 'string' && ownerPattern.test(value)
+const validStateVersion = value => value === null ||
+  (typeof value === 'string' && value.length > 0 && value.length <= 256) ||
+  (Number.isSafeInteger(value) && value >= 0)
 
 // 服务端给了本机不认识的激活状态或坏结构时明确拒绝，绝不折算成别的状态。
 export class AccountError extends Error {
@@ -27,7 +30,12 @@ export function readServerAccount(response) {
   if (!plain(response)) throw new AccountError('invalid', '服务端账户读回无效。')
   if ('activated' in response && response.activated !== undefined && typeof response.activated !== 'boolean')
     throw new AccountError('invalid', '服务端激活状态无效。')
-  return { state: readState(response), balance: readBalance(response), pending: readPending(response) }
+  return {
+    state: readState(response),
+    balance: readBalance(response),
+    pending: readPending(response),
+    stateVersion: readStateVersion(response),
+  }
 }
 
 function readState(response) {
@@ -60,6 +68,13 @@ function readPending(response) {
   return response.pending
 }
 
+function readStateVersion(response) {
+  if (!('state_version' in response) || response.state_version == null) return null
+  if (!validStateVersion(response.state_version))
+    throw new AccountError('invalid', '服务端状态版本无效。')
+  return response.state_version
+}
+
 // 本机激活投影：只保存设备归属摘要与服务端读回的状态、余额和读回时间，绝不落凭据。
 // 归属摘要只能由受保护设备原件的安全入口 deviceIdentity 给出，调用方不得传原始凭据。
 export function openDeviceActivationProjection({ directory, file, identity = deviceIdentity } = {}) {
@@ -85,12 +100,16 @@ function openProjection(file, digest) {
 }
 
 async function writeProjection(file, digest, account) {
-  if (!plain(account) || !activationStates.includes(account.state) || !tokens(account.balance))
+  if (!plain(account) || !activationStates.includes(account.state) || !tokens(account.balance) ||
+      !validStateVersion(account.stateVersion ?? null))
     throw new RangeError('激活状态读回无效，不能保存。')
   const pending = account.pending ?? null
   if (pending !== null && !pendingStates.has(pending))
     throw new RangeError('激活状态读回无效，不能保存。')
-  const record = { owner: digest, state: account.state, balance: account.balance, pending, readAt: Date.now() }
+  const record = {
+    owner: digest, state: account.state, balance: account.balance, pending,
+    stateVersion: account.stateVersion ?? null, readAt: Date.now(),
+  }
   const temp = `${file}.${randomBytes(6).toString('hex')}.tmp`
   await writeFile(temp, JSON.stringify(record) + '\n', { flag: 'wx', mode: 0o600 })
   try { await rename(temp, file) }
@@ -115,9 +134,13 @@ async function readProjection(file, digest) {
   if (value.owner !== digest) return null
   if (!activationStates.includes(value.state) || !tokens(value.balance) ||
       (value.pending !== null && !pendingStates.has(value.pending)) ||
+      !validStateVersion(value.stateVersion) ||
       !Number.isSafeInteger(value.readAt) || value.readAt < 0)
     throw new Error('本机激活状态已损坏，不能自动重建。')
-  return { owner: value.owner, state: value.state, balance: value.balance, pending: value.pending, readAt: value.readAt }
+  return {
+    owner: value.owner, state: value.state, balance: value.balance,
+    pending: value.pending, stateVersion: value.stateVersion, readAt: value.readAt,
+  }
 }
 
 // 读回入口：先向服务端要事实，成功才落盘；拿不到就明确待核，旧读回不当成当前可用。
@@ -140,14 +163,16 @@ export async function readActivationAccount({ store, fetchAccount, classify } = 
     const record = await store.write(account)
     return {
       verification: 'verified', reason: null,
-      state: record.state, balance: record.balance, pending: record.pending, readAt: record.readAt,
+      state: record.state, balance: record.balance, pending: record.pending,
+      stateVersion: record.stateVersion, readAt: record.readAt,
       saved: true, lastKnown,
     }
   } catch (error) {
     // 服务端事实拿到了却没存上：如实说没落盘，不假装已保存。
     return {
       verification: 'verified', reason: 'save_failed',
-      state: account.state, balance: account.balance, pending: account.pending, readAt: null,
+      state: account.state, balance: account.balance, pending: account.pending,
+      stateVersion: account.stateVersion, readAt: null,
       saved: false, lastKnown, error: error.message,
     }
   }
@@ -156,7 +181,7 @@ export async function readActivationAccount({ store, fetchAccount, classify } = 
 function pendingResult(lastKnown, reason, damage) {
   return {
     verification: 'pending', reason,
-    state: null, balance: null, pending: null, readAt: null,
+    state: null, balance: null, pending: null, stateVersion: null, readAt: null,
     saved: false, lastKnown,
     ...(damage ? { error: damage } : {}),
   }

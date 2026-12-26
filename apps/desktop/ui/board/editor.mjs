@@ -112,7 +112,7 @@ export async function edit(book, start, home, resumeGoal = false) {
       const request = $('.writer form textarea')?.value
       if (!pending) {
         const common = { target, operation:crypto.randomUUID(), base:page.revision }
-        if (from) pending = { action:'restore', data:{ ...common, from }, legacyCount:0 }
+        if (from) pending = { action:'restore', data:{ ...common, from } }
         else {
           const draft = map ? map.submission() : { text:field.value, dependencies:[], legacyCount:0 }
           pending = {
@@ -120,7 +120,6 @@ export async function edit(book, start, home, resumeGoal = false) {
             data:{ ...common, text:draft.text,
               ...(draft.dependencies.length ? { dependencies:draft.dependencies } : {}),
               ...(draft.legacyCount > 0 ? { legacyCount:draft.legacyCount } : {}) },
-            legacyCount:draft.legacyCount,
           }
         }
       }

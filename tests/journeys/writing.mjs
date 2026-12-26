@@ -198,7 +198,11 @@ async function journey(page, shelf, origin) {
 let browser, server, page
 try {
   const shelf = await openShelf(join(dir,'studio-local.exe'),root)
-  server = await startPreview({shelf})
+  const credits = {
+    async balance() { return { activated:true, balance:200_000_000, last:[] } },
+    async redeem() { throw new Error('测试旅程不执行兑换码操作。') },
+  }
+  server = await startPreview({shelf, credits})
   browser = await chromium.launch({
     headless:true, timeout:30000, args:['--disable-background-networking'],
   })

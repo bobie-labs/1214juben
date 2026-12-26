@@ -67,7 +67,7 @@ export async function startPreview({ shelf, agent, credits }) {
     if (req.method !== 'POST' || req.headers.origin !== 'http://' + host ||
         req.headers['x-studio-request'] !== 'desktop' ||
         req.headers['content-type']?.split(';')[0] !== 'application/json') return reply(res, 403, {})
-    if (!['/api/shelf','/api/save','/api/room','/api/write','/api/accept','/api/credits','/api/memory','/api/goal','/api/linked','/api/comparison','/api/research'].includes(req.url)) return reply(res, 404, {})
+    if (!['/api/shelf','/api/save','/api/room','/api/write','/api/accept','/api/credits','/api/memory','/api/goal','/api/handoff','/api/linked','/api/comparison','/api/research'].includes(req.url)) return reply(res, 404, {})
     let request
     try {
       request = await receive(req)

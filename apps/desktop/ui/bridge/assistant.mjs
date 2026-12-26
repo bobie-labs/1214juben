@@ -19,6 +19,7 @@ export const research = async refresh => (await request('research',{refresh})).j
 export const comparison = async data => (await request('comparison',data)).json()
 export const room = async (data, signal) => (await request('room',data,signal)).json()
 export const goal = async data => (await request('goal',data)).json()
+export const handoff = async data => (await request('handoff',data)).json()
 export const linked = async (data,signal) => (await request('linked',data,signal)).json()
 export const remember = async data => (await request('memory',data)).json()
 export const credits = async voucher => (await request('credits',{voucher})).json()

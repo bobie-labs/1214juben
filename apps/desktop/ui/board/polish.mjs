@@ -1,6 +1,6 @@
 import { esc, dialog, modal } from '../shell/common.mjs'
 import { progressTitle } from '../shell/catalog.mjs'
-import { goal } from '../bridge/assistant.mjs'
+import { goal, handoff } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { highlight } from './difference.mjs'
 import { amount } from '../settings/credits.mjs'
@@ -184,7 +184,7 @@ export function polishPanel(key,{open,deliver,blocked,initialLevel=null}) {
       if (blocked()) { warn.textContent='请先保存手里的修改，再导出原稿。'; return }
       deliver()
     }
-    form.onsubmit=e=>{
+    form.onsubmit=async e=>{
       e.preventDefault()
       const level=[...form.querySelectorAll('input[name=level]')].find(radio=>radio.checked)?.value
       const prompt=form.elements.prompt.value
@@ -195,9 +195,27 @@ export function polishPanel(key,{open,deliver,blocked,initialLevel=null}) {
         start:min,end:max,prompt,level,
         confirmed:heads.map(row=>({episode:row.target.episode,operation:row.operation,sha256:row.sha256}))}
       const signature=JSON.stringify(details)
-      if (!request || request.signature!==signature)
-        request={...details,id:crypto.randomUUID(),signature}
-      run(request)
+      if (!request || request.signature!==signature) {
+        try {
+          const sessionId='polish-'+crypto.randomUUID()
+          const range={start:min,end:max}
+          const records=await Promise.all([
+            handoff({ ...key, role:'episode-editor', authority:'episode-edit', episode:min,
+              allowedEpisodeRange:range, cardRefs:[], sessionId:sessionId+'-episode',
+              commission:`读取第${min}至${max}集真实正文，修正连续性与集内承接。`, decisionRef:sessionId+'-episode' }),
+            handoff({ ...key, role:'arc-editor', authority:'arc-merge', allowedEpisodeRange:range,
+              cardRefs:[], sessionId:sessionId+'-arc', commission:`读取第${min}至${max}集真实正文，合并跨集因果与人物弧。`, decisionRef:sessionId+'-arc' }),
+            handoff({ ...key, role:'chief', authority:'chief-edit', allowedEpisodeRange:range,
+              cardRefs:[], sessionId:sessionId+'-chief', commission:`读取第${min}至${max}集真实正文，统筹全剧主因果并决定接管。`, decisionRef:sessionId+'-chief' }),
+          ])
+          request={...details,id:crypto.randomUUID(),signature,handoffRefs:Object.fromEntries([
+            ['outline',records[0]],['edit',records[1]],['audit',records[2]],
+          ].map(([phase,record])=>[phase,{handoffId:record.handoffId,handoffRevision:record.handoffRevision}]))}
+          run(request)
+        } catch (error) {
+          warn.textContent=error.message
+        }
+      } else run(request)
     }
   }
 

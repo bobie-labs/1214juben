@@ -140,7 +140,7 @@ test('反例1 同形：普通 compose 与委派 compose 共用顶层键、角色
   })
 
   assert.deepEqual(Object.keys(ordinary).sort(), Object.keys(delegated).sort(), '顶层键集合应一致')
-  assert.equal(WRITING_INSTRUCTION_VERSION, 'writing-instruction-v1')
+  assert.equal(WRITING_INSTRUCTION_VERSION, 'writing-instruction-v2')
   assert.equal(ordinary.instructionVersion, WRITING_INSTRUCTION_VERSION)
   assert.equal(delegated.instructionVersion, WRITING_INSTRUCTION_VERSION)
   assert.ok(Object.hasOwn(ordinary, 'instructionVersion') && Object.hasOwn(delegated, 'instructionVersion'))
@@ -563,7 +563,7 @@ test('反例6 旧路证伪：agent 与 planning 无 writing-material 引用、wr
   const writing = await import('../../apps/desktop/agent/writing.mjs')
   for (const name of ['manuscript', 'citesSource', 'sameTarget'])
     assert.equal(Object.hasOwn(writing, name), false, 'writing.mjs 不得再导出 ' + name)
-  assert.equal(writing.WRITING_INSTRUCTION_VERSION, 'writing-instruction-v1')
+  assert.equal(writing.WRITING_INSTRUCTION_VERSION, 'writing-instruction-v2')
   const retakeModule = await import('../../apps/desktop/agent/retake.mjs')
   assert.deepEqual(Object.keys(retakeModule).sort(), ['retake'])
 })
@@ -1349,4 +1349,189 @@ test('#201交接 C5 季末依据升级：已知同修订依赖补 season_end 只
     assert.equal(deps[0].season_end, true, '已知依赖应补上季末标记')
     assert.deepEqual(deps[0].revision, { number: 1 }, '升级不改既有修订')
   }
+})
+// #201 P0-1: the author's corrected knowledge wins over the outline's planned knowledge change.
+const FACTS_PRIORITY_SENTENCE = '集纲里的知情变化是本场计划；作者纠正过的知情以正式 facts 为准，冲突时以 facts 为准。'
+
+function factsGuideLineOf(prepared) {
+  return prepared.messages[0].content.split('\n')
+    .find(line => line.includes('facts.audience 只属于观众看见或知道的边界')) ?? null
+}
+
+// 作者纠正过的知情：status 为 corrected 且带 basis，模型在 facts 里能看见。
+function correctedFact() {
+  return {
+    about: '居民',
+    kind: 'fact',
+    knowledge: '居民在第9集结束前已经知道更正已经提交',
+    knows: ['居民'],
+    status: 'corrected',
+    basis: '作者纠正：居民亲耳听见档案员提交更正回执。',
+    sourceKey: 'fact-archivist-201',
+    quote: '更正已经提交。',
+    season: 1, episode: 30, revision: 7,
+  }
+}
+
+// 未经作者纠正的知情：只是场记推测，没有 corrected 标记。
+function unconfirmedFact() {
+  return {
+    about: '居民',
+    kind: 'character_claim',
+    speaker: '同事',
+    claim: '居民应该还不知道更正已经提交',
+    status: 'unconfirmed',
+    sourceKey: 'fact-archivist-201-claim',
+    quote: '居民应该还不知道更正已经提交。',
+    season: 1, episode: 30, revision: 7,
+  }
+}
+
+function recallWithFacts(facts) {
+  return {
+    dependencies: [],
+    memory: {
+      sources: [{ season: 1, episode: 30, revision: 7, text: '第30集原文：档案员当众提交更正回执。', facts }],
+    },
+    fromText: [{ season: 1, episode: 1, revision: ARCHIVIST_STORY.ep1.revision, text: ARCHIVIST_STORY.ep1.text }],
+  }
+}
+
+async function prepareWithMemory(pages, recall, request) {
+  return prepareWriting({
+    key,
+    project: projectArg,
+    request,
+    read: readDouble(pages, []),
+    history: [],
+    methods: null,
+    memory: recall ? { context: () => recall } : null,
+  })
+}
+
+test('#201 P0-1 反例1 冲突裁决：facts 纠正知情与集纲 knowledgeChange 冲突时，出站含完整裁决句且落在 facts 引导句块内', async () => {
+  const story = ARCHIVIST_STORY
+  const fixture = handoffFixture(story)
+  const prepared = await prepareWithMemory(fixture.pages, recallWithFacts([correctedFact()]), {
+    part: 10, kind: 'compose', prompt: '写第10集', revision: story.currentRevision,
+  })
+
+  // 冲突两侧同时在场：集纲安排的知情变化 + 作者纠正过的正式 facts。
+  const knowledgeChange = prepared.context.plan.scenes[0].knowledgeChange
+  assert.equal(knowledgeChange.includes('居民'), true, '集纲侧须有本场计划的知情变化')
+  assert.equal(knowledgeChange.includes('不知道更正已提交'), true, '集纲侧知情变化须与纠正过的 facts 相冲')
+  const payload = prepared.messages[1].content
+  assert.equal(payload.includes('"status":"corrected"'), true, '作者纠正过的 facts 须进入出站 payload')
+  assert.equal(payload.includes('作者纠正：居民亲耳听见档案员提交更正回执。'), true, '纠正依据须进入出站 payload')
+
+  // 裁决句：完整一句出现，且只在 facts 引导句块内。
+  const guideLine = factsGuideLineOf(prepared)
+  assert.ok(guideLine, 'facts 引导句块应存在')
+  assert.ok(guideLine.includes(FACTS_PRIORITY_SENTENCE), 'facts 引导句块内须含完整裁决句')
+  assert.equal(JSON.stringify(prepared.messages).includes(FACTS_PRIORITY_SENTENCE), true, '出站文本须含完整裁决句')
+  const hit = prepared.messages[0].content.split('\n').filter(line => line.includes(FACTS_PRIORITY_SENTENCE))
+  assert.equal(hit.length, 1, '裁决句只在 facts 引导句块出现一次')
+})
+
+test('#201 P0-1 反例2 不冲突无副作用：有 facts 但无 corrected 条目时裁决句出现，plan/material/dependencies 逐字不变', async () => {
+  const story = ARCHIVIST_STORY
+  const fixture = handoffFixture(story)
+  const request = { part: 10, kind: 'compose', prompt: '写第10集', revision: story.currentRevision }
+  const conflictRun = await prepareWithMemory(fixture.pages, recallWithFacts([correctedFact()]), request)
+  const plainRun = await prepareWithMemory(fixture.pages, recallWithFacts([unconfirmedFact()]), request)
+
+  const guideLine = factsGuideLineOf(plainRun)
+  assert.ok(guideLine, 'facts 引导句块应存在')
+  assert.ok(guideLine.includes(FACTS_PRIORITY_SENTENCE), '有 facts 即出现裁决句')
+  assert.equal(
+    JSON.stringify(plainRun.messages[1].content).includes('"status":"corrected"'), false,
+    '无 corrected 条目时不得凭空造出纠正标记',
+  )
+
+  // 冲突与否不改变装配产物：plan / material / dependencies 逐字不变。
+  assert.equal(JSON.stringify(plainRun.context.plan), JSON.stringify(conflictRun.context.plan), 'plan 逐字不变')
+  assert.equal(JSON.stringify(plainRun.context.material), JSON.stringify(conflictRun.context.material), 'material 逐字不变')
+  assert.equal(JSON.stringify(plainRun.dependencies), JSON.stringify(conflictRun.dependencies), 'dependencies 逐字不变')
+  // 不新增字段、不改依赖形状。
+  assert.deepEqual(Object.keys(plainRun.context).sort(), Object.keys(conflictRun.context).sort(), 'context 键集合不得新增')
+  for (const dep of plainRun.dependencies)
+    assert.deepEqual(Object.keys(dep).sort(), ['revision', 'target'], '依赖形状不得改变')
+})
+
+test('#201 P0-1 反例3 无 facts 不出现：无召回时出站不含裁决句，且无任何副作用', async () => {
+  const part = 1
+  const revision = 2
+  const pages = episodePages({ part, revision, mapText: mapPlanText(1, part) })
+  const request = { part, kind: 'compose', prompt: '按作者委托写第1集', revision }
+  const withoutMemory = await prepareWithMemory(pages, null, request)
+  const withFacts = await prepareWithMemory(pages, {
+    dependencies: [],
+    memory: { sources: [{ season: 1, episode: 30, revision: 7, text: '第30集原文。', facts: [unconfirmedFact()] }] },
+  }, request)
+
+  assert.equal(JSON.stringify(withoutMemory.messages).includes(FACTS_PRIORITY_SENTENCE), false, '无 facts 时出站不得含裁决句')
+  assert.equal(
+    withoutMemory.messages[0].content.includes('facts.audience 只属于观众看见或知道的边界'), false,
+    '无 facts 时 facts 引导句块整体缺席',
+  )
+  assert.equal(withFacts.messages[0].content.includes(FACTS_PRIORITY_SENTENCE), true, '有 facts 时出站须含裁决句')
+  assert.equal(JSON.stringify(withFacts.context.plan), JSON.stringify(withoutMemory.context.plan), 'plan 逐字不变')
+  assert.equal(JSON.stringify(withFacts.context.material), JSON.stringify(withoutMemory.context.material), 'material 逐字不变')
+  assert.equal(JSON.stringify(withFacts.dependencies), JSON.stringify(withoutMemory.dependencies), 'dependencies 逐字不变')
+})
+
+test('#201 P0-1 反例4 委派路不含裁决句：委派无 facts，句子不得被复制过去', async () => {
+  const story = ARCHIVIST_STORY
+  const fixture = handoffFixture(story)
+  const handoff = delegatedHandoff({
+    handoffId: 'handoff-201-facts',
+    handoffRevision: 1,
+    cards: [{ kind: 'page', target: documentTarget('summary', 1), revision: { number: 2 }, name: 'summary', text: '本季约定。' }],
+    plan: {
+      status: 'planned', season: 1, episode: 10,
+      scenes: [{ order: 1, knowledgeChange: '居民：不知道更正已提交→知道更正已提交（档案员当众说明）' }],
+    },
+  })
+  const delegated = await prepareWriting({
+    key,
+    project: projectArg,
+    request: { part: 10, kind: 'compose', prompt: '写第10集', revision: story.currentRevision },
+    read: readDouble(fixture.pages, []),
+    history: [],
+    methods: null,
+    memory: null,
+    handoff,
+  })
+
+  assert.equal(JSON.stringify(delegated.messages).includes(FACTS_PRIORITY_SENTENCE), false, '委派出站不得含裁决句')
+  assert.equal(delegated.messages[0].content.includes('以正式 facts 为准'), false, '委派系统说明不得含 facts 裁决口径')
+  assert.equal(Object.hasOwn(delegated.context, 'memory'), false, '委派无 facts 材料')
+  // 委派侧集纲知情变化在场，仍不得触发普通路 facts 裁决句。
+  assert.equal(JSON.stringify(delegated.context.plan).includes('knowledgeChange'), true, '委派集纲知情变化应在场')
+})
+
+test('#201 P0-1 反例5 既有引导文字逐字保留：裁决句追加在 facts 引导句块末尾，既有文字不改写不重排', async () => {
+  const story = ARCHIVIST_STORY
+  const fixture = handoffFixture(story)
+  const prepared = await prepareWithMemory(fixture.pages, recallWithFacts([correctedFact()]), {
+    part: 10, kind: 'compose', prompt: '写第10集', revision: story.currentRevision,
+  })
+  const guideLine = factsGuideLineOf(prepared)
+  assert.ok(guideLine, 'facts 引导句块应存在')
+  assert.ok(guideLine.startsWith('memory 是按季和段落抽取的前情，非全貌。'), '句块开头逐字保留')
+  assert.ok(
+    guideLine.includes('facts.audience 只属于观众看见或知道的边界，角色是否知道只看该角色的 facts.knows（没列就是未知），不能把观众知道的事泄露给人物。'),
+    '既有知情边界句逐字保留',
+  )
+  assert.ok(
+    guideLine.includes('只有 kind 为 fact 或经作者确认纠正的才是客观事实。以作者原稿为准。同名、同号不能认成同一事件。缺少关键前因就保留悬念，不自造前史。'),
+    '既有事实口径句逐字保留',
+  )
+  assert.ok(guideLine.endsWith(FACTS_PRIORITY_SENTENCE), '裁决句追加在句块末尾')
+  assert.ok(
+    guideLine.slice(0, -FACTS_PRIORITY_SENTENCE.length).endsWith('不自造前史。'),
+    '既有文字不被改写，裁决句只在末尾追加',
+  )
+  const lines = prepared.messages[0].content.split('\n')
+  assert.equal(lines.filter(line => line.includes('facts.audience 只属于观众看见或知道的边界')).length, 1, 'facts 引导句块只应有一个')
 })

@@ -7,6 +7,7 @@ import { controlledCargoTarget, createTempDirectory, removeTempDirectory, tempEn
 export const root = fileURLToPath(new URL('../../', import.meta.url))
 export const manifest = 'apps/desktop/src-tauri/Cargo.toml'
 export const syntheticTests = [
+  'ops/release/release.test.mjs',
   'ops/verify/repository.test.mjs',
   'ops/verify/temp.test.mjs',
   'ops/verify/source.test.mjs',

@@ -1,0 +1,285 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { installVersion, rollbackVersion } from './install.mjs'
+import { buildServerManifest, digest, versionManifestDigest } from './manifest.mjs'
+import { publishVersion } from './publish.mjs'
+import { readPointer, readServerManifest, readState, writeServerManifest } from './store.mjs'
+import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../verify/temp.mjs'
+import { writeZip } from './zip.mjs'
+
+const commitA = 'a'.repeat(40)
+const commitB = 'b'.repeat(40)
+
+function fakeGit(args) {
+  const command = args.join(' ')
+  if (command.startsWith('cat-file')) return ''
+  if (command.startsWith('merge-base')) return ''
+  if (command.startsWith('archive')) {
+    const output = args[args.indexOf('--output') + 1]
+    writeFileSync(output, writeZip([{ name: 'payload/app.txt', bytes: Buffer.from('版本内容') }]))
+    return ''
+  }
+  if (command.startsWith('ls-tree')) return 'payload/app.txt\n'
+  if (command.startsWith('diff')) return 'M\tpayload/app.txt\n'
+  throw new Error(`测试里没有实现的 git 调用：${command}`)
+}
+
+function fixture() {
+  const root = createTempDirectory(workspaceRoot, 'release-test-')
+  const server = join(root, 'server')
+  const works = join(root, 'works')
+  const devices = join(root, 'devices')
+  const ledger = join(root, 'ledger')
+  for (const path of [server, works, devices, ledger]) mkdirSync(path, { recursive: true })
+  writeFileSync(join(works, 'draft.md'), '作者原稿')
+  writeFileSync(join(devices, 'device.key'), '设备原件')
+  writeFileSync(join(ledger, 'ledger.jsonl'), '{"usage":1}')
+  return { root, server, protectedPaths: [works, devices, ledger] }
+}
+
+function publish(server, version, commitSha, options = {}) {
+  return publishVersion({
+    repoRoot: server,
+    serverRoot: server,
+    version,
+    commitSha,
+    git: fakeGit,
+    publishedAt: '2026-12-27T00:00:00.000Z',
+    ...options,
+  })
+}
+
+test('发布写入服务端版本清单、安装包与改动范围', () => {
+  const { root, server } = fixture()
+  try {
+    const published = publish(server, 'v0.1.0-preview.26', commitA)
+    assert.equal(published.ok, true)
+    assert.equal(published.version, 'v0.1.0-preview.26')
+    assert.match(published.artifact_sha256, /^[0-9a-f]{64}$/)
+    const { manifest, digest: serverDigest } = readServerManifest(server)
+    assert.equal(manifest.entries.length, 1)
+    assert.equal(manifest.entries[0].commit_sha, commitA)
+    assert.equal(manifest.entries[0].artifact_sha256, published.artifact_sha256)
+    assert.equal(manifest.entries[0].manifest_sha256, published.manifest_sha256)
+    assert.equal(serverDigest, published.server_manifest_sha256)
+    const versionManifest = JSON.parse(readFileSync(join(server, 'downloads', 'v0.1.0-preview.26', 'manifest.json'), 'utf8'))
+    assert.equal(versionManifest.commit_sha, commitA)
+    assert.deepEqual(versionManifest.changed_files, [{ path: 'payload/app.txt', status: 'A' }])
+    assert.equal(versionManifest.manifest_sha256, versionManifestDigest(versionManifest))
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('安装校验清单与安装包摘要，成功后切换当前版本', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA)
+    const installed = installVersion({
+      serverRoot: server,
+      version: 'v0.1.0-preview.26',
+      clientVersion: 'v0.1.0-preview.26',
+      protectedPaths,
+    })
+    assert.equal(installed.ok, true)
+    assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
+    assert.equal(installed.data_preservation.unchanged, true)
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('安装包摘要不符时停止更新并保留当前可用版本', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA)
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths })
+    publish(server, 'v0.1.0-preview.27', commitB)
+    const artifact = join(server, 'downloads', 'v0.1.0-preview.27', '1214juben-v0.1.0-preview.27.zip')
+    const bytes = readFileSync(artifact)
+    const tampered = Buffer.from(bytes)
+    tampered[tampered.length - 1] ^= 0xff
+    writeFileSync(artifact, tampered)
+    assert.throws(
+      () => installVersion({ serverRoot: server, version: 'v0.1.0-preview.27', clientVersion: 'v0.1.0-preview.27', protectedPaths }),
+      error => error.code === 'artifact_digest_mismatch',
+    )
+    assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
+    assert.equal(readState(server).installed_version, 'v0.1.0-preview.26')
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('清单摘要被改写时停止更新', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA)
+    const manifestPath = join(server, 'manifest.json')
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    manifest.entries[0].artifact_sha256 = 'c'.repeat(64)
+    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8')
+    assert.throws(
+      () => installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths }),
+      /清单摘要与清单内容不一致/,
+    )
+    assert.equal(readPointer(server, 'current'), null)
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('安装包损坏时停止更新，不改当前版本', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA)
+    const download = join(server, 'downloads', 'v0.1.0-preview.26')
+    writeFileSync(join(download, '1214juben-v0.1.0-preview.26.zip'), Buffer.from('不是 zip 的内容'))
+    const versionManifestPath = join(download, 'manifest.json')
+    const versionManifest = JSON.parse(readFileSync(versionManifestPath, 'utf8'))
+    versionManifest.artifact_sha256 = digest(readFileSync(join(download, '1214juben-v0.1.0-preview.26.zip')))
+    versionManifest.manifest_sha256 = versionManifestDigest(versionManifest)
+    writeFileSync(versionManifestPath, JSON.stringify(versionManifest, null, 2) + '\n', 'utf8')
+    const { manifest } = readServerManifest(server)
+    writeServerManifest(server, buildServerManifest([{
+      ...manifest.entries[0],
+      artifact_sha256: versionManifest.artifact_sha256,
+      manifest_sha256: versionManifest.manifest_sha256,
+    }]))
+    assert.throws(
+      () => installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths }),
+      error => error.code === 'artifact_corrupt',
+    )
+    assert.equal(readPointer(server, 'current'), null)
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('客户端版本不兼容时停止更新', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA, { minClientVersion: 'v0.1.0-preview.30' })
+    assert.throws(
+      () => installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths }),
+      error => error.code === 'incompatible_client',
+    )
+    assert.equal(readPointer(server, 'current'), null)
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('启动自检失败时回滚并保留当前可用版本与作品数据', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA)
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths })
+    publish(server, 'v0.1.0-preview.27', commitB)
+    assert.throws(
+      () => installVersion({
+        serverRoot: server,
+        version: 'v0.1.0-preview.27',
+        clientVersion: 'v0.1.0-preview.27',
+        protectedPaths,
+        runSelfCheck: () => { throw new Error('启动自检未通过') },
+      }),
+      error => error.code === 'startup_check_failed',
+    )
+    const state = readState(server)
+    assert.equal(state.rollback_reason, 'startup_check_failed')
+    assert.equal(state.rollback_result, 'kept_current_v0.1.0-preview.26')
+    assert.equal(state.data_preservation.unchanged, true)
+    assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
+    assert.equal(readFileSync(join(protectedPaths[0], 'draft.md'), 'utf8'), '作者原稿')
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('回滚回到上一可用版本并下架失败版本', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA)
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths })
+    publish(server, 'v0.1.0-preview.27', commitB)
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.27', clientVersion: 'v0.1.0-preview.27', protectedPaths })
+    assert.equal(readState(server).installed_version, 'v0.1.0-preview.27')
+    const result = rollbackVersion({ serverRoot: server, reason: 'install_failed', protectedPaths })
+    assert.equal(result.rolled_back_to, 'v0.1.0-preview.26')
+    assert.equal(result.removed_version, 'v0.1.0-preview.27')
+    assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
+    const after = readState(server)
+    assert.equal(after.rollback_reason, 'install_failed')
+    assert.equal(after.rollback_result, 'rolled_back_to_v0.1.0-preview.26')
+    assert.equal(after.data_preservation.unchanged, true)
+    assert.equal(existsSync(join(server, 'downloads', 'v0.1.0-preview.27')), false)
+    assert.equal(readServerManifest(server).manifest.entries.length, 1)
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('服务器只保留当前与上一版本两个可下载安装包', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA)
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths })
+    publish(server, 'v0.1.0-preview.27', commitB)
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.27', clientVersion: 'v0.1.0-preview.27', protectedPaths })
+    publish(server, 'v0.1.0-preview.28', commitA)
+    const { manifest } = readServerManifest(server)
+    assert.deepEqual(manifest.entries.map(entry => entry.version).sort(), ['v0.1.0-preview.27', 'v0.1.0-preview.28'])
+    assert.equal(existsSync(join(server, 'downloads', 'v0.1.0-preview.26')), false)
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('安装包带签名信息但没有公钥时拒绝安装', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA)
+    const versionManifestPath = join(server, 'downloads', 'v0.1.0-preview.26', 'manifest.json')
+    const versionManifest = JSON.parse(readFileSync(versionManifestPath, 'utf8'))
+    versionManifest.signature = { algorithm: 'RSA-SHA256', key_id: 'test', value: 'AAAA' }
+    versionManifest.manifest_sha256 = versionManifestDigest(versionManifest)
+    writeFileSync(versionManifestPath, JSON.stringify(versionManifest, null, 2) + '\n', 'utf8')
+    const { manifest } = readServerManifest(server)
+    writeServerManifest(server, buildServerManifest([{
+      ...manifest.entries[0],
+      signature: versionManifest.signature,
+      manifest_sha256: versionManifest.manifest_sha256,
+    }]))
+    assert.throws(
+      () => installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths }),
+      error => error.code === 'signature_key_missing',
+    )
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('固定提交不在 origin/main 上时停止发布', () => {
+  const { root, server } = fixture()
+  try {
+    assert.throws(
+      () => publishVersion({
+        repoRoot: server,
+        serverRoot: server,
+        version: 'v0.1.0-preview.26',
+        commitSha: commitA,
+        git: (args) => {
+          if (args[0] === 'merge-base') throw new Error('not ancestor')
+          return fakeGit(args)
+        },
+      }),
+      error => error.code === 'commit_not_on_main',
+    )
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})

@@ -2033,6 +2033,46 @@ test('处置结论·编辑器：主链没给旧作转入笔数，就不显示旧
   } finally { editor.close() }
 })
 
+// 旧作转入笔数与待核对结论同时出现时，待核对入口必须留下：
+// 主链说这次可能已经写入，界面就不能给「再存一次」的机会，否则会重复写稿、重复扣款。
+// 清待核对入口只有一个判断点：主链的 disposition.pending；笔数不参与这个判断。
+// 走故事地图路径：旧作转入笔数只随地图草稿的保存请求走，正文页没有笔数可谈。
+const pendingWithLegacyCases = [
+  { code:'verify', message:'还不能确认保存结果，请保留文字，再次保存会核对同一次操作。' },
+  { code:'readback_mismatch', message:'保存后的读回结果与提交内容不一致，不能确认已保存。' },
+]
+test('处置结论·编辑器：主链同时给旧作转入笔数与待核对结论，待核对入口与地图锁都留下，不会重复写稿', async () => {
+  for (const one of pendingWithLegacyCases) {
+    const editor = await openLegacyMapEditor()
+    try {
+      await adoptLegacyQuote(editor)
+      editor.accept(saveError(one.code, one.message, 1))
+      editor.save().onclick()
+      await flushTurns()
+      assert.equal(editor.saves.length, 1, one.code + ' 这次失败只发了一次写请求')
+      assert.equal(editor.saves[0].legacyCount, 1, one.code + ' 写请求带着旧作转入笔数')
+      assert.equal(editor.state().textContent, '保存待核对', one.code + ' 有笔数也不清待核对，不冒充已保存')
+      assert.doesNotMatch(editor.state().textContent, /已保存/, one.code + ' 不出现已保存')
+      assert.equal(editor.save().textContent, '核对保存', one.code + ' 仍是核对保存')
+      assert.equal(editor.save().disabled, false, one.code + ' 核对保存入口可用')
+      assert.equal(editor.app.querySelector('#story-map-root').inert, true,
+        one.code + ' 地图区锁住，作者写不出第二份稿')
+      const shown = editor.problem().textContent
+      assert.ok(shown.includes(one.message), one.code + ' 作品库给的原始原因原样留在问题槽')
+      assert.doesNotMatch(shown, /未保存的旧作转入需要核对|在故事地图里删除\/替换/,
+        one.code + ' 界面不自造旧作转入文案')
+      // 核对入口重试复用同一次操作：主链按操作号去重，不会再写一次稿、再扣一次款。
+      editor.save().onclick()
+      await flushTurns()
+      assert.equal(editor.saves.length, 2, one.code + ' 点核对保存才再发一次')
+      assert.equal(editor.saves[1].operation, editor.saves[0].operation,
+        one.code + ' 核对重试复用同一次操作，不会再写一次稿')
+      assert.equal(editor.state().textContent, '保存待核对', one.code + ' 重试仍是待核对')
+      assert.equal(editor.save().textContent, '核对保存', one.code + ' 重试仍是核对保存')
+    } finally { editor.close() }
+  }
+})
+
 // 板块采用失败：主链结论决定重读哪一层，这里数清候选列表与地图页各读了几次。
 const boardAdoptButton = {
   arc:'[data-arc-adopt]', structure:'[data-str-adopt]',

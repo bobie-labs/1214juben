@@ -149,16 +149,15 @@ export async function edit(book, start, home, resumeGoal = false) {
           return
         }
         // 主链说有旧作转入笔数才显示旧作转入指引，笔数与指引都由主链给；界面不再按错误码自拼。
-        if (e.disposition?.legacyCount > 0) {
-          pending = undefined
-          const notice = e.disposition.notice
-          throw Object.assign(new Error(notice
-            ? `${e.message} 旧作转入 ${e.disposition.legacyCount} 笔：${notice}`
-            : e.message), { code:e.code })
-        }
+        // 这里只造错误文案，不动待核对入口：笔数与待核对是两段结论，清入口只听 disposition.pending。
+        const failure = e.disposition?.legacyCount > 0
+          ? Object.assign(new Error(e.disposition.notice
+              ? `${e.message} 旧作转入 ${e.disposition.legacyCount} 笔：${e.disposition.notice}`
+              : e.message), { code:e.code })
+          : e
         // 只有主链明确说这次没留下待核对时才清入口；没有结论就不推断，这次可能已经写入。
         if (e.disposition && !e.disposition.pending) pending = undefined
-        throw e
+        throw failure
       }
       const state = saved.readback?.state
       if (state !== 'confirmed' && state !== 'superseded')

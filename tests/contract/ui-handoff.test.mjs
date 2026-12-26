@@ -7,6 +7,7 @@ import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { createMemoryShelf } from './memory-shelf.mjs'
+import { parseWrite, publicReceipt } from '../../apps/gateway/src/http/protocol.mjs'
 
 const polishSource = fileURLToPath(new URL('../../apps/desktop/ui/board/polish.mjs', import.meta.url))
 
@@ -63,5 +64,19 @@ test('真实 studioAgent 通过 handoff 入口持久化并递增交接回执', a
   assert.equal(firstRecord.handoffRevision, 1)
   const second = await post({ ...base, decisionRef:'ui-decision-2' })
   assert.equal(second.status, 200)
-  assert.equal((await second.json()).handoffRevision, 2)
+  const latest = await second.json()
+  assert.equal(latest.handoffRevision, 2)
+  assert.equal((await agent.readHandoff({ project, season:1, handoffId, handoffRevision:1 })).ok, false)
+  const current = await agent.readHandoff({ project, season:1, handoffId, handoffRevision:2 })
+  assert.equal(current.ok, true)
+  const request = parseWrite({ operation:randomUUID(), task:'polish', slot:'primary', direct:true,
+    messages:[{role:'user',content:'已登记的改稿请求'}], maxTokens:100,
+    authority:current.value.authority,
+    inputBoundary:{ source:'handoff-cards', handoffId, handoffRevision:2 },
+    outputBoundary:{ scope:'arc', start:1, end:100, kinds:['preview'] } })
+  const receipt = publicReceipt({ status:'written', slot:'primary', requested:'offline-fixture',
+    reported:'offline-fixture', usage:{input:1,output:1}, authority:request.authority,
+    inputBoundary:request.inputBoundary, outputBoundary:request.outputBoundary })
+  assert.equal(receipt.authority, 'arc-merge')
+  assert.equal(receipt.inputBoundary.handoffRevision, 2)
 })

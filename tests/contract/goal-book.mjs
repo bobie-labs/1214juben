@@ -136,5 +136,5 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
   const goals = create(journal)
   t.after(async()=>{await goals.close();try{journal.close()}catch{}ledger.close()})
   const status = () => goals.execute({...request,action:'status'})
-  return {goals,journal,request,pages,calls,status,create,credits,ledger,options,memory,shelf}
+  return {goals,journal,agent,request,pages,calls,status,create,credits,ledger,options,memory,shelf}
 }

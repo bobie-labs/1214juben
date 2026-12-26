@@ -107,6 +107,24 @@ test('主力逐字送达，推理内容和密钥不进入稿纸，最终用量�
   assert.equal(summarize([receipt, receipt]).tokens, 57)
 })
 
+test('provider 保留运行时 authority 与边界元数据并随模型请求返回', async () => {
+  let sent
+  const write = await providerFor(oneRoute, { transport: (url, options) => {
+    sent = JSON.parse(options.body)
+    return fragmented(delta('边界已带回', 'stop') + end)
+  } })
+  const authority = {
+    authority:'arc-merge',
+    inputBoundary:{ source:'goal-selected-material', callerPrompt:true },
+    outputBoundary:{ scope:'batch', start:1, end:8, kinds:['preview'] },
+  }
+  const result = await write({ ...task, ...authority }, () => {})
+  assert.equal(sent.authority, undefined)
+  assert.deepEqual(result.authority, authority.authority)
+  assert.deepEqual(result.inputBoundary, authority.inputBoundary)
+  assert.deepEqual(result.outputBoundary, authority.outputBoundary)
+})
+
 test('备用线路显式选择，回执的请求模型与上游模型分开，缺用量不报零费用', async () => {
   let urlUsed
   const write = await providerFor(twoRoutes, { transport: url => {

@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { currentSources } from '../writing.mjs'
 import { manuscript, sameTarget } from '../../planning/material-plan-core.mjs'
-import { authorityContext } from '../handoff-rules.mjs'
 
 const keyOf = plan=>({project:plan.project,season:plan.season})
 const absentNote = dep => dep?.target?.document==='inspiration' && dep.revision?.number===0
@@ -87,18 +86,17 @@ export async function unableToCall(plan,credits,signal) {
 
 // Store the billed response before evaluating it. Reopening must never resubmit a completed call.
 export async function doCall(plan,store,credits,messages,authority) {
-  const runtimeAuthority = authorityContext(authority?.authority)
-  if (!runtimeAuthority) throw new RangeError('改稿调用缺少有效 handoff authority。')
+  const runtimeAuthority = authority ?? null
   if (plan.pending?.returned) return store.get(plan.id,'receipt/'+plan.pending.operation).reply
   const operation=randomUUID()
   store.save(plan,{pending:{operation},message:null})
   let reply=''
   const result=await credits.write({operation,task:plan.id,slot:'primary',direct:true,
-    authority:runtimeAuthority.authority, inputBoundary:runtimeAuthority.inputBoundary,
-    outputBoundary:runtimeAuthority.outputBoundary,
+    ...(runtimeAuthority ? { authority:runtimeAuthority.authority,
+      inputBoundary:runtimeAuthority.inputBoundary, outputBoundary:runtimeAuthority.outputBoundary } : {}),
     messages,maxTokens:5000},delta=>{reply+=delta})
   const row={operation,state:result.status,model:result.reported ?? result.requested,usage:result.usage,
-    authority:runtimeAuthority,reply}
+    ...(runtimeAuthority ? { authority:runtimeAuthority } : {}),reply}
   const pending=result.status==='written' && reply ? {operation,returned:true} : null
   store.save(plan,{pending},{key:'receipt/'+operation,data:row})
   if (result.status!=='written') return

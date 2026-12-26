@@ -226,6 +226,11 @@ test('#201 运行时角色边界：authority 决定任务类型与输入输出�
   })
   assert.equal(registered.ok, true, JSON.stringify(registered))
   const handoff = registered.value
+  const persisted = await store.readHandoff({ project, season:1,
+    handoffId:handoff.handoffId, handoffRevision:handoff.handoffRevision })
+  assert.equal(persisted.ok, true)
+  assert.equal(persisted.value.authority, 'episode-edit')
+  assert.equal(persisted.value.role, 'episode-editor')
   const operation = randomUUID()
   await agent.run({ project, season:1, part:9, kind:'preview', operation, revision:0,
     delegation:{ handoffId:handoff.handoffId, handoffRevision:1 } }, () => {})

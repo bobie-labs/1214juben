@@ -9,7 +9,8 @@ const frameLimit = 4 * 1024 * 1024
 const defaultTimeouts = { request: 15_000, write: 200_000 }
 const accountKeys = new Set(['activated', 'balance', 'pending', 'last', 'added'])
 const rowKeys = new Set(['started', 'route', 'state', 'model', 'rate', 'input', 'output', 'paid'])
-const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'proposal', 'http', 'replayed'])
+const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'proposal', 'http', 'replayed',
+  'authority', 'inputBoundary', 'outputBoundary'])
 const normalStatuses = new Set([
   'written', 'proposed', 'stopped', 'truncated', 'incomplete', 'empty', 'rejected', 'provider_error', 'interrupted', 'timeout',
 ])
@@ -100,6 +101,10 @@ function validReceipt(value, hasText, allowProposal, hasDelta = false) {
   if (Object.hasOwn(value, 'http') && !(Number.isSafeInteger(value.http) && value.http >= 100 && value.http <= 599)) {
     return false
   }
+  if (Object.hasOwn(value, 'authority') &&
+      (typeof value.authority !== 'string' || !value.authority.trim() || value.authority.length > 128)) return false
+  if (Object.hasOwn(value, 'inputBoundary') && !object(value.inputBoundary)) return false
+  if (Object.hasOwn(value, 'outputBoundary') && !object(value.outputBoundary)) return false
   const hasProposal = Object.hasOwn(value, 'proposal')
   if (value.status === 'proposed') {
     if (!allowProposal || !hasProposal || !readEpisodeProposal(value.proposal) || value.usage === null) return false
@@ -225,6 +230,9 @@ async function writeStream(port, credential, request, onText, timeout) {
     maxTokens: request.maxTokens,
     ...(request.direct === undefined ? {} : { direct: request.direct }),
     ...(request.episodeDraft === undefined ? {} : { episodeDraft: request.episodeDraft }),
+    ...(request.authority === undefined ? {} : { authority: request.authority }),
+    ...(request.inputBoundary === undefined ? {} : { inputBoundary: request.inputBoundary }),
+    ...(request.outputBoundary === undefined ? {} : { outputBoundary: request.outputBoundary }),
   }
   const limit = deadline(timeout, request.signal)
   const failure = () => request.signal?.aborted ? { status: 'stopped' }

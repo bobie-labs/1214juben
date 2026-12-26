@@ -6,7 +6,8 @@ export const MAX_WRITE_BODY = 4 * 1024 * 1024
 
 const operationKey = /^[a-zA-Z0-9_-]{1,128}$/
 const roles = new Set(['system', 'user', 'assistant'])
-const writeKeys = new Set(['operation', 'task', 'slot', 'messages', 'maxTokens', 'direct', 'episodeDraft', 'model'])
+const writeKeys = new Set(['operation', 'task', 'slot', 'messages', 'maxTokens', 'direct', 'episodeDraft', 'model',
+  'authority', 'inputBoundary', 'outputBoundary'])
 const businessErrors = new Set([
   '设备凭据无效', '请核对兑换码。', '没有找到这个兑换码。', '兑换码已绑定另一台电脑。',
   '余额超限，请联系管理员。', '调用编号无效', '线路不明', '调用归属冲突',
@@ -19,6 +20,12 @@ function invalid() {
 
 function object(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) invalid()
+}
+
+function boundary(value) {
+  object(value)
+  if (Object.keys(value).length > 16) invalid()
+  return value
 }
 
 function taskKey(value) {
@@ -75,6 +82,10 @@ export function parseWrite(value) {
   if (!Number.isSafeInteger(value.maxTokens) || value.maxTokens < 1 || value.maxTokens > 100_000) invalid()
   if (Object.hasOwn(value, 'direct') && typeof value.direct !== 'boolean') invalid()
   if (Object.hasOwn(value, 'episodeDraft') && typeof value.episodeDraft !== 'boolean') invalid()
+  if (Object.hasOwn(value, 'authority') &&
+      (typeof value.authority !== 'string' || !value.authority.trim() || value.authority.length > 128)) invalid()
+  if (Object.hasOwn(value, 'inputBoundary')) boundary(value.inputBoundary)
+  if (Object.hasOwn(value, 'outputBoundary')) boundary(value.outputBoundary)
   return {
     operation: value.operation,
     slot,
@@ -84,6 +95,9 @@ export function parseWrite(value) {
     maxTokens: value.maxTokens,
     ...(Object.hasOwn(value, 'direct') ? { direct: value.direct } : {}),
     ...(Object.hasOwn(value, 'episodeDraft') ? { episodeDraft: value.episodeDraft } : {}),
+    ...(Object.hasOwn(value, 'authority') ? { authority: value.authority } : {}),
+    ...(Object.hasOwn(value, 'inputBoundary') ? { inputBoundary: value.inputBoundary } : {}),
+    ...(Object.hasOwn(value, 'outputBoundary') ? { outputBoundary: value.outputBoundary } : {}),
   }
 }
 
@@ -103,6 +117,9 @@ export function publicReceipt(result) {
     reported: typeof result.reported === 'string' ? result.reported : null,
     usage,
   }
+  if (typeof result.authority === 'string') receipt.authority = result.authority
+  if (result.inputBoundary && typeof result.inputBoundary === 'object') receipt.inputBoundary = result.inputBoundary
+  if (result.outputBoundary && typeof result.outputBoundary === 'object') receipt.outputBoundary = result.outputBoundary
   if (result.status === 'proposed') {
     const proposal = readEpisodeProposal(result.proposal)
     if (proposal && usage) receipt.proposal = proposal

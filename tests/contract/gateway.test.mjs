@@ -344,6 +344,30 @@ test('J79 供应商断流记为待核，不按零扣费，不自动重发', asyn
   })
 })
 
+test('J201 网关往返保留运行时 authority 与边界回执', async () => {
+  await withGateway(async ({ ledger, clientA, control }) => {
+    await clientA.redeem(ledger.issue())
+    const request = {
+      ...task, operation:'runtime-boundary-1', task:'runtime-boundary',
+      authority:'arc-merge',
+      inputBoundary:{ source:'goal-selected-material', callerPrompt:true },
+      outputBoundary:{ scope:'batch', start:1, end:8, kinds:['preview'] },
+    }
+    const received = Promise.withResolvers()
+    const writing = clientA.write(request, text => received.resolve(text))
+    const call = await control.waitCall(0)
+    call.push('边界已带回')
+    await received.promise
+    call.usage({ prompt_tokens:1, completion_tokens:1, total_tokens:2 })
+    call.stop()
+    const result = await writing
+    assert.equal(result.status, 'written')
+    assert.equal(result.authority, request.authority)
+    assert.deepEqual(result.inputBoundary, request.inputBoundary)
+    assert.deepEqual(result.outputBoundary, request.outputBoundary)
+  })
+})
+
 test('J79 客户端中途断开不当作零用量，重连旧号和新号都不再发送', async () => {
   await withGateway(async ({ ledger, control, clientA }) => {
     await clientA.redeem(ledger.issue())

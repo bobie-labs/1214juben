@@ -355,6 +355,16 @@ export function createHandoffStore({ shelf, journal = null, chiefSupervisorId = 
     return renderVerifiedReportPrompt(state, handoffId)
   }
 
+  async function readHandoff({ project, season, handoffId, handoffRevision }) {
+    const { state } = await readState(project, season)
+    const found = findHandoff(state, handoffId, handoffRevision)
+    if (!found.ok) return found
+    const handoff = found.value
+    const context = handoff.authority ? authorityContext(handoff.authority) : null
+    if (handoff.authority && !context) return fail('HANDOFF_AUTHORITY_FORBIDDEN', '交接 authority 无效')
+    return ok({ ...handoff, ...(context ?? {}) })
+  }
+
   async function listCoordinationFor(project, season, supervisorId) {
     const { state } = await readState(project, season)
     return listCoordinationReports(state, supervisorId)
@@ -365,5 +375,6 @@ export function createHandoffStore({ shelf, journal = null, chiefSupervisorId = 
     registerHandoff, resolveHandoff, verifyHandoffAdoption,
     submitReport, reviewReport, requestMissingCard, decideMissingCard,
     renderHandoffPrompt, listCoordinationFor,
+    readHandoff,
   }
 }

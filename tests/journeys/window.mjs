@@ -14,6 +14,7 @@ export async function openJourney(page,dir) {
   let opens=0
   const awake=Promise.withResolvers()
   function show(origin) {
+    if (opens >= 2) return secondClose.promise
     opens++
     if (opens===1) {
       awake.resolve(origin)

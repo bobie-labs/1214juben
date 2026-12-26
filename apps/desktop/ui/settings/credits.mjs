@@ -4,7 +4,8 @@ import { activationProjection, activationState } from './activation-core.mjs'
 import { amount } from './amount-core.mjs'
 
 export { amount }
-const tokenAmount = tokens => tokens == null ? '未知' : format.format(tokens)+' Token'
+const tokenFormat = new Intl.NumberFormat('zh-CN')
+const tokenAmount = tokens => tokens == null ? '未知' : tokenFormat.format(tokens)+' Token'
 const when = time => new Date(time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 
 export function notSent(t) {

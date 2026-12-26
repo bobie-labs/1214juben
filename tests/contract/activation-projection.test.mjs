@@ -317,16 +317,10 @@ test('#349 对齐现行网关账户读回', async t => {
   assert.equal(fresh.balance, 0)
 })
 
-test('#349 正式 credits 入口消费激活投影，不把服务端不可用伪装成当前余额', async () => {
-  const pending = {
-    verification: 'pending', reason: 'unavailable', state: null, balance: null,
-    pending: null, readAt: null, saved: false, lastKnown: null,
-  }
+test('#349 正式 credits 入口保持原账户响应形状，不外送激活投影', async () => {
   const result = await serveCredits({
-    balance: async () => ({ activated: true, balance: 99 }),
-    activation: async () => pending,
+    balance: async () => ({ activated: false, balance: 0, last: [] }),
+    activation: async () => ({ verification: 'pending', owner: 'must-not-leak' }),
   }, {})
-  assert.equal(result.verification, 'pending')
-  assert.equal(result.balance, null)
-  assert.equal(result.lastKnown, null)
+  assert.deepEqual(result, { enabled: true, activated: false, balance: 0, last: [] })
 })

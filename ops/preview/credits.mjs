@@ -26,8 +26,20 @@ export function connectGateway({ origin, device }) {
     classify: error => error instanceof GatewayRejection ? 'rejected'
       : error instanceof GatewayUnavailable ? 'unavailable' : 'unavailable',
   })
+  const balance = async () => {
+    const account = await client.balance()
+    await activation.readResponse(account)
+    return account
+  }
+  const redeem = async voucher => {
+    const account = await client.redeem(voucher)
+    await activation.readResponse(account)
+    return account
+  }
   return {
     ...client,
+    balance,
+    redeem,
     // The server remains the sole balance authority; this is only its non-sensitive read-back projection.
     activation: activation.read,
     // A completed local plan or linked proposal stays readable when gateway usage is unavailable.
@@ -44,8 +56,6 @@ export function connectGateway({ origin, device }) {
 export async function serveCredits(service, body) {
   if (!service?.balance) return { enabled:false }
   if (!body || typeof body !== 'object') throw new RangeError('无法读取兑换信息。')
-  const account = Object.hasOwn(body,'voucher')
-    ? await service.redeem(body.voucher)
-    : service.activation ? await service.activation() : await service.balance()
+  const account = Object.hasOwn(body,'voucher') ? await service.redeem(body.voucher) : await service.balance()
   return { ...account, enabled:true }
 }

@@ -2,7 +2,14 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { buildServerManifest, buildVersionManifest, parseVersion } from './manifest.mjs'
+import {
+  buildServerManifest,
+  buildVersionManifest,
+  compareVersions,
+  parseVersion,
+  retainedVersions,
+  sortVersions,
+} from './manifest.mjs'
 import {
   ensureServerRoot,
   insideRoot,
@@ -79,6 +86,14 @@ export function publishVersion({
     throw fail('commit_not_on_main', `固定提交不在 origin/main 上，停止发布：${commitSha}`)
   }
 
+  const existing = existsSync(layout.manifest)
+    ? readServerManifest(serverRoot).manifest
+    : buildServerManifest([])
+  const newestExisting = sortVersions(existing.entries.map(entry => entry.version)).at(-1) ?? null
+  if (newestExisting && compareVersions(normalized, newestExisting) < 0) {
+    throw fail('version_not_newest', `只允许发布不早于 ${newestExisting} 的版本，停止发布：${normalized}`)
+  }
+
   const artifactName = `1214juben-${normalized}.zip`
   const downloadDir = insideRoot(layout.root, 'downloads', normalized)
   mkdirSync(downloadDir, { recursive: true })
@@ -93,9 +108,6 @@ export function publishVersion({
   }
   const artifactSha256 = createHash('sha256').update(readFileSync(artifactPath)).digest('hex')
 
-  const existing = existsSync(layout.manifest)
-    ? readServerManifest(serverRoot).manifest
-    : buildServerManifest([])
   const previousEntry = existing.entries.find(entry => entry.version === normalized)
   const previousCommit = previousEntry?.commit_sha ?? null
   const scope = changedScope({ repoRoot, commitSha, previousCommit, git })
@@ -123,14 +135,20 @@ export function publishVersion({
     compatible_client_versions: versionManifest.compatible_client_versions,
     published_at: versionManifest.published_at,
     signature: versionManifest.signature,
+    startup_check: versionManifest.startup_check ?? null,
   })
   const current = readPointer(serverRoot, 'current')
-  const kept = [...new Set([normalized, current?.version].filter(Boolean))].slice(0, 2)
+  const previous = readPointer(serverRoot, 'previous')
+  const kept = retainedVersions({
+    newestPublished: normalized,
+    current: current?.version ?? null,
+    previous: previous?.version ?? null,
+  })
   for (const name of listDirectoryNames(layout.downloads)) {
-    if (!kept.includes(name)) removeVersion(serverRoot, name)
+    if (!kept.includes(name)) removeVersion(serverRoot, name, { versions: false })
   }
   for (const name of listDirectoryNames(layout.versions)) {
-    if (!kept.includes(name)) removeVersion(serverRoot, name)
+    if (!kept.includes(name)) removeVersion(serverRoot, name, { downloads: false })
   }
   const manifest = buildServerManifest(entries.filter(entry => kept.includes(entry.version)))
   const digest = writeServerManifest(serverRoot, manifest)

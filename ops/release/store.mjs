@@ -97,8 +97,8 @@ export function listDirectoryNames(path) {
     .map(entry => entry.name)
 }
 
-export function removeVersion(root, version, { downloads = true } = {}) {
+export function removeVersion(root, version, { downloads = true, versions = true } = {}) {
   const layout = serverLayout(root)
-  rmSync(insideRoot(layout.root, 'versions', version), { recursive: true, force: true })
+  if (versions) rmSync(insideRoot(layout.root, 'versions', version), { recursive: true, force: true })
   if (downloads) rmSync(insideRoot(layout.root, 'downloads', version), { recursive: true, force: true })
 }

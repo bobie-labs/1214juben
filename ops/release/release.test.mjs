@@ -12,6 +12,14 @@ import { writeZip } from './zip.mjs'
 const commitA = 'a'.repeat(40)
 const commitB = 'b'.repeat(40)
 
+function passingStartupCheck() {
+  return { command: process.execPath, args: ['-e', 'require("fs").writeFileSync("selfcheck.marker","ok")'] }
+}
+
+function failingStartupCheck() {
+  return { command: process.execPath, args: ['-e', 'process.exit(3)'] }
+}
+
 function fakeGit(args) {
   const command = args.join(' ')
   if (command.startsWith('cat-file')) return ''
@@ -178,14 +186,13 @@ test('启动自检失败时回滚并保留当前可用版本与作品数据', ()
   try {
     publish(server, 'v0.1.0-preview.26', commitA)
     installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths })
-    publish(server, 'v0.1.0-preview.27', commitB)
+    publish(server, 'v0.1.0-preview.27', commitB, { startupCheck: failingStartupCheck() })
     assert.throws(
       () => installVersion({
         serverRoot: server,
         version: 'v0.1.0-preview.27',
         clientVersion: 'v0.1.0-preview.27',
         protectedPaths,
-        runSelfCheck: () => { throw new Error('启动自检未通过') },
       }),
       error => error.code === 'startup_check_failed',
     )
@@ -195,6 +202,45 @@ test('启动自检失败时回滚并保留当前可用版本与作品数据', ()
     assert.equal(state.data_preservation.unchanged, true)
     assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
     assert.equal(readFileSync(join(protectedPaths[0], 'draft.md'), 'utf8'), '作者原稿')
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('声明的启动自检在真实安装路径上执行，副作用可见', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    const startupCheck = passingStartupCheck()
+    publish(server, 'v0.1.0-preview.26', commitA, { startupCheck })
+    const { manifest } = readServerManifest(server)
+    assert.deepEqual(manifest.entries[0].startup_check, startupCheck)
+    const installed = installVersion({
+      serverRoot: server,
+      version: 'v0.1.0-preview.26',
+      clientVersion: 'v0.1.0-preview.26',
+      protectedPaths,
+    })
+    assert.equal(installed.self_check.executed, true)
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'selfcheck.marker')))
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('逐版元数据被改写时拒绝安装', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA)
+    const versionManifestPath = join(server, 'downloads', 'v0.1.0-preview.26', 'manifest.json')
+    const versionManifest = JSON.parse(readFileSync(versionManifestPath, 'utf8'))
+    versionManifest.commit_sha = commitB
+    versionManifest.manifest_sha256 = versionManifestDigest(versionManifest)
+    writeFileSync(versionManifestPath, JSON.stringify(versionManifest, null, 2) + '\n', 'utf8')
+    assert.throws(
+      () => installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths }),
+      error => error.code === 'version_manifest_not_from_server',
+    )
+    assert.equal(readPointer(server, 'current'), null)
   } finally {
     removeTempDirectory(workspaceRoot, root)
   }
@@ -217,13 +263,16 @@ test('回滚回到上一可用版本并下架失败版本', () => {
     assert.equal(after.rollback_result, 'rolled_back_to_v0.1.0-preview.26')
     assert.equal(after.data_preservation.unchanged, true)
     assert.equal(existsSync(join(server, 'downloads', 'v0.1.0-preview.27')), false)
-    assert.equal(readServerManifest(server).manifest.entries.length, 1)
+    assert.deepEqual(
+      readServerManifest(server).manifest.entries.map(entry => entry.version),
+      ['v0.1.0-preview.26'],
+    )
   } finally {
     removeTempDirectory(workspaceRoot, root)
   }
 })
 
-test('服务器只保留当前与上一版本两个可下载安装包', () => {
+test('服务器保留最新发布版本与指针引用的回滚目标', () => {
   const { root, server, protectedPaths } = fixture()
   try {
     publish(server, 'v0.1.0-preview.26', commitA)
@@ -232,8 +281,30 @@ test('服务器只保留当前与上一版本两个可下载安装包', () => {
     installVersion({ serverRoot: server, version: 'v0.1.0-preview.27', clientVersion: 'v0.1.0-preview.27', protectedPaths })
     publish(server, 'v0.1.0-preview.28', commitA)
     const { manifest } = readServerManifest(server)
-    assert.deepEqual(manifest.entries.map(entry => entry.version).sort(), ['v0.1.0-preview.27', 'v0.1.0-preview.28'])
-    assert.equal(existsSync(join(server, 'downloads', 'v0.1.0-preview.26')), false)
+    assert.deepEqual(manifest.entries.map(entry => entry.version), ['v0.1.0-preview.26', 'v0.1.0-preview.27', 'v0.1.0-preview.28'])
+    assert.equal(manifest.retain_count, 3)
+    assert.equal(existsSync(join(server, 'downloads', 'v0.1.0-preview.26')), true)
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('发布新版本后回滚目标仍在服务器上并可回滚', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA)
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths })
+    publish(server, 'v0.1.0-preview.27', commitB)
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.27', clientVersion: 'v0.1.0-preview.27', protectedPaths })
+    publish(server, 'v0.1.0-preview.28', commitA)
+    assert.equal(readPointer(server, 'previous').version, 'v0.1.0-preview.26')
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+    const result = rollbackVersion({ serverRoot: server, reason: 'install_failed', protectedPaths })
+    assert.equal(result.rolled_back_to, 'v0.1.0-preview.26')
+    assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+    assert.equal(existsSync(join(server, 'downloads', 'v0.1.0-preview.28')), true)
   } finally {
     removeTempDirectory(workspaceRoot, root)
   }

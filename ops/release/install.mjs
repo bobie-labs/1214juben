@@ -7,7 +7,7 @@ import {
   checkCompatibility,
   digest,
   findEntry,
-  retainCount,
+  retainedVersions,
   versionManifestDigest,
   verifySignature,
 } from './manifest.mjs'
@@ -80,13 +80,6 @@ function declaredSelfCheck(entry, payloadDir) {
   return { executed: true, detail: `启动自检通过：${command} ${args.join(' ')}` }
 }
 
-function retainedVersions(current, previous) {
-  const keep = []
-  if (current) keep.push(current)
-  if (previous && !keep.includes(previous)) keep.push(previous)
-  return keep.slice(0, retainCount)
-}
-
 export function installVersion({
   serverRoot,
   version,
@@ -116,6 +109,9 @@ export function installVersion({
   const versionManifest = JSON.parse(readFileSync(versionManifestPath, 'utf8'))
   if (versionManifest.manifest_sha256 && versionManifest.manifest_sha256 !== versionManifestDigest(versionManifest)) {
     throw fail('version_manifest_digest_mismatch', `版本 ${entry.version} 的元数据摘要与内容不一致，停止更新。`)
+  }
+  if (!entry.manifest_sha256 || versionManifestDigest(versionManifest) !== entry.manifest_sha256) {
+    throw fail('version_manifest_not_from_server', `版本 ${entry.version} 的元数据与服务端清单摘要不一致，停止更新。`)
   }
   const signature = verifySignature({ manifest: versionManifest, signature: entry.signature, publicKeyPath })
   if (!signature.ok) throw fail(signature.code, signature.detail)
@@ -158,12 +154,17 @@ export function installVersion({
   const previous = readPointer(serverRoot, 'previous')
   writePointer(serverRoot, 'previous', current ? { version: current.version, installed_at: current.installed_at } : null)
   writePointer(serverRoot, 'current', { version: entry.version, installed_at: now() })
-  const keep = retainedVersions(entry.version, current?.version ?? null)
+  const newestPublished = manifest.entries.at(-1)?.version ?? null
+  const keep = retainedVersions({
+    newestPublished,
+    current: entry.version,
+    previous: current?.version ?? null,
+  })
   for (const name of listDirectoryNames(layout.versions)) {
-    if (!keep.includes(name)) removeVersion(serverRoot, name)
+    if (!keep.includes(name)) removeVersion(serverRoot, name, { downloads: false })
   }
   for (const name of listDirectoryNames(layout.downloads)) {
-    if (!keep.includes(name)) removeVersion(serverRoot, name)
+    if (!keep.includes(name)) removeVersion(serverRoot, name, { versions: false })
   }
   const next = buildServerManifest(manifest.entries.filter(item => keep.includes(item.version)))
   writeServerManifest(serverRoot, next)
@@ -206,15 +207,17 @@ export function rollbackVersion({
   writePointer(serverRoot, 'current', { version: previous.version, installed_at: now() })
   writePointer(serverRoot, 'previous', null)
   const failed = current?.version ?? null
+  const { manifest } = readServerManifest(serverRoot)
+  const newestPublished = manifest.entries.at(-1)?.version ?? null
+  const keep = retainedVersions({ newestPublished, current: previous.version, previous: null })
+    .filter(version => version !== failed)
   if (failed) removeVersion(serverRoot, failed)
-  const keep = [previous.version]
   for (const name of listDirectoryNames(layout.versions)) {
-    if (!keep.includes(name)) removeVersion(serverRoot, name)
+    if (!keep.includes(name)) removeVersion(serverRoot, name, { downloads: false })
   }
   for (const name of listDirectoryNames(layout.downloads)) {
-    if (!keep.includes(name)) removeVersion(serverRoot, name)
+    if (!keep.includes(name)) removeVersion(serverRoot, name, { versions: false })
   }
-  const { manifest } = readServerManifest(serverRoot)
   writeServerManifest(serverRoot, buildServerManifest(manifest.entries.filter(item => keep.includes(item.version))))
   const after = auditProtectedPaths(protectedPaths)
   const state = {

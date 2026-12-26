@@ -3,7 +3,18 @@ import { readFileSync } from 'node:fs'
 
 export const serverManifestKind = '1214juben-server-version-manifest'
 export const versionPattern = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$/
-export const retainCount = 2
+// 服务器最多保留的可下载版本数：最新发布 + 已安装 current + 已安装 previous。
+export const retainCount = 3
+
+// 服务器保留规则（唯一实现）：最新发布的可安装版本、已安装的 current 与 previous 指针目标都不得被裁剪，
+// 否则回滚会指向一个没有程序文件的版本。
+export function retainedVersions({ newestPublished = null, current = null, previous = null } = {}) {
+  const keep = []
+  for (const version of [newestPublished, current, previous]) {
+    if (version && !keep.includes(version)) keep.push(version)
+  }
+  return keep
+}
 
 export function canonicalJson(value) {
   if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']'
@@ -117,6 +128,7 @@ export function buildServerManifest(entries) {
       compatible_client_versions: byVersion.get(version).compatible_client_versions ?? [],
       published_at: byVersion.get(version).published_at,
       signature: byVersion.get(version).signature ?? null,
+      startup_check: byVersion.get(version).startup_check ?? null,
     })),
   }
 }

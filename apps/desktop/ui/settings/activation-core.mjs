@@ -4,3 +4,10 @@ export function activationState(info) {
   if (typeof info.activated === 'boolean') return info.activated ? 'active' : 'inactive'
   return 'unknown'
 }
+
+export function activationProjection(info) {
+  const state = activationState(info)
+  if (state === 'active') return { state, blocked:false, message:'' }
+  if (state === 'inactive') return { state, blocked:true, message:'尚未激活，请输入服务端发放的兑换码。' }
+  return { state:'unknown', blocked:true, message:'暂时读不到服务端激活状态，请稍后重试。' }
+}

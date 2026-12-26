@@ -1,16 +1,12 @@
 import { dialog, esc, modal } from '../shell/common.mjs'
 import { update } from '../bridge/assistant.mjs'
-import { updateMessage, versionName } from './update-core.mjs'
-
-const text = value => typeof value === 'string' ? value : ''
+import { manifestProjection, updateProjection } from './update-core.mjs'
 
 function manifestView(manifest) {
-  const version = manifest.latest ?? manifest.version ?? manifest
-  const changes = text(version.change_scope) || text(version.changes) || '改动范围由版本清单提供。'
-  const digest = text(version.artifact_sha256) || '清单未提供安装包 SHA256。'
-  return `<div class="update-summary"><h3>${esc(versionName(version))}</h3>
-    <p>${esc(changes)}</p><p>SHA256：<code>${esc(digest)}</code></p>
-    <button class="button" data-download ${version.artifact_sha256 ? '' : 'disabled'}>下载并校验</button>
+  const view = manifestProjection(manifest)
+  return `<div class="update-summary"><h3>${esc(view.version)}</h3>
+    <p>${esc(view.changes)}</p><p>SHA256：<code>${esc(view.digest)}</code></p>
+    <button class="button" data-download ${view.downloadable ? '' : 'disabled'}>下载并校验</button>
     <p role="status"></p><p role="alert"></p></div>`
 }
 
@@ -31,9 +27,9 @@ export async function updates(request = update) {
       alert.textContent = ''
       try {
         const result = await request({ action:'download', version:manifest.latest?.version ?? manifest.version })
-        const message = updateMessage(result)
-        if (result.status === 'rolled_back' || result.status === 'failed') alert.textContent = message
-        else status.textContent = message || '安装包已通过 SHA256 校验。'
+        const projection = updateProjection(result)
+        if (projection.state === 'rolled_back' || projection.state === 'failed') alert.textContent = projection.message
+        else status.textContent = projection.message || '安装包已通过 SHA256 校验。'
       } catch (error) { alert.textContent = error.message }
       finally { button.disabled = false }
     }

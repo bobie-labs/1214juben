@@ -1,6 +1,6 @@
 import { dialog, esc, modal } from '../shell/common.mjs'
 import { credits } from '../bridge/assistant.mjs'
-import { activationState } from './activation-core.mjs'
+import { activationProjection, activationState } from './activation-core.mjs'
 
 const format = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:5})
 export const amount = tokens => format.format(tokens/100_000)
@@ -58,7 +58,7 @@ export async function wallet() {
     try {
       const info = await credits(code)
       if (!panel.isConnected || !dialog.open) return
-      if (activationState(info) === 'unknown') {
+      if (activationProjection(info).state === 'unknown') {
         panel.innerHTML = '<p>暂时读不到服务端激活与余额状态。保存在本机的稿件仍能阅读、修改。</p>'
         return
       }

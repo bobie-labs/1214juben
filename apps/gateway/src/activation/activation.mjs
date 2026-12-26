@@ -175,7 +175,7 @@ export function createActivation(db, { audit, vouchers, account, atomic, balance
     verify(Number.isSafeInteger(delta) && delta !== 0, '调整额度无效。')
     const current = account.ensure(owner)
     const grant = current.grant_total_tokens + delta
-    verify(grant >= 0 && Number.isSafeInteger(grant), '余额超限，请联系管理员。')
+    verify(grant >= current.consumed_tokens && Number.isSafeInteger(grant), '余额超限，请联系管理员。')
     db.prepare('UPDATE accounts SET grant_total_tokens=? WHERE owner=?').run(grant, owner)
     audit.record({
       actor, action: 'adjust', target: owner,

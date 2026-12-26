@@ -33,6 +33,12 @@ function taskKey(value) {
   return value
 }
 
+function boundary(value) {
+  object(value)
+  if (Object.keys(value).some(key => !['source', 'callerPrompt', 'scope', 'start', 'end', 'kinds'].includes(key))) invalid()
+  return value
+}
+
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0
 
 export function ownerFromAuthorization(value) {
@@ -118,6 +124,10 @@ export function parseWrite(value) {
   if (!Number.isSafeInteger(value.maxTokens) || value.maxTokens < 1 || value.maxTokens > 100_000) invalid()
   if (Object.hasOwn(value, 'direct') && typeof value.direct !== 'boolean') invalid()
   if (Object.hasOwn(value, 'episodeDraft') && typeof value.episodeDraft !== 'boolean') invalid()
+  if (Object.hasOwn(value, 'authority') &&
+      (typeof value.authority !== 'string' || !value.authority.trim() || value.authority.length > 128)) invalid()
+  if (Object.hasOwn(value, 'inputBoundary')) boundary(value.inputBoundary)
+  if (Object.hasOwn(value, 'outputBoundary')) boundary(value.outputBoundary)
   const challenge = Object.hasOwn(value, 'challenge') ? parseChallenge(value.challenge) : undefined
   return {
     operation: value.operation,
@@ -129,6 +139,9 @@ export function parseWrite(value) {
     maxTokens: value.maxTokens,
     ...(Object.hasOwn(value, 'direct') ? { direct: value.direct } : {}),
     ...(Object.hasOwn(value, 'episodeDraft') ? { episodeDraft: value.episodeDraft } : {}),
+    ...(Object.hasOwn(value, 'authority') ? { authority: value.authority } : {}),
+    ...(Object.hasOwn(value, 'inputBoundary') ? { inputBoundary: value.inputBoundary } : {}),
+    ...(Object.hasOwn(value, 'outputBoundary') ? { outputBoundary: value.outputBoundary } : {}),
     ...(challenge ? { challenge } : {}),
   }
 }
@@ -211,5 +224,8 @@ export function publicReceipt(result) {
   }
   if (Number.isSafeInteger(result.http)) receipt.http = result.http
   if (result.replayed === true) receipt.replayed = true
+  if (typeof result.authority === 'string') receipt.authority = result.authority
+  if (result.inputBoundary && typeof result.inputBoundary === 'object') receipt.inputBoundary = result.inputBoundary
+  if (result.outputBoundary && typeof result.outputBoundary === 'object') receipt.outputBoundary = result.outputBoundary
   return receipt
 }

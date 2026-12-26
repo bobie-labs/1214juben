@@ -10,7 +10,8 @@ const frameLimit = 4 * 1024 * 1024
 // Writes must outlast openModels' 180s supplier deadline; other calls fail fast.
 const defaultTimeouts = { request: 15_000, write: 200_000 }
 const rowKeys = new Set(['started', 'route', 'state', 'model', 'rate', 'input', 'output', 'paid'])
-const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'proposal', 'http', 'replayed'])
+const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'proposal', 'http', 'replayed',
+  'authority', 'inputBoundary', 'outputBoundary'])
 const activationKeys = new Set(['state', 'code_id', 'device_key_digest', 'first_activation_at',
   'activation_receipt_id', 'revoked_at', 'expired_at'])
 const serverBalanceKeys = new Set(['grant_total_tokens', 'consumed_tokens', 'balance_tokens',
@@ -268,6 +269,9 @@ async function writeStream(port, credential, request, onText, timeout, prepare) 
     maxTokens: request.maxTokens,
     ...(request.direct === undefined ? {} : { direct: request.direct }),
     ...(request.episodeDraft === undefined ? {} : { episodeDraft: request.episodeDraft }),
+    ...(request.authority === undefined ? {} : { authority: request.authority }),
+    ...(request.inputBoundary === undefined ? {} : { inputBoundary: request.inputBoundary }),
+    ...(request.outputBoundary === undefined ? {} : { outputBoundary: request.outputBoundary }),
   }
   const limit = deadline(timeout, request.signal)
   const failure = () => request.signal?.aborted ? { status: 'stopped' }

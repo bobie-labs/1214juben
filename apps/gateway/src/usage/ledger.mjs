@@ -175,6 +175,9 @@ export function openLedger(file) {
     if (Number.isSafeInteger(details?.http)) receipt.http = details.http
     if (details?.proposal && typeof details.proposal === 'object' && !Array.isArray(details.proposal))
       receipt.proposal = details.proposal
+    if (typeof details?.authority === 'string') receipt.authority = details.authority
+    if (details?.inputBoundary && typeof details.inputBoundary === 'object') receipt.inputBoundary = details.inputBoundary
+    if (details?.outputBoundary && typeof details.outputBoundary === 'object') receipt.outputBoundary = details.outputBoundary
     return JSON.stringify(receipt)
   }
 
@@ -253,7 +256,7 @@ export function openLedger(file) {
         return { concurrency: true }
       }
       const available = (current.grant_total_tokens ?? 0) - (current.consumed_tokens ?? 0)
-      if (!available) return { state:'exhausted', send:false }
+      if (available <= 0) return { state:'exhausted', send:false }
       db.prepare(`INSERT INTO charges(call,owner,started,route,task,state)
         VALUES(?,?,?,?,?,'running')`).run(id,owner,Date.now(),route,task)
       return { state:'running', send:true }
@@ -285,7 +288,8 @@ export function openLedger(file) {
       }
       const current = account.get(owner)
       const available = (current?.grant_total_tokens ?? 0) - (current?.consumed_tokens ?? 0)
-      const paid = Math.min(available,tokens)
+      verify(available >= 0, '余额超限，请联系管理员。')
+      const paid = Math.max(0, Math.min(available, tokens))
       account.consume(owner, paid)
       db.prepare(`UPDATE charges SET state='settled',input=?,output=?,cache=?,paid=?,closed=?,model=?,receipt=?
         WHERE call=?`).run(input,output,cache ?? null,paid,Date.now(),model,

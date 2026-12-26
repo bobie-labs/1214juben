@@ -376,6 +376,37 @@ test('J79 供应商断流记为待核，不按零扣费，不自动重发，新�
   })
 })
 
+test('J201 authority 与边界元数据经公开回执往返', async () => {
+  await withGateway(async ({ ledger, clientA, control }) => {
+    await clientA.redeem(ledger.issue(1, 'test'))
+    const request = { ...task, operation: 'authority-1', authority: 'arc-merge',
+      inputBoundary: { source: 'goal-selected-material', callerPrompt: true },
+      outputBoundary: { scope: 'batch', start: 1, end: 8, kinds: ['preview'] } }
+    const writing = clientA.write(request, () => {})
+    const call = await control.waitCall(0)
+    call.push('边界已带回')
+    call.usage({ prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 })
+    call.stop()
+    const result = await writing
+    assert.equal(result.authority, request.authority)
+    assert.deepEqual(result.inputBoundary, request.inputBoundary)
+    assert.deepEqual(result.outputBoundary, request.outputBoundary)
+  })
+})
+
+test('额度负数时拒绝结算且不降低已确认消耗', async () => {
+  await withGateway(async ({ ledger, clientA, control, credentialA }) => {
+    await clientA.redeem(ledger.issue(1, 'test'))
+    const owner = ownerOf(credentialA)
+    ledger.adjust(owner, -100_000_000, 'operator', '测试负余额边界')
+    assert.equal(ledger.balance(owner).balance_tokens, 0)
+    assert.deepEqual(await clientA.write({ ...task, operation: 'negative-1' }, () => {}),
+      { status: 'exhausted', notSent: true })
+    assert.equal(control.calls.length, 0)
+    assert.equal(ledger.balance(owner).consumed_tokens, 0)
+  })
+})
+
 test('J79 客户端中途断开不当作零用量，重连旧号锁定、新号并发停用且不再发送', async () => {
   await withGateway(async ({ ledger, control, clientA, credentialA }) => {
     await clientA.redeem(ledger.issue(1,'test'))

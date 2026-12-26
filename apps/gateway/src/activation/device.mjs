@@ -28,7 +28,8 @@ export function bindDevice(ledger, owner, provider) {
       result = await provider(request, onText)
     } finally {
       const details = result ? { status:result.status, requested:result.requested,
-        reported:result.reported, http:result.http, proposal:result.proposal } : null
+        reported:result.reported, http:result.http, proposal:result.proposal,
+        authority:result.authority, inputBoundary:result.inputBoundary, outputBoundary:result.outputBoundary } : null
       if (result?.billable===false)
         ledger.reject(owner,operation,result?.reported ?? result?.requested,details)
       else

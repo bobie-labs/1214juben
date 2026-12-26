@@ -1011,10 +1011,13 @@ const savedReply = (text, number) => jsonResponse({
 // 下面是作者主链公开契约的固定样本，不随主链实现现算；主链改契约字段时同步更新本夹具。
 // 样本抄的是主链公开契约的全字段：界面以后开始读取 disposition/outcome 的新字段时，
 // 必须同步补进本样本，抄漏会读到 undefined。
-// legacyCount 主链当前没有调用点传值（author-flow-core.mjs:283-284），样本不写 legacyCount，
-// 等主链 #316 合同落地后再补。
+// legacyCount 是主链在保存失败时发布的旧作转入笔数：笔数大于 0 时 disposition 带 legacyCount，
+// stale_inputs 的 disposition.notice 换成主链的旧作转入指引原文；缺省或 0 都不带笔数键。
 // noticeFromError 表示主链通用兜底把原错误文案放进 outcome.notice；
 // dispositionNoticeFromError 表示原错误文案落在 disposition.notice 上（主链只给 stale_inputs 这样放）。
+// 主链的旧作转入指引原文，逐字抄自 planning/author-flow-core.mjs 与 spec/产品行为.md。
+const LEGACY_TRANSFER_NOTICE = '可在旧作转入页重新预览同一段并显式确认当前版本，' +
+  '或删掉、替换对应旧稿文字后保存，保留草稿，磁盘地图、历史与正文不被改写'
 const mainChainConclusionSamples = {
   storage: {
     disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
@@ -1023,6 +1026,7 @@ const mainChainConclusionSamples = {
   stale_inputs: {
     disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
     outcome:{ landed:'not_written', reread:'list' }, dispositionNoticeFromError:true,
+    legacyTransferNotice:true,
   },
   edited: {
     disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:true, keepDraft:true },
@@ -1052,17 +1056,21 @@ const genericConclusionSample = {
   disposition:{ pending:false, keepPendingEntry:false, lockEditor:false, needsConflictCompare:false, keepDraft:true },
   outcome:{ landed:'not_written', reread:'none' }, noticeFromError:true,
 }
-const mainChainConclusion = (code, message) => {
+const mainChainConclusion = (code, message, legacyCount = 0) => {
   const sample = mainChainConclusionSamples[code] ?? genericConclusionSample
   const disposition = { ...sample.disposition }
-  if (sample.dispositionNoticeFromError && message) disposition.notice = message
+  const count = Number.isSafeInteger(legacyCount) && legacyCount > 0 ? legacyCount : 0
+  if (count > 0) {
+    disposition.legacyCount = count
+    if (sample.legacyTransferNotice) disposition.notice = LEGACY_TRANSFER_NOTICE
+  } else if (sample.dispositionNoticeFromError && message) disposition.notice = message
   const outcome = { ...sample.outcome }
   if (sample.noticeFromError && message) outcome.notice = message
   return { disposition, outcome }
 }
 // 主链的保存失败：有错误码就带两段结论；没有错误码（例如 bridge 本地错误）就没有结论。
-const saveError = (code, message) => ({ ok:false, status:409, json:async () => ({
-  code, message, ...(code ? mainChainConclusion(code, message) : {}),
+const saveError = (code, message, legacyCount = 0) => ({ ok:false, status:409, json:async () => ({
+  code, message, ...(code ? mainChainConclusion(code, message, legacyCount) : {}),
 }) })
 // 有错误码却没有主链结论：界面没有结论就不推断，不能按码清掉待核对入口。
 const saveErrorWithoutConclusion = (code, message) => ({ ok:false, status:409, json:async () => ({ code, message }) })
@@ -1940,6 +1948,88 @@ test('处置结论·编辑器：主链说要对照，仍打开「原稿有更新
     assert.match(editor.dialog().textContent, /当前已保存/)
     assert.match(editor.dialog().textContent, /这次的修改/)
     assert.ok(editor.problem().textContent.includes('原稿已经更新。'), '主链原文留在问题槽')
+  } finally { editor.close() }
+})
+
+// 旧作转入被拒：主链给笔数与旧作转入指引，桌面只投影这两项，不再按错误码自拼旧文案。
+const legacyOutlineText = '第一段：第 1 集交出欠条。'
+const legacyOutlinePage = () => ({
+  status:'saved', text:legacyOutlineText,
+  revision:{ project, season:'s1', entry:'outline', number:1 },
+  receipt:{ operation:'outline-op-1' },
+})
+
+// 故事地图页：在旧作转入页采用一段旧稿，地图草稿待保存，这次保存才带得上旧作转入笔数。
+async function openLegacyMapEditor() {
+  const mapPage = {
+    status:'saved', text:serializeMap(toDoc([])),
+    revision:{ project, season:'series', entry:'map', number:1 }, receipt:{ operation:'map-op-1' },
+  }
+  return openEditor({
+    target:{ project, document:'map' }, page:mapPage,
+    routes:{
+      room: jsonResponse({ enabled:false, turns:[] }),
+      read: body => {
+        if (body.target?.document === 'outline') return jsonResponse(legacyOutlinePage())
+        if (body.target?.document === 'summary') return jsonResponse({
+          status:'saved', text:'旧总结：欠条还没有被烧掉。',
+          revision:{ project, season:'s1', entry:'summary', number:1 },
+          receipt:{ operation:'summary-op-1' },
+        })
+        return jsonResponse(mapPage)
+      },
+    },
+  })
+}
+
+async function adoptLegacyQuote(editor) {
+  clickFake(editor.app.querySelector('[data-map-tab="legacy"]'))
+  await flushTurns()
+  const text = editor.app.querySelector('[data-legacy-text]')
+  assert.ok(text, '旧作转入面板已挂载')
+  text.selectionStart = 0
+  text.selectionEnd = legacyOutlineText.length
+  clickFake(editor.app.querySelector('[data-legacy-preview]'))
+  await flushTurns()
+  const adopt = editor.app.querySelector('[data-legacy-adopt]')
+  assert.ok(adopt, '预览后有采用按钮')
+  assert.equal(adopt.disabled, false, '预览通过后可以采用')
+  clickFake(adopt)
+  await flushTurns()
+}
+
+test('处置结论·编辑器：旧作转入被拒，保存请求带笔数，问题槽显示主链给的旧作转入指引', async () => {
+  const editor = await openLegacyMapEditor()
+  try {
+    await adoptLegacyQuote(editor)
+    editor.accept(saveError('stale_inputs', '写作时用到的前文已有修改。保留了这版草稿，尚未替换正文。', 1))
+    editor.save().onclick()
+    await flushTurns()
+    assert.equal(editor.saves.length, 1, '只发了一次保存')
+    assert.equal(editor.saves[0].legacyCount, 1, '保存请求带上旧作转入笔数')
+    assert.ok(editor.saves[0].text.includes(legacyOutlineText), '草稿还在地图里')
+    const shown = editor.problem().textContent
+    assert.ok(shown.includes(LEGACY_TRANSFER_NOTICE), '主链的旧作转入指引原文进问题槽')
+    assert.ok(shown.includes('1 笔'), '问题槽带笔数')
+    assert.ok(shown.includes('写作时用到的前文已有修改'), '作品库原始原因留在问题槽')
+    assert.doesNotMatch(shown, /未保存的旧作转入需要核对|在故事地图里删除\/替换/, '界面不再自造旧作转入文案')
+    assert.doesNotMatch(editor.state().textContent, /已保存/, '不冒充已保存')
+    assert.equal(editor.state().textContent, '未保存', '主链说这次没写入')
+    assert.equal(editor.save().textContent, '保存', '主链说这次没写入，待核对入口不保留')
+  } finally { editor.close() }
+})
+
+test('处置结论·编辑器：主链没给旧作转入笔数，就不显示旧作转入指引', async () => {
+  const editor = await openEditor()
+  try {
+    editor.type('还没保存上的新文字。')
+    editor.accept(saveError('stale_inputs', '写作时用到的前文已有修改。保留了这版草稿，尚未替换正文。'))
+    editor.save().onclick()
+    await flushTurns()
+    const shown = editor.problem().textContent
+    assert.ok(shown.includes('写作时用到的前文已有修改'), '只显示失败原因')
+    assert.doesNotMatch(shown, /旧作转入页|旧作转入/, '没有笔数就不出现旧作转入指引')
+    assert.equal(editor.state().textContent, '未保存')
   } finally { editor.close() }
 })
 

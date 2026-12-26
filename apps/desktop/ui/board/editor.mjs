@@ -117,7 +117,9 @@ export async function edit(book, start, home, resumeGoal = false) {
           const draft = map ? map.submission() : { text:field.value, dependencies:[], legacyCount:0 }
           pending = {
             action:'save',
-            data:{ ...common, text:draft.text, ...(draft.dependencies.length ? { dependencies:draft.dependencies } : {}) },
+            data:{ ...common, text:draft.text,
+              ...(draft.dependencies.length ? { dependencies:draft.dependencies } : {}),
+              ...(draft.legacyCount > 0 ? { legacyCount:draft.legacyCount } : {}) },
             legacyCount:draft.legacyCount,
           }
         }
@@ -147,11 +149,13 @@ export async function edit(book, start, home, resumeGoal = false) {
           })
           return
         }
-        if (e.code === 'stale_inputs' && attempt.legacyCount) {
+        // 主链说有旧作转入笔数才显示旧作转入指引，笔数与指引都由主链给；界面不再按错误码自拼。
+        if (e.disposition?.legacyCount > 0) {
           pending = undefined
-          throw Object.assign(new Error(
-            `${e.message} 有 ${attempt.legacyCount} 笔未保存的旧作转入需要核对：请在旧作转入页重新预览同一段并确认当前版本，或在故事地图里删除/替换那笔旧稿文字后再保存。草稿仍保留在页面，磁盘地图、历史与正文没有改动。`,
-          ), { code:e.code })
+          const notice = e.disposition.notice
+          throw Object.assign(new Error(notice
+            ? `${e.message} 旧作转入 ${e.disposition.legacyCount} 笔：${notice}`
+            : e.message), { code:e.code })
         }
         // 只有主链明确说这次没留下待核对时才清入口；没有结论就不推断，这次可能已经写入。
         if (e.disposition && !e.disposition.pending) pending = undefined

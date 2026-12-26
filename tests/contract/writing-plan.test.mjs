@@ -286,6 +286,117 @@ test('同一份第5集集纲从对话、稿纸和预览进入请求，只带本�
   assert.ok(s.calls.length === 7)
 })
 
+test('#201 离线主链：连续保存100集后逐层读取真实正文改稿并独立审稿', async t => {
+  const s = await setup(t)
+  const p = s.project
+  const initialBodies = new Map()
+  const receipts = []
+  const initialTurns = []
+  const prompts = []
+  let generated = 0
+  let latestOperation = null
+
+  s.setReply(async (input, output) => {
+    prompts.push(input)
+    generated += 1
+    const part = generated <= 100 ? generated : 100
+    const layerBodies = [
+      '第一层改稿 Agent 改稿证据：改变选择、代价或状态。',
+      '篇章合并 Agent 改稿证据：改变选择、代价或状态。',
+      '总编 Agent 改稿证据：改变选择、代价或状态.',
+    ]
+    output(generated === 104 ? '[]' : generated > 100
+      ? `第100集初稿。${layerBodies[generated - 101]}`
+      : `第${part}集初稿。承接第${part - 1}集的状态，留下第${part + 1}集的新行动。`)
+    return {
+      status:'written',
+      usage:{ input:20, output:6 },
+      reported:'offline-fixture',
+    }
+  })
+
+  for (let part = 1; part <= 100; part += 1) {
+    const operation = randomUUID()
+    await s.agent.run({ project:p, season:1, part, kind:'compose', operation, revision:0,
+      prompt:`执笔 Agent 写第${part}集，保留真实错误并交回集末状态。`, after:null }, () => {})
+    const turn = s.agent.room({ project:p, season:1, part }).turns.at(-1)
+    assert.equal(turn.state, 'written')
+    assert.equal(turn.meta.usage.output, 6)
+    const accepted = await s.agent.accept({ project:p, season:1, part, operation, text:turn.body })
+    assert.equal(accepted.ok, true, JSON.stringify(accepted))
+    initialBodies.set(part, turn.body)
+    initialTurns.push(turn)
+    receipts.push(accepted.value.receipt)
+    if (part === 100) latestOperation = operation
+  }
+
+  assert.equal(receipts.length, 100)
+  assert.equal(new Set(receipts.map(receipt => receipt.target.episode)).size, 100)
+  for (const [index, turn] of initialTurns.slice(1).entries()) {
+    const part = index + 2
+    assert.ok(turn.dependencies.some(dep => dep.target.episode === part - 1 &&
+      dep.revision.number === 1), `第${part}集必须承接上一集正式 revision 1`)
+  }
+  assert.equal(s.pageOf(episode(p, 100)).revision.number, 1)
+  assert.match(s.pageOf(episode(p, 100)).text, /第100集初稿/)
+  assert.match(s.pageOf(episode(p, 100)).text, /第101集的新行动/)
+
+  const layers = [
+    ['layer-1', '第一层改稿 Agent', '连续性与集内承接'],
+    ['arc-editor', '篇章合并 Agent', '跨集因果与人物弧'],
+    ['chief', '总编 Agent', '全剧主因果与最终接管'],
+  ]
+  let revision = 1
+  const layerBodies = []
+  for (const [layer, role, decision] of layers) {
+    const operation = randomUUID()
+    await s.agent.run({ project:p, season:1, part:100, kind:'preview', operation,
+      revision, after:latestOperation,
+      prompt:`${role}读取第1–100集真实正文，决定是否接管${decision}，保留原稿并提出可回滚改稿。` }, () => {})
+    const turn = s.agent.room({ project:p, season:1, part:100 }).turns.at(-1)
+    assert.equal(turn.state, 'written')
+    assert.equal(turn.meta.usage.output, 6)
+    const revisedBody = `${turn.body}\n${layer}改稿证据：改变选择、代价或状态。`
+    const accepted = await s.agent.accept({ project:p, season:1, part:100, operation, text:revisedBody })
+    assert.equal(accepted.ok, true, JSON.stringify(accepted))
+    revision += 1
+    latestOperation = operation
+    layerBodies.push({ layer, role, before:initialBodies.get(100), after:revisedBody,
+      revision:accepted.value.revision.number, decision })
+  }
+
+  assert.deepEqual(layerBodies.map(item => item.revision), [2, 3, 4])
+  assert.ok(layerBodies.every(item => item.before.includes('第100集初稿')))
+  assert.ok(layerBodies.every(item => item.after.includes('改变选择、代价或状态')))
+  assert.equal(s.pageOf(episode(p, 100)).revision.number, 4)
+  assert.equal(s.pageOf(episode(p, 100)).text, layerBodies.at(-1).after)
+  assert.ok(prompts.some(input => input.messages?.some(message => message.content.includes('第一层改稿 Agent'))))
+  assert.ok(prompts.some(input => input.messages?.some(message => message.content.includes('篇章合并 Agent'))))
+  assert.ok(prompts.some(input => input.messages?.some(message => message.content.includes('总编 Agent'))))
+
+  const judgeOperation = randomUUID()
+  await s.agent.run({ project:p, season:1, part:100, kind:'review', operation:judgeOperation,
+    revision:4, reviewRoute:'primary', after:latestOperation,
+    prompt:'独立 Judge 只读第1–100集全部版本，定位首处问题并判断是否净改善。' }, () => {})
+  const judgeTurn = s.agent.room({ project:p, season:1, part:100 }).turns.at(-1)
+  assert.equal(judgeTurn.state, 'written')
+  assert.equal(judgeTurn.meta.usage.output, 6)
+  assert.ok(prompts.at(-1).messages?.length >= 2, 'Judge 必须通过正式审稿入口获得独立上下文')
+  assert.equal(s.pageOf(episode(p, 100)).revision.number, 4, 'Judge 只读，不覆盖总编版本')
+
+  const reopened = s.reopen()
+  const readback = await s.shelf({ action:'read', target:episode(p, 100) })
+  assert.equal(readback.ok, true)
+  assert.equal(readback.value.revision.number, 4)
+  assert.equal(readback.value.text, layerBodies.at(-1).after)
+  const reopenedTurns = await reopened.room({ project:p, season:1, part:100 })
+  assert.equal(reopenedTurns.turns.length, 5, '重开后仍能读回初稿、三层改稿和独立 Judge 回执')
+  assert.equal(reopenedTurns.turns[0].body, initialBodies.get(100), '重开后初稿仍作为失败候选保留')
+  assert.ok(reopenedTurns.turns.slice(1, 4).every(turn => turn.body.includes('改变选择、代价或状态')),
+    '重开后逐层改稿版本仍可逐一读回')
+  assert.equal(initialBodies.get(100).includes('改变选择、代价或状态'), false)
+})
+
 test('没有集纲时明确单写、预览和手写照常，不暗中生成计划', async t => {
   const s = await setup(t)
   const p = s.project

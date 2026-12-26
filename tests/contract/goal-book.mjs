@@ -129,8 +129,9 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
   const credits = bindDevice(ledger,'b'.repeat(64),write)
   credits.redeem(ledger.issue())
   const memory={context:key=>options.recall?.(key)}
+  let agent
   const create = journal=>{
-    const agent = studioAgent({journal,write:credits.write,shelf})
+    agent = studioAgent({journal,write:credits.write,shelf})
     return openGoals({file,journal,agent,shelf,credits,memory})
   }
   const goals = create(journal)

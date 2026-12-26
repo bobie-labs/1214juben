@@ -1,6 +1,6 @@
 import { publish } from './sets.mjs'
 import { randomUUID } from 'node:crypto'
-import { applyExcerpts, direction, readDecision } from './editing.mjs'
+import { applyExcerpts, direction, editingAuthority, readDecision } from './editing.mjs'
 import { basics, doCall, readGroup, unableToCall } from './section.mjs'
 
 // Save only references to the authoritative revisions. No second copy of the manuscript.
@@ -55,7 +55,7 @@ export async function finishStep({plan,store,credits,read,shelf,signal}) {
   section.inputs=inputs
   if (signal.aborted) return
   const messages=direction(plan,{...section,stage:phase},material)
-  const reply=await doCall(plan,store,credits,messages)
+  const reply=await doCall(plan,store,credits,messages,editingAuthority(phase))
   if (!reply) return pause('这一步没有完整返回。继续时只会重做这一步。')
   let decision
   try {

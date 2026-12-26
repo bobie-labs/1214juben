@@ -63,6 +63,10 @@ test('P11 五十集分段列计划，三档各做一遍。审读追加意见不�
     assert.equal(status().usage.paid,7*3*75)
     assert.equal(iterations.length,1)
     assert.ok(iterations[0].every(e=>e.replacement.text.includes('信揉平')))
+    assert.deepEqual([...new Set(calls.map(call=>call.request.authority))].sort(),
+      ['arc-merge','chief-edit','episode-edit'])
+    assert.ok(calls.every(call => call.request.inputBoundary.source === 'handoff-cards-only' &&
+      Array.isArray(call.request.outputBoundary.kinds)))
     app.execute({...status(),action:'restore'})
     await app.wait()
     assert.equal(status().phase,'restored')

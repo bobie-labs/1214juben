@@ -152,13 +152,18 @@ export function installVersion({
 
   const current = readPointer(serverRoot, 'current')
   const previous = readPointer(serverRoot, 'previous')
-  writePointer(serverRoot, 'previous', current ? { version: current.version, installed_at: current.installed_at } : null)
+  // 重装同一版本不改变 current，因此不得把 previous 改写成 current 自身；只有真正切换版本才前移指针。
+  const switchingVersion = !current || current.version !== entry.version
+  if (switchingVersion) {
+    writePointer(serverRoot, 'previous', current ? { version: current.version, installed_at: current.installed_at } : null)
+  }
   writePointer(serverRoot, 'current', { version: entry.version, installed_at: now() })
   const newestPublished = manifest.entries.at(-1)?.version ?? null
+  const retainedPrevious = switchingVersion ? current?.version ?? null : previous?.version ?? null
   const keep = retainedVersions({
     newestPublished,
     current: entry.version,
-    previous: current?.version ?? null,
+    previous: retainedPrevious,
   })
   for (const name of listDirectoryNames(layout.versions)) {
     if (!keep.includes(name)) removeVersion(serverRoot, name, { downloads: false })

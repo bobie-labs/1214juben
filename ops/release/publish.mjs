@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   buildServerManifest,
@@ -32,20 +32,6 @@ function defaultGit(args, cwd) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim()
 }
 
-function collectDirectoryFiles(directory) {
-  const files = []
-  const walk = (current, prefix) => {
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const absolute = join(current, entry.name)
-      const name = prefix ? `${prefix}/${entry.name}` : entry.name
-      if (entry.isDirectory()) walk(absolute, name)
-      else if (entry.isFile()) files.push({ name, bytes: readFileSync(absolute) })
-    }
-  }
-  walk(directory, '')
-  return files
-}
-
 export function changedScope({ repoRoot, commitSha, previousCommit, git = defaultGit }) {
   if (!previousCommit) {
     const files = git(['ls-tree', '-r', '--name-only', commitSha], repoRoot).split('\n').filter(Boolean)
@@ -66,7 +52,6 @@ export function publishVersion({
   minClientVersion,
   compatibleClientVersions,
   publishedAt = new Date().toISOString(),
-  payloadDirectory,
   startupCheck,
   git = defaultGit,
 } = {}) {
@@ -98,14 +83,7 @@ export function publishVersion({
   const downloadDir = insideRoot(layout.root, 'downloads', normalized)
   mkdirSync(downloadDir, { recursive: true })
   const artifactPath = join(downloadDir, artifactName)
-  if (payloadDirectory) {
-    if (!existsSync(payloadDirectory) || !statSync(payloadDirectory).isDirectory()) {
-      throw fail('invalid_payload', `安装包源目录不存在：${payloadDirectory}`)
-    }
-    writeFileSync(artifactPath, writeZip(collectDirectoryFiles(payloadDirectory)))
-  } else {
-    git(['archive', '--format=zip', '--output', artifactPath, commitSha], repoRoot)
-  }
+  git(['archive', '--format=zip', '--output', artifactPath, commitSha], repoRoot)
   const artifactSha256 = createHash('sha256').update(readFileSync(artifactPath)).digest('hex')
 
   const previousEntry = existing.entries.find(entry => entry.version === normalized)

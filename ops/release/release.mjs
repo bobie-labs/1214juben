@@ -29,6 +29,25 @@ function required(options, key) {
   return value
 }
 
+function parseStartupCheck(raw) {
+  if (raw === undefined) return undefined
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('--startup-check 必须是 JSON，形如 {"command":"node","args":["selfcheck.mjs"]}')
+  }
+  if (!parsed || typeof parsed.command !== 'string' || !parsed.command ||
+      (parsed.args !== undefined && !Array.isArray(parsed.args))) {
+    throw new Error('--startup-check 必须含非空 command 字符串与可选 args 数组')
+  }
+  return { command: parsed.command, args: parsed.args ?? [] }
+}
+
+function protectedPaths(options) {
+  return typeof options.protected === 'string' && options.protected ? options.protected.split(',') : []
+}
+
 export function runCommand(argv = process.argv.slice(2)) {
   const [command, ...rest] = argv
   const options = parseArguments(rest)
@@ -40,7 +59,7 @@ export function runCommand(argv = process.argv.slice(2)) {
       commitSha: required(options, 'commit'),
       minClientVersion: typeof options['min-client'] === 'string' ? options['min-client'] : undefined,
       compatibleClientVersions: typeof options.compatible === 'string' ? options.compatible.split(',') : undefined,
-      payloadDirectory: typeof options.payload === 'string' ? options.payload : undefined,
+      startupCheck: parseStartupCheck(options['startup-check']),
     })
   }
   if (command === 'install') {
@@ -50,12 +69,14 @@ export function runCommand(argv = process.argv.slice(2)) {
       clientVersion: required(options, 'client'),
       artifactPath: typeof options.artifact === 'string' ? options.artifact : undefined,
       publicKeyPath: typeof options.key === 'string' ? options.key : undefined,
+      protectedPaths: protectedPaths(options),
     })
   }
   if (command === 'rollback') {
     return rollbackVersion({
       serverRoot: required(options, 'server'),
       reason: typeof options.reason === 'string' ? options.reason : 'manual_rollback',
+      protectedPaths: protectedPaths(options),
     })
   }
   if (command === 'verify') {

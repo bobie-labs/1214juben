@@ -1,10 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { installVersion, rollbackVersion } from './install.mjs'
 import { buildServerManifest, digest, versionManifestDigest } from './manifest.mjs'
 import { publishVersion } from './publish.mjs'
+import { runCommand } from './release.mjs'
 import { readPointer, readServerManifest, readState, writeServerManifest } from './store.mjs'
 import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../verify/temp.mjs'
 import { writeZip } from './zip.mjs'
@@ -32,6 +34,23 @@ function fakeGit(args) {
   if (command.startsWith('ls-tree')) return 'payload/app.txt\n'
   if (command.startsWith('diff')) return 'M\tpayload/app.txt\n'
   throw new Error(`测试里没有实现的 git 调用：${command}`)
+}
+
+function realGitRepo(root) {
+  const repo = join(root, 'repo')
+  mkdirSync(repo, { recursive: true })
+  execFileSync('git', ['init', '-b', 'main'], { cwd: repo, windowsHide: true })
+  execFileSync('git', ['config', 'user.email', 'release-test@example.invalid'], { cwd: repo, windowsHide: true })
+  execFileSync('git', ['config', 'user.name', 'release-test'], { cwd: repo, windowsHide: true })
+  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: repo, windowsHide: true })
+  writeFileSync(join(repo, 'tracked.txt'), '已提交内容\n', 'utf8')
+  execFileSync('git', ['add', 'tracked.txt'], { cwd: repo, windowsHide: true })
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: repo, windowsHide: true })
+  execFileSync('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD'], { cwd: repo, windowsHide: true })
+  return {
+    repo,
+    commitSha: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8', windowsHide: true }).trim(),
+  }
 }
 
 function fixture() {
@@ -241,6 +260,81 @@ test('逐版元数据被改写时拒绝安装', () => {
       error => error.code === 'version_manifest_not_from_server',
     )
     assert.equal(readPointer(server, 'current'), null)
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('重装当前版本不覆盖 previous，且仍可回滚到真正的上一可用版本', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    publish(server, 'v0.1.0-preview.26', commitA)
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths })
+    publish(server, 'v0.1.0-preview.27', commitB)
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.27', clientVersion: 'v0.1.0-preview.27', protectedPaths })
+    assert.equal(readPointer(server, 'previous').version, 'v0.1.0-preview.26')
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.27', clientVersion: 'v0.1.0-preview.27', protectedPaths })
+    assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.27')
+    assert.equal(readPointer(server, 'previous').version, 'v0.1.0-preview.26')
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+    const rolled = rollbackVersion({ serverRoot: server, reason: 'reinstall_keep_previous', protectedPaths })
+    assert.equal(rolled.rolled_back_to, 'v0.1.0-preview.26')
+    assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('正式发布命令按 --startup-check 声明执行自检并在失败时保留旧版本，且不注入替身', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    const { repo, commitSha: realCommit } = realGitRepo(root)
+    const marker = join(root, 'cli-selfcheck.marker')
+    runCommand(['publish', '--repo', repo, '--server', server, '--version', 'v0.1.0-preview.26', '--commit', realCommit,
+      '--startup-check', JSON.stringify(passingStartupCheck())])
+    runCommand(['install', '--server', server, '--version', 'v0.1.0-preview.26', '--client', 'v0.1.0-preview.26',
+      '--protected', protectedPaths.join(',')])
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'selfcheck.marker')))
+
+    const failing = { command: process.execPath, args: ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'ran');process.exit(5)`] }
+    runCommand(['publish', '--repo', repo, '--server', server, '--version', 'v0.1.0-preview.27', '--commit', realCommit,
+      '--startup-check', JSON.stringify(failing)])
+    const { manifest } = readServerManifest(server)
+    assert.deepEqual(manifest.entries.find(e => e.version === 'v0.1.0-preview.27').startup_check, failing)
+    let failed = false
+    try {
+      runCommand(['install', '--server', server, '--version', 'v0.1.0-preview.27', '--client', 'v0.1.0-preview.27',
+        '--protected', protectedPaths.join(',')])
+    } catch (error) {
+      failed = true
+      assert.equal(error.code, 'startup_check_failed')
+    }
+    assert.equal(failed, true, '安装自检失败必须抛错而非判成功')
+    assert.ok(existsSync(marker), '自检命令确实被执行（通过副作用文件证明，不靠注入）')
+    assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
+    assert.equal(readState(server).rollback_reason, 'startup_check_failed')
+    assert.equal(readFileSync(join(protectedPaths[0], 'draft.md'), 'utf8'), '作者原稿')
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('正式发布入口不使用 --payload 旁路，安装包由真实 git archive 生成且 --payload 无效', () => {
+  const { root, server } = fixture()
+  try {
+    const { repo, commitSha } = realGitRepo(root)
+
+    const foreignPayload = join(root, 'foreign-payload')
+    mkdirSync(foreignPayload, { recursive: true })
+    writeFileSync(join(foreignPayload, 'foreign.txt'), '未进仓库的旁路内容', 'utf8')
+
+    runCommand(['publish', '--repo', repo, '--server', server, '--version', 'v0.1.0-preview.26', '--commit', commitSha,
+      '--payload', foreignPayload])
+    installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26' })
+    const payloadDir = join(server, 'versions', 'v0.1.0-preview.26', 'payload')
+    assert.equal(readFileSync(join(payloadDir, 'tracked.txt'), 'utf8'), '已提交内容\n')
+    assert.equal(existsSync(join(payloadDir, 'foreign.txt')), false, '--payload 内容不得进入安装包')
   } finally {
     removeTempDirectory(workspaceRoot, root)
   }

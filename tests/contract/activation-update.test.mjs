@@ -28,3 +28,54 @@ test('余额只投影服务端积分，未知不冒充零', () => {
 test('版本服务未接入时明确提示，不调用不存在的更新接口', () => {
   assert.equal(updateUnavailable(), '版本服务尚未接入，当前版本保持不变。')
 })
+
+test('激活窗拦截 Esc，服务不可用可重试读回并在恢复后进入', async () => {
+  const nodes = new Map()
+  const app = {}
+  const dialog = {
+    open:false,
+    oncancel:null,
+    set innerHTML(value) { this.body = value },
+    querySelector(selector) { return nodes.get(selector) ?? null },
+    showModal() { this.open = true },
+    close() { this.open = false },
+  }
+  const dismiss = { onclick:null }
+  const retry = { disabled:false, onclick:null }
+  const submit = { disabled:false }
+  const alert = { textContent:'', querySelector(){ return null } }
+  const form = {
+    elements:{ voucher:{ value:'' } },
+    querySelector(selector) { return selector === 'button' ? submit : null },
+    onsubmit:null,
+  }
+  nodes.set('#app', app)
+  nodes.set('dialog', dialog)
+  nodes.set('#dismiss', dismiss)
+  nodes.set('[data-retry]', retry)
+  nodes.set('form', form)
+  nodes.set('[role=alert]', alert)
+  globalThis.document = { querySelector: selector => nodes.get(selector) ?? null }
+  try {
+    const { requireActivation } = await import('../../apps/desktop/ui/settings/credits.mjs')
+    let reads = 0
+    const read = async () => {
+      reads++
+      if (reads === 1) throw new Error('服务暂时不可用')
+      return { activated:true }
+    }
+    const gate = requireActivation(read)
+    await Promise.resolve()
+    assert.equal(dialog.open, true)
+    let prevented = false
+    dialog.oncancel({ preventDefault(){ prevented = true } })
+    assert.equal(prevented, true, 'Esc 不得关闭激活窗')
+    assert.equal(dialog.open, true)
+    await retry.onclick()
+    assert.equal(reads, 2, '重试动作重新读取服务端激活事实')
+    assert.equal(dialog.open, false, '只有恢复为 active 才关闭激活窗')
+    assert.deepEqual(await gate, { activated:true })
+  } finally {
+    delete globalThis.document
+  }
+})

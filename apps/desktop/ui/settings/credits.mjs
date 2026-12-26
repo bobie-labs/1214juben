@@ -28,23 +28,44 @@ export async function requireActivation(read = () => credits(), redeem = code =>
   return new Promise(resolve => {
     modal('激活本机', `<section class="wallet activation" aria-live="polite">
       <p>${projection.message}</p>
+      <button class="mini" type="button" data-retry>重试读取激活状态</button>
       <form><label>兑换码<input name="voucher" type="password" autocomplete="off" required maxlength="64" placeholder="输入服务端发放的兑换码"></label>
         <button class="button">激活</button></form>
       <p role="alert">${esc(initialError)}</p>
     </section>`)
+    dialog.oncancel = event => event.preventDefault()
     dialog.querySelector('#dismiss').onclick = event => event.preventDefault()
     const form = dialog.querySelector('form')
+    const retry = dialog.querySelector('[data-retry]')
+    const alert = dialog.querySelector('[role=alert]')
+    const finish = result => {
+      if (activationState(result) !== 'active') {
+        alert.textContent = activationProjection(result).message
+        return
+      }
+      dialog.close()
+      dialog.oncancel = null
+      resolve(result)
+    }
+    retry.onclick = async () => {
+      if (retry.disabled) return
+      retry.disabled = true
+      alert.textContent = '正在重新读取服务端激活状态…'
+      try { finish(await read()) }
+      catch (error) { alert.textContent = error.message || '服务端激活状态读取失败，请稍后重试。' }
+      finally { retry.disabled = false }
+    }
     form.onsubmit = async event => {
       event.preventDefault()
       const button = form.querySelector('button')
       if (button.disabled) return
       button.disabled = true
-      const alert = form.querySelector('[role=alert]')
       alert.textContent = '正在向服务端核对激活状态…'
       try {
         const result = await redeem(form.elements.voucher.value.trim())
         if (activationState(result) !== 'active') throw new Error('服务端尚未确认这台电脑已激活。')
         dialog.close()
+        dialog.oncancel = null
         resolve(result)
       } catch (error) {
         alert.textContent = error.message || '激活失败，请稍后重试。'

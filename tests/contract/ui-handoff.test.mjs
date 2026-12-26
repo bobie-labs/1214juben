@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { openJournal } from '../../apps/desktop/agent/journal.mjs'
+import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
+import { createMemoryShelf } from './memory-shelf.mjs'
 
 const polishSource = fileURLToPath(new URL('../../apps/desktop/ui/board/polish.mjs', import.meta.url))
 
@@ -36,4 +39,29 @@ test('UI 打磨提交登记三层 handoff 并把正式引用交给 goals', async
   assert.equal((source.match(/handoff\(\{/g) ?? []).length, 3)
   assert.match(source, /handoffRefs:Object\.fromEntries\(/)
   assert.match(source, /run\(request\)/)
+})
+
+test('真实 studioAgent 通过 handoff 入口持久化并递增交接回执', async t => {
+  const shelf = createMemoryShelf()
+  const journal = openJournal(':memory:')
+  const agent = studioAgent({ shelf, journal, write:null })
+  const host = await startPreview({ shelf, agent })
+  t.after(async () => { await host.close(); journal.close() })
+  const project = randomUUID()
+  const handoffId = randomUUID()
+  const headers = { origin:host.origin, 'content-type':'application/json', 'x-studio-request':'desktop' }
+  const post = body => fetch(host.origin+'/api/handoff', {
+    method:'POST', headers, body:JSON.stringify(body),
+  })
+  const base = { project, season:1, handoffId, role:'arc-editor', authority:'arc-merge',
+    allowedEpisodeRange:{start:1,end:100}, cardRefs:[], sessionId:'ui-arc',
+    commission:'读取真实正文并合并跨集因果。', decisionRef:'ui-decision-1' }
+  const first = await post(base)
+  assert.equal(first.status, 200)
+  const firstRecord = await first.json()
+  assert.equal(firstRecord.handoffId, handoffId)
+  assert.equal(firstRecord.handoffRevision, 1)
+  const second = await post({ ...base, decisionRef:'ui-decision-2' })
+  assert.equal(second.status, 200)
+  assert.equal((await second.json()).handoffRevision, 2)
 })

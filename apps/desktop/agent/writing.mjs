@@ -1,7 +1,7 @@
 import { retake } from './retake.mjs'
 import { materialPlan, delegatedMaterialPlan, manuscript, basisCheck } from '../planning/material-plan-core.mjs'
 
-export const WRITING_INSTRUCTION_VERSION = 'writing-instruction-v1'
+export const WRITING_INSTRUCTION_VERSION = 'writing-instruction-v2'
 
 const pages = {
   characters:'全剧人物。只写真正推动戏的人。各自想得到什么、特殊说话习惯、关键关系、知情边界、遇到两难会怎么做。别按集数凑人。',
@@ -152,7 +152,7 @@ export async function prepareWriting({ key, project, request, read, history, met
       ...(distant?.memory?.closing ? [distant.memory.closing.fromPlan
         ? 'memory.closing 指向上一季最后一集，原文在 plan.fromText。接住原文结尾留下的代价，不重复演一遍。'
         : 'memory.closing 是上一季最后一集的原文结尾。分清计划和已发生的行动，接住前季留下的代价，不重复演一遍。'] : []),
-      ...(distant ? ['memory 是按季和段落抽取的前情，非全貌。recap 与 facts 是场记的推测，quote 和节选是证据。alias 和 via 是给编剧检索用的叫法，作者没让揭晓就不要写进戏里。facts.audience 只属于观众看见或知道的边界，角色是否知道只看该角色的 facts.knows（没列就是未知），不能把观众知道的事泄露给人物。facts.kind 为 character_claim 只是 speaker 的人物主张、为 pending_evidence 只是待核证据、为 audience 只是观众所见，均未证实；只有 kind 为 fact 或经作者确认纠正的才是客观事实。以作者原稿为准。同名、同号不能认成同一事件。缺少关键前因就保留悬念，不自造前史。'] : []),
+      ...(distant ? ['memory 是按季和段落抽取的前情，非全貌。recap 与 facts 是场记的推测，quote 和节选是证据。alias 和 via 是给编剧检索用的叫法，作者没让揭晓就不要写进戏里。facts.audience 只属于观众看见或知道的边界，角色是否知道只看该角色的 facts.knows（没列就是未知），不能把观众知道的事泄露给人物。facts.kind 为 character_claim 只是 speaker 的人物主张、为 pending_evidence 只是待核证据、为 audience 只是观众所见，均未证实；只有 kind 为 fact 或经作者确认纠正的才是客观事实。以作者原稿为准。同名、同号不能认成同一事件。缺少关键前因就保留悬念，不自造前史。集纲里的知情变化是本场计划；作者纠正过的知情以正式 facts 为准，冲突时以 facts 为准。'] : []),
       goalLine(key, part, target, purpose),
       kind==='discuss' ? '只回答作者问题，给具体依据和选择，不声称已修改。' :
         '按本次指令写出目标整页，已有稿只改委托范围。直接输出完整纯文本，不加集号标题、Markdown、说明、待办或分析。别把任务要求写进正文，不足处可合理补充。',

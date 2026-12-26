@@ -10,7 +10,7 @@ export async function openJourney(page,dir) {
   const folder=join(dir,'创作 体验')
   const bin=join(dir,'studio-local.exe')
   const button=name=>page.getByRole('button',{name,exact:true})
-  const first=Promise.withResolvers(), second=Promise.withResolvers()
+  const first=Promise.withResolvers(), second=Promise.withResolvers(), secondClose=Promise.withResolvers()
   const activeAwake=Promise.withResolvers()
   const activeClose=Promise.withResolvers()
   let opens=0
@@ -22,6 +22,7 @@ export async function openJourney(page,dir) {
       return first.promise
     }
     second.resolve(origin)
+    return secondClose.promise
   }
   process.env.STUDIO_MODELS_FILE=join(folder,'missing-test-config')
   const app=await workstation({folder,bin,show})
@@ -57,6 +58,7 @@ export async function openJourney(page,dir) {
     assert.equal(another.existing,true)
     assert.equal(await second.promise,origin)
     assert.equal(opens,2)
+    secondClose.resolve()
   } finally { activeClose.resolve(); await active.finished }
   const again=Promise.withResolvers()
   const close=Promise.withResolvers()

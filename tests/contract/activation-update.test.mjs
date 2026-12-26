@@ -61,7 +61,7 @@ test('激活窗拦截 Esc，服务不可用可重试读回并在恢复后进入'
     let reads = 0
     const read = async () => {
       reads++
-      if (reads === 1) throw new Error('服务暂时不可用')
+      if (reads === 1) return { activated:false }
       return { activated:true }
     }
     const gate = requireActivation(read)
@@ -80,4 +80,13 @@ test('激活窗拦截 Esc，服务不可用可重试读回并在恢复后进入'
   } finally {
     delete globalThis.document
   }
+})
+
+test('服务不可用时允许本机作品离线重入并保留未知状态', async () => {
+  const { requireActivation } = await import('../../apps/desktop/ui/settings/credits.mjs')
+  const result = await requireActivation(async () => { throw new Error('积分服务暂时无法响应') })
+  assert.deepEqual(result, {
+    state:'unknown', blocked:false, label:'激活状态未知',
+    message:'积分服务暂时无法响应本机稿件仍可阅读、修改。'
+  })
 })

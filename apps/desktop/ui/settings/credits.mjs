@@ -4,7 +4,8 @@ import { activationProjection, activationState } from './activation-core.mjs'
 import { balanceLabel } from './balance-core.mjs'
 
 const format = new Intl.NumberFormat('zh-CN')
-export const amount = tokens => tokens == null ? '未知' : format.format(tokens / 100_000)
+const amountFormat = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:5})
+export const amount = tokens => tokens == null ? '未知' : amountFormat.format(tokens / 100_000)
 const tokenAmount = tokens => tokens == null ? '未知' : format.format(tokens)+' Token'
 const when = time => new Date(time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 
@@ -24,6 +25,10 @@ export async function requireActivation(read = () => credits(), redeem = code =>
   let initialError = ''
   try { current = await read() }
   catch (error) { initialError = error.message || '服务端激活状态读取失败。' }
+  if (initialError) return {
+    state:'unknown', blocked:false, label:'激活状态未知',
+    message:initialError+'本机稿件仍可阅读、修改。'
+  }
   const projection = activationProjection(current)
   if (!projection.blocked) return { ...current, ...projection }
   return new Promise(resolve => {

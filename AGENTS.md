@@ -15,7 +15,7 @@
 | 明确产品取舍和验收反例 | [唯一 PRD](docs/PRD.md) · [产品行为 Spec](spec/产品行为.md) |
 | 排依赖、核进行中和已完成 | [总计划](docs/总计划.md)只排顺序。执行状态看[本仓 Issue](https://github.com/bobie-labs/1214juben/issues?q=is%3Aissue) 和关联 PR |
 | 判断前端、本机核心、网关、研究各改哪里 | [架构与目录](docs/设计/架构与目录.md) · [工作台](docs/设计/工作台.md) · [写作知识](docs/设计/写作知识.md) |
-| 研究编剧方法或查外部参考 | [编剧研究框架](docs/编剧研究框架.md)是研究原稿，不驱动产品 · [三套参考库](docs/参考/剧本方法三套/README.md) · [Reveric幻界专项研究](docs/参考/Reveric幻界专项研究.md) |
+| 研究编剧方法或查外部参考 | [编剧研究框架](docs/编剧研究框架.md)是研究原稿，不驱动产品 · [三套参考库](docs/参考/剧本方法三套/README.md) · [Reveric幻界专项研究](docs/参考/Reveric幻界专项研究.md) · [合成质量链最小复现](docs/参考/2026-12-26-合成质量链最小复现.md) · [DeepSeek 质量验证任务卡](docs/参考/2026-12-26-DeepSeek质量验证任务卡.md) |
 | 查提交、审查、CI、清场和接手 | [项目协作](docs/项目协作.md) · [检查表和命令](docs/检查表.md) |
 | 认岗位职责与自治边界 | [岗位索引](docs/岗位/README.md) · [项目协作汇报电路](docs/项目协作.md) |
 

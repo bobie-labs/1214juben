@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { activationProjection, activationState } from '../../apps/desktop/ui/settings/activation-core.mjs'
-import { manifestProjection, updateMessage, updateProjection } from '../../apps/desktop/ui/settings/update-core.mjs'
+import { balanceLabel } from '../../apps/desktop/ui/settings/balance-core.mjs'
+import { updateUnavailable } from '../../apps/desktop/ui/settings/update-core.mjs'
 
 test('桌面激活状态只接受服务端明确的 active 事实', () => {
   assert.equal(activationState({ enabled:true, activated:true }), 'active')
@@ -11,26 +12,19 @@ test('桌面激活状态只接受服务端明确的 active 事实', () => {
   assert.equal(activationState({ activated:true }), 'active')
   assert.equal(activationState(null), 'unknown')
   assert.deepEqual(activationProjection({ activation_state:'unactivated' }), {
-    state:'inactive', blocked:true, message:'尚未激活，请输入服务端发放的兑换码。',
+    state:'inactive', blocked:false, label:'未激活', message:'尚未激活，请输入服务端发放的兑换码。',
   })
   assert.deepEqual(activationProjection(undefined), {
-    state:'unknown', blocked:true, message:'暂时读不到服务端激活状态，请稍后重试。',
+    state:'unknown', blocked:false, label:'激活状态未知', message:'暂时读不到服务端激活状态，请稍后重试。',
   })
 })
 
-test('更新失败和回滚只展示服务端结果，不冒充成功', () => {
-  assert.equal(updateMessage({ status:'rolled_back' }), '更新失败，已回滚到上一版本。')
-  assert.equal(updateMessage({ status:'failed', message:'SHA256 校验失败。' }), 'SHA256 校验失败。')
-  assert.equal(updateMessage({ status:'ready', message:'已完成安装。' }), '已完成安装。')
-  assert.equal(updateMessage(undefined), '版本服务返回了无法识别的结果。')
-  assert.deepEqual(updateProjection({ status:'rolled_back' }), {
-    state:'rolled_back', message:'更新失败，已回滚到上一版本。',
-  })
-  assert.deepEqual(updateProjection({ status:'failed', message:'安装包 SHA256 不匹配。' }), {
-    state:'failed', message:'安装包 SHA256 不匹配。',
-  })
-  assert.deepEqual(manifestProjection({ latest:{version:'1.2.3', change_scope:'修复保存', artifact_sha256:'abc'} }), {
-    version:'1.2.3', changes:'修复保存', digest:'abc', downloadable:true, release:'1.2.3',
-  })
-  assert.equal(manifestProjection({ latest:{version:'1.2.3'} }).downloadable, false)
+test('余额只投影服务端积分，未知不冒充零', () => {
+  assert.equal(balanceLabel({ balance:2000 }), '2,000 积分')
+  assert.equal(balanceLabel({ balance:null }), '未知')
+  assert.equal(balanceLabel({ balance_tokens:999 }), '未知')
+})
+
+test('版本服务未接入时明确提示，不调用不存在的更新接口', () => {
+  assert.equal(updateUnavailable(), '版本服务尚未接入，当前版本保持不变。')
 })

@@ -87,7 +87,7 @@ function empty() {
     <button class="button" data-create>${icon('add')}新建第一部作品</button></section>`
 }
 
-export function library(books, filters, open, create, plans = []) {
+export function library(books, filters, open, create, plans = [], activation = { label:'激活状态未知' }) {
   document.title = '我的作品 · 漫剧工坊'
   app.innerHTML = `<div class="desk">
     <nav>${brand}<div class="menu">${sections.map(([id, glyph, title]) =>
@@ -100,7 +100,7 @@ export function library(books, filters, open, create, plans = []) {
       <div class="topbar">
         <label class="search">${icon('search')}<input id="search" aria-label="搜索作品" type="search" placeholder="搜索作品…" value="${esc(filters.query)}">
         <kbd>${/Mac/.test(navigator.platform)?'⌘':'Ctrl '}K</kbd></label>
-        <button class="profile" data-guide="wallet" aria-label="积分与兑换"><span>本机作者<small>积分与兑换</small></span><b>作</b></button>
+        <button class="profile" data-guide="wallet" aria-label="积分与兑换"><span>本机作者<small>${esc(activation.label)} · 积分与兑换</small></span><b>作</b></button>
         <button class="button" data-guide="update">检查更新</button>
       </div>
       <header class="heading"><div><div class="eyebrow">创作工作台　·　AI 漫剧</div><h1></h1><p class="scope"></p></div>

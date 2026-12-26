@@ -5,11 +5,14 @@ import { icon } from './graphics.mjs'
 import { marketDesk } from './market.mjs'
 import { library } from './library.mjs'
 import { edit } from '../board/editor.mjs'
-import { requireActivation, wallet } from '../settings/credits.mjs'
+import { credits } from '../bridge/assistant.mjs'
+import { wallet } from '../settings/credits.mjs'
+import { activationProjection } from '../settings/activation-core.mjs'
 import { updates } from '../settings/updates.mjs'
 import { storage } from '../settings/storage.mjs'
 
 const filters = { query: '', region: '', section: 'home' }
+let activation = activationProjection()
 
 async function home() {
   app.setAttribute('aria-busy', 'true')
@@ -19,7 +22,7 @@ async function home() {
       // Progress is optional; a missing or broken assistant must not hide local books.
       goalRequest({ action: 'progress' }).catch(() => []),
     ])
-    library(books, filters, open, create, Array.isArray(plans) ? plans : [])
+    library(books, filters, open, create, Array.isArray(plans) ? plans : [], activation)
   } catch (e) {
     app.innerHTML = `<section class="failure"><h1>作品库暂时打不开</h1>
       <p>${esc(e.message)}</p><button class="button" id="again">重新读取</button></section>`
@@ -98,7 +101,8 @@ document.addEventListener('keydown', e => {
   if (search) { e.preventDefault(); search.focus(); search.select() }
 })
 async function boot() {
-  try { await requireActivation(); await home() }
-  catch (error) { app.innerHTML = `<section class="failure"><h1>无法确认激活状态</h1><p>${esc(error.message)}</p></section>` }
+  try { activation = activationProjection(await credits()) }
+  catch { activation = activationProjection() }
+  await home()
 }
 boot()

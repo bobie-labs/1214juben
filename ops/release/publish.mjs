@@ -57,6 +57,10 @@ export function publishVersion({
 } = {}) {
   const layout = ensureServerRoot(serverRoot)
   const normalized = parseVersion(version).raw
+  if (!startupCheck || typeof startupCheck.command !== 'string' || !startupCheck.command ||
+      (startupCheck.args !== undefined && !Array.isArray(startupCheck.args))) {
+    throw fail('startup_check_required', '发布新版本必须声明启动自检：{ command, args? }，停止发布。')
+  }
   if (typeof commitSha !== 'string' || !/^[0-9a-f]{40}$/.test(commitSha)) {
     throw fail('invalid_commit', `固定提交无效：${commitSha}`)
   }

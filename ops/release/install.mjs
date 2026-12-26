@@ -57,17 +57,14 @@ export function sameProtectedSnapshot(before, after) {
   return before.every((entry, index) => JSON.stringify(entry) === JSON.stringify(after[index]))
 }
 
-function writePayload(payloadDir, files) {
-  const temporary = payloadDir + '.tmp'
-  rmSync(temporary, { recursive: true, force: true })
-  mkdirSync(temporary, { recursive: true })
+function writePayload(targetDir, files) {
+  rmSync(targetDir, { recursive: true, force: true })
+  mkdirSync(targetDir, { recursive: true })
   for (const file of files) {
-    const target = join(temporary, file.path)
+    const target = join(targetDir, file.path)
     mkdirSync(dirname(target), { recursive: true })
     writeFileSync(target, file.bytes)
   }
-  rmSync(payloadDir, { recursive: true, force: true })
-  renameSync(temporary, payloadDir)
 }
 
 function declaredSelfCheck(entry, payloadDir) {
@@ -119,6 +116,8 @@ export function installVersion({
   if (!compatibility.ok) throw fail(compatibility.code, compatibility.detail)
 
   const payloadDir = insideRoot(layout.root, 'versions', entry.version, 'payload')
+  const stagingDir = insideRoot(layout.root, 'versions', entry.version, 'payload.staging')
+  const backupDir = insideRoot(layout.root, 'versions', entry.version, 'payload.previous')
   let files
   try {
     files = extractZip(readFileSync(artifact))
@@ -126,17 +125,17 @@ export function installVersion({
     throw fail('artifact_corrupt', `安装包已损坏：${error instanceof Error ? error.message : error}`)
   }
   try {
-    writePayload(payloadDir, files)
+    writePayload(stagingDir, files)
   } catch (error) {
-    rmSync(payloadDir, { recursive: true, force: true })
+    rmSync(stagingDir, { recursive: true, force: true })
     throw fail('install_failed', `安装写入失败：${error instanceof Error ? error.message : error}`)
   }
 
   let selfCheck
   try {
-    selfCheck = runSelfCheck(entry, payloadDir)
+    selfCheck = runSelfCheck(entry, stagingDir)
   } catch (error) {
-    rmSync(payloadDir, { recursive: true, force: true })
+    rmSync(stagingDir, { recursive: true, force: true })
     const current = readPointer(serverRoot, 'current')
     const after = auditProtectedPaths(protectedPaths)
     writeState(serverRoot, {
@@ -148,6 +147,18 @@ export function installVersion({
       data_preservation: { checked: before.length, unchanged: sameProtectedSnapshot(before, after) },
     })
     throw fail('startup_check_failed', error instanceof Error ? error.message : String(error))
+  }
+  try {
+    rmSync(backupDir, { recursive: true, force: true })
+    if (existsSync(payloadDir)) renameSync(payloadDir, backupDir)
+    renameSync(stagingDir, payloadDir)
+    rmSync(backupDir, { recursive: true, force: true })
+  } catch (error) {
+    try {
+      if (!existsSync(payloadDir) && existsSync(backupDir)) renameSync(backupDir, payloadDir)
+    } catch {}
+    rmSync(stagingDir, { recursive: true, force: true })
+    throw fail('install_failed', `安装替换程序文件失败：${error instanceof Error ? error.message : error}`)
   }
 
   const current = readPointer(serverRoot, 'current')
@@ -209,6 +220,10 @@ export function rollbackVersion({
   if (current && current.version === previous.version) {
     throw fail('no_previous_version', '当前版本与上一版本相同，没有可回滚的目标')
   }
+  const previousPayload = insideRoot(layout.root, 'versions', previous.version, 'payload')
+  if (!existsSync(previousPayload) || !statSync(previousPayload).isDirectory()) {
+    throw fail('previous_payload_missing', `上一版本 ${previous.version} 的程序文件不存在，停止回滚。`)
+  }
   writePointer(serverRoot, 'current', { version: previous.version, installed_at: now() })
   writePointer(serverRoot, 'previous', null)
   const failed = current?.version ?? null
@@ -230,6 +245,7 @@ export function rollbackVersion({
     rollback_reason: reason,
     rollback_result: `rolled_back_to_${previous.version}`,
     failed_version: failed,
+    installed_version: previous.version,
     updated_at: now(),
     data_preservation: { checked: before.length, unchanged: sameProtectedSnapshot(before, after) },
   }

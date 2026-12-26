@@ -52,9 +52,12 @@ export function readServerManifest(root) {
   const manifest = JSON.parse(readFileSync(layout.manifest, 'utf8'))
   const expected = existsSync(layout.manifestDigest)
     ? readFileSync(layout.manifestDigest, 'utf8').trim()
-    : null
+    : ''
+  if (!expected) {
+    throw new Error('服务端清单摘要缺失或为空，停止更新。')
+  }
   const actual = serverManifestDigest(manifest)
-  if (expected && expected !== actual) {
+  if (expected !== actual) {
     throw new Error('版本清单摘要与清单内容不一致，停止更新。')
   }
   return { manifest, digest: actual }

@@ -23,6 +23,20 @@ function parseArguments(argv) {
   return options
 }
 
+const allowedOptions = {
+  publish: ['repo', 'server', 'version', 'commit', 'min-client', 'compatible', 'startup-check'],
+  install: ['server', 'version', 'client', 'artifact', 'key', 'protected'],
+  rollback: ['server', 'reason', 'protected'],
+  verify: ['server', 'version'],
+  list: ['server'],
+}
+
+function rejectUnknownOptions(options, allowed) {
+  for (const key of Object.keys(options)) {
+    if (!allowed.includes(key)) throw new Error(`无法识别的参数：--${key}`)
+  }
+}
+
 function required(options, key) {
   const value = options[key]
   if (typeof value !== 'string' || !value) throw new Error(`缺少参数 --${key}`)
@@ -51,6 +65,10 @@ function protectedPaths(options) {
 export function runCommand(argv = process.argv.slice(2)) {
   const [command, ...rest] = argv
   const options = parseArguments(rest)
+  if (!Object.hasOwn(allowedOptions, command ?? '')) {
+    throw new Error('用法：publish | install | rollback | verify | list')
+  }
+  rejectUnknownOptions(options, allowedOptions[command])
   if (command === 'publish') {
     return publishVersion({
       repoRoot: options.repo ?? workspaceRoot,

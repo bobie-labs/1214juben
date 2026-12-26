@@ -48,7 +48,28 @@ export function compareVersions(left, right) {
   if (a.prerelease === b.prerelease) return 0
   if (!a.prerelease) return 1
   if (!b.prerelease) return -1
-  return a.prerelease < b.prerelease ? -1 : 1
+  return comparePrereleaseIdentifiers(a.prerelease, b.prerelease)
+}
+
+function comparePrereleaseIdentifiers(left, right) {
+  const a = left.split('.')
+  const b = right.split('.')
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    if (index >= a.length) return -1
+    if (index >= b.length) return 1
+    const x = a[index]
+    const y = b[index]
+    const xNumeric = /^\d+$/.test(x)
+    const yNumeric = /^\d+$/.test(y)
+    if (xNumeric && yNumeric) {
+      const difference = Number(x) - Number(y)
+      if (difference !== 0) return difference < 0 ? -1 : 1
+      continue
+    }
+    if (xNumeric !== yNumeric) return xNumeric ? -1 : 1
+    if (x !== y) return x < y ? -1 : 1
+  }
+  return 0
 }
 
 export function sortVersions(versions) {
@@ -108,7 +129,7 @@ export function buildVersionManifest({
 }
 
 export function versionManifestDigest(manifest) {
-  const { manifest_sha256, ...rest } = manifest
+  const { manifest_sha256, signature, ...rest } = manifest
   return digest(rest)
 }
 

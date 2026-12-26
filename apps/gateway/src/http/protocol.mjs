@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import { readEpisodeProposal } from '../providers/episode-draft.mjs'
+import { isKnownModel } from '../providers/routes.mjs'
 
 export const MAX_WRITE_BODY = 4 * 1024 * 1024
 
 const operationKey = /^[a-zA-Z0-9_-]{1,128}$/
 const roles = new Set(['system', 'user', 'assistant'])
-const writeKeys = new Set(['operation', 'task', 'slot', 'messages', 'maxTokens', 'direct', 'episodeDraft'])
+const writeKeys = new Set(['operation', 'task', 'slot', 'messages', 'maxTokens', 'direct', 'episodeDraft', 'model'])
 const businessErrors = new Set([
   '设备凭据无效', '请核对兑换码。', '没有找到这个兑换码。', '兑换码已绑定另一台电脑。',
   '余额超限，请联系管理员。', '调用编号无效', '线路不明', '调用归属冲突',
@@ -61,6 +62,7 @@ export function parseWrite(value) {
   const task = Object.hasOwn(value, 'task') ? taskKey(value.task) : undefined
   const slot = value.slot ?? 'primary'
   if (!['primary', 'backup'].includes(slot)) invalid()
+  if (Object.hasOwn(value, 'model') && !isKnownModel(value.model)) invalid()
   if (!Array.isArray(value.messages) || value.messages.length < 1 || value.messages.length > 512) invalid()
   const messages = value.messages.map(message => {
     object(message)
@@ -77,6 +79,7 @@ export function parseWrite(value) {
     operation: value.operation,
     slot,
     ...(task === undefined ? {} : { task }),
+    ...(Object.hasOwn(value, 'model') ? { model: value.model } : {}),
     messages,
     maxTokens: value.maxTokens,
     ...(Object.hasOwn(value, 'direct') ? { direct: value.direct } : {}),

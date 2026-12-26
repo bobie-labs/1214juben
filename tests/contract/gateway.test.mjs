@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
+import { DEFAULT_MODEL } from '../../apps/gateway/src/providers/routes.mjs'
 import { startGateway } from '../../apps/gateway/src/http/server.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
@@ -18,7 +19,6 @@ import { newDeviceCredential, openGatewayClient } from '../../ops/preview/gatewa
 import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const models = new URL('./model-slots.fixture', import.meta.url)
 const readKey = async () => 'test-key'
 const frame = value => 'data: ' + JSON.stringify(value) + '\n\n'
 const task = { operation: 'write-1', task: 'task-a', slot: 'primary', direct: true, maxTokens: 512,
@@ -126,7 +126,9 @@ async function withGateway(run, control = supplier(), options = {}) {
     })()
   }
   try {
-    const provider = options.provider ?? await openModels({ file: models, transport: control.transport, readKey })
+    const provider = options.provider ?? await openModels({
+      file: writeModelsFile(directory, 'https://first.invalid/v1'), transport: control.transport, readKey,
+    })
     gateway = await startGateway({ ledger, provider })
     const credentialA = newDeviceCredential()
     const credentialB = newDeviceCredential()
@@ -254,7 +256,7 @@ test('J79 流式字先于结束，缓存计入用量，一次操作只扣一次�
     assert.equal(call.url, 'https://first.invalid/v1/chat/completions')
     assert.equal(call.options.redirect, 'error')
     assert.equal(call.options.headers.Authorization, 'Bearer test-key')
-    assert.equal(call.body.model, 'writer')
+    assert.equal(call.body.model, DEFAULT_MODEL)
 
     call.push('第一段')
     await first.promise
@@ -274,7 +276,7 @@ test('J79 流式字先于结束，缓存计入用量，一次操作只扣一次�
     order.push('receipt')
     assert.deepEqual(order, ['第一段', '第二段', 'receipt'])
     assert.deepEqual(result, {
-      status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2',
+      status: 'written', slot: 'primary', requested: DEFAULT_MODEL, reported: 'writer-v2',
       usage: { input: 1_000_000, output: 100_000 },
     })
     assert.equal(Object.hasOwn(result, 'replayed'), false)
@@ -552,7 +554,7 @@ test('J79 同一 32 字节合成凭据沿用既有设备归属，旧 bindDevice 
     const replay = await legacy.write({ ...task, operation: 'compat-1', task: 'task-compat' }, () => {
       assert.fail('旧入口不得重发已经结算的调用')
     })
-    assert.deepEqual(replay, { status: 'written', slot: 'primary', requested: 'writer',
+    assert.deepEqual(replay, { status: 'written', slot: 'primary', requested: DEFAULT_MODEL,
       reported: 'writer-v2', usage: { input: 1000, output: 200 }, replayed: true })
   })
 })
@@ -761,7 +763,7 @@ test('J127 单集工具提议经回环 HTTP 与客户端交回独立状态和一
     call.stop('tool_calls')
     const result = await writing
     assert.deepEqual(deltas, [])
-    assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: 'writer',
+    assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: DEFAULT_MODEL,
       reported: 'writer-v2', usage: { input: 467, output: 57 },
       proposal: { episode: 1, destination: 'paper' } })
     const after = await clientA.balance()
@@ -792,7 +794,7 @@ test('J133 下一集提议经回环网关与调用端原样交回并只结算一
     call.usage(usage)
     call.stop('tool_calls')
     const result = await writing
-    assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: 'writer',
+    assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: DEFAULT_MODEL,
       reported: 'writer-v2', usage: { input: 110, output: 25 },
       proposal: { episode: 'next', destination: 'sample' } })
     const after = await clientA.balance()
@@ -855,7 +857,7 @@ test('J127 坏工具不交提议仍结算后续真实用量，缺用量仍记待
     first.usage(usage524)
     first.stop('tool_calls')
     const badResult = await bad
-    assert.deepEqual(badResult, { status: 'incomplete', slot: 'primary', requested: 'writer',
+    assert.deepEqual(badResult, { status: 'incomplete', slot: 'primary', requested: DEFAULT_MODEL,
       reported: 'writer-v2', usage: { input: 467, output: 57 } })
     assert.equal((await clientA.balance()).balance, 200_000_000 - 524)
 
@@ -865,7 +867,7 @@ test('J127 坏工具不交提议仍结算后续真实用量，缺用量仍记待
     pushToolCall(second, args)
     second.stop('tool_calls')
     const missingResult = await missing
-    assert.deepEqual(missingResult, { status: 'incomplete', slot: 'primary', requested: 'writer',
+    assert.deepEqual(missingResult, { status: 'incomplete', slot: 'primary', requested: DEFAULT_MODEL,
       reported: 'writer-v2', usage: null })
     const status = await clientA.balance()
     assert.equal(status.balance, 200_000_000 - 524)
@@ -981,7 +983,7 @@ test('J79 调用端只接受回环地址且不跟随重定向，网关停下后�
 
 function writeModelsFile(directory, primaryBase) {
   const file = join(directory, 'models.txt')
-  writeFileSync(file, `${primaryBase}\nwriter\n\nhttps://second.invalid\nspare\n`, 'utf8')
+  writeFileSync(file, `${primaryBase}\n\nhttps://second.invalid/v1\n`, 'utf8')
   return file
 }
 
@@ -1043,7 +1045,7 @@ test('#285 明确未计费的 403 拒绝不扣费、不待核，新操作可写�
     assert.deepEqual({ ...await clientA.taskUsage('task-rejected') }, { tokens: 120, paid: 120, pending: 0 })
 
     const legacy = bindDevice(ledger, owner, provider)
-    const rejectedSnapshot = { status: 'rejected', slot: 'primary', requested: 'writer',
+    const rejectedSnapshot = { status: 'rejected', slot: 'primary', requested: DEFAULT_MODEL,
       reported: null, usage: null, http: 403 }
     assert.deepEqual(await legacy.write(rejectedRequest, () => assert.fail('旧操作不得重发')),
       { ...rejectedSnapshot, replayed: true })
@@ -1060,7 +1062,9 @@ test('#285 明确未计费的 403 拒绝不扣费、不待核，新操作可写�
   }, control, { provider })
 })
 
-test('#285 未知码或无体的 403 仍记待核并锁住后续操作', async () => {
+test('#285 未知码或无体的 403 仍记待核并锁住后续操作', async t => {
+  const modelsDirectory = createTempDirectory(root, 'gateway-models-')
+  t.after(() => removeTempDirectory(root, modelsDirectory))
   for (const [label, body, operation] of [
     ['unknown-code', JSON.stringify({ code: 'INTERNAL_ERROR', message: 'x' }), 'unknown-code-1'],
     ['no-body', null, 'no-body-1'],
@@ -1071,7 +1075,9 @@ test('#285 未知码或无体的 403 仍记待核并锁住后续操作', async (
       transportCalls++
       return new Response(body, { status: 403, headers: { 'content-type': 'application/json' } })
     }
-    const provider = await openModels({ file: models, transport, readKey })
+    const provider = await openModels({
+      file: writeModelsFile(modelsDirectory, 'https://first.invalid/v1'), transport, readKey,
+    })
     await withGateway(async ({ ledger, credentialA, clientA }) => {
       await clientA.redeem(ledger.issue())
       const request = { ...task, operation, task: 'task-' + label }
@@ -1094,6 +1100,39 @@ test('#285 未知码或无体的 403 仍记待核并锁住后续操作', async (
       assert.equal(control.calls.length, 0, label)
     }, control, { provider })
   }
+})
+
+test('S3-甲 写请求字段白名单只新增 model，未知模型与未知字段仍被拒', async () => {
+  await withGateway(async ({ gateway, credentialA, control }) => {
+    const send = body => raw(gateway.origin, { path: '/v1/write', headers: auth(credentialA), body })
+    for (const body of [
+      { ...task, model: 'gpt-5' },
+      { ...task, model: 42 },
+      { ...task, model: null },
+      { ...task, modelName: 'gpt-6.3-astra' },
+      { ...task, extra: 1 },
+    ]) {
+      assert.equal((await send(body)).status, 400, JSON.stringify(body))
+    }
+    assert.equal(control.calls.length, 0)
+  })
+})
+
+test('S3-甲 写请求的 model 原样透传到上游，回执 requested 等于所选模型', async () => {
+  await withGateway(async ({ ledger, control, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    const writing = clientA.write({ ...task, operation: 'model-1', task: 'task-model',
+      model: 'gpt-6.3-astra' }, () => {})
+    const call = await control.waitCall(0)
+    assert.equal(call.body.model, 'gpt-6.3-astra')
+    call.push('正文')
+    call.usage({ prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 })
+    call.stop()
+    const result = await writing
+    assert.equal(result.status, 'written')
+    assert.equal(result.requested, 'gpt-6.3-astra')
+    assert.equal(result.reported, 'writer-v2')
+  })
 })
 
 test('#285 数据库重开后 rejected 历史不变且新操作可发', async () => {

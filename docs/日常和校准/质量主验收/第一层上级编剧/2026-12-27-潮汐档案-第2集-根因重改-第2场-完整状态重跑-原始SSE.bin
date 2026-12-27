@@ -1,0 +1,1252 @@
+data: {"choices":[{"index":0,"delta":{}}],"created":1798365491,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{}}],"created":1798365491,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"role":"assistant"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"##"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":" 2"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":". 渡口牌"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"坊下·"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"夜\n\n\u003c"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e三盏灯"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"把渡"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"口这一小"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"片照出一个"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"形状。牌"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"坊底下摆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"着一条长"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"凳，陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青、沈泊"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"舟一边"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"一个坐着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，小荇提着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"灯蹲"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在石阶最"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上一级，灯"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"柄搁在膝盖"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上。那块"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船牌搁"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在牌坊"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"根"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上的石墩"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"边"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，离两人"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"都够"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"不着，谁"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"也没碰。\u003c/"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e\n\n\u003c"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e沈泊舟"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"把红绸"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船从头说起，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"从上游起"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，说自己"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"怎么过的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"白潮"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，怎么把"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船放出来，一边"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"说，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"陆青一边拿炭在"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"木板粉"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上划"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\u003c/D"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e\n\n沈泊舟："}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上游那段，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"湾子有十一"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"处，我船"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"小，走的是浅"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"滩靠里的道。"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"起潮那天"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，别人都收"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船，我一个人出门"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，第一"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"处湾子"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"过完，水"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"是往上流的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"……\n\n陆青：（"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"打断）你"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"听岔"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了。白潮"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"里水"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"往上，那不是顺"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，那是"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"——"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"水在替你挪"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船。\n\n沈泊舟"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"：（点头）我"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"师傅也这么说"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。走"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"白潮的人"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，只管"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"篙，不管舵。\n\n陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青：你"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"师傅走了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"多少年，这"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"说法一个字没改。\n\n\u003c"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e沈泊舟没"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"接，往下说"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。说到第二道"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"弯，陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青手里的炭停了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，抬起头"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\u003c/D"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e\n\n沈泊舟：（察觉"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了）怎么"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"？\n\n陆青：（把"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"木板往他那边推）"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"你"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"过第二道"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"弯的时候，雾里"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"那盏灯，是在"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"你左手边。\n\n"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"沈泊舟：左手边"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\n\n陆青："}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"白潮里的灯，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"是听潮门点的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。点"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"灯的位置，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"是照渡图"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"来的。（伸手"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"比着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"）这个"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"弯，图上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"灯挂在"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"右岸。你这"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船过去的时候，灯"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在左手边，就"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"说明你这船的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"走法，跟图纸"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上记的走法"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"中间偏了整整"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"一弯。\n\n\u003c"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e沈泊舟盯着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"木板看，半天没动"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\u003c/D\u003e\n\n沈泊"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"舟：我真是"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"听我"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"师傅的，我"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"走的是浅滩——\n\n"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"陆青：浅"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"滩在哪儿"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"？\n\n沈"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"泊舟：（脱口"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"）在这儿"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\n\n陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青：（把"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"炭在木板"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上一横）就在"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"这儿，这片"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"浅滩上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"个月塌"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了。\n\n\u003cD\u003e小"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"荇提着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"灯从石阶"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"站起来，灯"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"晃了晃。\u003c/"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e\n\n小"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"荇：姐"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，浅"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"滩塌了，那"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"师父的船怎么从"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"那儿过的？\n\n陆青"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"：问"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"得好。（把"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"木板翻"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"过来，在背面又"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"划了一道）塌的那"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"一处，上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"个月的事。你这"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船，要是今年"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"才"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"过上来的，过"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"得了；要是七"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"年前过的，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"那段滩当时还"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"活着。\n\n\u003c"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e沈泊舟往前"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"坐了一点。\u003c/D"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e\n\n沈泊舟：那是"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"七年前过的。\n\n陆青"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"：（盯住他"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"）七年前过的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，滩还在"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。可你船"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"到了塌"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"的那一处，怎么没"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"搁住？\n\n\u003cD"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e这句话隔"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了三息，沈"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"泊舟才明白"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"过来。他抬起头"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\u003c/D"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e\n\n沈泊舟：（声音"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"忽然很低）你说"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"我船没搁"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"住，就是"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"说我过那儿"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"的时候，滩是"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"塌的。\n\n陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青：是塌"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"的。\n\n\u003cD\u003e两人"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"中间那条"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"木板上的炭"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"痕已经被"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"河风吹"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"得发毛"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，牌"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"坊的影子"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"被灯一"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"照，斜着压"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"过来，把两个人都"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"砌在里头。\u003c/D\u003e\n\n"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"沈泊舟：（慢慢站起来"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"）青"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"妹，我过"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"的是那片滩，可滩"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"是塌的。那我"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"过的，就不是七"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"年前的滩。\n\n陆青：（"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"坐着没动）接着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"往下说。\n\n沈泊舟"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"：水往上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"走，是白"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"潮；滩"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"塌了，是今年"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"的事。（抬起"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"眼）我过的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，是今年的白潮。\n\n"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"陆青：（声音"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"很轻，但"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"没抬起"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"眼皮）今年的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"白潮，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"开在七月初七。"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"今天就是"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"七月初七。\n\n\u003c"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e小"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"荇在旁边忍不住"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了。\u003c/"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e\n\n小荇：（"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"抢"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"说，越说"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"越快）师父进门"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"的时候，问我“"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"你是小"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"荇”，问我"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"“今年十五”，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"就跟不知道"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"过了七年一样"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"；可师父"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"又知道滩"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"塌了，又"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"知道河湾子的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"月亮。（转过来"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，盯住沈"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"泊舟）师父"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，你"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"到底是打哪儿"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"回来的？\n\n\u003cD\u003e沈"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"泊舟没答小"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"荇的问"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，抬眼"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"看向陆青。"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"陆青这才把"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"眼皮抬起来。\u003c/D"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e\n\n陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青：他"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"答不上来。（"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"把木板"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上的炭痕"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"一抹，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"抹净，放回"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"板子上）一个船牌"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"有磨痕"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"的人，不知道自己"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"解缆时是谁"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"递的篙"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，不知道自己过了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"哪一年的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"滩，不知道自己走了几"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"时的水。我押"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"你的牌，不是押"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"你这个人，是押你这"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船。\n\n\u003cD\u003e沈"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"泊舟看着那块搁"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在牌坊根"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"木"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"牌，走过去把它"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"拿起来，递"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"到陆青面前。\u003c/"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e\n\n沈泊舟：（"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"声音稳了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"）你"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"押。验几天"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"都行。（顿"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"一顿）可青"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"妹，验"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船的时候"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，我"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"人要"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"站"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"到"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"桩子上，瞧着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船。\n\n陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青：（看了一眼"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"他"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"手里的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"牌，没"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"马上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"接）你要"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"看船"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，就先"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"看自己"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\n\n\u003c"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e她把"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"灯笼"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"的光"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"从他"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"脸"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上一"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"抬，慢"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"条"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"斯理地开口"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\u003c/D\u003e\n\n陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青：桩"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"哪儿"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，规矩"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"哪儿。"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"你想"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"站"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"不能"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"站上游"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"——"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上游"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"三"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"声"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"铃响"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，你人"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"一上桩"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，手"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"离"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船最近"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，我说"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"不清"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"你"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"碰"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"没碰"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。你"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"只能"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"站下游桩外"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"三步，脚"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"到"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"桩为止"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\n\n沈"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"泊"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"舟：下游"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"桩外三步。\n\n"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"陆青：不许"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"碰船"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，不许解缆，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"不许应铃。船上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"那声铃"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，听见"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了也不"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"许应"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，我"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"比你"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"更"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"近。（"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"把"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"手指"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"点在"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"木板上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"）还有"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"一条"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"——你越"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"界"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，我当场"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"把这块"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"牌交"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"到下游去"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，不验"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。船停"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"不停"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，也"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"轮"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"不到我"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"管"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\n\n\u003cD\u003e"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"沈泊舟眼"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"睫"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"动了一下，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"没退"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\u003c/D"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e\n\n沈泊舟："}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"你交"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"下游，牌"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"就不"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"还我了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"？\n\n陆青：不"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"还。"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"不论"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"验完，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"还是交下游"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，牌到了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"我袖"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"子里，就别"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"想"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"再出来"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。（"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"把眼睛"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"定"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在他"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"脸上）你知不知道"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"这一条？\n\n沈"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"泊舟"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"：（"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"停了停"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"点头）知道"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。我"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"认"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\n\n\u003c"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青这才"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"伸手把牌接"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"过来，揣"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"进袖子里"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。牌没"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"再"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"回到"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"沈泊"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"舟手上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"她又"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"补"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了一句，语"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"速很慢，像把"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"钉子往木头"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"里拧。\u003c/D\u003e\n\n陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青：桩"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"子"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"外三步，只管"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"看。只许"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"看。\n\n"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"沈泊舟："}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"好。\n\n\u003cD\u003e"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"小"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"荇提着灯"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"站在"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"石阶最高"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"一级上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，灯柄"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"搁"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在膝盖"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上，抿"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"着嘴没说话。"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"陆青伸手"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"把划"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"炭"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"痕"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"的木板夹"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在腋"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"下，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"起身走向"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上游"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"桩，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"背"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"对着长"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"凳，抬手"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"查看"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上游桩"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"那盏灯的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"挂钩。\u003c/D"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e\n\n\u003cD\u003e那一"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"瞬间，沈泊"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"舟侧"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"过半个"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"身子，把声音"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"压到只"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"够递"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"出"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"三步的距离，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"嘴唇几乎"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"没动。\u003c/"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e\n\n沈泊舟"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"：（很低"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"）小"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"荇，看"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"那条"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"红绸"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"船。停"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在下"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"游那边"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"的那"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"一条"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"——"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"替我"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"留意"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"它，看"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"它动了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"没有。听着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，是"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"红绸船。\n\n"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"小"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"荇：（同样的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"低，一字"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"一顿）"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"红"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"绸船。"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"我记住了。\n\n\u003cD"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青在上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"游桩那边"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"碰"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了一下灯挂钩，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"金属轻"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"响了一声"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。沈泊"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"舟立刻把"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"脸"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"转"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"回前方"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，嘴唇"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"合"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上，伸手"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"去够长"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"凳上的炭"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"小荇站着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"没动，灯还"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"提"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在手里；陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青回头时"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，两人都只是"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"安静地看着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"她"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\u003c/D\u003e\n\n\u003c"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D\u003e小荇"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"忽然"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"往前迈了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"半步，把灯"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"往上"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"提了些"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\u003c/D"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e\n\n小荇："}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"姐"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，那第四声"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"铃，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"是响给谁听的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"？上游那"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"三声是"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"真人，下游兜"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"回来那声，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"如今却哑了"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。（四下"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"看）姐"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，这渡口，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"是不是还有一条船"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"是没露头的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"？\n\n\u003cD\u003e陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青的眼睛飘"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"了一下。\u003c/D"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e\n\n陆青：渡"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"图是照"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"每条船的"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"吃水点的灯"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。这一"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"夜，图"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上有几盏灯，我"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"数得出来。\n\n小"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"荇：（追问）几"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"盏？\n\n陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青：（沉默片刻"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，把袖子里"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"那块牌"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"推"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"得又深了些"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"）三盏"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\n\n\u003cD\u003e"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"小荇要说话"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，被"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"陆青一个手势"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"压住。\u003c/D\u003e\n\n陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青：（把"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"长"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"凳往"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"牌坊底"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"下一推）别"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"问了，巡河"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"去。往西头"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。\n\n\u003cD\u003e"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"陆"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"青夹"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"着木板"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"先走，"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"小"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"荇提着"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"灯跟上去"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，沈泊"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"舟落在"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"最后，走到"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"下游桩"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"外三步"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"那块"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"石"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"头上站定"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，没"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"再往前。"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"上游桩与"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"下游桩"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"的灯各自"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"在原"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"处亮"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"着，没人去"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"动"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"。三"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"人的影子"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"被"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"灯拉"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"长"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"，往西"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"头去。\u003c/"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"D"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{"content":"\u003e"}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"delta":{}}],"created":0,"object":"chat.completion.chunk","usage":null,"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: {"choices":[{"index":0,"finish_reason":"stop","delta":{}}],"created":1798365491,"object":"chat.completion.chunk","usage":{"prompt_tokens":2781,"prompt_tokens_details":{"cached_read_tokens":0,"cached_tokens":0},"completion_tokens":1824,"completion_tokens_details":{},"total_tokens":4605},"id":"chatcmpl-od-a4b12796f8d14fd6a20c604b476952d6","model":"deepseek-v4.1-flash-eco-1214"}
+
+data: [DONE]
+

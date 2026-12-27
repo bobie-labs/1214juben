@@ -1,0 +1,75 @@
+{
+  "operation": "0ae647b9-b0e0-408c-9c3d-b9c3a8cc4c06",
+  "startedAt": "2026-12-27T09:58:05.176Z",
+  "finishedAt": "2026-12-27T09:58:24.596Z",
+  "requestedModel": "deepseek-v4.1-flash-eco-1214",
+  "responseModels": [
+    "deepseek-v4.1-flash-eco-1214"
+  ],
+  "http": 200,
+  "failure": null,
+  "status": "written",
+  "direct": true,
+  "done": true,
+  "finish": [
+    "stop"
+  ],
+  "usage": {
+    "prompt_tokens": 2781,
+    "prompt_tokens_details": {
+      "cached_read_tokens": 0,
+      "cached_tokens": 0
+    },
+    "completion_tokens": 1824,
+    "completion_tokens_details": {},
+    "total_tokens": 4605
+  },
+  "usageMatches": true,
+  "delta": {
+    "requests": 1,
+    "input_tokens": 2781,
+    "output_tokens": 1824,
+    "total_tokens": 4605
+  },
+  "balance": {
+    "before": 99.3719892,
+    "after": 99.37047765,
+    "unit": "USD",
+    "spent": 0.00151155
+  },
+  "formalSha": "d8a262ee19957a4a7173dc7975b9e455ac782cc771864d22f279432e9f9ea54b",
+  "scene1Sha": "f5f5edf1eac2279ec08a5a3ed515ef1b58d68b0fc585db5fe0721b43e67385da",
+  "packSha": "3e296656c0c2a23bbcaf2baafb630dc4a6319f69085b461b8b27e97823a28dac",
+  "files": {
+    "请求体.json": {
+      "path": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-第2场-完整状态重跑-请求体.json",
+      "sha256": "f4ada69fec329aed9a921112847ef5988b35648bb1ea60d6b11cadb2863ad566",
+      "bytes": 10672
+    },
+    "调用前用量.json": {
+      "path": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-第2场-完整状态重跑-调用前用量.json",
+      "sha256": "0fa605cf53118f08d60e22acc6e40cc05c4b186e1786daf84ad31bf07074b174",
+      "bytes": 1234
+    },
+    "响应头.json": {
+      "path": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-第2场-完整状态重跑-响应头.json",
+      "sha256": "ff1930d624203e5c673af0c1abefb799054c174f3ff25bb9b52f1701eff0b16f",
+      "bytes": 950
+    },
+    "原始SSE.bin": {
+      "path": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-第2场-完整状态重跑-原始SSE.bin",
+      "sha256": "c73a7e386da37f6c632fbf49bddbc6439f226329d02625678ca6bbd316984645",
+      "bytes": 135812
+    },
+    "调用后用量.json": {
+      "path": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-第2场-完整状态重跑-调用后用量.json",
+      "sha256": "cfbbc7d92e4ee06a4a9e63b8e75d686b2737e220782b5e6b3feecc8784deb1f4",
+      "bytes": 1248
+    },
+    "模型原稿.md": {
+      "path": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-第2场-完整状态重跑-模型原稿.md",
+      "sha256": "812b4224768c3782825cbc93676ba5c8b6293226b49ca9d0716ea1f77b8bdd5d",
+      "bytes": 6996
+    }
+  }
+}

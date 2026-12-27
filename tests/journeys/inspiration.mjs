@@ -7,8 +7,6 @@ import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { linkDesk } from '../../apps/desktop/agent/goals/linked.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
-import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
-import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { activeCredits } from './activation-harness.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
@@ -288,7 +286,7 @@ const expectedBalance = writingCalls => 100_000_000 - writingCalls * 26 - planCo
     } else if (calls.length === 10) output('车站那根杆上系着父亲的领带。')
     else output('妹妹把 71 号票夹回本子。')
     return { status:'written', usage:{input:20,output:6}, reported:'fixture' }
-  }), deviceKeyFromCredential(owner), owner)
+  })
   const index = openIndex(':memory:',shelf)
   const memory=storyMemory(index,credits.write)
   const agent = studioAgent({ shelf, journal, write:credits.write, memory, methods:selectMethods, taskUsage:credits.taskUsage })

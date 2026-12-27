@@ -5,10 +5,12 @@ import { icon } from './graphics.mjs'
 import { marketDesk } from './market.mjs'
 import { library } from './library.mjs'
 import { edit } from '../board/editor.mjs'
-import { wallet } from '../settings/credits.mjs'
+import { wallet, requireActivation } from '../settings/credits.mjs'
+import { updates } from '../settings/updates.mjs'
 import { storage } from '../settings/storage.mjs'
 
 const filters = { query: '', region: '', section: 'home' }
+let activation
 
 async function home() {
   app.setAttribute('aria-busy', 'true')
@@ -18,7 +20,7 @@ async function home() {
       // Progress is optional; a missing or broken assistant must not hide local books.
       goalRequest({ action: 'progress' }).catch(() => []),
     ])
-    library(books, filters, open, create, Array.isArray(plans) ? plans : [])
+    library(books, filters, open, create, Array.isArray(plans) ? plans : [], activation)
   } catch (e) {
     app.innerHTML = `<section class="failure"><h1>作品库暂时打不开</h1>
       <p>${esc(e.message)}</p><button class="button" id="again">重新读取</button></section>`
@@ -84,6 +86,7 @@ function create() {
 events(document, 'guide', key => {
   if (key==='market') return marketDesk(filters.region)
   if (key === 'wallet') return wallet()
+  if (key === 'update') return updates()
   if (key === 'storage') return storage(async()=>{
     Object.assign(filters, { query: '', region: '', section: 'home' })
     await home()
@@ -95,4 +98,8 @@ document.addEventListener('keydown', e => {
   const search = document.querySelector('#search')
   if (search) { e.preventDefault(); search.focus(); search.select() }
 })
-home()
+async function boot() {
+  activation = await requireActivation()
+  await home()
+}
+boot()

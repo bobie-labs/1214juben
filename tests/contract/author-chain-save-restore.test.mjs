@@ -618,3 +618,87 @@ test('完整作者主链：生成候选 → 展示 → 采用 → 正式保存 �
   assert.equal(candidateView(lastTurn1, reopenedPage1).adoptable, false)
   assert.notEqual(reopenedPage1.text, lastTurn1.body, '重开后正式正文不得取自会话日志候选')
 })
+
+test('G4 离线隔离切片：手改第1集正式保存后关闭重开，第2集写作读取新事实并正式保存', async t => {
+  const directory = createTempDirectory(workspaceRoot, 'author-g4-reopen-')
+  const file = join(directory, 'journal.sqlite')
+  const project = randomUUID()
+  const store = recordingShelf(project)
+  const fact = '档案员把票号 71 写进更正单。'
+  let journal = openJournal(file)
+  let ui = null
+  let modelCalls = 0
+  let assembledMessages = ''
+  const write = async (settings, emit) => {
+    modelCalls++
+    assembledMessages = JSON.stringify(settings.messages)
+    emit('第2集承接票号 71，档案员继续追查更正回执。')
+    return { status:'written', usage:{ input:12, output:8 } }
+  }
+  t.after(async () => {
+    try { await ui?.close() } catch {}
+    try { journal?.close() } catch {}
+    removeTempDirectory(workspaceRoot, directory)
+  })
+  const makePost = origin => async (path, body) => {
+    const response = await fetch(origin + path, {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json', 'X-Studio-Request':'desktop', Origin:origin },
+      body:JSON.stringify(body),
+    })
+    return { status:response.status, body:await response.json() }
+  }
+
+  let agent = studioAgent({ journal, shelf:store.shelf, write })
+  ui = await startPreview({ shelf:store.shelf, agent })
+  let post = makePost(ui.origin)
+  const target1 = episodeTarget(project, 1)
+  const target2 = episodeTarget(project, 2)
+  const manual = await post('/api/save', {
+    action:'save', target:target1, operation:randomUUID(), base:{ number:0 }, text:fact, dependencies:[],
+  })
+  assert.equal(manual.status, 200, JSON.stringify(manual.body))
+  assert.equal(manual.body.text, fact)
+  assert.equal(manual.body.revision.number, 1)
+
+  await ui.close()
+  ui = null
+  journal.close()
+  journal = openJournal(file)
+  agent = studioAgent({ journal, shelf:store.shelf, write })
+  ui = await startPreview({ shelf:store.shelf, agent })
+  post = makePost(ui.origin)
+
+  const operation = randomUUID()
+  await agent.run({ project, season:1, part:2, operation, kind:'compose', revision:0,
+    after:null, prompt:'按第1集已保存事实写第2集。' }, () => {})
+  assert.equal(modelCalls, 1)
+  assert.equal(assembledMessages.includes(fact), true, '重开后的第2集装配必须带入第1集手改事实')
+  const candidate = agent.room({ project, season:1, part:2 }).turns.at(-1)
+  assert.equal(candidate.state, 'written')
+  assert.equal(candidate.body, '第2集承接票号 71，档案员继续追查更正回执。')
+
+  const accepted = await agent.accept({ project, season:1, part:2, operation })
+  assert.equal(accepted.ok, true, JSON.stringify(accepted))
+  assert.equal(accepted.value.adoption.state, 'saved')
+  const page2 = (await post('/api/shelf', { action:'read', target:target2 })).body
+  assert.equal(page2.text, candidate.body)
+  assert.equal(page2.revision.number, 1)
+  assert.equal((await post('/api/shelf', { action:'read', target:target1 })).body.text, fact)
+
+  await ui.close()
+  ui = null
+  journal.close()
+  journal = openJournal(file)
+  agent = studioAgent({ journal, shelf:store.shelf,
+    write:async () => { throw new Error('重开读回不得重新调用模型') } })
+  ui = await startPreview({ shelf:store.shelf, agent })
+  post = makePost(ui.origin)
+  const reopened1 = (await post('/api/shelf', { action:'read', target:target1 })).body
+  const reopened2 = (await post('/api/shelf', { action:'read', target:target2 })).body
+  assert.equal(reopened1.text, fact)
+  assert.equal(reopened1.revision.number, 1)
+  assert.equal(reopened2.text, candidate.body)
+  assert.equal(reopened2.revision.number, 1)
+  assert.equal(reopened2.receipt.operation, operation)
+})

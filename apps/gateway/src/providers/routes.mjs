@@ -17,6 +17,17 @@ export function isKnownModel(model) {
   return MODEL_CATALOG.includes(model)
 }
 
+const reasoningEfforts = new Set(['low', 'medium'])
+const reasoningEffortModels = new Set(MODEL_CATALOG.filter(model => model.startsWith('deepseek-')))
+
+export function isReasoningEffort(value) {
+  return reasoningEfforts.has(value)
+}
+
+export function supportsReasoningEffort(model) {
+  return reasoningEffortModels.has(model)
+}
+
 function invalid() {
   throw new RouteConfigError('模型配置无效，请核对线路地址')
 }

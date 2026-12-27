@@ -224,6 +224,7 @@ async function writeStream(port, credential, request, onText, timeout) {
     ...(request.task === undefined ? {} : { task: request.task }),
     ...(request.slot === undefined ? {} : { slot: request.slot }),
     ...(request.model === undefined ? {} : { model: request.model }),
+    ...(request.reasoningEffort === undefined ? {} : { reasoningEffort: request.reasoningEffort }),
     messages: Array.isArray(request.messages)
       ? request.messages.map(({ role, content }) => ({ role, content }))
       : request.messages,

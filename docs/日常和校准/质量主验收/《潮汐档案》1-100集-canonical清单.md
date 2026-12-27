@@ -23,6 +23,7 @@
 - 分段合并关系：无独立分段文件
 - 失败候选：`2026-12-27-潮汐档案-第2集-真实API.md` → truncated，content为空，保留但不得导入
 - 恢复调用：HTTP200，usage=3693/6118/9811，余额99.41987981→99.41565506 USD，written
+- 正式对象：正文SHA256=d8a262ee19957a4a7173dc7975b9e455ac782cc771864d22f279432e9f9ea54b，operation=e7ec6f6c-32bd-4c64-acb1-637cc9d9cf52，revision=1，receipt=passed。文件SHA256=33F13DD1166FD7ACBB205D48D7E79DFA8E846AB3ABBF46A6F7488598AFDB9B04。
 
 ### 第3集
 

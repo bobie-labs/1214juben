@@ -631,6 +631,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(credits.balance().balance,expectedBalance(calls.length))
     await click('作品首页')
     await click('积分与兑换')
+    await page.locator('.wallet b').waitFor()
     assert.match(await page.locator('.wallet').innerText(), /1,999\.99792 积分/)
     await shot(page,'wallet')
     await click('关闭')

@@ -148,6 +148,7 @@ export async function gatewayJourney(page, dir) {
     await until(async () => (await input.inputValue()) === '')
     await click('作品首页')
     await click('积分与兑换')
+    await page.locator('.wallet b').waitFor()
     const recent = await page.locator('.wallet').innerText()
     assert.match(recent, /1,999\.99974 积分/)
     assert.match(recent, /输入 20 Token/)

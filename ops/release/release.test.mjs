@@ -1,14 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash, createSign, generateKeyPairSync } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { installVersion, rollbackVersion } from './install.mjs'
 import { buildServerManifest, canonicalJson, digest, signingPayload, versionManifestDigest } from './manifest.mjs'
-import { createWindowsInstaller, readInstallerZip } from './installer.mjs'
+import { createWindowsInstaller, readInstallerTemplates, readInstallerZip } from './installer.mjs'
 import { publishVersion } from './publish.mjs'
 import { runCommand } from './release.mjs'
+import { extractZip, writeZip } from './zip.mjs'
 import { readPointer, readServerManifest, readState, writeServerManifest } from './store.mjs'
 import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../verify/temp.mjs'
 
@@ -710,6 +711,197 @@ test('发布从 RuntimeBundle 构建可校验的正式 Windows 安装器并支�
     })
     assert.equal(installed.signature, 'signature_valid')
     assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')))
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+function installerTemplatesDir() {
+  return join(workspaceRoot, 'ops', 'release', 'installer-template')
+}
+
+function sha256Of(bytes) {
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+function signedInstallerFixture(server, root) {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const privatePath = join(root, 'temporary-release-key.pem')
+  const publicPath = join(root, 'temporary-release-public.pem')
+  writeFileSync(privatePath, privateKey.export({ type: 'pkcs8', format: 'pem' }), 'utf8')
+  writeFileSync(publicPath, publicKey.export({ type: 'spki', format: 'pem' }), 'utf8')
+  const built = createWindowsInstaller({
+    runtimeBundleDir: runtimeBundle(server, commitA),
+    version: 'v0.1.0-preview.26',
+    commitSha: commitA,
+    templateDir: installerTemplatesDir(),
+  })
+  const artifactPath = join(root, 'candidate-setup.zip')
+  writeFileSync(artifactPath, built.bytes)
+  publishVersion({
+    repoRoot: server,
+    serverRoot: server,
+    version: 'v0.1.0-preview.26',
+    commitSha: commitA,
+    git: fakeGit,
+    publishedAt: '2026-12-27T00:00:00.000Z',
+    startupCheck: passingStartupCheck(),
+    artifactPath,
+    signingKeyPath: privatePath,
+  })
+  return { built, publicPath, artifactPath }
+}
+
+function rewriteServerEntry(server, mutate) {
+  const manifestPath = join(server, 'manifest.json')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  mutate(manifest.entries[0])
+  writeServerManifest(server, manifest)
+}
+
+test('安装器 ZIP 内的 PowerShell 模板以 UTF-8 BOM 开头，能被 Windows PowerShell 5.1 零错误解析', () => {
+  const { root, server } = fixture()
+  try {
+    const templates = readInstallerTemplates(installerTemplatesDir())
+    assert.deepEqual([...templates.installPs1.subarray(0, 3)], [0xef, 0xbb, 0xbf])
+    assert.deepEqual([...templates.rollbackPs1.subarray(0, 3)], [0xef, 0xbb, 0xbf])
+    for (const name of ['installCmd', 'rollbackCmd']) {
+      assert.equal(templates[name].some(byte => byte > 0x7f), false, `${name} 必须为纯 ASCII`)
+    }
+    const built = createWindowsInstaller({
+      runtimeBundleDir: runtimeBundle(server, commitA),
+      version: 'v0.1.0-preview.26',
+      commitSha: commitA,
+      templateDir: installerTemplatesDir(),
+    })
+    const files = new Map(extractZip(built.bytes).map(file => [file.path, file.bytes]))
+    for (const name of ['Install.ps1', 'Rollback.ps1']) {
+      assert.deepEqual([...files.get(name).subarray(0, 3)], [0xef, 0xbb, 0xbf], `${name} 入包后必须保留 BOM`)
+      assert.equal(sha256Of(files.get(name)).length, 64)
+    }
+    const plain = new Map([...files].map(([name, bytes]) => [name, bytes.subarray(name.endsWith('.ps1') ? 3 : 0).toString('utf8')]))
+    assert.match(plain.get('Install.ps1'), /安装包缺少 installer\.json/)
+    assert.match(plain.get('Rollback.ps1'), /没有可回滚的上一版本/)
+    if (process.platform === 'win32') {
+      const parseScript = `
+        $ErrorActionPreference = 'Stop'
+        $tokens = $null
+        $errors = $null
+        [void][System.Management.Automation.Language.Parser]::ParseFile($env:PS51_PARSE_FILE, [ref]$tokens, [ref]$errors)
+        if ($errors -and $errors.Count -gt 0) { Write-Error ("parse errors: " + $errors.Count); exit 1 }
+        Write-Output 'PS51_PARSE_OK'
+      `
+      const parseFile = join(root, 'parse-check.ps1')
+      writeFileSync(parseFile, parseScript)
+      for (const name of ['Install.ps1', 'Rollback.ps1']) {
+        const scriptPath = join(root, name)
+        writeFileSync(scriptPath, files.get(name))
+        const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', parseFile], {
+          encoding: 'utf8', windowsHide: true, timeout: 30000, env: { ...process.env, PS51_PARSE_FILE: scriptPath },
+        })
+        assert.equal(result.status, 0, `${name} 在 Windows PowerShell 5.1 解析失败：${result.stderr || result.stdout}`)
+        assert.match(result.stdout, /PS51_PARSE_OK/)
+      }
+    }
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('安装器构建拒绝非法 UTF-8 的 PowerShell 模板与非 ASCII 的 cmd 模板', () => {
+  const { root, server } = fixture()
+  try {
+    const customDir = join(root, 'template-override')
+    mkdirSync(customDir, { recursive: true })
+    for (const name of ['Install.cmd', 'Install.ps1', 'Rollback.cmd', 'Rollback.ps1']) {
+      writeFileSync(join(customDir, name), readFileSync(join(installerTemplatesDir(), name)))
+    }
+    const installPs1 = join(customDir, 'Install.ps1')
+    writeFileSync(installPs1, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from([0x27, 0xff, 0xfe, 0x27, 0x0a])]))
+    assert.throws(
+      () => createWindowsInstaller({ runtimeBundleDir: runtimeBundle(server, commitA), version: 'v0.1.0-preview.26', commitSha: commitA, templateDir: customDir }),
+      error => error.code === 'installer_template_invalid',
+    )
+    writeFileSync(installPs1, readFileSync(join(installerTemplatesDir(), 'Install.ps1')))
+    writeFileSync(join(customDir, 'Rollback.cmd'), Buffer.from('@echo off\r\necho 回滚\r\n', 'utf8'))
+    assert.throws(
+      () => createWindowsInstaller({ runtimeBundleDir: runtimeBundle(server, commitA), version: 'v0.1.0-preview.26', commitSha: commitA, templateDir: customDir }),
+      error => error.code === 'installer_template_invalid',
+    )
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('安装器内层清单缺少 PS5.1 BOM 时拒绝解包', () => {
+  const { root, server } = fixture()
+  try {
+    const built = createWindowsInstaller({
+      runtimeBundleDir: runtimeBundle(server, commitA),
+      version: 'v0.1.0-preview.26',
+      commitSha: commitA,
+      templateDir: installerTemplatesDir(),
+    })
+    const entries = extractZip(built.bytes)
+    const stripped = entries.find(file => file.path === 'Install.ps1').bytes.subarray(3)
+    const metadata = JSON.parse(entries.find(file => file.path === 'installer.json').bytes.toString('utf8'))
+    metadata.files['Install.ps1'] = sha256Of(stripped)
+    const files = entries.map(file => file.path === 'Install.ps1'
+      ? { ...file, bytes: stripped }
+      : file.path === 'installer.json'
+        ? { ...file, bytes: Buffer.from(JSON.stringify(metadata, null, 2) + '\n', 'utf8') }
+        : file)
+    const mutated = writeZip(files.map(file => ({ name: file.path, bytes: file.bytes })))
+    assert.throws(
+      () => readInstallerZip(mutated, { version: 'v0.1.0-preview.26', commitSha: commitA }),
+      error => error.code === 'artifact_invalid' && /UTF-8 BOM/.test(error.message),
+    )
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('同提交换入另一份安装器并改写 entry.artifact_sha256 时拒绝安装，合法安装通过', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    const { publicPath } = signedInstallerFixture(server, root)
+    const downloads = join(server, 'downloads', 'v0.1.0-preview.26')
+    const originalName = '1214juben-v0.1.0-preview.26.zip'
+    const original = readFileSync(join(downloads, originalName))
+    const alternateBundle = join(root, 'alternate-runtime-bundle')
+    mkdirSync(alternateBundle, { recursive: true })
+    const attackerExe = Buffer.from('同提交但不同字节的程序')
+    writeFileSync(join(alternateBundle, 'studio-local.exe'), attackerExe)
+    writeFileSync(join(alternateBundle, 'build.json'), JSON.stringify({
+      commit: commitA,
+      sha256: sha256Of(attackerExe),
+    }) + '\n', 'utf8')
+    const attackerBuilt = createWindowsInstaller({
+      runtimeBundleDir: alternateBundle,
+      version: 'v0.1.0-preview.26',
+      commitSha: commitA,
+      templateDir: installerTemplatesDir(),
+    })
+    assert.notEqual(sha256Of(attackerBuilt.bytes), sha256Of(original))
+    const downloadsBefore = readFileSync(join(server, 'manifest.json'), 'utf8')
+    rewriteServerEntry(server, entry => {
+      entry.artifact_sha256 = sha256Of(attackerBuilt.bytes)
+      entry.commit_sha = commitA
+    })
+    writeFileSync(join(downloads, originalName), attackerBuilt.bytes)
+    assert.throws(
+      () => installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', publicKeyPath: publicPath, protectedPaths }),
+      error => error.code === 'server_entry_mismatch',
+    )
+    assert.equal(readPointer(server, 'current'), null)
+    assert.ok(downloadsBefore.includes('"artifact_sha256"'))
+
+    writeFileSync(join(downloads, originalName), original)
+    rewriteServerEntry(server, entry => { entry.artifact_sha256 = sha256Of(original) })
+    const installed = installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', publicKeyPath: publicPath, protectedPaths })
+    assert.equal(installed.signature, 'signature_valid')
+    assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
+    assert.deepEqual(readFileSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')), Buffer.from('版本内容'))
   } finally {
     removeTempDirectory(workspaceRoot, root)
   }

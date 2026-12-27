@@ -10,6 +10,7 @@ import {
   findEntry,
   retainedVersions,
   versionManifestDigest,
+  verifyServerEntryBinding,
   verifySignature,
 } from './manifest.mjs'
 import {
@@ -115,6 +116,8 @@ export function installVersion({
   }
   const signature = verifySignature({ manifest: versionManifest, signature: entry.signature, publicKeyPath })
   if (!signature.ok) throw fail(signature.code, signature.detail)
+  const binding = verifyServerEntryBinding(entry, versionManifest)
+  if (!binding.ok) throw fail(binding.code, binding.detail)
   const compatibility = checkCompatibility(entry, clientVersion)
   if (!compatibility.ok) throw fail(compatibility.code, compatibility.detail)
 

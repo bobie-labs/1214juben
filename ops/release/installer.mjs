@@ -17,6 +17,8 @@ export const requiredInstallerFiles = [
 ]
 const digestInstallerFiles = requiredInstallerFiles.filter(name => name !== 'installer.json')
 const sha256Pattern = /^[0-9a-f]{64}$/
+const utf8Bom = Buffer.from([0xef, 0xbb, 0xbf])
+const powershellTemplates = new Set(['Install.ps1', 'Rollback.ps1'])
 
 function fail(code, message) {
   const error = new Error(message)
@@ -81,10 +83,10 @@ export function installerMetadata({ version, commitSha, build, buildBytes, templ
   const files = {
     'studio-local.exe': build.sha256,
     'build.json': sha256Bytes(buildBytes),
-    'Install.cmd': sha256Bytes(Buffer.from(templates.installCmd, 'utf8')),
-    'Install.ps1': sha256Bytes(Buffer.from(templates.installPs1, 'utf8')),
-    'Rollback.cmd': sha256Bytes(Buffer.from(templates.rollbackCmd, 'utf8')),
-    'Rollback.ps1': sha256Bytes(Buffer.from(templates.rollbackPs1, 'utf8')),
+    'Install.cmd': sha256Bytes(templates.installCmd),
+    'Install.ps1': sha256Bytes(templates.installPs1),
+    'Rollback.cmd': sha256Bytes(templates.rollbackCmd),
+    'Rollback.ps1': sha256Bytes(templates.rollbackPs1),
   }
   const body = {
     kind: installerKind,
@@ -161,6 +163,12 @@ export function validateInstallerZip(bytes, { version, commitSha } = {}) {
       throw fail('artifact_file_digest_mismatch', `安装器内文件 ${name} 的 SHA256 与 installer.json 不符`)
     }
   }
+  for (const name of powershellTemplates) {
+    const bytes = byName.get(name)
+    if (bytes.length < utf8Bom.length || !bytes.subarray(0, utf8Bom.length).equals(utf8Bom)) {
+      throw fail('artifact_invalid', `安装器内 ${name} 必须以 UTF-8 BOM 开头，Windows PowerShell 5.1 才能按 UTF-8 解析`)
+    }
+  }
   const build = parseJsonBytes(byName.get('build.json'), 'build.json')
   if (build.commit !== metadata.build_commit || build.sha256 !== metadata.build_sha256 ||
       build.commit !== metadata.commit_sha || build.sha256 !== metadata.files['studio-local.exe']) {
@@ -200,10 +208,10 @@ export function createWindowsInstaller({ runtimeBundleDir, version, commitSha, t
   const body = installerMetadata({ version, commitSha, build: bundle.build, buildBytes: bundle.manifestBytes, templates })
   const metadataBytes = Buffer.from(JSON.stringify(body, null, 2) + '\n', 'utf8')
   const files = [
-    { name: 'Install.cmd', bytes: Buffer.from(templates.installCmd, 'utf8') },
-    { name: 'Install.ps1', bytes: Buffer.from(templates.installPs1, 'utf8') },
-    { name: 'Rollback.cmd', bytes: Buffer.from(templates.rollbackCmd, 'utf8') },
-    { name: 'Rollback.ps1', bytes: Buffer.from(templates.rollbackPs1, 'utf8') },
+    { name: 'Install.cmd', bytes: templates.installCmd },
+    { name: 'Install.ps1', bytes: templates.installPs1 },
+    { name: 'Rollback.cmd', bytes: templates.rollbackCmd },
+    { name: 'Rollback.ps1', bytes: templates.rollbackPs1 },
     { name: 'studio-local.exe', bytes: bundle.executableBytes },
     { name: 'build.json', bytes: bundle.manifestBytes },
     { name: 'installer.json', bytes: metadataBytes },
@@ -233,7 +241,27 @@ export function readInstallerTemplates(templateDir) {
   for (const [key, name] of Object.entries(names)) {
     const path = join(directory, name)
     if (!existsSync(path) || !statSync(path).isFile()) throw fail('installer_template_missing', `安装器模板缺失：${path}`)
-    templates[key] = readFileSync(path, 'utf8')
+    templates[key] = installerTemplateBytes(name, readFileSync(path))
   }
   return templates
+}
+
+function installerTemplateBytes(name, raw) {
+  let content = raw
+  if (powershellTemplates.has(name) && content.length >= utf8Bom.length && content.subarray(0, utf8Bom.length).equals(utf8Bom)) {
+    content = content.subarray(utf8Bom.length)
+  }
+  if (powershellTemplates.has(name)) {
+    let text
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(content)
+    } catch {
+      throw fail('installer_template_invalid', `安装器模板 ${name} 不是有效的 UTF-8 文本`)
+    }
+    return Buffer.concat([utf8Bom, Buffer.from(text, 'utf8')])
+  }
+  for (const byte of content) {
+    if (byte > 0x7f) throw fail('installer_template_invalid', `安装器模板 ${name} 必须为纯 ASCII 才能被 cmd.exe 稳定执行`)
+  }
+  return Buffer.from(content)
 }

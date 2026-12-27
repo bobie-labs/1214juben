@@ -24,9 +24,15 @@ export async function openJourney(page,dir) {
     return secondClose.promise
   }
   const modelsFile=join(folder,'missing-test-config')
+  const previousModelsFile=process.env.STUDIO_MODELS_FILE
+  const restoreModelsFile=()=>{
+    if (previousModelsFile === undefined) delete process.env.STUDIO_MODELS_FILE
+    else process.env.STUDIO_MODELS_FILE=previousModelsFile
+  }
   process.env.STUDIO_MODELS_FILE=modelsFile
-  const app=await workstation({folder,bin,show})
+  let app
   try {
+    app=await workstation({folder,bin,show})
     assert.equal(app.existing,false)
     const inactiveOrigin=await awake.promise
     await page.goto(inactiveOrigin)
@@ -34,9 +40,9 @@ export async function openJourney(page,dir) {
     await button('新建第一部作品').waitFor({ state:'detached' })
     await button('市场情报').waitFor({ state:'detached' })
   } finally {
-    delete process.env.STUDIO_MODELS_FILE
+    restoreModelsFile()
     first.resolve()
-    await app.finished
+    if (app) await app.finished
   }
 
   const ledger=openLedger(join(folder,'设备','gateway.sqlite'))
@@ -45,8 +51,9 @@ export async function openJourney(page,dir) {
   ledger.close()
 
   process.env.STUDIO_MODELS_FILE=modelsFile
-  const active=await workstation({folder,bin,show})
+  let active
   try {
+    active=await workstation({folder,bin,show})
     const origin=await second.promise
     await page.goto(origin)
     await button('新建第一部作品').waitFor()
@@ -63,7 +70,7 @@ export async function openJourney(page,dir) {
     assert.equal(await second.promise,origin)
     assert.equal(opens,2)
     secondClose.resolve()
-  } finally { secondClose.resolve(); await active.finished; delete process.env.STUDIO_MODELS_FILE }
+  } finally { secondClose.resolve(); if (active) await active.finished; restoreModelsFile() }
   const again=Promise.withResolvers()
   const close=Promise.withResolvers()
   const reopened=await workstation({folder,bin,show(origin){again.resolve(origin);return close.promise}})

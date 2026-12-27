@@ -8,15 +8,16 @@ test('桌面激活状态只接受服务端明确的 active 事实', () => {
   assert.equal(activationState({ enabled:true, activated:true }), 'active')
   assert.equal(activationState({ enabled:true, activation_state:'active' }), 'active')
   assert.equal(activationState({ enabled:true, activated:false }), 'inactive')
-  assert.equal(activationState({ enabled:false, activated:true }), 'active')
+  assert.equal(activationState({ enabled:false, activated:true }), 'unknown')
   assert.equal(activationState({ activated:true }), 'active')
   assert.equal(activationState(null), 'unknown')
   assert.deepEqual(activationProjection({ activation_state:'unactivated' }), {
     state:'inactive', blocked:true, label:'未激活', message:'尚未激活，请输入服务端发放的兑换码。',
   })
   assert.deepEqual(activationProjection(undefined), {
-    state:'unknown', blocked:true, label:'激活状态未知', message:'暂时读不到服务端激活状态，请稍后重试。',
+    state:'unknown', blocked:false, label:'激活状态未知', message:'暂时读不到服务端激活状态，请稍后重试。',
   })
+  assert.equal(activationProjection({ enabled:false, activated:true }).blocked, false)
 })
 
 test('余额只投影服务端积分，未知不冒充零', () => {

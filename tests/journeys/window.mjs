@@ -1,6 +1,9 @@
 import { workstation } from '../../ops/preview/workstation.mjs'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
+import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
+import { modelsScope } from './models-env.mjs'
 
 // Keep the real local host, device protection, and portable work library.
 // Only the window opener is substituted by the isolated CI browser.
@@ -8,23 +11,45 @@ export async function openJourney(page,dir) {
   const folder=join(dir,'创作 体验')
   const bin=join(dir,'studio-local.exe')
   const button=name=>page.getByRole('button',{name,exact:true})
-  const first=Promise.withResolvers(), second=Promise.withResolvers()
+  const first=Promise.withResolvers(), second=Promise.withResolvers(), secondClose=Promise.withResolvers()
   let opens=0
   const awake=Promise.withResolvers()
   function show(origin) {
+    if (opens >= 2) return secondClose.promise
     opens++
     if (opens===1) {
       awake.resolve(origin)
       return first.promise
     }
     second.resolve(origin)
+    return secondClose.promise
   }
-  process.env.STUDIO_MODELS_FILE=join(folder,'missing-test-config')
-  const app=await workstation({folder,bin,show})
-  delete process.env.STUDIO_MODELS_FILE
-  assert.equal(app.existing,false)
+  const modelsFile=join(folder,'missing-test-config')
+  const inactiveScope=modelsScope(modelsFile)
+  let app
   try {
-    const origin=await awake.promise
+    app=await workstation({folder,bin,show})
+    assert.equal(app.existing,false)
+    const inactiveOrigin=await awake.promise
+    await page.goto(inactiveOrigin)
+    await page.getByRole('dialog').waitFor()
+    await button('新建第一部作品').waitFor({ state:'detached' })
+    await button('市场情报').waitFor({ state:'detached' })
+  } finally {
+    first.resolve()
+    await inactiveScope.finish(app)
+  }
+
+  const ledger=openLedger(join(folder,'设备','gateway.sqlite'))
+  const owner=deviceIdentity(join(folder,'设备'))
+  ledger.redeem(owner,ledger.issue())
+  ledger.close()
+
+  const activeScope=modelsScope(modelsFile)
+  let active
+  try {
+    active=await workstation({folder,bin,show})
+    const origin=await second.promise
     await page.goto(origin)
     await button('新建第一部作品').waitFor()
     await button('新建作品').click()
@@ -39,20 +64,23 @@ export async function openJourney(page,dir) {
     assert.equal(another.existing,true)
     assert.equal(await second.promise,origin)
     assert.equal(opens,2)
-  } finally {
-    first.resolve()
-    await app.finished
-  }
+    secondClose.resolve()
+  } finally { secondClose.resolve(); await activeScope.finish(active) }
   const again=Promise.withResolvers()
   const close=Promise.withResolvers()
-  const reopened=await workstation({folder,bin,show(origin){again.resolve(origin);return close.promise}})
+  const reopenScope=modelsScope(modelsFile)
+  let reopened
   try {
+    reopened=await workstation({folder,bin,show(origin){again.resolve(origin);return close.promise}})
     await page.goto(await again.promise)
     await page.locator('.cover').filter({hasText:'山海记'}).click()
+    // Every host in this journey keeps its own model configuration scope, so the
+    // reopened window shows the same author-visible offline state as the first one.
+    await page.getByText(/模型配置不可用/).waitFor()
     assert.match(await page.locator('#text').inputValue(),/礁石后/)
     console.log('Journey verified: desktop entry, second click, final exit and reopen with saved inspiration')
   } finally {
     close.resolve()
-    await reopened.finished
+    await reopenScope.finish(reopened)
   }
 }

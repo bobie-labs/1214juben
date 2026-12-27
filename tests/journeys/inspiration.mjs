@@ -8,6 +8,7 @@ import { linkDesk } from '../../apps/desktop/agent/goals/linked.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { activeCredits } from './activation-harness.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
@@ -64,7 +65,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const ledger = openLedger(':memory:')
   const owner = deviceIdentity(deviceDir)
   assert.equal(owner === deviceIdentity(deviceDir), true)
-  const credits = bindDevice(ledger,owner,async (input,output) => {
+  const credits = await activeCredits(ledger,owner,async (input,output) => {
     const planMessage = input.messages?.[1]?.content
     if (planMessage?.startsWith('故事资料（JSON）\n')) {
       const material = JSON.parse(planMessage.slice(planMessage.indexOf('\n') + 1))
@@ -324,20 +325,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     console.log('Journey verified: chart provenance, empty US chart, reviewed submission guidance, editable question and zero model calls')
     await input.fill('姐妹俩坐末班车，妹妹手里拿着 71 号票。')
     await click('发送')
-    await page.getByText(/请先绑定这台电脑/).waitFor()
-    assert.equal(calls.length,0)
-    await click('积分与兑换')
-    const code = ledger.issue()
-    const voucher = page.getByLabel('兑换码',{exact:true})
-    await voucher.fill(code)
-    await click('兑换 2,000 积分')
-    await page.getByText('已增加 2,000 积分',{exact:true}).waitFor()
-    await voucher.fill(code)
-    await click('兑换 2,000 积分')
-    await page.getByText(/本机已兑换过此码/).waitFor()
-    await click('关闭')
     assert.match(await input.inputValue(),/71 号票/)
-    await click('发送')
     await page.getByText('妹妹捏紧车票，',{exact:true}).waitFor()
     await page.getByRole('button',{name:'停一下'}).waitFor()
     resume()
@@ -643,7 +631,8 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(credits.balance().balance,expectedBalance(calls.length))
     await click('作品首页')
     await click('积分与兑换')
-    await page.getByText('1,999.99792',{exact:true}).waitFor()
+    await page.locator('.wallet b').waitFor()
+    assert.match(await page.locator('.wallet').innerText(), /1,999\.99792 积分/)
     await shot(page,'wallet')
     await click('关闭')
     await page.locator('.cover').filter({hasText:'车票上的海'}).click()

@@ -1,0 +1,75 @@
+{
+  "http": 200,
+  "data": {
+    "balance": 99.37892098,
+    "daily_usage": [
+      {
+        "date": "2026-12-27",
+        "requests": 458,
+        "input_tokens": 1147239,
+        "output_tokens": 748003,
+        "cache_read_tokens": 27008,
+        "cache_write_tokens": 0,
+        "total_tokens": 1922250,
+        "cost": 0.621079024,
+        "actual_cost": 0.621079024
+      }
+    ],
+    "isValid": true,
+    "mode": "unrestricted",
+    "model_stats": [
+      {
+        "model": "deepseek-v4.1-flash-eco-1214",
+        "requests": 457,
+        "input_tokens": 1147220,
+        "output_tokens": 747995,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 27008,
+        "total_tokens": 1922223,
+        "cost": 0.620961024,
+        "actual_cost": 0.620961024,
+        "account_cost": 0.620961024
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "requests": 1,
+        "input_tokens": 19,
+        "output_tokens": 8,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 0,
+        "total_tokens": 27,
+        "cost": 0.000118,
+        "actual_cost": 0.000118,
+        "account_cost": 0.000118
+      }
+    ],
+    "planName": "钱包余额",
+    "remaining": 99.37892098,
+    "unit": "USD",
+    "usage": {
+      "average_duration_ms": 16504.90611353712,
+      "rpm": 0,
+      "today": {
+        "actual_cost": 0.621079024,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 27008,
+        "cost": 0.621079024,
+        "input_tokens": 1147239,
+        "output_tokens": 748003,
+        "requests": 458,
+        "total_tokens": 1922250
+      },
+      "total": {
+        "actual_cost": 0.621079024,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 27008,
+        "cost": 0.621079024,
+        "input_tokens": 1147239,
+        "output_tokens": 748003,
+        "requests": 458,
+        "total_tokens": 1922250
+      },
+      "tpm": 775
+    }
+  }
+}

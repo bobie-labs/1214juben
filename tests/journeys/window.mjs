@@ -74,6 +74,9 @@ export async function openJourney(page,dir) {
     reopened=await workstation({folder,bin,show(origin){again.resolve(origin);return close.promise}})
     await page.goto(await again.promise)
     await page.locator('.cover').filter({hasText:'山海记'}).click()
+    // Every host in this journey keeps its own model configuration scope, so the
+    // reopened window shows the same author-visible offline state as the first one.
+    await page.getByText(/模型配置不可用/).waitFor()
     assert.match(await page.locator('#text').inputValue(),/礁石后/)
     console.log('Journey verified: desktop entry, second click, final exit and reopen with saved inspiration')
   } finally {

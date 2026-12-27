@@ -10,7 +10,6 @@ export function modelsScope(file) {
     else process.env.STUDIO_MODELS_FILE = previous
   }
   return {
-    restore,
     async finish(host) {
       try {
         if (host?.finished) await host.finished

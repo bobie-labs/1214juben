@@ -95,7 +95,7 @@ export async function polishJourney(page, shelf, shot) {
     await click('打磨')
     await page.locator('.polish-board form').waitFor()
     assert.equal(allRequests.length,0)
-    assert.equal(credits.balance().balance,200_000_000)
+    assert.equal(ledger.balance(owner).balance_tokens,100_000_000)
 
     // 选择档位和填写要求不收费；提交前退出也不收费。
     await page.locator('.polish-board input[name=level][value=standard]').check()
@@ -103,11 +103,11 @@ export async function polishJourney(page, shelf, shot) {
     await page.getByLabel(/我确认以上原稿范围和版本/).check()
     await shot(page,'polish-form')
     assert.equal(allRequests.length,0)
-    assert.equal(credits.balance().balance,200_000_000)
+    assert.equal(ledger.balance(owner).balance_tokens,100_000_000)
     await page.locator('#dismiss').click()
     await page.locator('dialog').waitFor({state:'hidden'})
     assert.equal(allRequests.length,0)
-    assert.equal(credits.balance().balance,200_000_000)
+    assert.equal(ledger.balance(owner).balance_tokens,100_000_000)
 
     await click('打磨')
     await page.locator('.polish-board form').waitFor()
@@ -125,7 +125,7 @@ export async function polishJourney(page, shelf, shot) {
     const legacyPlan=agent.goals.execute({project:legacy,season:1,action:'polishStatus'})
     assert.equal(legacyPlan.state,'done')
     assert.equal(legacyPlan.id,polishRequests[0].task)
-    assert.equal(credits.balance().balance,200_000_000-90)
+    assert.equal(ledger.balance(owner).balance_tokens,100_000_000-90)
 
     await page.getByLabel('比较打磨前后').selectOption('2')
     await page.locator('[data-diff]').filter({hasText:'打磨后：旧作第二集'}).waitFor()
@@ -163,7 +163,7 @@ export async function polishJourney(page, shelf, shot) {
     assert.equal(restoredAllTwo.text,'旧作第二集：债主在雨里敲门。')
     assert.equal(restoredAllTwo.revision.number,3)
     assert.equal(polishRequests.length,3)
-    assert.equal(credits.balance().balance,200_000_000-90)
+    assert.equal(ledger.balance(owner).balance_tokens,100_000_000-90)
     await shot(page,'polish-restored')
 
     // 旧精修版本在历史版本里照常能打开。
@@ -202,7 +202,7 @@ export async function polishJourney(page, shelf, shot) {
     assert.equal(writingRequests[0].task,writingPlan.id)
     assert.equal(polishRequests.length,3)
     assert.deepEqual(agent.goals.execute({project:handed,season:1,action:'polishStatus'}),{state:'idle'})
-    assert.equal(credits.balance().balance,200_000_000-116)
+    assert.equal(ledger.balance(owner).balance_tokens,100_000_000-116)
 
     await page.locator('[data-polish="deep"]').click()
     await page.locator('.polish-board form').waitFor()
@@ -222,11 +222,11 @@ export async function polishJourney(page, shelf, shot) {
     assert.equal(polishPayload(polishRequests[3]).档位,'deep')
     assert.equal(polishRequests[3].messages[0].content.includes('可跨集看弧光'),true)
     assert.equal(handedPolish.usage.paid,90)
-    assert.equal(credits.balance().balance,200_000_000-206)
+    assert.equal(ledger.balance(owner).balance_tokens,100_000_000-206)
     await page.locator('[data-diff]').filter({hasText:'打磨后：第1集交卷正文'}).waitFor()
     await page.waitForTimeout(400)
     assert.equal(polishRequests.length,6)
-    assert.equal(credits.balance().balance,200_000_000-206)
+    assert.equal(ledger.balance(owner).balance_tokens,100_000_000-206)
     await shot(page,'polish-handed')
     console.log('Journey verified: legacy manuscript confirms original, reads/exports, three tiers and separate polish panel; single and whole restore keep old polish version readable; writing completion does not auto polish')
   } finally {

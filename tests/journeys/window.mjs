@@ -2,7 +2,10 @@ import { workstation } from '../../ops/preview/workstation.mjs'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
-import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
+import { deviceCredential, deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
+import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { modelsScope } from './models-env.mjs'
 
 // Keep the real local host, device protection, and portable work library.
@@ -40,9 +43,12 @@ export async function openJourney(page,dir) {
     await inactiveScope.finish(app)
   }
 
-  const ledger=openLedger(join(folder,'设备','gateway.sqlite'))
-  const owner=deviceIdentity(join(folder,'设备'))
-  ledger.redeem(owner,ledger.issue())
+  const device=join(folder,'设备')
+  const credential=deviceCredential(device)
+  const owner=deviceIdentity(device)
+  const ledger=openLedger(join(device,'gateway.sqlite'))
+  const credits=openDeviceClient(bindDevice(ledger,owner),deviceKeyFromCredential(credential),credential)
+  credits.redeem(ledger.issue())
   ledger.close()
 
   const activeScope=modelsScope(modelsFile)

@@ -1,0 +1,71 @@
+{
+  "model": "deepseek-v4.1-flash-eco-1214",
+  "formalObjectSha256": "d8a262ee19957a4a7173dc7975b9e455ac782cc771864d22f279432e9f9ea54b",
+  "records": [
+    {
+      "scene": 1,
+      "status": "written",
+      "outputSha256": "b0667fba8185e3379a76afbd9188899aef9312f6730dc0d2e9f11377d1baa892",
+      "usage": {
+        "input": 1819,
+        "output": 2432,
+        "total": 4251,
+        "balanceDrop": 0.0017320500000010952
+      },
+      "before": 99.39101381,
+      "after": 99.38928176
+    },
+    {
+      "scene": 2,
+      "status": "written",
+      "outputSha256": "ff81a47c1420688d162be581cf41b7c6dd3573866008dec17332c54678c33b6b",
+      "usage": {
+        "input": 3880,
+        "output": 2523,
+        "total": 6403,
+        "balanceDrop": 0.0020958000000064203
+      },
+      "before": 99.38928176,
+      "after": 99.38718596
+    },
+    {
+      "scene": 3,
+      "status": "written",
+      "outputSha256": "13fc62cf3aee813772b2cca170bd94e103da1dbb4a31a364f68e20ac12e5e31f",
+      "usage": {
+        "input": 6225,
+        "output": 1725,
+        "total": 7950,
+        "balanceDrop": 0.0019687500000031832
+      },
+      "before": 99.38718596,
+      "after": 99.38521721
+    },
+    {
+      "scene": 4,
+      "status": "written",
+      "outputSha256": "5aa3225ff83856311e4dd068e02cf1705300a29efefea314b7117c89f6b37015",
+      "usage": {
+        "input": 7610,
+        "output": 1200,
+        "total": 8810,
+        "balanceDrop": 0.0018614999999897464
+      },
+      "before": 99.38521721,
+      "after": 99.38335571
+    },
+    {
+      "scene": 5,
+      "status": "written",
+      "outputSha256": "263742772d01858c6c90a9640b4b91f4a6f3c4a485ce01d87873bf4862deebb2",
+      "usage": {
+        "input": 9642,
+        "output": 2954,
+        "total": 12596,
+        "balanceDrop": 0.0032187000000050148
+      },
+      "before": 99.38335571,
+      "after": 99.38013701
+    }
+  ]
+}

@@ -1,0 +1,172 @@
+{
+  "operation": "4017fac4-a788-44d4-86b1-04befac9d9bc",
+  "startedAt": "2026-12-27T09:28:39.585Z",
+  "requestedModel": "deepseek-v4.1-flash-eco-1214",
+  "responseModels": [
+    "deepseek-v4.1-flash-eco-1214"
+  ],
+  "status": "written",
+  "http": 200,
+  "stream": {
+    "direct": true,
+    "reasoningEffortSent": false,
+    "maxTokens": 8000,
+    "includeUsage": true
+  },
+  "requestBodySha256": "b03ebe3f128464dd2c900d4f675dd97b0f25e82ec42cf3da201175028a541e02",
+  "candidateSha256": "13fc62cf3aee813772b2cca170bd94e103da1dbb4a31a364f68e20ac12e5e31f",
+  "candidateBytes": 6429,
+  "candidateLines": 89,
+  "usageBefore": {
+    "balance": 99.38718596,
+    "daily_usage": [
+      {
+        "date": "2026-12-27",
+        "requests": 454,
+        "input_tokens": 1123675,
+        "output_tokens": 740128,
+        "cache_read_tokens": 25216,
+        "cache_write_tokens": 0,
+        "total_tokens": 1889019,
+        "cost": 0.612814048,
+        "actual_cost": 0.612814048
+      }
+    ],
+    "isValid": true,
+    "mode": "unrestricted",
+    "model_stats": [
+      {
+        "model": "deepseek-v4.1-flash-eco-1214",
+        "requests": 453,
+        "input_tokens": 1123656,
+        "output_tokens": 740120,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 25216,
+        "total_tokens": 1888992,
+        "cost": 0.612696048,
+        "actual_cost": 0.612696048,
+        "account_cost": 0.612696048
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "requests": 1,
+        "input_tokens": 19,
+        "output_tokens": 8,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 0,
+        "total_tokens": 27,
+        "cost": 0.000118,
+        "actual_cost": 0.000118,
+        "account_cost": 0.000118
+      }
+    ],
+    "planName": "钱包余额",
+    "remaining": 99.38718596,
+    "unit": "USD",
+    "usage": {
+      "average_duration_ms": 16456.383259911894,
+      "rpm": 0,
+      "today": {
+        "actual_cost": 0.612814048,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 25216,
+        "cost": 0.612814048,
+        "input_tokens": 1123675,
+        "output_tokens": 740128,
+        "requests": 454,
+        "total_tokens": 1889019
+      },
+      "total": {
+        "actual_cost": 0.612814048,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 25216,
+        "cost": 0.612814048,
+        "input_tokens": 1123675,
+        "output_tokens": 740128,
+        "requests": 454,
+        "total_tokens": 1889019
+      },
+      "tpm": 2130
+    }
+  },
+  "usageAfter": {
+    "balance": 99.38521721,
+    "daily_usage": [
+      {
+        "date": "2026-12-27",
+        "requests": 455,
+        "input_tokens": 1129900,
+        "output_tokens": 741853,
+        "cache_read_tokens": 25216,
+        "cache_write_tokens": 0,
+        "total_tokens": 1896969,
+        "cost": 0.614782798,
+        "actual_cost": 0.614782798
+      }
+    ],
+    "isValid": true,
+    "mode": "unrestricted",
+    "model_stats": [
+      {
+        "model": "deepseek-v4.1-flash-eco-1214",
+        "requests": 454,
+        "input_tokens": 1129881,
+        "output_tokens": 741845,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 25216,
+        "total_tokens": 1896942,
+        "cost": 0.614664798,
+        "actual_cost": 0.614664798,
+        "account_cost": 0.614664798
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "requests": 1,
+        "input_tokens": 19,
+        "output_tokens": 8,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 0,
+        "total_tokens": 27,
+        "cost": 0.000118,
+        "actual_cost": 0.000118,
+        "account_cost": 0.000118
+      }
+    ],
+    "planName": "钱包余额",
+    "remaining": 99.38521721,
+    "unit": "USD",
+    "usage": {
+      "average_duration_ms": 16456.89010989011,
+      "rpm": 0,
+      "today": {
+        "actual_cost": 0.614782798,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 25216,
+        "cost": 0.614782798,
+        "input_tokens": 1129900,
+        "output_tokens": 741853,
+        "requests": 455,
+        "total_tokens": 1896969
+      },
+      "total": {
+        "actual_cost": 0.614782798,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 25216,
+        "cost": 0.614782798,
+        "input_tokens": 1129900,
+        "output_tokens": 741853,
+        "requests": 455,
+        "total_tokens": 1896969
+      },
+      "tpm": 3720
+    }
+  },
+  "delta": {
+    "input": 6225,
+    "output": 1725,
+    "total": 7950,
+    "balanceDrop": 0.0019687500000031832
+  },
+  "inputSource": "C:/Users/Administrator/Desktop/项目/1214juben/tmp/worktrees/201-real-episode-1/docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第2集-真实API-recovered.md",
+  "formalObjectSha256": "d8a262ee19957a4a7173dc7975b9e455ac782cc771864d22f279432e9f9ea54b"
+}

@@ -14,7 +14,7 @@ on:
       commit:
         type: string
         required: false
-        description: PR 受信复验必填：已核准的 PR 头完整 40 位小写提交号；主线发布留空
+        description: PR 受信复验必填：已核准的 PR 头完整 40 位小写提交号（候选提交）；主线发布留空
       season200:
         type: boolean
         default: false
@@ -32,33 +32,46 @@ env:
   PREFLIGHT_SCRIPT: |
     $ErrorActionPreference = 'Stop'
     # BEGIN PREFLIGHT
+    # 受信执行器提交 executor_sha = GITHUB_SHA，同时是本轮规则基线；待验候选提交 candidate_commit = inputs.commit
+    # 本脚本只存在于受信执行器副本内，候选工作树无法自带或改写它
     $repo = $env:REPOSITORY
     $release = $env:RELEASE_MODE
     $prNumber = $env:PR_NUMBER
     $expected = $env:EXPECTED_COMMIT
-    $rules = $env:GITHUB_SHA
+    $executor = $env:GITHUB_SHA
     $workflowRef = $env:GITHUB_WORKFLOW_REF
+    $dispatcher = $env:GITHUB_ACTOR
+    $rerunner = $env:GITHUB_TRIGGERING_ACTOR
     if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
     if ($release -cnotin @('true', 'false')) { throw 'Invalid release mode' }
-    if ($rules -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
-    if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Heavy job must run from main' }
-    if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Heavy job must come from trusted workflow' }
+    if ($executor -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
+    if ([string]::IsNullOrWhiteSpace($dispatcher)) { throw 'Missing original dispatcher' }
+    if ([string]::IsNullOrWhiteSpace($rerunner)) { throw 'Missing triggering actor' }
+    if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Trusted executor must be dispatched from main' }
+    if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Trusted executor must come from check.yml on main' }
+    $api = 'https://api.github.com'
+    if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
+    $headers = @{
+        Authorization = "Bearer $($env:GH_TOKEN)"
+        Accept = 'application/vnd.github+json'
+        'X-GitHub-Api-Version' = '2022-11-28'
+    }
+    try {
+        $compare = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/compare/$executor...main" -Headers $headers -ErrorAction Stop
+    } catch {
+        throw "Cannot read main history for rules commit ${executor}: $($_.Exception.Message)"
+    }
+    if ($compare.status -cnotin @('ahead', 'identical')) { throw "Rules commit is not on main history: ${executor} is $($compare.status)" }
     if ($release -ceq 'true') {
         if (![string]::IsNullOrWhiteSpace($prNumber)) { throw 'Release mode must not include a PR number' }
-        if (![string]::IsNullOrWhiteSpace($expected) -and $expected -cne $rules) { throw 'Release commit must equal workflow commit' }
-        if ($env:CANDIDATE_COMMIT -cne $rules) { throw 'Release candidate must equal workflow commit' }
-        Write-Output "Preflight release: candidate=$rules rules=$rules workflow=$workflowRef run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
+        if (![string]::IsNullOrWhiteSpace($expected) -and $expected -cne $executor) { throw 'Release commit must equal workflow commit' }
+        if (![string]::IsNullOrWhiteSpace($env:CANDIDATE_COMMIT) -and $env:CANDIDATE_COMMIT -cne $executor) { throw 'Release candidate must equal workflow commit' }
+        Write-Output "Preflight release: candidate=$executor rules=$executor workflow=$workflowRef dispatcher=$dispatcher rerunner=$rerunner run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
     } else {
         if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
         if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate commit' }
-        if ($env:CANDIDATE_COMMIT -cne $expected) { throw 'Candidate commit does not match checked mode' }
-        $api = 'https://api.github.com'
-        if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
-        $headers = @{
-            Authorization = "Bearer $($env:GH_TOKEN)"
-            Accept = 'application/vnd.github+json'
-            'X-GitHub-Api-Version' = '2022-11-28'
-        }
+        if ($expected -ceq $executor) { throw 'Candidate commit must not be the rules commit' }
+        if (![string]::IsNullOrWhiteSpace($env:CANDIDATE_COMMIT) -and $env:CANDIDATE_COMMIT -cne $expected) { throw 'Candidate commit does not match checked mode' }
         try {
             $pr = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/pulls/$prNumber" -Headers $headers -ErrorAction Stop
         } catch {
@@ -69,8 +82,19 @@ env:
         if ($null -eq $pr.base -or $null -eq $pr.base.repo -or $pr.base.repo.full_name -cne $repo) { throw 'PR target repository mismatch' }
         if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
         if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
-        if ($pr.head.sha -cne $expected) { throw 'PR head commit changed before heavy job' }
-        Write-Output "Preflight PR #${prNumber}: candidate=$expected rules=$rules workflow=$workflowRef run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
+        if ($pr.head.sha -cne $expected) { throw 'PR head commit does not match approved commit' }
+        $body = [string]$pr.body
+        $refMatches = [regex]::Matches($body, '(?m)^Refs #([1-9][0-9]*)[ \t]*\r?$')
+        if ($refMatches.Count -ne 1) { throw 'PR body must contain exactly one standalone Refs #<issue> line' }
+        $issueNumber = $refMatches[0].Groups[1].Value
+        try {
+            $issue = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/issues/$issueNumber" -Headers $headers -ErrorAction Stop
+        } catch {
+            throw "Cannot read referenced issue #${issueNumber}: $($_.Exception.Message)"
+        }
+        if ($issue.state -cne 'open') { throw "Referenced issue #$issueNumber is not open" }
+        if ($issue.PSObject.Properties.Name -contains 'pull_request') { throw "Refs #$issueNumber points to a pull request" }
+        Write-Output "Preflight PR #${prNumber}: candidate=$expected rules=$executor workflow=$workflowRef dispatcher=$dispatcher rerunner=$rerunner run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT; Refs #$issueNumber open"
     }
     # END PREFLIGHT
 concurrency:
@@ -79,14 +103,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   approve:
-    if: github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    if: github.repository == 'bobie-labs/1214juben'
     runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
     timeout-minutes: 5
     defaults:
       run:
         shell: powershell
     steps:
-      - name: 校验主线规则来源、PR、完整候选提交与原票
+      - name: 校验受信执行器来源、候选提交、PR 头与原票
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -95,64 +119,11 @@ jobs:
           EXPECTED_COMMIT: ${{ inputs.commit }}
         run: |
           $ErrorActionPreference = 'Stop'
-          # BEGIN APPROVAL
-          $repo = $env:REPOSITORY
-          $release = $env:RELEASE_MODE
-          $prNumber = $env:PR_NUMBER
-          $expected = $env:EXPECTED_COMMIT
-          $rules = $env:GITHUB_SHA
-          $dispatcher = $env:GITHUB_ACTOR
-          $rerunner = $env:GITHUB_TRIGGERING_ACTOR
-          $workflowRef = $env:GITHUB_WORKFLOW_REF
-          if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
-          if ($release -cnotin @('true', 'false')) { throw 'Invalid release mode' }
-          if ($rules -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
-          if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Trusted rules must be dispatched from main' }
-          if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Trusted rules must come from check.yml on main' }
-          if ([string]::IsNullOrWhiteSpace($dispatcher)) { throw 'Missing original dispatcher' }
-          if ([string]::IsNullOrWhiteSpace($rerunner)) { throw 'Missing triggering actor' }
-          if ($release -ceq 'true') {
-              if (![string]::IsNullOrWhiteSpace($prNumber)) { throw 'Release mode must not include a PR number' }
-              if (![string]::IsNullOrWhiteSpace($expected) -and $expected -cne $rules) { throw 'Release commit must equal workflow commit' }
-              Write-Output "Approved release: $repo main @ $rules; rules=$rules ref=$env:GITHUB_REF workflow=$workflowRef dispatcher=$dispatcher rerunner=$rerunner run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
-          } else {
-              if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
-              if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate commit' }
-              $api = 'https://api.github.com'
-              if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
-              $headers = @{
-                  Authorization = "Bearer $($env:GH_TOKEN)"
-                  Accept = 'application/vnd.github+json'
-                  'X-GitHub-Api-Version' = '2022-11-28'
-              }
-              try {
-                  $pr = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/pulls/$prNumber" -Headers $headers -ErrorAction Stop
-              } catch {
-                  throw "Cannot read PR #${prNumber}: $($_.Exception.Message)"
-              }
-              if ($pr.state -cne 'open' -or $null -ne $pr.merged_at) { throw 'PR must be open and unmerged' }
-              if ($pr.draft -eq $true) { throw 'PR must not be a draft' }
-              if ($null -eq $pr.base -or $null -eq $pr.base.repo -or $pr.base.repo.full_name -cne $repo) { throw 'PR target repository mismatch' }
-              if ($pr.base.ref -cne 'main') { throw 'PR must target main' }
-              if ($null -eq $pr.head -or $null -eq $pr.head.repo -or $pr.head.repo.full_name -cne $repo) { throw 'PR must come from a branch in this repository' }
-              if ($pr.head.sha -cne $expected) { throw 'PR head commit does not match approved commit' }
-              $body = [string]$pr.body
-              $refMatches = [regex]::Matches($body, '(?m)^Refs #([1-9][0-9]*)[ \t]*\r?$')
-              if ($refMatches.Count -ne 1) { throw 'PR body must contain exactly one standalone Refs #<issue> line' }
-              $issueNumber = $refMatches[0].Groups[1].Value
-              try {
-                  $issue = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/issues/$issueNumber" -Headers $headers -ErrorAction Stop
-              } catch {
-                  throw "Cannot read referenced issue #${issueNumber}: $($_.Exception.Message)"
-              }
-              if ($issue.state -cne 'open') { throw "Referenced issue #$issueNumber is not open" }
-              if ($issue.PSObject.Properties.Name -contains 'pull_request') { throw "Refs #$issueNumber points to a pull request" }
-              Write-Output "Approved PR #${prNumber}: $repo main <- $($pr.head.ref) @ $expected; rules=$rules ref=$env:GITHUB_REF workflow=$workflowRef dispatcher=$dispatcher rerunner=$rerunner run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT; Refs #$issueNumber open"
-          }
-          # END APPROVAL
+          if ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }
+          & ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))
   check:
     needs: approve
-    if: github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    if: github.repository == 'bobie-labs/1214juben'
     runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
     timeout-minutes: 30
     env:
@@ -163,7 +134,7 @@ jobs:
       run:
         shell: powershell
     steps:
-      - name: 执行前重新核对 PR 头与来源
+      - name: 执行前重新核对受信执行器、候选与 PR 头
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -177,14 +148,32 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ inputs.release == true && github.sha || inputs.commit }}
+          fetch-depth: 0
           persist-credentials: false
       - name: 核对实际检出
         env:
           PR_NUMBER: ${{ inputs.pr }}
         run: |
-          $head = (git rev-parse HEAD).Trim()
+          $head = ((git rev-parse HEAD) -join '').Trim()
           if ($LASTEXITCODE -ne 0 -or $head -cne $env:CANDIDATE_COMMIT) { throw 'Checkout mismatch' }
           if ($env:RELEASE_MODE -ceq 'true' -and $head -cne $env:GITHUB_SHA) { throw 'Release checkout must match workflow commit' }
+          $executorBlob = ((git rev-parse --verify "${env:GITHUB_SHA}:.github/workflows/check.yml" 2>$null) -join '').Trim()
+          if ($LASTEXITCODE -ne 0 -or $executorBlob -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot read the trusted workflow blob' }
+          $candidateBlob = ((git rev-parse --verify "HEAD:.github/workflows/check.yml" 2>$null) -join '').Trim()
+          if ($LASTEXITCODE -ne 0 -or $candidateBlob -cnotmatch '^[0-9a-f]{40}$') {
+              Write-Output "Candidate has no workflow copy; the trusted copy $executorBlob stays the only trusted entry"
+          } elseif ($candidateBlob -cne $executorBlob) {
+              Write-Output "Candidate workflow copy $candidateBlob differs from the trusted copy $executorBlob; the candidate copy is not a trusted entry"
+          } else {
+              Write-Output "Candidate workflow copy matches the trusted copy $executorBlob"
+          }
+          if ($env:RELEASE_MODE -cne 'true') {
+              $mergeOutput = (& git merge-tree --write-tree $env:GITHUB_SHA $head 2>&1) -join "`n"
+              if ($LASTEXITCODE -ne 0) {
+                  if ($mergeOutput -match 'unknown option|usage:') { throw 'Trusted executor git lacks merge-tree support' }
+                  throw 'Candidate does not merge cleanly into the rules commit'
+              }
+          }
           $target = if ($env:RELEASE_MODE -ceq 'true') { 'release' } else { "PR #$env:PR_NUMBER" }
           Write-Output "Testing $target candidate=$head rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT on $env:RUNNER_NAME"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
@@ -199,7 +188,7 @@ jobs:
         run: ./ops/verify/source-check.ps1
   windows:
     needs: check
-    if: github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    if: github.repository == 'bobie-labs/1214juben'
     runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
     timeout-minutes: 20
     env:
@@ -212,7 +201,7 @@ jobs:
       run:
         shell: powershell
     steps:
-      - name: 执行前重新核对 PR 头与来源
+      - name: 执行前重新核对受信执行器、候选与 PR 头
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -226,14 +215,32 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ inputs.release == true && github.sha || inputs.commit }}
+          fetch-depth: 0
           persist-credentials: false
       - name: 核对实际检出
         env:
           PR_NUMBER: ${{ inputs.pr }}
         run: |
-          $head = (git rev-parse HEAD).Trim()
+          $head = ((git rev-parse HEAD) -join '').Trim()
           if ($LASTEXITCODE -ne 0 -or $head -cne $env:CANDIDATE_COMMIT) { throw 'Checkout mismatch' }
           if ($env:RELEASE_MODE -ceq 'true' -and $head -cne $env:GITHUB_SHA) { throw 'Release checkout must match workflow commit' }
+          $executorBlob = ((git rev-parse --verify "${env:GITHUB_SHA}:.github/workflows/check.yml" 2>$null) -join '').Trim()
+          if ($LASTEXITCODE -ne 0 -or $executorBlob -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot read the trusted workflow blob' }
+          $candidateBlob = ((git rev-parse --verify "HEAD:.github/workflows/check.yml" 2>$null) -join '').Trim()
+          if ($LASTEXITCODE -ne 0 -or $candidateBlob -cnotmatch '^[0-9a-f]{40}$') {
+              Write-Output "Candidate has no workflow copy; the trusted copy $executorBlob stays the only trusted entry"
+          } elseif ($candidateBlob -cne $executorBlob) {
+              Write-Output "Candidate workflow copy $candidateBlob differs from the trusted copy $executorBlob; the candidate copy is not a trusted entry"
+          } else {
+              Write-Output "Candidate workflow copy matches the trusted copy $executorBlob"
+          }
+          if ($env:RELEASE_MODE -cne 'true') {
+              $mergeOutput = (& git merge-tree --write-tree $env:GITHUB_SHA $head 2>&1) -join "`n"
+              if ($LASTEXITCODE -ne 0) {
+                  if ($mergeOutput -match 'unknown option|usage:') { throw 'Trusted executor git lacks merge-tree support' }
+                  throw 'Candidate does not merge cleanly into the rules commit'
+              }
+          }
           $target = if ($env:RELEASE_MODE -ceq 'true') { 'release' } else { "PR #$env:PR_NUMBER" }
           Write-Output "Testing $target candidate=$head rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT on $env:RUNNER_NAME"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38

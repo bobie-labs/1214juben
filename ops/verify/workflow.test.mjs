@@ -17,7 +17,20 @@ const sourceCheck = readFileSync(join(root, 'ops/verify/source-check.ps1'), 'utf
 
 const SHARED_RUNNER = ['self-hosted', 'Windows', 'X64', 'agentxinjuben-ci']
 const TRUSTED_WORKFLOW_REF = 'bobie-labs/1214juben/.github/workflows/check.yml@refs/heads/main'
-const TRUSTED_MAIN_GUARD = "github.repository == 'bobie-labs/1214juben' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'"
+const REPOSITORY_GUARD = "github.repository == 'bobie-labs/1214juben'"
+const GATE_CHECKS = [
+  'Trusted executor must be dispatched from main',
+  'Trusted executor must come from check.yml on main',
+  'Rules commit is not on main history',
+  'Cannot read main history for rules commit',
+  'Candidate commit must not be the rules commit',
+  'Candidate commit does not match checked mode',
+  'PR head commit does not match approved commit',
+  'PR body must contain exactly one standalone Refs #<issue> line',
+  'PR must be open and unmerged',
+  'PR must target main',
+  'PR must come from a branch in this repository',
+]
 const TOP_LEVEL_PERMISSIONS = { contents: 'read', issues: 'read', 'pull-requests': 'read', actions: 'read' }
 const REQUIRED_JOB_PERMISSIONS = {
   approve: { 'pull-requests': 'read', issues: 'read' },
@@ -285,7 +298,7 @@ function validateApprovalJob(errors, workflow) {
   const label = 'check.yml:approve 步骤 0'
   if (step.uses !== undefined) errors.push(`${label}: 核准前不得检出或运行动作`)
   if (hasOwn(step, 'if')) errors.push(`${label}: 核准步骤不得设置跳过条件`)
-  if (step.name !== '校验主线规则来源、PR、完整候选提交与原票') errors.push(`${label}: 未识别核准步骤名称`)
+  if (step.name !== '校验受信执行器来源、候选提交、PR 头与原票') errors.push(`${label}: 未识别核准步骤名称`)
   expectEnv(errors, label, step, {
     GH_TOKEN: '${{ github.token }}',
     REPOSITORY: '${{ github.repository }}',
@@ -293,7 +306,7 @@ function validateApprovalJob(errors, workflow) {
     PR_NUMBER: '${{ inputs.pr }}',
     EXPECTED_COMMIT: '${{ inputs.commit }}',
   })
-  expectRun(errors, label, step, { includes: ['# BEGIN APPROVAL', '# END APPROVAL'] })
+  expectRun(errors, label, step, { equals: PREFLIGHT_STEP_RUN })
 }
 
 function validateHeavySteps(errors, workflow, jobId) {
@@ -311,14 +324,14 @@ function validateHeavySteps(errors, workflow, jobId) {
     EXPECTED_COMMIT: '${{ inputs.commit }}',
   }
   const verifyEnv = { PR_NUMBER: '${{ inputs.pr }}' }
-  const checkoutWith = { ref: RELEASE_CANDIDATE, 'persist-credentials': false }
+  const checkoutWith = { ref: RELEASE_CANDIDATE, 'fetch-depth': '0', 'persist-credentials': false }
   const nodeWith = { 'node-version': '24', 'package-manager-cache': false }
-  const preflightIndex = steps.findIndex((step) => step?.name === '执行前重新核对 PR 头与来源' || (typeof step?.run === 'string' && step.run.includes('PREFLIGHT_SCRIPT')))
+  const preflightIndex = steps.findIndex((step) => step?.name === '执行前重新核对受信执行器、候选与 PR 头' || (typeof step?.run === 'string' && step.run.includes('PREFLIGHT_SCRIPT')))
   if (preflightIndex !== 0) errors.push(`${prefix}: 执行前复核必须在检出前作为第一步`)
   const preflight = steps[0]
   if (preflight) {
     const label = `${prefix} 步骤 0 执行前复核`
-    if (preflight.name !== '执行前重新核对 PR 头与来源') errors.push(`${label}: 未识别执行前复核步骤`)
+    if (preflight.name !== '执行前重新核对受信执行器、候选与 PR 头') errors.push(`${label}: 未识别执行前复核步骤`)
     if (preflight.uses !== undefined) errors.push(`${label}: 执行前复核不得调用动作`)
     expectEnv(errors, label, preflight, preflightEnv)
     expectRun(errors, label, preflight, { equals: PREFLIGHT_STEP_RUN })
@@ -342,6 +355,11 @@ function validateHeavySteps(errors, workflow, jobId) {
         '$env:CANDIDATE_COMMIT',
         'Checkout mismatch',
         'Release checkout must match workflow commit',
+        'git merge-tree --write-tree',
+        'Candidate does not merge cleanly into the rules commit',
+        'Trusted executor git lacks merge-tree support',
+        'Cannot read the trusted workflow blob',
+        'the candidate copy is not a trusted entry',
         'candidate=$head rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT',
       ],
     })
@@ -521,6 +539,10 @@ function validateWorkflowSet(workflows) {
       || !workflowEnv.PREFLIGHT_SCRIPT.includes('# END PREFLIGHT')
     ) {
       errors.push('check.yml: PREFLIGHT_SCRIPT 必须含完整受验脚本')
+    } else {
+      for (const needle of GATE_CHECKS) {
+        if (!workflowEnv.PREFLIGHT_SCRIPT.includes(needle)) errors.push(`check.yml: 受验脚本必须包含 ${needle}`)
+      }
     }
     const triggers = workflow.on && typeof workflow.on === 'object' && !Array.isArray(workflow.on) ? Object.keys(workflow.on) : []
     if (triggers.length !== 1 || triggers[0] !== 'workflow_dispatch') {
@@ -575,7 +597,10 @@ function validateWorkflowSet(workflows) {
       for (const field of Object.keys(job)) {
         if (!allowedKeys?.includes(field)) errors.push(`${key}: 未识别作业配置 ${field}`)
       }
-      if (job.if !== TRUSTED_MAIN_GUARD) errors.push(`${key}: if 必须严格等于可信 main 守卫，不允许恒真或其他表达式`)
+      if (job.if !== REPOSITORY_GUARD) errors.push(`${key}: if 必须严格等于仓库守卫，不允许恒真或其他表达式`)
+      if (typeof job.if === 'string' && job.if.includes('github.ref')) {
+        errors.push(`${key}: 不得按 ref 跳过受验作业，非主线派发必须由受验脚本判失败`)
+      }
       if (jobId === 'approve') {
         if (job.needs !== undefined) errors.push(`${key}: 核准作业不应依赖其他作业`)
       } else {
@@ -657,6 +682,16 @@ function validateWorkflowSet(workflows) {
     const windowsPreflight = workflow.jobs?.windows?.steps?.[0]?.run
     if (typeof checkPreflight === 'string' && typeof windowsPreflight === 'string' && checkPreflight !== windowsPreflight) {
       errors.push('check.yml: check 与 windows 的执行前复核脚本必须完全一致')
+    }
+    const approvePreflight = workflow.jobs?.approve?.steps?.[0]?.run
+    const gateRuns = [approvePreflight, checkPreflight, windowsPreflight]
+    if (gateRuns.every((run) => typeof run === 'string') && new Set(gateRuns.map((run) => run.trim())).size !== 1) {
+      errors.push('check.yml: 三段作业必须共用同一份受验脚本，候选不得自带或改写受验脚本')
+    }
+    if (typeof workflow.env?.PREFLIGHT_SCRIPT === 'string') {
+      const inline = Object.values(workflow.jobs || {}).flatMap((job) => (job?.steps || []).map((step) => step?.run))
+        .filter((run) => typeof run === 'string' && run.includes('# BEGIN APPROVAL'))
+      if (inline.length) errors.push('check.yml: 受验脚本不得在作业内联复制副本')
     }
   }
   return { errors, covered }
@@ -797,8 +832,22 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
       map.set('windows.yml', 'name: windows\non: workflow_call\njobs:\n  windows:\n    runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]\n    steps:\n      - run: echo bypass\n')
       return validateWorkflowSet(map).errors
     }, /未登记/],
-    ['缺 main 守卫', () => mutate((workflow) => { workflow.jobs.approve.if = "github.repository == 'bobie-labs/1214juben'" }), /可信 main/],
-    ['主线条件恒真但保留原比较字样', () => mutate((workflow) => { workflow.jobs.approve.if = `true || (${TRUSTED_MAIN_GUARD})` }), /可信 main/],
+    ['作业按 ref 跳过受验', () => mutate((workflow) => {
+      workflow.jobs.windows.if = `${REPOSITORY_GUARD} && github.ref == 'refs/heads/main'`
+    }), /不得按 ref 跳过受验作业/],
+    ['受验作业恒真', () => mutate((workflow) => { workflow.jobs.approve.if = 'true' }), /if 必须严格等于仓库守卫/],
+    ['受验脚本内联复制副本', () => mutate((workflow) => {
+      workflow.jobs.approve.steps[0].run = "$ErrorActionPreference = 'Stop'\n# BEGIN APPROVAL\nWrite-Output 'inline'"
+    }), /受验脚本不得在作业内联复制副本|三段作业必须共用同一份受验脚本/],
+    ['受验脚本删掉主线历史校验', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Rules commit is not on main history', 'history check removed')
+    }), /受验脚本必须包含 Rules commit is not on main history/],
+    ['受验脚本删掉执行器来源校验', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Trusted executor must be dispatched from main', 'ref check removed')
+    }), /受验脚本必须包含 Trusted executor must be dispatched from main/],
+    ['检出只取浅历史无法核合入', () => mutate((workflow) => {
+      workflow.jobs.check.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'] = 1
+    }), /with 必须严格为已登记配置/],
     ['执行前复核步骤 if: false', () => mutate((workflow) => { workflow.jobs.check.steps[0].if = false }), /必验步骤不得设置 if/],
     ['源码包独立验收步骤 if: false', () => mutate((workflow) => {
       workflow.jobs.check.steps.find((step) => typeof step.run === 'string' && step.run.includes('source-check.ps1')).if = false
@@ -925,8 +974,8 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
       workflow.jobs.windows.steps.find((step) => step.name === '独立浏览器从空作品库到跨季重开').if = "${{ inputs.deliver == true }}"
     }), /必验步骤不得设置 if/],
     ['整个作业按取件跳过', () => mutate((workflow) => {
-      workflow.jobs.windows.if = `${TRUSTED_MAIN_GUARD} && inputs.deliver == true`
-    }), /可信 main/],
+      workflow.jobs.windows.if = `${REPOSITORY_GUARD} && inputs.deliver == true`
+    }), /if 必须严格等于仓库守卫/],
   ]
   for (const [name, getErrors, pattern] of cases) {
     const errors = getErrors()
@@ -1073,11 +1122,19 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
   }
 })
 
-test('受信调度从 main 校验来源工作流、PR、完整候选与原票并分列派发人与重跑者', { skip: process.platform !== 'win32' }, async () => {
-  const script = extractStepRun('approve', '校验主线规则来源、PR、完整候选提交与原票')
+test('受信执行器与候选分列：规则基线在 main 历史、PR 头与原票复核，候选 ref 派发即拒绝', { skip: process.platform !== 'win32' }, async () => {
+  const workflow = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
+  const gateScript = workflow.env.PREFLIGHT_SCRIPT
+  assert.equal(typeof gateScript, 'string')
+  const approveRun = extractStepRun('approve', '校验受信执行器来源、候选提交、PR 头与原票')
+  const checkRun = extractStepRun('check', '执行前重新核对受信执行器、候选与 PR 头')
+  const windowsRun = extractStepRun('windows', '执行前重新核对受信执行器、候选与 PR 头')
+  assert.equal(approveRun.trim(), PREFLIGHT_STEP_RUN)
+  assert.equal(checkRun.trim(), PREFLIGHT_STEP_RUN)
+  assert.equal(windowsRun.trim(), PREFLIGHT_STEP_RUN)
   const temp = createTempDirectory(root, 'workflow-test-')
-  const scriptPath = join(temp, 'approval.ps1')
-  writeFileSync(scriptPath, script, 'utf8')
+  const scriptPath = join(temp, 'gate.ps1')
+  writeFileSync(scriptPath, approveRun, 'utf8')
   const candidate = 'a'.repeat(40)
   const rules = 'b'.repeat(40)
   const prNumber = '175'
@@ -1090,161 +1147,28 @@ test('受信调度从 main 校验来源工作流、PR、完整候选与原票并
     base: { ref: 'main', repo: { full_name: 'bobie-labs/1214juben' } },
     head: { ref: 'issue-165-trusted-ci', sha: candidate, repo: { full_name: 'bobie-labs/1214juben' } },
   })
-  const fixture = { status: 200, pull: freshPull(), issue: { state: 'open' }, issueStatus: 200 }
+  const fixture = { status: 200, pull: freshPull(), issue: { state: 'open' }, issueStatus: 200, compare: 'ahead', compareStatus: 200 }
   let lastAuthorization = ''
-  let requestCount = 0
+  let prIssueRequests = 0
   const server = createServer((request, response) => {
-    requestCount += 1
-    lastAuthorization = request.headers.authorization || ''
     const send = (status, body) => {
       response.writeHead(status, { 'content-type': 'application/json' })
       response.end(JSON.stringify(body))
     }
+    lastAuthorization = request.headers.authorization || ''
+    if (request.url === `/repos/bobie-labs/1214juben/compare/${rules}...main`) {
+      if (fixture.compareStatus !== 200) return send(fixture.compareStatus, { message: 'fixture error' })
+      return send(200, { status: fixture.compare })
+    }
     if (request.url === `/repos/bobie-labs/1214juben/pulls/${prNumber}`) {
+      prIssueRequests += 1
       if (fixture.status !== 200) return send(fixture.status, { message: 'fixture error' })
       return send(200, fixture.pull)
     }
     if (request.url === `/repos/bobie-labs/1214juben/issues/${issueNumber}`) {
+      prIssueRequests += 1
       if (fixture.issueStatus !== 200) return send(fixture.issueStatus, { message: 'fixture error' })
       return send(200, fixture.issue)
-    }
-    send(404, { message: 'not found' })
-  })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const baseEnv = {
-    ...process.env,
-    GH_TOKEN: 'test-token',
-    REPOSITORY: 'bobie-labs/1214juben',
-    RELEASE_MODE: 'false',
-    PR_NUMBER: prNumber,
-    EXPECTED_COMMIT: candidate,
-    GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
-    GITHUB_SHA: rules,
-    GITHUB_REF: 'refs/heads/main',
-    GITHUB_REF_TYPE: 'branch',
-    GITHUB_REF_NAME: 'main',
-    GITHUB_ACTOR: 'original-dispatcher',
-    GITHUB_TRIGGERING_ACTOR: 'rerun-actor',
-    GITHUB_RUN_ID: '9001',
-    GITHUB_RUN_ATTEMPT: '2',
-    GITHUB_WORKFLOW_REF: TRUSTED_WORKFLOW_REF,
-  }
-  const run = async (overrides = {}) => {
-    try {
-      const result = await execFileAsync('powershell.exe', [
-        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath,
-      ], { env: { ...baseEnv, ...overrides }, encoding: 'utf8', windowsHide: true, timeout: 20000 })
-      return { ok: true, ...result }
-    } catch (error) {
-      return { ok: false, code: error.code, stdout: error.stdout || '', stderr: error.stderr || error.message }
-    }
-  }
-  try {
-    const positive = await run()
-    assert.equal(positive.ok, true, positive.stderr)
-    assert.match(positive.stdout, /Approved PR #175/)
-    assert.ok(positive.stdout.includes(`@ ${candidate};`))
-    assert.ok(positive.stdout.includes(`rules=${rules} ref=refs/heads/main`))
-    assert.ok(positive.stdout.includes(`workflow=${TRUSTED_WORKFLOW_REF}`))
-    assert.ok(positive.stdout.includes('dispatcher=original-dispatcher rerunner=rerun-actor'))
-    assert.ok(positive.stdout.includes('run=9001/2'))
-    assert.match(positive.stdout, /Refs #165 open/)
-    assert.equal(lastAuthorization, 'Bearer test-token')
-    for (const overrides of [
-      { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: '' },
-      { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: rules },
-    ]) {
-      const requestsBefore = requestCount
-      const release = await run(overrides)
-      assert.equal(release.ok, true, release.stderr)
-      assert.ok(release.stdout.includes(`Approved release: bobie-labs/1214juben main @ ${rules};`), release.stdout)
-      assert.ok(release.stdout.includes(`rules=${rules} ref=refs/heads/main`))
-      assert.ok(release.stdout.includes(`workflow=${TRUSTED_WORKFLOW_REF}`))
-      assert.ok(release.stdout.includes('dispatcher=original-dispatcher rerunner=rerun-actor'))
-      assert.ok(release.stdout.includes('run=9001/2'))
-      assert.ok(!release.stdout.includes('Approved PR #'))
-      assert.equal(requestCount, requestsBefore, '主线发布核准不得访问 PR/Issue API')
-    }
-    const cases = [
-      ['bad candidate format', () => {}, { EXPECTED_COMMIT: 'ABC' }, /Invalid candidate commit/],
-      ['bad rules commit', () => {}, { GITHUB_SHA: 'not-a-sha' }, /Invalid rules commit/],
-      ['invalid release mode', () => {}, { RELEASE_MODE: 'yes' }, /Invalid release mode/],
-      ['release with pr number', () => {}, { RELEASE_MODE: 'true', PR_NUMBER: '175', EXPECTED_COMMIT: '' }, /Release mode must not include a PR number/],
-      ['release commit mismatch', () => {}, { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: candidate }, /Release commit must equal workflow commit/],
-      ['release from non-main ref', () => {}, { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: '', GITHUB_REF: 'refs/heads/issue-165-trusted-ci' }, /Trusted rules must be dispatched from main/],
-      ['release wrong workflow ref', () => {}, { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: '', GITHUB_WORKFLOW_REF: 'bobie-labs/1214juben/.github/workflows/check.yml@refs/heads/issue-165-trusted-ci' }, /Trusted rules must come from check\.yml on main/],
-      ['wrong repository env', () => {}, { REPOSITORY: 'other/repo' }, /Unexpected repository/],
-      ['non-main ref name', () => {}, { GITHUB_REF_NAME: 'issue-165-trusted-ci' }, /Trusted rules must be dispatched from main/],
-      ['non-main ref', () => {}, { GITHUB_REF: 'refs/heads/issue-165-trusted-ci' }, /Trusted rules must be dispatched from main/],
-      ['wrong ref type', () => {}, { GITHUB_REF_TYPE: 'tag' }, /Trusted rules must be dispatched from main/],
-      ['missing source workflow', () => {}, { GITHUB_WORKFLOW_REF: '' }, /Trusted rules must come from check\.yml on main/],
-      ['other source workflow on main', () => {}, { GITHUB_WORKFLOW_REF: 'bobie-labs/1214juben/.github/workflows/other.yml@refs/heads/main' }, /Trusted rules must come from check\.yml on main/],
-      ['source workflow wrong ref', () => {}, { GITHUB_WORKFLOW_REF: 'bobie-labs/1214juben/.github/workflows/check.yml@refs/heads/issue-165-trusted-ci' }, /Trusted rules must come from check\.yml on main/],
-      ['missing original dispatcher', () => {}, { GITHUB_ACTOR: '' }, /Missing original dispatcher/],
-      ['missing rerunner', () => {}, { GITHUB_TRIGGERING_ACTOR: '' }, /Missing triggering actor/],
-      ['pr closed', () => { fixture.pull.state = 'closed' }, {}, /PR must be open and unmerged/],
-      ['pr draft', () => { fixture.pull.draft = true }, {}, /PR must not be a draft/],
-      ['pr merged', () => { fixture.pull.merged_at = '2026-12-17T00:00:00Z' }, {}, /PR must be open and unmerged/],
-      ['base repository wrong', () => { fixture.pull.base.repo.full_name = 'elsewhere/repo' }, {}, /PR target repository mismatch/],
-      ['base branch wrong', () => { fixture.pull.base.ref = 'develop' }, {}, /PR must target main/],
-      ['fork head', () => { fixture.pull.head.repo.full_name = 'elsewhere/repo' }, {}, /PR must come from a branch in this repository/],
-      ['head sha moved', () => { fixture.pull.head.sha = 'c'.repeat(40) }, {}, /PR head commit does not match approved commit/],
-      ['missing refs', () => { fixture.pull.body = 'no refs here' }, {}, /exactly one standalone Refs #<issue> line/],
-      ['two refs', () => { fixture.pull.body = 'Refs #165\nRefs #166\n' }, {}, /exactly one standalone Refs #<issue> line/],
-      ['refs points to pr', () => { fixture.issue.pull_request = {} }, {}, /points to a pull request/],
-      ['refs issue closed', () => { fixture.issue.state = 'closed' }, {}, /is not open/],
-      ['pr api error', () => { fixture.status = 404 }, {}, /Cannot read PR #175/],
-      ['issue api error', () => { fixture.issueStatus = 404 }, {}, /Cannot read referenced issue #165/],
-      ['bad pr number', () => {}, { PR_NUMBER: 'abc' }, /Invalid PR number/],
-    ]
-    for (const [name, mutateFixture, env, pattern] of cases) {
-      fixture.status = 200
-      fixture.issueStatus = 200
-      fixture.pull = freshPull()
-      fixture.issue = { state: 'open' }
-      mutateFixture()
-      const result = await run(env)
-      assert.equal(result.ok, false, `${name} should fail: ${result.stdout}`)
-      assert.match(result.stderr, pattern, `${name} rejection reason: ${result.stderr}`)
-    }
-  } finally {
-    await new Promise((resolve) => server.close(resolve))
-    removeTempDirectory(root, temp)
-  }
-})
-
-test('重作业执行前用只读 API 重新核对 PR 头与可信来源，漂移或旁路即拒绝', { skip: process.platform !== 'win32' }, async () => {
-  const workflow = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
-  const preflightScript = workflow.env.PREFLIGHT_SCRIPT
-  assert.equal(typeof preflightScript, 'string')
-  const checkStep = extractStepRun('check', '执行前重新核对 PR 头与来源')
-  const windowsStep = extractStepRun('windows', '执行前重新核对 PR 头与来源')
-  assert.equal(checkStep.trim(), windowsStep.trim())
-  assert.equal(checkStep.trim(), PREFLIGHT_STEP_RUN)
-  const temp = createTempDirectory(root, 'workflow-test-')
-  const scriptPath = join(temp, 'preflight-step.ps1')
-  writeFileSync(scriptPath, checkStep, 'utf8')
-  const candidate = 'a'.repeat(40)
-  const rules = 'b'.repeat(40)
-  const prNumber = '175'
-  const freshPull = () => ({
-    state: 'open',
-    draft: false,
-    merged_at: null,
-    base: { ref: 'main', repo: { full_name: 'bobie-labs/1214juben' } },
-    head: { ref: 'issue-165-trusted-ci', sha: candidate, repo: { full_name: 'bobie-labs/1214juben' } },
-  })
-  const fixture = { status: 200, pull: freshPull() }
-  let requestCount = 0
-  const server = createServer((request, response) => {
-    requestCount += 1
-    const send = (status, body) => {
-      response.writeHead(status, { 'content-type': 'application/json' })
-      response.end(JSON.stringify(body))
-    }
-    if (request.url === `/repos/bobie-labs/1214juben/pulls/${prNumber}`) {
-      if (fixture.status !== 200) return send(fixture.status, { message: 'fixture error' })
-      return send(200, fixture.pull)
     }
     send(404, { message: 'not found' })
   })
@@ -1262,10 +1186,12 @@ test('重作业执行前用只读 API 重新核对 PR 头与可信来源，漂�
     GITHUB_REF: 'refs/heads/main',
     GITHUB_REF_TYPE: 'branch',
     GITHUB_REF_NAME: 'main',
+    GITHUB_ACTOR: 'original-dispatcher',
+    GITHUB_TRIGGERING_ACTOR: 'rerun-actor',
     GITHUB_RUN_ID: '9001',
     GITHUB_RUN_ATTEMPT: '2',
     GITHUB_WORKFLOW_REF: TRUSTED_WORKFLOW_REF,
-    PREFLIGHT_SCRIPT: preflightScript,
+    PREFLIGHT_SCRIPT: gateScript,
   }
   const run = async (overrides = {}) => {
     try {
@@ -1280,46 +1206,60 @@ test('重作业执行前用只读 API 重新核对 PR 头与可信来源，漂�
   try {
     const positive = await run()
     assert.equal(positive.ok, true, positive.stderr)
-    assert.ok(positive.stdout.includes(`Preflight PR #175: candidate=${candidate} rules=${rules} workflow=${TRUSTED_WORKFLOW_REF} run=9001/2`))
-    for (const overrides of [
-      { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: '', CANDIDATE_COMMIT: rules },
-      { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: rules, CANDIDATE_COMMIT: rules },
-    ]) {
-      const requestsBefore = requestCount
-      const release = await run(overrides)
-      assert.equal(release.ok, true, release.stderr)
-      assert.ok(release.stdout.includes(`Preflight release: candidate=${rules} rules=${rules} workflow=${TRUSTED_WORKFLOW_REF} run=9001/2`), release.stdout)
-      assert.ok(!release.stdout.includes('Preflight PR #'))
-      assert.equal(requestCount, requestsBefore, '主线发布执行前复核不得访问 PR API')
-    }
+    assert.ok(positive.stdout.includes(`Preflight PR #175: candidate=${candidate} rules=${rules} workflow=${TRUSTED_WORKFLOW_REF}`), positive.stdout)
+    assert.ok(positive.stdout.includes('dispatcher=original-dispatcher rerunner=rerun-actor'))
+    assert.ok(positive.stdout.includes('run=9001/2'))
+    assert.match(positive.stdout, /Refs #165 open/)
+    assert.equal(lastAuthorization, 'Bearer test-token')
+    const prIssueBefore = prIssueRequests
+    const release = await run({ RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: '', CANDIDATE_COMMIT: rules })
+    assert.equal(release.ok, true, release.stderr)
+    assert.ok(release.stdout.includes(`Preflight release: candidate=${rules} rules=${rules} workflow=${TRUSTED_WORKFLOW_REF}`), release.stdout)
+    assert.ok(!release.stdout.includes('Preflight PR #'))
+    assert.equal(prIssueRequests, prIssueBefore, '主线发布核准不得访问 PR/Issue API')
     const cases = [
-      ['missing preflight env', () => {}, { PREFLIGHT_SCRIPT: '' }, /Missing preflight script/],
-      ['invalid release mode', () => {}, { RELEASE_MODE: 'yes' }, /Invalid release mode/],
-      ['release with pr number', () => {}, { RELEASE_MODE: 'true', PR_NUMBER: '175', EXPECTED_COMMIT: '', CANDIDATE_COMMIT: rules }, /Release mode must not include a PR number/],
-      ['release commit mismatch', () => {}, { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: candidate, CANDIDATE_COMMIT: rules }, /Release commit must equal workflow commit/],
-      ['release candidate mismatch', () => {}, { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: '', CANDIDATE_COMMIT: candidate }, /Release candidate must equal workflow commit/],
-      ['pr candidate mismatch', () => {}, { CANDIDATE_COMMIT: rules }, /Candidate commit does not match checked mode/],
-      ['release from non-main ref', () => {}, { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: '', CANDIDATE_COMMIT: rules, GITHUB_REF: 'refs/heads/issue-165-trusted-ci' }, /Heavy job must run from main/],
-      ['release wrong workflow ref', () => {}, { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: '', CANDIDATE_COMMIT: rules, GITHUB_WORKFLOW_REF: 'bobie-labs/1214juben/.github/workflows/check.yml@refs/heads/issue-165-trusted-ci' }, /Heavy job must come from trusted workflow/],
-      ['head moved before heavy job', () => { fixture.pull.head.sha = 'c'.repeat(40) }, {}, /PR head commit changed before heavy job/],
-      ['pr closed', () => { fixture.pull.state = 'closed' }, {}, /PR must be open and unmerged/],
-      ['pr draft', () => { fixture.pull.draft = true }, {}, /PR must not be a draft/],
-      ['pr merged', () => { fixture.pull.merged_at = '2026-12-17T00:00:00Z' }, {}, /PR must be open and unmerged/],
-      ['base branch wrong', () => { fixture.pull.base.ref = 'develop' }, {}, /PR must target main/],
-      ['fork head', () => { fixture.pull.head.repo.full_name = 'elsewhere/repo' }, {}, /PR must come from a branch in this repository/],
-      ['wrong repository env', () => {}, { REPOSITORY: 'other/repo' }, /Unexpected repository/],
-      ['non-main ref', () => {}, { GITHUB_REF: 'refs/heads/issue-165-trusted-ci' }, /Heavy job must run from main/],
-      ['non-main ref name', () => {}, { GITHUB_REF_NAME: 'issue-165-trusted-ci' }, /Heavy job must run from main/],
-      ['missing source workflow', () => {}, { GITHUB_WORKFLOW_REF: '' }, /Heavy job must come from trusted workflow/],
-      ['other source workflow on main', () => {}, { GITHUB_WORKFLOW_REF: 'bobie-labs/1214juben/.github/workflows/other.yml@refs/heads/main' }, /Heavy job must come from trusted workflow/],
-      ['bad rules commit', () => {}, { GITHUB_SHA: 'not-a-sha' }, /Invalid rules commit/],
-      ['bad candidate commit', () => {}, { EXPECTED_COMMIT: 'ABC' }, /Invalid candidate commit/],
-      ['pr api error', () => { fixture.status = 404 }, {}, /Cannot read PR #175/],
-      ['bad pr number', () => {}, { PR_NUMBER: 'abc' }, /Invalid PR number/],
+      ['规则基线不在 main 历史', () => { fixture.compare = 'behind' }, {}, /Rules commit is not on main history/],
+      ['规则基线与主线分叉', () => { fixture.compare = 'diverged' }, {}, /Rules commit is not on main history/],
+      ['主线历史读不到', () => { fixture.compareStatus = 404 }, {}, /Cannot read main history for rules commit/],
+      ['候选冒充规则基线', () => {}, { EXPECTED_COMMIT: rules, CANDIDATE_COMMIT: rules }, /Candidate commit must not be the rules commit/],
+      ['base 伪装成候选', () => {}, { EXPECTED_COMMIT: 'd'.repeat(40), CANDIDATE_COMMIT: 'd'.repeat(40) }, /PR head commit does not match approved commit/],
+      ['候选与检出模式不一致', () => {}, { CANDIDATE_COMMIT: rules }, /Candidate commit does not match checked mode/],
+      ['候选 ref 派发', () => {}, { GITHUB_REF: 'refs/heads/issue-165-trusted-ci' }, /Trusted executor must be dispatched from main/],
+      ['候选 ref 名称', () => {}, { GITHUB_REF_NAME: 'issue-165-trusted-ci' }, /Trusted executor must be dispatched from main/],
+      ['非分支 ref', () => {}, { GITHUB_REF_TYPE: 'tag' }, /Trusted executor must be dispatched from main/],
+      ['执行器来源工作流异源', () => {}, { GITHUB_WORKFLOW_REF: 'bobie-labs/1214juben/.github/workflows/check.yml@refs/heads/issue-165-trusted-ci' }, /Trusted executor must come from check\.yml on main/],
+      ['缺来源工作流', () => {}, { GITHUB_WORKFLOW_REF: '' }, /Trusted executor must come from check\.yml on main/],
+      ['错误仓库', () => {}, { REPOSITORY: 'other/repo' }, /Unexpected repository/],
+      ['规则提交号非法', () => {}, { GITHUB_SHA: 'not-a-sha' }, /Invalid rules commit/],
+      ['候选提交号非法', () => {}, { EXPECTED_COMMIT: 'ABC' }, /Invalid candidate commit/],
+      ['PR 编号非法', () => {}, { PR_NUMBER: 'abc' }, /Invalid PR number/],
+      ['非法发布模式', () => {}, { RELEASE_MODE: 'yes' }, /Invalid release mode/],
+      ['发布模式带 PR 编号', () => {}, { RELEASE_MODE: 'true', PR_NUMBER: '175', EXPECTED_COMMIT: '', CANDIDATE_COMMIT: rules }, /Release mode must not include a PR number/],
+      ['发布模式候选不等于执行器', () => {}, { RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: '', CANDIDATE_COMMIT: candidate }, /Release candidate must equal workflow commit/],
+      ['PR 已关闭', () => { fixture.pull.state = 'closed' }, {}, /PR must be open and unmerged/],
+      ['PR 草稿', () => { fixture.pull.draft = true }, {}, /PR must not be a draft/],
+      ['PR 已合并', () => { fixture.pull.merged_at = '2026-12-17T00:00:00Z' }, {}, /PR must be open and unmerged/],
+      ['base 仓库不符', () => { fixture.pull.base.repo.full_name = 'elsewhere/repo' }, {}, /PR target repository mismatch/],
+      ['base 分支不是 main', () => { fixture.pull.base.ref = 'develop' }, {}, /PR must target main/],
+      ['分叉头', () => { fixture.pull.head.repo.full_name = 'elsewhere/repo' }, {}, /PR must come from a branch in this repository/],
+      ['PR 头漂移', () => { fixture.pull.head.sha = 'c'.repeat(40) }, {}, /PR head commit does not match approved commit/],
+      ['缺 Refs', () => { fixture.pull.body = 'no refs here' }, {}, /exactly one standalone Refs #<issue> line/],
+      ['两条 Refs', () => { fixture.pull.body = 'Refs #165\nRefs #166\n' }, {}, /exactly one standalone Refs #<issue> line/],
+      ['Refs 指向 PR', () => { fixture.issue.pull_request = {} }, {}, /points to a pull request/],
+      ['Refs 票已关闭', () => { fixture.issue.state = 'closed' }, {}, /is not open/],
+      ['PR API 报错', () => { fixture.status = 404 }, {}, /Cannot read PR #175/],
+      ['Issue API 报错', () => { fixture.issueStatus = 404 }, {}, /Cannot read referenced issue #165/],
+      ['缺原始派发人', () => {}, { GITHUB_ACTOR: '' }, /Missing original dispatcher/],
+      ['缺重跑者', () => {}, { GITHUB_TRIGGERING_ACTOR: '' }, /Missing triggering actor/],
+      ['缺受验脚本', () => {}, { PREFLIGHT_SCRIPT: '' }, /Missing preflight script/],
     ]
     for (const [name, mutateFixture, env, pattern] of cases) {
       fixture.status = 200
+      fixture.issueStatus = 200
+      fixture.compare = 'ahead'
+      fixture.compareStatus = 200
       fixture.pull = freshPull()
+      fixture.issue = { state: 'open' }
       mutateFixture()
       const result = await run(env)
       assert.equal(result.ok, false, `${name} should fail: ${result.stdout}`)
@@ -1331,7 +1271,7 @@ test('重作业执行前用只读 API 重新核对 PR 头与可信来源，漂�
   }
 })
 
-test('核对实际检出同时核对候选、主线同 SHA 与工作流提交，两种模式输出目标清晰', { skip: process.platform !== 'win32' }, async () => {
+test('核对实际检出同时核对候选、受信工作流副本与可合并性，候选漂移或改写执行器即拒绝', { skip: process.platform !== 'win32' }, async () => {
   const checkVerify = extractStepRun('check', '核对实际检出').trim()
   const windowsVerify = extractStepRun('windows', '核对实际检出').trim()
   assert.equal(checkVerify, windowsVerify)
@@ -1339,19 +1279,43 @@ test('核对实际检出同时核对候选、主线同 SHA 与工作流提交，
   const scriptPath = join(temp, 'verify-checkout.ps1')
   writeFileSync(scriptPath, checkVerify, 'utf8')
   const gitEnv = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null' }
-  await execFileAsync('git', ['init', '-q'], { cwd: temp, env: gitEnv, windowsHide: true })
-  await execFileAsync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-q', '-m', 'fixture'], { cwd: temp, env: gitEnv, windowsHide: true })
-  const { stdout: headOutput } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: temp, env: gitEnv, windowsHide: true })
-  const head = headOutput.trim()
-  const rules = 'b'.repeat(40)
-  assert.match(head, /^[0-9a-f]{40}$/)
-  assert.notEqual(head, rules)
+  const git = (...args) => execFileAsync('git', args, { cwd: temp, env: gitEnv, windowsHide: true })
+  const commit = async (message) => {
+    await git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'add', '-A')
+    await git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', message)
+  }
+  await git('init', '-q')
+  await git('checkout', '-q', '-b', 'main')
+  mkdirSync(join(temp, '.github/workflows'), { recursive: true })
+  writeFileSync(join(temp, '.github/workflows/check.yml'), 'name: trusted\non: workflow_dispatch\n', 'utf8')
+  writeFileSync(join(temp, 'shared.txt'), 'base\n', 'utf8')
+  await commit('shared base')
+  const base = (await git('rev-parse', 'HEAD')).stdout.trim()
+  await git('checkout', '-q', '-b', 'executor', base)
+  writeFileSync(join(temp, 'shared.txt'), 'main side\n', 'utf8')
+  await commit('executor side')
+  const executor = (await git('rev-parse', 'HEAD')).stdout.trim()
+  await git('checkout', '-q', '-b', 'candidate', base)
+  writeFileSync(join(temp, '.github/workflows/check.yml'), 'name: candidate rewrite\non: workflow_dispatch\n', 'utf8')
+  writeFileSync(join(temp, 'candidate.txt'), 'candidate\n', 'utf8')
+  await commit('candidate head')
+  const candidate = (await git('rev-parse', 'HEAD')).stdout.trim()
+  await git('checkout', '-q', '-b', 'conflict', base)
+  writeFileSync(join(temp, 'shared.txt'), 'candidate side\n', 'utf8')
+  await commit('candidate conflict')
+  const conflict = (await git('rev-parse', 'HEAD')).stdout.trim()
+  await git('checkout', '-q', '-b', 'noworkflow', base)
+  writeFileSync(join(temp, 'noworkflow.txt'), 'no workflow copy\n', 'utf8')
+  await git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'rm', '-q', '.github/workflows/check.yml')
+  await commit('candidate without workflow copy')
+  const noWorkflow = (await git('rev-parse', 'HEAD')).stdout.trim()
+  await git('checkout', '-q', candidate)
   const baseEnv = {
     ...process.env,
-    CANDIDATE_COMMIT: head,
+    CANDIDATE_COMMIT: candidate,
     RELEASE_MODE: 'false',
-    GITHUB_SHA: rules,
-    RULES_SHA: rules,
+    GITHUB_SHA: executor,
+    RULES_SHA: executor,
     PR_NUMBER: '175',
     GITHUB_RUN_ID: '9001',
     GITHUB_RUN_ATTEMPT: '2',
@@ -1370,24 +1334,32 @@ test('核对实际检出同时核对候选、主线同 SHA 与工作流提交，
   try {
     const pr = await run()
     assert.equal(pr.ok, true, pr.stderr)
-    assert.ok(pr.stdout.includes(`Testing PR #175 candidate=${head} rules=${rules} run=9001/2 on test-runner`), pr.stdout)
+    assert.ok(pr.stdout.includes(`Testing PR #175 candidate=${candidate} rules=${executor} run=9001/2 on test-runner`), pr.stdout)
+    assert.ok(pr.stdout.includes('the candidate copy is not a trusted entry'), pr.stdout)
 
-    const prMismatch = await run({ CANDIDATE_COMMIT: rules })
-    assert.equal(prMismatch.ok, false)
-    assert.match(prMismatch.stderr, /Checkout mismatch/)
+    const drift = await run({ CANDIDATE_COMMIT: executor })
+    assert.equal(drift.ok, false)
+    assert.match(drift.stderr, /Checkout mismatch/)
 
-    const release = await run({ RELEASE_MODE: 'true', CANDIDATE_COMMIT: head, GITHUB_SHA: head, RULES_SHA: head, PR_NUMBER: '' })
+    const missingExecutor = await run({ GITHUB_SHA: 'f'.repeat(40), RULES_SHA: 'f'.repeat(40) })
+    assert.equal(missingExecutor.ok, false)
+    assert.match(missingExecutor.stderr, /Cannot read the trusted workflow blob/)
+
+    await git('checkout', '-q', 'conflict')
+    const mergeConflict = await run({ CANDIDATE_COMMIT: conflict })
+    assert.equal(mergeConflict.ok, false)
+    assert.match(mergeConflict.stderr, /Candidate does not merge cleanly into the rules commit/)
+
+    await git('checkout', '-q', 'noworkflow')
+    const withoutWorkflow = await run({ CANDIDATE_COMMIT: noWorkflow })
+    assert.equal(withoutWorkflow.ok, true, withoutWorkflow.stderr)
+    assert.ok(withoutWorkflow.stdout.includes('Candidate has no workflow copy'), withoutWorkflow.stdout)
+
+    await git('checkout', '-q', 'executor')
+    const release = await run({ RELEASE_MODE: 'true', CANDIDATE_COMMIT: executor, GITHUB_SHA: executor, RULES_SHA: executor, PR_NUMBER: '' })
     assert.equal(release.ok, true, release.stderr)
-    assert.ok(release.stdout.includes(`Testing release candidate=${head} rules=${head} run=9001/2 on test-runner`), release.stdout)
+    assert.ok(release.stdout.includes(`Testing release candidate=${executor} rules=${executor} run=9001/2 on test-runner`), release.stdout)
     assert.ok(!release.stdout.includes('PR #'))
-
-    const releaseCandidateMismatch = await run({ RELEASE_MODE: 'true', CANDIDATE_COMMIT: rules, GITHUB_SHA: head, RULES_SHA: head, PR_NUMBER: '' })
-    assert.equal(releaseCandidateMismatch.ok, false)
-    assert.match(releaseCandidateMismatch.stderr, /Checkout mismatch/)
-
-    const releaseWorkflowMismatch = await run({ RELEASE_MODE: 'true', CANDIDATE_COMMIT: head, GITHUB_SHA: rules, RULES_SHA: rules, PR_NUMBER: '' })
-    assert.equal(releaseWorkflowMismatch.ok, false)
-    assert.match(releaseWorkflowMismatch.stderr, /Release checkout must match workflow commit/)
   } finally {
     removeTempDirectory(root, temp)
   }

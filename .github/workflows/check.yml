@@ -52,12 +52,10 @@ env:
     if ($executor -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
     if ([string]::IsNullOrWhiteSpace($dispatcher)) { throw 'Missing original dispatcher' }
     if ([string]::IsNullOrWhiteSpace($rerunner)) { throw 'Missing triggering actor' }
-      if ($env:GITHUB_REF_TYPE -cne 'branch') { throw 'Trusted executor must run on a branch ref' }
       if ($trigger -ceq 'workflow_dispatch') {
-          if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Trusted executor must be dispatched from main' }
+          if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Trusted executor must be dispatched from main' }
       } else {
           if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
-          if ($env:GITHUB_REF -cne "refs/pull/$prNumber/merge" -or $env:GITHUB_REF_NAME -cne "$prNumber/merge") { throw 'Trusted executor must run on the pull request merge ref' }
           if ($release -ceq 'true') { throw 'Pull request target must not run in release mode' }
       }
     if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Trusted executor must come from check.yml on main' }

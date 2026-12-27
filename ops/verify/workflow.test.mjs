@@ -20,7 +20,6 @@ const TRUSTED_WORKFLOW_REF = 'bobie-labs/1214juben/.github/workflows/check.yml@r
 const REPOSITORY_GUARD = "github.repository == 'bobie-labs/1214juben'"
 const GATE_CHECKS = [
   'Trusted executor must be dispatched from main',
-  'Trusted executor must run on the pull request merge ref',
   'Pull request target must not run in release mode',
   'Trusted executor must come from check.yml on main',
   'Main branch is not protected',
@@ -882,9 +881,9 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     ['去掉手工验收入口', () => mutate((workflow) => { delete workflow.on.workflow_dispatch }), /只允许 pull_request_target 与 workflow_dispatch/],
     ['PR 自动复验指向别的分支', () => mutate((workflow) => { workflow.on.pull_request_target.branches = ['develop'] }), /pull_request_target 只允许 main/],
     ['PR 自动复验不监听 PR 头变化', () => mutate((workflow) => { workflow.on.pull_request_target.types = ['opened'] }), /pull_request_target 必须监听/],
-    ['受验脚本删掉 PR 合并 ref 守卫', () => mutate((workflow) => {
-      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Trusted executor must run on the pull request merge ref', 'merge ref check removed')
-    }), /受验脚本必须包含 Trusted executor must run on the pull request merge ref/],
+    ['受验脚本删掉 PR base ref 校验', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace("if ($pr.base.ref -cne 'main') { throw 'PR must target main' }", 'base ref check removed')
+    }), /受验脚本必须包含 PR must target main/],
     ['受验脚本用 PR 合并提交当执行器', () => mutate((workflow) => {
       workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('$env:GITHUB_WORKFLOW_SHA', '$env:GITHUB_SHA')
     }), /不得用 PR 合并提交 GITHUB_SHA/],
@@ -1224,22 +1223,29 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
   assert.ok(checklist.includes('studio-screens-候选完整提交号-运行编号-尝试编号'))
   assert.ok(checklist.includes('studio-local candidate=<候选提交号> rules=<规则提交号> run=<运行编号>/<尝试编号>'))
   assert.ok(checklist.includes('pull_request_target'))
-  assert.ok(checklist.includes('protected=false'))
-  assert.ok(checklist.includes('`branches/main/protection` 与 `rulesets` API 返回 403'))
+  assert.ok(checklist.includes('protected=true'))
+  assert.ok(checklist.includes('保护 API HTTP 200'))
+  assert.ok(checklist.includes('required checks 为 `approve`、`check`、`windows`'))
   const readme = readFileSync(join(root, 'README.md'), 'utf8')
   const collaboration = readFileSync(join(root, 'docs/项目协作.md'), 'utf8')
   for (const doc of [checklist, readme, collaboration]) {
     assert.ok(doc.includes('受信'))
     assert.ok(doc.includes('pull_request_target'))
     assert.ok(doc.includes('-f deliver=true'))
-    assert.ok(doc.includes('protected=false'))
-    assert.ok(doc.includes('不能称受信入口成立'))
+    assert.ok(doc.includes('protected=true'))
+    assert.ok(doc.includes('保护 API HTTP 200'))
+    assert.ok(doc.includes('required checks'))
+    assert.ok(doc.includes('approve'))
+    assert.ok(doc.includes('check'))
+    assert.ok(doc.includes('windows'))
+    assert.ok(!doc.includes('protected=false'))
+    assert.ok(!doc.includes('403'))
     assert.ok(!doc.includes('.github/workflows/windows.yml'))
     assert.ok(!doc.includes('当前主线仍部署旧入口'))
   }
 })
 
-test('受信执行器与候选分列：规则基线在 main 历史、PR 头与原票复核，候选 ref 派发即拒绝', { skip: process.platform !== 'win32' }, async () => {
+test('受信执行器与候选分列：规则基线在 main 历史，PR base 由 API 复核，手工派发只允许 main', { skip: process.platform !== 'win32' }, async () => {
   const workflow = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
   const gateScript = workflow.env.PREFLIGHT_SCRIPT
   assert.equal(typeof gateScript, 'string')
@@ -1346,12 +1352,23 @@ test('受信执行器与候选分列：规则基线在 main 历史、PR 头与�
     assert.equal(lastAuthorization, 'Bearer test-token')
     const pullRequestMode = await run({
       GITHUB_EVENT_NAME: 'pull_request_target',
-      GITHUB_REF: `refs/pull/${prNumber}/merge`,
-      GITHUB_REF_NAME: `${prNumber}/merge`,
+      GITHUB_REF: 'refs/heads/unrelated',
+      GITHUB_REF_TYPE: 'tag',
+      GITHUB_REF_NAME: 'unrelated',
     })
     assert.equal(pullRequestMode.ok, true, pullRequestMode.stderr)
     assert.ok(pullRequestMode.stdout.includes('Preflight PR #175:'), pullRequestMode.stdout)
     assert.ok(pullRequestMode.stdout.includes(`Preflight PR #175: candidate=${candidate} rules=${rules}`), pullRequestMode.stdout)
+    fixture.pull.base.ref = 'develop'
+    const wrongBase = await run({
+      GITHUB_EVENT_NAME: 'pull_request_target',
+      GITHUB_REF: 'refs/heads/unrelated',
+      GITHUB_REF_TYPE: 'tag',
+      GITHUB_REF_NAME: 'unrelated',
+    })
+    assert.equal(wrongBase.ok, false)
+    assert.match(wrongBase.stderr, /PR must target main/)
+    fixture.pull = freshPull()
     const ignoreMergeCommit = await run({ GITHUB_SHA: 'e'.repeat(40) })
     assert.equal(ignoreMergeCommit.ok, true, ignoreMergeCommit.stderr)
     const prIssueBefore = prIssueRequests
@@ -1372,9 +1389,7 @@ test('受信执行器与候选分列：规则基线在 main 历史、PR 头与�
       ['候选与检出模式不一致', () => {}, { CANDIDATE_COMMIT: rules }, /Candidate commit does not match checked mode/],
       ['候选 ref 派发', () => {}, { GITHUB_REF: 'refs/heads/issue-165-trusted-ci' }, /Trusted executor must be dispatched from main/],
       ['候选 ref 名称', () => {}, { GITHUB_REF_NAME: 'issue-165-trusted-ci' }, /Trusted executor must be dispatched from main/],
-      ['非分支 ref', () => {}, { GITHUB_REF_TYPE: 'tag' }, /Trusted executor must run on a branch ref/],
-      ['PR 自动复验 ref 与 PR 号不符', () => {}, { GITHUB_EVENT_NAME: 'pull_request_target', GITHUB_REF: 'refs/pull/176/merge', GITHUB_REF_NAME: '176/merge' }, /Trusted executor must run on the pull request merge ref/],
-      ['PR 自动复验按主线 ref 放行', () => {}, { GITHUB_EVENT_NAME: 'pull_request_target' }, /Trusted executor must run on the pull request merge ref/],
+      ['非分支 ref', () => {}, { GITHUB_REF_TYPE: 'tag' }, /Trusted executor must be dispatched from main/],
       ['PR 自动复验走发布模式', () => {}, { GITHUB_EVENT_NAME: 'pull_request_target', GITHUB_REF: 'refs/pull/175/merge', GITHUB_REF_NAME: '175/merge', RELEASE_MODE: 'true' }, /Pull request target must not run in release mode/],
       ['未知触发事件', () => {}, { GITHUB_EVENT_NAME: 'push' }, /Unexpected trigger/],
       ['执行器来源工作流异源', () => {}, { GITHUB_WORKFLOW_REF: 'bobie-labs/1214juben/.github/workflows/check.yml@refs/heads/issue-165-trusted-ci' }, /Trusted executor must come from check\.yml on main/],

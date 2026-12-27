@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { bindDevice } from '../activation/device.mjs'
+import { readServerManifest } from '../../../../ops/release/store.mjs'
 import {
   MAX_WRITE_BODY, ownerFromAuthorization, parseActivation, parseScope, parseUsage, parseVoucher, parseWrite,
   publicActivation, publicChallenge, publicErrorMessage, publicReceipt, publicVoucher,
@@ -8,7 +9,7 @@ import {
 const JSON_TYPE = 'application/json; charset=utf-8'
 const SSE_TYPE = 'text/event-stream; charset=utf-8'
 const SMALL_BODY = 4096
-const routes = new Set(['/v1/activation', '/v1/voucher', '/v1/challenge', '/v1/usage', '/v1/write'])
+const routes = new Set(['/v1/activation', '/v1/voucher', '/v1/challenge', '/v1/usage', '/v1/write', '/v1/version'])
 
 class BodyError extends Error {
   constructor(status, message) {
@@ -100,7 +101,7 @@ function writeFrame(res, event, data) {
   })
 }
 
-export async function startGateway({ ledger, provider, port = 0 } = {}) {
+export async function startGateway({ ledger, provider, versionRoot = null, port = 0 } = {}) {
   if (!ledger || typeof provider !== 'function') throw new TypeError('网关缺少账本或模型入口')
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new RangeError('网关端口无效')
   let host
@@ -162,6 +163,17 @@ export async function startGateway({ ledger, provider, port = 0 } = {}) {
     if (stopping) return sendJson(res, 503, { message: '网关正在停止。' }, { Connection: 'close' })
     if (req.headers.host !== host) return sendJson(res, 403, { message: '请求来源无效。' })
     if (!routes.has(req.url)) return sendJson(res, 404, { message: '接口不存在。' })
+    if (req.url === '/v1/version') {
+      if (req.method !== 'GET') return sendJson(res, 405, { message: '请求方法无效。' }, { Allow: 'GET' })
+      if (req.headers.origin !== undefined) return sendJson(res, 403, { message: '请求来源无效。' })
+      if (typeof versionRoot !== 'string' || !versionRoot) return sendJson(res, 503, { message: '版本清单暂不可用。' })
+      try {
+        const { manifest, digest } = readServerManifest(versionRoot)
+        return sendJson(res, 200, { manifest, digest })
+      } catch {
+        return sendJson(res, 503, { message: '版本清单暂不可用。' })
+      }
+    }
     if (req.method !== 'POST') return sendJson(res, 405, { message: '请求方法无效。' }, { Allow: 'POST' })
     if (req.headers.origin !== undefined) return sendJson(res, 403, { message: '请求来源无效。' })
     const owner = ownerFromAuthorization(req.headers.authorization)

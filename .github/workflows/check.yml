@@ -74,6 +74,20 @@ env:
     }
     if ($branch.protected -ne $true) { throw 'Main branch is not protected; trusted executor is not established' }
     try {
+        $protection = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/branches/main/protection" -Headers $headers -ErrorAction Stop
+    } catch {
+        throw "Cannot read main branch protection configuration: $($_.Exception.Message)"
+    }
+    if ($null -eq $protection.required_status_checks) { throw 'Main branch protection is missing required status checks' }
+    if ($protection.required_status_checks.strict -ne $true) { throw 'Main branch protection must require strict status checks' }
+    $requiredChecks = @($protection.required_status_checks.contexts | ForEach-Object { [string]$_ } | Sort-Object)
+    if ($requiredChecks.Count -ne 3 -or ($requiredChecks -join ',') -cne 'approve,check,windows') {
+        throw "Main branch required checks must be exactly approve,check,windows: $($requiredChecks -join ',')"
+    }
+    if ($null -eq $protection.enforce_admins -or $protection.enforce_admins.enabled -ne $true) {
+        throw 'Main branch protection must enforce admins'
+    }
+    try {
         $compare = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/compare/$executor...main" -Headers $headers -ErrorAction Stop
     } catch {
         throw "Cannot read main history for rules commit ${executor}: $($_.Exception.Message)"

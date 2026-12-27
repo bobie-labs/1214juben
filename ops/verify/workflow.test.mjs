@@ -24,6 +24,11 @@ const GATE_CHECKS = [
   'Trusted executor must come from check.yml on main',
   'Main branch is not protected',
   'Cannot read main branch protection',
+  'Cannot read main branch protection configuration',
+  'missing required status checks',
+  'strict status checks',
+  'required checks must be exactly approve,check,windows',
+  'protection must enforce admins',
   '/branches/main',
   '$branch.protected',
   'Rules commit is not on main history',
@@ -912,8 +917,20 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
       workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('$branch.protected -ne $true', '$false')
     }), /受验脚本必须包含 \$branch\.protected/],
     ['受验脚本不读分支保护事实', () => mutate((workflow) => {
-      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('/branches/main', '/branches/stable')
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replaceAll('/branches/main', '/branches/stable')
     }), /受验脚本必须包含 \/branches\/main/],
+    ['受验脚本删掉保护配置读取', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Cannot read main branch protection configuration', 'protection configuration read removed')
+    }), /受验脚本必须包含 Cannot read main branch protection configuration/],
+    ['受验脚本删掉 strict 校验', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Main branch protection must require strict status checks', 'strict check removed')
+    }), /受验脚本必须包含 strict status checks/],
+    ['受验脚本放宽 required checks 上下文', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Main branch required checks must be exactly approve,check,windows', 'required checks check removed')
+    }), /受验脚本必须包含 required checks must be exactly approve,check,windows/],
+    ['受验脚本删掉 enforce_admins 校验', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Main branch protection must enforce admins', 'enforce admins check removed')
+    }), /受验脚本必须包含 protection must enforce admins/],
     ['检出只取浅历史无法核合入', () => mutate((workflow) => {
       workflow.jobs.check.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'] = 1
     }), /with 必须严格为已登记配置/],
@@ -1279,6 +1296,11 @@ test('受信执行器与候选分列：规则基线在 main 历史，PR base 由
     compareStatus: 200,
     branch: { name: 'main', protected: true },
     branchStatus: 200,
+    protection: {
+      required_status_checks: { strict: true, contexts: ['approve', 'check', 'windows'] },
+      enforce_admins: { enabled: true },
+    },
+    protectionStatus: 200,
   }
   let lastAuthorization = ''
   let prIssueRequests = 0
@@ -1291,6 +1313,10 @@ test('受信执行器与候选分列：规则基线在 main 历史，PR base 由
     if (request.url === '/repos/bobie-labs/1214juben/branches/main') {
       if (fixture.branchStatus !== 200) return send(fixture.branchStatus, { message: 'fixture error' })
       return send(200, fixture.branch)
+    }
+    if (request.url === '/repos/bobie-labs/1214juben/branches/main/protection') {
+      if (fixture.protectionStatus !== 200) return send(fixture.protectionStatus, { message: 'fixture error' })
+      return send(200, fixture.protection)
     }
     if (request.url === `/repos/bobie-labs/1214juben/compare/${rules}...main`) {
       if (fixture.compareStatus !== 200) return send(fixture.compareStatus, { message: 'fixture error' })
@@ -1381,6 +1407,12 @@ test('受信执行器与候选分列：规则基线在 main 历史，PR base 由
       ['main 未受保护不放行', () => { fixture.branch.protected = false }, {}, /Main branch is not protected/],
       ['main 保护状态缺字段不放行', () => { delete fixture.branch.protected }, {}, /Main branch is not protected/],
       ['main 保护状态读不到', () => { fixture.branchStatus = 403 }, {}, /Cannot read main branch protection/],
+      ['main 保护配置读不到', () => { fixture.protectionStatus = 403 }, {}, /Cannot read main branch protection configuration/],
+      ['main 缺少 required status checks', () => { fixture.protection.required_status_checks = null }, {}, /missing required status checks/],
+      ['main required checks 未启用 strict', () => { fixture.protection.required_status_checks.strict = false }, {}, /strict status checks/],
+      ['main required checks 上下文不完整', () => { fixture.protection.required_status_checks.contexts = ['approve', 'check'] }, {}, /required checks must be exactly approve,check,windows/],
+      ['main required checks 包含旁路', () => { fixture.protection.required_status_checks.contexts = ['approve', 'check', 'windows', 'lint'] }, {}, /required checks must be exactly approve,check,windows/],
+      ['main 未启用 enforce_admins', () => { fixture.protection.enforce_admins.enabled = false }, {}, /protection must enforce admins/],
       ['规则基线不在 main 历史', () => { fixture.compare = 'behind' }, {}, /Rules commit is not on main history/],
       ['规则基线与主线分叉', () => { fixture.compare = 'diverged' }, {}, /Rules commit is not on main history/],
       ['主线历史读不到', () => { fixture.compareStatus = 404 }, {}, /Cannot read main history for rules commit/],
@@ -1426,6 +1458,11 @@ test('受信执行器与候选分列：规则基线在 main 历史，PR base 由
       fixture.compareStatus = 200
       fixture.branch = { name: 'main', protected: true }
       fixture.branchStatus = 200
+      fixture.protection = {
+        required_status_checks: { strict: true, contexts: ['approve', 'check', 'windows'] },
+        enforce_admins: { enabled: true },
+      }
+      fixture.protectionStatus = 200
       fixture.pull = freshPull()
       fixture.issue = { state: 'open' }
       mutateFixture()

@@ -1,0 +1,139 @@
+{
+  "operation": "35685b1f-1630-4382-849f-e829b7f93de1",
+  "startedAt": "2026-12-27T06:35:01.944Z",
+  "finishedAt": "2026-12-27T06:35:57.761Z",
+  "requestedModel": "deepseek-v4.1-flash-eco-1214",
+  "responseModels": [
+    "deepseek-v4.1-flash-eco-1214"
+  ],
+  "status": "written",
+  "http": 200,
+  "stream": {
+    "direct": true,
+    "reasoningEffortSent": false,
+    "maxTokens": 16000,
+    "includeUsage": true
+  },
+  "requestBodyFile": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-第三版-请求体.json",
+  "requestBodySha256": "145e0c634bdfba65180cc22298b2c95a13dbf3ee6052f210bb0bad914e2825df",
+  "rawReceiptFile": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-第三版-原始回执.sse",
+  "rawReceiptSha256": "ee83f5e4ac534141712e435ddff9b5e3b0a57967e0cbed5ea0cad7952e4d78b9",
+  "responseHeadersFile": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-第三版-响应头.json",
+  "responseRequestId": "0c6b2364-a607-41e3-a6aa-8a4889e517ca, a7261d69-b232-4d42-81b3-7b1da4af64c4",
+  "responseClientRequestId": "9a9ded32-a7df-4397-ae45-65a408f80af2",
+  "responseHeaderNames": [
+    "alt-svc",
+    "cache-control",
+    "cf-cache-status",
+    "cf-ray",
+    "connection",
+    "content-type",
+    "date",
+    "nel",
+    "referrer-policy",
+    "report-to",
+    "server",
+    "transfer-encoding",
+    "x-client-request-id",
+    "x-content-type-options",
+    "x-frame-options",
+    "x-request-id"
+  ],
+  "candidateFile": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-第三版-完整改稿候选.md",
+  "candidateSha256": "0e2fc4484272ea4082975e2a0ef44d56cbf50da5565207591c6e98465fb433d3",
+  "candidateBytes": 28475,
+  "candidateLines": 557,
+  "candidateFirstLine": "# 第2集《船牌》",
+  "candidateLastLine": "（本集完）",
+  "finishReasons": [
+    "stop"
+  ],
+  "doneSeen": true,
+  "rawUsage": {
+    "prompt_tokens": 7652,
+    "prompt_tokens_details": {
+      "cached_read_tokens": 0,
+      "cached_tokens": 0
+    },
+    "completion_tokens": 7519,
+    "completion_tokens_details": {},
+    "total_tokens": 15171
+  },
+  "usage": {
+    "input": 7652,
+    "output": 7519
+  },
+  "usageBefore": {
+    "balance": 99.39667301,
+    "remaining": 99.39667301,
+    "requests": 451,
+    "totalTokens": 1863194,
+    "deepseek": {
+      "model": "deepseek-v4.1-flash-eco-1214",
+      "requests": 450,
+      "input_tokens": 1110305,
+      "output_tokens": 727646,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 25216,
+      "total_tokens": 1863167,
+      "cost": 0.603208998,
+      "actual_cost": 0.603208998,
+      "account_cost": 0.603208998
+    }
+  },
+  "usageAfter": {
+    "balance": 99.39101381,
+    "remaining": 99.39101381,
+    "requests": 452,
+    "totalTokens": 1878365,
+    "deepseek": {
+      "model": "deepseek-v4.1-flash-eco-1214",
+      "requests": 451,
+      "input_tokens": 1117957,
+      "output_tokens": 735165,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 25216,
+      "total_tokens": 1878338,
+      "cost": 0.608868198,
+      "actual_cost": 0.608868198,
+      "account_cost": 0.608868198
+    }
+  },
+  "delta": {
+    "requests": 1,
+    "inputTokens": 7652,
+    "outputTokens": 7519,
+    "totalTokens": 15171,
+    "actualCost": 0.0056592,
+    "balanceDrop": 0.0056592
+  },
+  "checks": {
+    "http200": true,
+    "statusWritten": true,
+    "doneSeen": true,
+    "streamMatchesReceipt": true,
+    "requestIdPresent": true,
+    "requestsDeltaOne": true,
+    "inputTokensMatch": true,
+    "outputTokensMatch": true,
+    "totalTokensMatch": true,
+    "balanceMatchesCost": true,
+    "reportedModelMatches": true
+  },
+  "inputSource": {
+    "path": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第2集-真实API-recovered.md",
+    "sha256": "33f13dd1166fd7acbb205d48d7e79dfa8e846ab3abbf46a6f7488598afdb9b04",
+    "bodySha256": "d8a262ee19957a4a7173dc7975b9e455ac782cc771864d22f279432e9f9ea54b"
+  },
+  "formalObjectSha256": "d8a262ee19957a4a7173dc7975b9e455ac782cc771864d22f279432e9f9ea54b",
+  "priorCandidates": [
+    {
+      "file": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-完整改稿候选.md",
+      "sha256": "DAE602C4AED0B68DCCF5C5E5B44C451A0E2C40C06571CF78DD9ECDB9EFA76DFA"
+    },
+    {
+      "file": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-第二版完整改稿候选.md",
+      "sha256": "D4978114425E531157B6ECF9EA308B96837085DE7EBDBB58CEB372623FD1FA0A"
+    }
+  ]
+}

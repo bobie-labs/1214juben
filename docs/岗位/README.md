@@ -1,6 +1,6 @@
 # 岗位职责索引
 
-本目录只保留 1214juben 八个业务与治理岗位的职责细节和指针，不维护第二套公共规则或状态表。公共分权、唯一责任矩阵、交付电路、推进规则、受信与合入清场、关票顺序统一见[项目协作 · 管理团队的汇报电路](../项目协作.md#delivery-circuit)、[项目协作 · 板块推进规则](../项目协作.md#progress-contract)与[项目协作 · 从任务到交付](../项目协作.md#reporting-contract)；当前顺序与依赖图见[总计划](../总计划.md#dependency-graph)与[项目协作 · 当前跨板依赖图](../项目协作.md#dependency-graph)。实时任务、负责人与阻塞只看 GitHub Issue/PR，实际占用看 `git worktree list` 与宿主占用视图，本目录不写快照。
+本目录只保留 1214juben 八个业务与治理岗位的职责细节和指针，不维护第二套公共规则或状态表。公共分权、唯一责任矩阵、交付电路、推进规则、受信与合入清场、关票顺序统一见[项目协作 · 管理团队的汇报电路](../项目协作.md#delivery-circuit)、[项目协作 · 板块推进规则](../项目协作.md#progress-contract)与[项目协作 · 从任务到交付](../项目协作.md#reporting-contract)；当前顺序与依赖图见[总计划](../总计划.md#dependency-graph)与[项目协作 · 当前跨板依赖图](../项目协作.md#dependency-graph)。当前优先级、版本路线与依赖看总计划当前白板，交付状态、负责人和阻塞看 GitHub Issue/PR，实际占用看 `git worktree list` 与宿主占用视图，本目录不写快照。
 
 版本管理席（`bot:1214juben版本管理与发布`）的职责以[项目协作 · 责任矩阵](../项目协作.md#delivery-circuit)中该行及宿主 `SOUL.md` 为准，本目录不另建说明；各 Bot Home 的 `SOUL.md` 不在仓内，由对应席按唯一规则同步；同步回执只按各席本人回执记在[项目协作 · SOUL 与派工入口同步](../项目协作.md#delivery-circuit)，本目录不宣称已同步。
 

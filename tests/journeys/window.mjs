@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
+import { modelsScope } from './models-env.mjs'
 
 // Keep the real local host, device protection, and portable work library.
 // Only the window opener is substituted by the isolated CI browser.
@@ -24,12 +25,7 @@ export async function openJourney(page,dir) {
     return secondClose.promise
   }
   const modelsFile=join(folder,'missing-test-config')
-  const previousModelsFile=process.env.STUDIO_MODELS_FILE
-  const restoreModelsFile=()=>{
-    if (previousModelsFile === undefined) delete process.env.STUDIO_MODELS_FILE
-    else process.env.STUDIO_MODELS_FILE=previousModelsFile
-  }
-  process.env.STUDIO_MODELS_FILE=modelsFile
+  const inactiveScope=modelsScope(modelsFile)
   let app
   try {
     app=await workstation({folder,bin,show})
@@ -40,9 +36,8 @@ export async function openJourney(page,dir) {
     await button('新建第一部作品').waitFor({ state:'detached' })
     await button('市场情报').waitFor({ state:'detached' })
   } finally {
-    restoreModelsFile()
     first.resolve()
-    if (app) await app.finished
+    await inactiveScope.finish(app)
   }
 
   const ledger=openLedger(join(folder,'设备','gateway.sqlite'))
@@ -50,7 +45,7 @@ export async function openJourney(page,dir) {
   ledger.redeem(owner,ledger.issue())
   ledger.close()
 
-  process.env.STUDIO_MODELS_FILE=modelsFile
+  const activeScope=modelsScope(modelsFile)
   let active
   try {
     active=await workstation({folder,bin,show})
@@ -70,17 +65,19 @@ export async function openJourney(page,dir) {
     assert.equal(await second.promise,origin)
     assert.equal(opens,2)
     secondClose.resolve()
-  } finally { secondClose.resolve(); if (active) await active.finished; restoreModelsFile() }
+  } finally { secondClose.resolve(); await activeScope.finish(active) }
   const again=Promise.withResolvers()
   const close=Promise.withResolvers()
-  const reopened=await workstation({folder,bin,show(origin){again.resolve(origin);return close.promise}})
+  const reopenScope=modelsScope(modelsFile)
+  let reopened
   try {
+    reopened=await workstation({folder,bin,show(origin){again.resolve(origin);return close.promise}})
     await page.goto(await again.promise)
     await page.locator('.cover').filter({hasText:'山海记'}).click()
     assert.match(await page.locator('#text').inputValue(),/礁石后/)
     console.log('Journey verified: desktop entry, second click, final exit and reopen with saved inspiration')
   } finally {
     close.resolve()
-    await reopened.finished
+    await reopenScope.finish(reopened)
   }
 }

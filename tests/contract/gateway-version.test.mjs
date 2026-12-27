@@ -1,25 +1,41 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { buildServerManifest, buildVersionManifest } from '../../ops/release/manifest.mjs'
 import { writeServerManifest } from '../../ops/release/store.mjs'
 import { startGateway } from '../../apps/gateway/src/http/server.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { createTempDirectory, removeTempDirectory } from '../../ops/verify/temp.mjs'
+
+const workspaceRoot = fileURLToPath(new URL('../../', import.meta.url))
 
 async function withGateway(run) {
-  const root = await mkdtemp(join(tmpdir(), 'gateway-version-'))
+  const directory = createTempDirectory(workspaceRoot, 'gateway-version-')
   const ledger = openLedger(':memory:')
   const entry = buildVersionManifest({
     version: 'v0.1.0', commitSha: 'a'.repeat(40), artifactName: 'app.zip',
     artifactSha256: 'b'.repeat(64), publishedAt: '2026-12-27T00:00:00.000Z',
   })
-  writeServerManifest(root, buildServerManifest([entry]))
-  const gateway = await startGateway({ versionRoot: root, ledger, provider: async () => ({}) })
-  try { await run({ root, origin: gateway.origin, entry }) }
-  finally { await gateway.close(); ledger.close(); await rm(root, { recursive: true, force: true }) }
+  writeServerManifest(directory, buildServerManifest([entry]))
+  const gateway = await startGateway({ versionRoot: directory, ledger, provider: async () => ({}) })
+  try { await run({ root: directory, origin: gateway.origin, entry }) }
+  finally { await gateway.close(); ledger.close(); removeTempDirectory(workspaceRoot, directory) }
 }
+
+test('生产启动入口缺少版本根时明确返回 503', async () => {
+  const ledger = openLedger(':memory:')
+  const gateway = await startGateway({ ledger, provider: async () => ({}) })
+  try {
+    const response = await fetch(gateway.origin + '/v1/version')
+    assert.equal(response.status, 503)
+    assert.deepEqual(await response.json(), { message: '版本清单暂不可用。' })
+  } finally {
+    await gateway.close()
+    ledger.close()
+  }
+})
 
 test('网关通过真实 HTTP 读回并验证服务端版本清单', async () => {
   await withGateway(async ({ origin, entry }) => {
@@ -45,7 +61,7 @@ test('版本清单摘要篡改或缺失时拒绝，不返回伪造清单', async
     assert.equal(response.status, 503)
     assert.deepEqual(await response.json(), { message: '版本清单暂不可用。' })
 
-    await rm(join(root, 'manifest.json'))
+    await unlink(join(root, 'manifest.json'))
     response = await fetch(origin + '/v1/version')
     assert.equal(response.status, 503)
     assert.deepEqual(await response.json(), { message: '版本清单暂不可用。' })

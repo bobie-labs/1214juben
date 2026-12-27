@@ -380,7 +380,7 @@ test('J201 authority 与边界元数据经公开回执往返', async () => {
   await withGateway(async ({ ledger, clientA, control }) => {
     await clientA.redeem(ledger.issue(1, 'test'))
     const request = { ...task, operation: 'authority-1', authority: 'arc-merge',
-      inputBoundary: { source: 'goal-selected-material', callerPrompt: true },
+      inputBoundary: { source: 'goal-selected-material', autoRecall: false, callerPrompt: true },
       outputBoundary: { scope: 'batch', start: 1, end: 8, kinds: ['preview'] } }
     const writing = clientA.write(request, () => {})
     const call = await control.waitCall(0)
@@ -398,12 +398,17 @@ test('额度负数时拒绝结算且不降低已确认消耗', async () => {
   await withGateway(async ({ ledger, clientA, control, credentialA }) => {
     await clientA.redeem(ledger.issue(1, 'test'))
     const owner = ownerOf(credentialA)
-    ledger.adjust(owner, -100_000_000, 'operator', '测试负余额边界')
-    assert.equal(ledger.balance(owner).balance_tokens, 0)
-    assert.deepEqual(await clientA.write({ ...task, operation: 'negative-1' }, () => {}),
-      { status: 'exhausted', notSent: true })
-    assert.equal(control.calls.length, 0)
-    assert.equal(ledger.balance(owner).consumed_tokens, 0)
+    const writing = clientA.write({ ...task, operation: 'negative-consumed-1' }, () => {})
+    const call = await control.waitCall(0)
+    call.push('已结算')
+    call.usage({ prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 })
+    call.stop()
+    await writing
+    assert.throws(() => ledger.adjust(owner, -100_000_000, 'operator', '测试负余额边界'), /余额超限，请联系管理员。/)
+    assert.equal(ledger.balance(owner).grant_total_tokens, 100_000_000)
+    assert.equal(ledger.balance(owner).consumed_tokens, 2)
+    assert.equal(ledger.balance(owner).balance_tokens, 100_000_000 - 2)
+    assert.equal(control.calls.length, 1)
   })
 })
 

@@ -35,7 +35,7 @@ function taskKey(value) {
 
 function boundary(value) {
   object(value)
-  if (Object.keys(value).some(key => !['source', 'callerPrompt', 'scope', 'start', 'end', 'kinds'].includes(key))) invalid()
+  if (Object.keys(value).some(key => !['source', 'autoRecall', 'callerPrompt', 'scope', 'start', 'end', 'kinds'].includes(key))) invalid()
   return value
 }
 

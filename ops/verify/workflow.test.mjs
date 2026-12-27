@@ -21,6 +21,10 @@ const REPOSITORY_GUARD = "github.repository == 'bobie-labs/1214juben'"
 const GATE_CHECKS = [
   'Trusted executor must be dispatched from main',
   'Trusted executor must come from check.yml on main',
+  'Main branch is not protected',
+  'Cannot read main branch protection',
+  '/branches/main',
+  '$branch.protected',
   'Rules commit is not on main history',
   'Cannot read main history for rules commit',
   'Candidate commit must not be the rules commit',
@@ -845,6 +849,15 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     ['受验脚本删掉执行器来源校验', () => mutate((workflow) => {
       workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Trusted executor must be dispatched from main', 'ref check removed')
     }), /受验脚本必须包含 Trusted executor must be dispatched from main/],
+    ['受验脚本删掉 main 保护状态校验', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Main branch is not protected', 'protection check removed')
+    }), /受验脚本必须包含 Main branch is not protected/],
+    ['受验脚本用 ref 名代替保护事实', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('$branch.protected -ne $true', '$false')
+    }), /受验脚本必须包含 \$branch\.protected/],
+    ['受验脚本不读分支保护事实', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('/branches/main', '/branches/stable')
+    }), /受验脚本必须包含 \/branches\/main/],
     ['检出只取浅历史无法核合入', () => mutate((workflow) => {
       workflow.jobs.check.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'] = 1
     }), /with 必须严格为已登记配置/],
@@ -1147,7 +1160,16 @@ test('受信执行器与候选分列：规则基线在 main 历史、PR 头与�
     base: { ref: 'main', repo: { full_name: 'bobie-labs/1214juben' } },
     head: { ref: 'issue-165-trusted-ci', sha: candidate, repo: { full_name: 'bobie-labs/1214juben' } },
   })
-  const fixture = { status: 200, pull: freshPull(), issue: { state: 'open' }, issueStatus: 200, compare: 'ahead', compareStatus: 200 }
+  const fixture = {
+    status: 200,
+    pull: freshPull(),
+    issue: { state: 'open' },
+    issueStatus: 200,
+    compare: 'ahead',
+    compareStatus: 200,
+    branch: { name: 'main', protected: true },
+    branchStatus: 200,
+  }
   let lastAuthorization = ''
   let prIssueRequests = 0
   const server = createServer((request, response) => {
@@ -1156,6 +1178,10 @@ test('受信执行器与候选分列：规则基线在 main 历史、PR 头与�
       response.end(JSON.stringify(body))
     }
     lastAuthorization = request.headers.authorization || ''
+    if (request.url === '/repos/bobie-labs/1214juben/branches/main') {
+      if (fixture.branchStatus !== 200) return send(fixture.branchStatus, { message: 'fixture error' })
+      return send(200, fixture.branch)
+    }
     if (request.url === `/repos/bobie-labs/1214juben/compare/${rules}...main`) {
       if (fixture.compareStatus !== 200) return send(fixture.compareStatus, { message: 'fixture error' })
       return send(200, { status: fixture.compare })
@@ -1206,6 +1232,7 @@ test('受信执行器与候选分列：规则基线在 main 历史、PR 头与�
   try {
     const positive = await run()
     assert.equal(positive.ok, true, positive.stderr)
+    assert.ok(positive.stdout.includes('Preflight PR #175:'), positive.stdout)
     assert.ok(positive.stdout.includes(`Preflight PR #175: candidate=${candidate} rules=${rules} workflow=${TRUSTED_WORKFLOW_REF}`), positive.stdout)
     assert.ok(positive.stdout.includes('dispatcher=original-dispatcher rerunner=rerun-actor'))
     assert.ok(positive.stdout.includes('run=9001/2'))
@@ -1218,6 +1245,9 @@ test('受信执行器与候选分列：规则基线在 main 历史、PR 头与�
     assert.ok(!release.stdout.includes('Preflight PR #'))
     assert.equal(prIssueRequests, prIssueBefore, '主线发布核准不得访问 PR/Issue API')
     const cases = [
+      ['main 未受保护不放行', () => { fixture.branch.protected = false }, {}, /Main branch is not protected/],
+      ['main 保护状态缺字段不放行', () => { delete fixture.branch.protected }, {}, /Main branch is not protected/],
+      ['main 保护状态读不到', () => { fixture.branchStatus = 403 }, {}, /Cannot read main branch protection/],
       ['规则基线不在 main 历史', () => { fixture.compare = 'behind' }, {}, /Rules commit is not on main history/],
       ['规则基线与主线分叉', () => { fixture.compare = 'diverged' }, {}, /Rules commit is not on main history/],
       ['主线历史读不到', () => { fixture.compareStatus = 404 }, {}, /Cannot read main history for rules commit/],
@@ -1258,6 +1288,8 @@ test('受信执行器与候选分列：规则基线在 main 历史、PR 头与�
       fixture.issueStatus = 200
       fixture.compare = 'ahead'
       fixture.compareStatus = 200
+      fixture.branch = { name: 'main', protected: true }
+      fixture.branchStatus = 200
       fixture.pull = freshPull()
       fixture.issue = { state: 'open' }
       mutateFixture()
@@ -1349,11 +1381,35 @@ test('核对实际检出同时核对候选、受信工作流副本与可合并�
     const mergeConflict = await run({ CANDIDATE_COMMIT: conflict })
     assert.equal(mergeConflict.ok, false)
     assert.match(mergeConflict.stderr, /Candidate does not merge cleanly into the rules commit/)
+    assert.match(mergeConflict.stderr, /CONFLICT|shared\.txt/, `git merge-tree detail must be preserved: ${mergeConflict.stderr}`)
 
     await git('checkout', '-q', 'noworkflow')
     const withoutWorkflow = await run({ CANDIDATE_COMMIT: noWorkflow })
     assert.equal(withoutWorkflow.ok, true, withoutWorkflow.stderr)
     assert.ok(withoutWorkflow.stdout.includes('Candidate has no workflow copy'), withoutWorkflow.stdout)
+
+    await git('checkout', '-q', candidate)
+    const realGit = (await execFileAsync('where.exe', ['git'], { windowsHide: true })).stdout
+      .split(/\r?\n/).map((line) => line.trim()).find((line) => /git\.exe$/i.test(line))
+    assert.ok(realGit, 'real git.exe must be resolvable to build the merge-tree shim')
+    const shimDir = join(temp, 'gitshim')
+    mkdirSync(shimDir, { recursive: true })
+    writeFileSync(join(shimDir, 'git.cmd'), [
+      '@echo off',
+      'setlocal',
+      'if "%1"=="merge-tree" goto missing',
+      `"${realGit}" %*`,
+      'exit /b %ERRORLEVEL%',
+      ':missing',
+      'echo error: unknown option `write-tree\' >&2',
+      'echo usage: git merge-tree [^<options^>] ^<base^> ^<branch1^> ^<branch2^> >&2',
+      'exit /b 129',
+      '',
+    ].join('\r\n'), 'utf8')
+    const missingMergeTree = await run({ PATH: `${shimDir};${process.env.Path || process.env.PATH}` })
+    assert.equal(missingMergeTree.ok, false, `missing merge-tree must be rejected: ${missingMergeTree.stdout}`)
+    assert.match(missingMergeTree.stderr, /Trusted executor git lacks merge-tree support/)
+    assert.match(missingMergeTree.stderr, /unknown option/, `git error text must be preserved: ${missingMergeTree.stderr}`)
 
     await git('checkout', '-q', 'executor')
     const release = await run({ RELEASE_MODE: 'true', CANDIDATE_COMMIT: executor, GITHUB_SHA: executor, RULES_SHA: executor, PR_NUMBER: '' })

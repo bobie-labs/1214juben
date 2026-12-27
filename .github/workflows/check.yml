@@ -56,6 +56,13 @@ env:
         Accept = 'application/vnd.github+json'
         'X-GitHub-Api-Version' = '2022-11-28'
     }
+    # 受信入口 fail-closed：ref 名与 workflow_ref 不能代替平台保护事实，main 未受保护时一律拒绝
+    try {
+        $branch = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/branches/main" -Headers $headers -ErrorAction Stop
+    } catch {
+        throw "Cannot read main branch protection: $($_.Exception.Message)"
+    }
+    if ($branch.protected -ne $true) { throw 'Main branch is not protected; trusted executor is not established' }
     try {
         $compare = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/compare/$executor...main" -Headers $headers -ErrorAction Stop
     } catch {
@@ -170,8 +177,10 @@ jobs:
           if ($env:RELEASE_MODE -cne 'true') {
               $mergeOutput = (& git merge-tree --write-tree $env:GITHUB_SHA $head 2>&1) -join "`n"
               if ($LASTEXITCODE -ne 0) {
-                  if ($mergeOutput -match 'unknown option|usage:') { throw 'Trusted executor git lacks merge-tree support' }
-                  throw 'Candidate does not merge cleanly into the rules commit'
+                  $mergeDetail = ($mergeOutput -replace '\s+', ' ').Trim()
+                  if ($mergeDetail.Length -gt 240) { $mergeDetail = $mergeDetail.Substring(0, 240) }
+                  if ($mergeOutput -match 'unknown option|usage:') { throw "Trusted executor git lacks merge-tree support: $mergeDetail" }
+                  throw "Candidate does not merge cleanly into the rules commit: $mergeDetail"
               }
           }
           $target = if ($env:RELEASE_MODE -ceq 'true') { 'release' } else { "PR #$env:PR_NUMBER" }
@@ -237,8 +246,10 @@ jobs:
           if ($env:RELEASE_MODE -cne 'true') {
               $mergeOutput = (& git merge-tree --write-tree $env:GITHUB_SHA $head 2>&1) -join "`n"
               if ($LASTEXITCODE -ne 0) {
-                  if ($mergeOutput -match 'unknown option|usage:') { throw 'Trusted executor git lacks merge-tree support' }
-                  throw 'Candidate does not merge cleanly into the rules commit'
+                  $mergeDetail = ($mergeOutput -replace '\s+', ' ').Trim()
+                  if ($mergeDetail.Length -gt 240) { $mergeDetail = $mergeDetail.Substring(0, 240) }
+                  if ($mergeOutput -match 'unknown option|usage:') { throw "Trusted executor git lacks merge-tree support: $mergeDetail" }
+                  throw "Candidate does not merge cleanly into the rules commit: $mergeDetail"
               }
           }
           $target = if ($env:RELEASE_MODE -ceq 'true') { 'release' } else { "PR #$env:PR_NUMBER" }

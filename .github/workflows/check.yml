@@ -1,6 +1,9 @@
 name: 新仓受信复验
-run-name: "${{ inputs.release == true && '主线发布 ' || '受信复验 PR #' }}${{ inputs.release == true && github.sha || inputs.pr }} / 候选 ${{ inputs.release == true && github.sha || inputs.commit }} / 规则 ${{ github.sha }} / 取件 ${{ inputs.deliver }}"
+run-name: "${{ github.event_name == 'workflow_dispatch' && inputs.release == true && '主线发布 ' || '受信复验 PR #' }}${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.pr }} / 候选 ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }} / 规则 ${{ github.workflow_sha }} / 取件 ${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && 'true' || 'false' }}"
 on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       release:
@@ -10,11 +13,11 @@ on:
       pr:
         type: string
         required: false
-        description: PR 受信复验必填：已核准的本仓开放 PR 编号；主线发布留空
+        description: workflow_dispatch 手工复验必填：已核准的本仓开放 PR 编号；pull_request_target 触发忽略；主线发布留空
       commit:
         type: string
         required: false
-        description: PR 受信复验必填：已核准的 PR 头完整 40 位小写提交号（候选提交）；主线发布留空
+        description: workflow_dispatch 手工复验必填：已核准的 PR 头完整 40 位小写提交号（候选提交）；pull_request_target 触发忽略；主线发布留空
       season200:
         type: boolean
         default: false
@@ -32,22 +35,31 @@ env:
   PREFLIGHT_SCRIPT: |
     $ErrorActionPreference = 'Stop'
     # BEGIN PREFLIGHT
-    # 受信执行器提交 executor_sha = GITHUB_SHA，同时是本轮规则基线；待验候选提交 candidate_commit = inputs.commit
+      # 受信执行器提交 executor_sha = GITHUB_WORKFLOW_SHA（main 上受信工作流副本的来源提交），同时是本轮规则基线；待验候选提交 candidate_commit = EXPECTED_COMMIT
     # 本脚本只存在于受信执行器副本内，候选工作树无法自带或改写它
     $repo = $env:REPOSITORY
+      $trigger = $env:GITHUB_EVENT_NAME
     $release = $env:RELEASE_MODE
     $prNumber = $env:PR_NUMBER
     $expected = $env:EXPECTED_COMMIT
-    $executor = $env:GITHUB_SHA
+      $executor = $env:GITHUB_WORKFLOW_SHA
     $workflowRef = $env:GITHUB_WORKFLOW_REF
     $dispatcher = $env:GITHUB_ACTOR
     $rerunner = $env:GITHUB_TRIGGERING_ACTOR
     if ([string]::IsNullOrWhiteSpace($repo) -or $repo -cne 'bobie-labs/1214juben') { throw 'Unexpected repository' }
+      if ($trigger -cnotin @('pull_request_target', 'workflow_dispatch')) { throw 'Unexpected trigger' }
     if ($release -cnotin @('true', 'false')) { throw 'Invalid release mode' }
     if ($executor -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid rules commit' }
     if ([string]::IsNullOrWhiteSpace($dispatcher)) { throw 'Missing original dispatcher' }
     if ([string]::IsNullOrWhiteSpace($rerunner)) { throw 'Missing triggering actor' }
-    if ($env:GITHUB_REF_TYPE -cne 'branch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Trusted executor must be dispatched from main' }
+      if ($env:GITHUB_REF_TYPE -cne 'branch') { throw 'Trusted executor must run on a branch ref' }
+      if ($trigger -ceq 'workflow_dispatch') {
+          if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_NAME -cne 'main') { throw 'Trusted executor must be dispatched from main' }
+      } else {
+          if ($prNumber -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid PR number' }
+          if ($env:GITHUB_REF -cne "refs/pull/$prNumber/merge" -or $env:GITHUB_REF_NAME -cne "$prNumber/merge") { throw 'Trusted executor must run on the pull request merge ref' }
+          if ($release -ceq 'true') { throw 'Pull request target must not run in release mode' }
+      }
     if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Trusted executor must come from check.yml on main' }
     $api = 'https://api.github.com'
     if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
@@ -121,9 +133,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          RELEASE_MODE: ${{ inputs.release }}
-          PR_NUMBER: ${{ inputs.pr }}
-          EXPECTED_COMMIT: ${{ inputs.commit }}
+          RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}
+          PR_NUMBER: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}
+          EXPECTED_COMMIT: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || inputs.commit }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }
@@ -134,9 +146,9 @@ jobs:
     runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
     timeout-minutes: 30
     env:
-      CANDIDATE_COMMIT: ${{ inputs.release == true && github.sha || inputs.commit }}
-      RULES_SHA: ${{ github.sha }}
-      RELEASE_MODE: ${{ inputs.release }}
+      CANDIDATE_COMMIT: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}
+      RULES_SHA: ${{ github.workflow_sha }}
+      RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}
     defaults:
       run:
         shell: powershell
@@ -145,26 +157,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          RELEASE_MODE: ${{ inputs.release }}
-          PR_NUMBER: ${{ inputs.pr }}
-          EXPECTED_COMMIT: ${{ inputs.commit }}
+          RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}
+          PR_NUMBER: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}
+          EXPECTED_COMMIT: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || inputs.commit }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }
           & ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ inputs.release == true && github.sha || inputs.commit }}
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}
           fetch-depth: 0
           persist-credentials: false
       - name: 核对实际检出
         env:
-          PR_NUMBER: ${{ inputs.pr }}
+          PR_NUMBER: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}
         run: |
           $head = ((git rev-parse HEAD) -join '').Trim()
           if ($LASTEXITCODE -ne 0 -or $head -cne $env:CANDIDATE_COMMIT) { throw 'Checkout mismatch' }
-          if ($env:RELEASE_MODE -ceq 'true' -and $head -cne $env:GITHUB_SHA) { throw 'Release checkout must match workflow commit' }
-          $executorBlob = ((git rev-parse --verify "${env:GITHUB_SHA}:.github/workflows/check.yml" 2>$null) -join '').Trim()
+          if ($env:RELEASE_MODE -ceq 'true' -and $head -cne $env:RULES_SHA) { throw 'Release checkout must match workflow commit' }
+          $executorBlob = ((git rev-parse --verify "${env:RULES_SHA}:.github/workflows/check.yml" 2>$null) -join '').Trim()
           if ($LASTEXITCODE -ne 0 -or $executorBlob -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot read the trusted workflow blob' }
           $candidateBlob = ((git rev-parse --verify "HEAD:.github/workflows/check.yml" 2>$null) -join '').Trim()
           if ($LASTEXITCODE -ne 0 -or $candidateBlob -cnotmatch '^[0-9a-f]{40}$') {
@@ -175,7 +187,7 @@ jobs:
               Write-Output "Candidate workflow copy matches the trusted copy $executorBlob"
           }
           if ($env:RELEASE_MODE -cne 'true') {
-              $mergeOutput = (& git merge-tree --write-tree $env:GITHUB_SHA $head 2>&1) -join "`n"
+              $mergeOutput = (& git merge-tree --write-tree $env:RULES_SHA $head 2>&1) -join "`n"
               if ($LASTEXITCODE -ne 0) {
                   $mergeDetail = ($mergeOutput -replace '\s+', ' ').Trim()
                   if ($mergeDetail.Length -gt 240) { $mergeDetail = $mergeDetail.Substring(0, 240) }
@@ -201,9 +213,9 @@ jobs:
     runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]
     timeout-minutes: 20
     env:
-      CANDIDATE_COMMIT: ${{ inputs.release == true && github.sha || inputs.commit }}
-      RULES_SHA: ${{ github.sha }}
-      RELEASE_MODE: ${{ inputs.release }}
+      CANDIDATE_COMMIT: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}
+      RULES_SHA: ${{ github.workflow_sha }}
+      RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}
       PREVIEW_DIR: target/preview-${{ github.run_id }}-${{ github.run_attempt }}
       RELEASE_VERSION: v0.0.0-ci.${{ github.run_number }}
     defaults:
@@ -214,26 +226,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          RELEASE_MODE: ${{ inputs.release }}
-          PR_NUMBER: ${{ inputs.pr }}
-          EXPECTED_COMMIT: ${{ inputs.commit }}
+          RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}
+          PR_NUMBER: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}
+          EXPECTED_COMMIT: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || inputs.commit }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }
           & ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ inputs.release == true && github.sha || inputs.commit }}
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}
           fetch-depth: 0
           persist-credentials: false
       - name: 核对实际检出
         env:
-          PR_NUMBER: ${{ inputs.pr }}
+          PR_NUMBER: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}
         run: |
           $head = ((git rev-parse HEAD) -join '').Trim()
           if ($LASTEXITCODE -ne 0 -or $head -cne $env:CANDIDATE_COMMIT) { throw 'Checkout mismatch' }
-          if ($env:RELEASE_MODE -ceq 'true' -and $head -cne $env:GITHUB_SHA) { throw 'Release checkout must match workflow commit' }
-          $executorBlob = ((git rev-parse --verify "${env:GITHUB_SHA}:.github/workflows/check.yml" 2>$null) -join '').Trim()
+          if ($env:RELEASE_MODE -ceq 'true' -and $head -cne $env:RULES_SHA) { throw 'Release checkout must match workflow commit' }
+          $executorBlob = ((git rev-parse --verify "${env:RULES_SHA}:.github/workflows/check.yml" 2>$null) -join '').Trim()
           if ($LASTEXITCODE -ne 0 -or $executorBlob -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot read the trusted workflow blob' }
           $candidateBlob = ((git rev-parse --verify "HEAD:.github/workflows/check.yml" 2>$null) -join '').Trim()
           if ($LASTEXITCODE -ne 0 -or $candidateBlob -cnotmatch '^[0-9a-f]{40}$') {
@@ -244,7 +256,7 @@ jobs:
               Write-Output "Candidate workflow copy matches the trusted copy $executorBlob"
           }
           if ($env:RELEASE_MODE -cne 'true') {
-              $mergeOutput = (& git merge-tree --write-tree $env:GITHUB_SHA $head 2>&1) -join "`n"
+              $mergeOutput = (& git merge-tree --write-tree $env:RULES_SHA $head 2>&1) -join "`n"
               if ($LASTEXITCODE -ne 0) {
                   $mergeDetail = ($mergeOutput -replace '\s+', ' ').Trim()
                   if ($mergeDetail.Length -gt 240) { $mergeDetail = $mergeDetail.Substring(0, 240) }
@@ -262,7 +274,7 @@ jobs:
         run: ./ops/verify/windows.ps1
       - name: 验证离开工具链的作品库，记录摘要并写入 build.json
         env:
-          PR_NUMBER: ${{ inputs.pr }}
+          PR_NUMBER: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}
         run: |
           $bin = Join-Path $env:PREVIEW_DIR 'studio-local.exe'
           node ops/verify/portable.mjs $bin
@@ -282,41 +294,41 @@ jobs:
           }
           [IO.File]::WriteAllText((Join-Path $env:PREVIEW_DIR 'build.json'), ($manifest | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
       - name: 从 RuntimeBundle 构建正式 Windows 安装器
-        if: ${{ inputs.release == true && success() }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && success() }}
         run: |
           node ops/release/release.mjs build-installer --runtime-bundle "$env:PREVIEW_DIR" --version "$env:RELEASE_VERSION" --commit "$env:CANDIDATE_COMMIT" --output "$env:PREVIEW_DIR\1214juben-$env:RELEASE_VERSION-Setup.zip"
           if ($LASTEXITCODE) { throw 'Windows installer build failed' }
       - name: 独立浏览器从空作品库到跨季重开
         env:
-          JOURNEY_SEASON_200: ${{ inputs.season200 }}
+          JOURNEY_SEASON_200: ${{ github.event_name == 'workflow_dispatch' && inputs.season200 == true && 'true' || 'false' }}
         run: ./ops/verify/journeys.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ inputs.deliver == true && !cancelled() && env.PREVIEW_OWNER != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && !cancelled() && env.PREVIEW_OWNER != '' }}
         with:
-          name: studio-screens-${{ inputs.release == true && github.sha || inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: studio-screens-${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.PREVIEW_DIR }}/screens/*.png
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ inputs.release == false && inputs.deliver == true && success() }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == false && inputs.deliver == true && success() }}
         with:
-          name: studio-local-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: studio-local-${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.PREVIEW_DIR }}/studio-local.exe
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ inputs.release == true && success() && env.PREVIEW_OWNER != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && success() && env.PREVIEW_OWNER != '' }}
         with:
-          name: RuntimeBundle-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: RuntimeBundle-${{ github.workflow_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ env.PREVIEW_DIR }}/studio-local.exe
             ${{ env.PREVIEW_DIR }}/build.json
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ inputs.release == true && success() && env.PREVIEW_OWNER != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && success() && env.PREVIEW_OWNER != '' }}
         with:
-          name: WindowsInstaller-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: WindowsInstaller-${{ github.workflow_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.PREVIEW_DIR }}/*-Setup.zip
           if-no-files-found: error
           retention-days: 3

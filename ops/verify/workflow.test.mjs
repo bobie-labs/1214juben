@@ -20,6 +20,8 @@ const TRUSTED_WORKFLOW_REF = 'bobie-labs/1214juben/.github/workflows/check.yml@r
 const REPOSITORY_GUARD = "github.repository == 'bobie-labs/1214juben'"
 const GATE_CHECKS = [
   'Trusted executor must be dispatched from main',
+  'Trusted executor must run on the pull request merge ref',
+  'Pull request target must not run in release mode',
   'Trusted executor must come from check.yml on main',
   'Main branch is not protected',
   'Cannot read main branch protection',
@@ -49,12 +51,16 @@ const ALLOWED_JOB_KEYS = {
 }
 const ALLOWED_STEP_KEYS = ['name', 'uses', 'with', 'env', 'run', 'if']
 const PREFLIGHT_STEP_RUN = "$ErrorActionPreference = 'Stop'\nif ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }\n& ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))"
-const SCREENSHOT_UPLOAD_IF = "${{ inputs.deliver == true && !cancelled() && env.PREVIEW_OWNER != '' }}"
-const PROGRAM_UPLOAD_IF = "${{ inputs.release == false && inputs.deliver == true && success() }}"
-const RUNTIME_UPLOAD_IF = "${{ inputs.release == true && success() && env.PREVIEW_OWNER != '' }}"
+const SCREENSHOT_UPLOAD_IF = "${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && !cancelled() && env.PREVIEW_OWNER != '' }}"
+const PROGRAM_UPLOAD_IF = "${{ github.event_name == 'workflow_dispatch' && inputs.release == false && inputs.deliver == true && success() }}"
+const RUNTIME_UPLOAD_IF = "${{ github.event_name == 'workflow_dispatch' && inputs.release == true && success() && env.PREVIEW_OWNER != '' }}"
 const INSTALLER_UPLOAD_IF = RUNTIME_UPLOAD_IF
 const CLEANUP_IF = "${{ always() && env.PREVIEW_OWNER != '' }}"
-const RELEASE_CANDIDATE = "${{ inputs.release == true && github.sha || inputs.commit }}"
+const CANDIDATE_EXPR = "${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}"
+const PR_NUMBER_EXPR = "${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}"
+const RELEASE_MODE_EXPR = "${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}"
+const RULES_SHA_EXPR = '${{ github.workflow_sha }}'
+const DELIVER_FLAG_EXPR = "${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && 'true' || 'false' }}"
 const RUNTIME_PATH = '${{ env.PREVIEW_DIR }}/studio-local.exe\n${{ env.PREVIEW_DIR }}/build.json\n'
 const isArtifactUpload = (step) => typeof step?.uses === 'string' && step.uses.startsWith('actions/upload-artifact@')
 const isArtifactUploadNamed = (step, prefix) => isArtifactUpload(step) && typeof step.with?.name === 'string' && step.with.name.startsWith(prefix)
@@ -306,9 +312,9 @@ function validateApprovalJob(errors, workflow) {
   expectEnv(errors, label, step, {
     GH_TOKEN: '${{ github.token }}',
     REPOSITORY: '${{ github.repository }}',
-    RELEASE_MODE: '${{ inputs.release }}',
-    PR_NUMBER: '${{ inputs.pr }}',
-    EXPECTED_COMMIT: '${{ inputs.commit }}',
+    RELEASE_MODE: RELEASE_MODE_EXPR,
+    PR_NUMBER: PR_NUMBER_EXPR,
+    EXPECTED_COMMIT: '${{ github.event_name == \'pull_request_target\' && github.event.pull_request.head.sha || inputs.commit }}',
   })
   expectRun(errors, label, step, { equals: PREFLIGHT_STEP_RUN })
 }
@@ -323,12 +329,12 @@ function validateHeavySteps(errors, workflow, jobId) {
   const preflightEnv = {
     GH_TOKEN: '${{ github.token }}',
     REPOSITORY: '${{ github.repository }}',
-    RELEASE_MODE: '${{ inputs.release }}',
-    PR_NUMBER: '${{ inputs.pr }}',
-    EXPECTED_COMMIT: '${{ inputs.commit }}',
+    RELEASE_MODE: RELEASE_MODE_EXPR,
+    PR_NUMBER: PR_NUMBER_EXPR,
+    EXPECTED_COMMIT: '${{ github.event_name == \'pull_request_target\' && github.event.pull_request.head.sha || inputs.commit }}',
   }
-  const verifyEnv = { PR_NUMBER: '${{ inputs.pr }}' }
-  const checkoutWith = { ref: RELEASE_CANDIDATE, 'fetch-depth': '0', 'persist-credentials': false }
+  const verifyEnv = { PR_NUMBER: PR_NUMBER_EXPR }
+  const checkoutWith = { ref: CANDIDATE_EXPR, 'fetch-depth': '0', 'persist-credentials': false }
   const nodeWith = { 'node-version': '24', 'package-manager-cache': false }
   const preflightIndex = steps.findIndex((step) => step?.name === '执行前重新核对受信执行器、候选与 PR 头' || (typeof step?.run === 'string' && step.run.includes('PREFLIGHT_SCRIPT')))
   if (preflightIndex !== 0) errors.push(`${prefix}: 执行前复核必须在检出前作为第一步`)
@@ -403,7 +409,7 @@ function validateHeavySteps(errors, workflow, jobId) {
   if (digest) {
     const label = `${prefix} 步骤 5 摘要与 build.json`
     if (digest.name !== '验证离开工具链的作品库，记录摘要并写入 build.json') errors.push(`${label}: 未识别摘要步骤`)
-    expectEnv(errors, label, digest, { PR_NUMBER: '${{ inputs.pr }}' })
+    expectEnv(errors, label, digest, { PR_NUMBER: PR_NUMBER_EXPR })
     expectRun(errors, label, digest, {
       includes: [
         "Join-Path $env:PREVIEW_DIR 'studio-local.exe'",
@@ -429,7 +435,7 @@ function validateHeavySteps(errors, workflow, jobId) {
   if (journeys) {
     const label = `${prefix} 步骤 6 窗口旅程`
     if (journeys.name !== '独立浏览器从空作品库到跨季重开') errors.push(`${label}: 未识别窗口旅程步骤`)
-    expectEnv(errors, label, journeys, { JOURNEY_SEASON_200: '${{ inputs.season200 }}' })
+    expectEnv(errors, label, journeys, { JOURNEY_SEASON_200: "${{ github.event_name == 'workflow_dispatch' && inputs.season200 == true && 'true' || 'false' }}" })
     expectRun(errors, label, journeys, { equals: './ops/verify/journeys.ps1' })
   }
   const screens = steps[8]
@@ -438,7 +444,7 @@ function validateHeavySteps(errors, workflow, jobId) {
     if (!screens.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
     expectEnv(errors, label, screens, null)
     expectWith(errors, label, screens, {
-      name: 'studio-screens-${{ inputs.release == true && github.sha || inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}',
+      name: 'studio-screens-' + CANDIDATE_EXPR + '-${{ github.run_id }}-${{ github.run_attempt }}',
       path: '${{ env.PREVIEW_DIR }}/screens/*.png',
       'if-no-files-found': 'error',
       'retention-days': '3',
@@ -452,7 +458,7 @@ function validateHeavySteps(errors, workflow, jobId) {
     if (!local.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
     expectEnv(errors, label, local, null)
     expectWith(errors, label, local, {
-      name: 'studio-local-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}',
+      name: 'studio-local-' + CANDIDATE_EXPR + '-${{ github.run_id }}-${{ github.run_attempt }}',
       path: '${{ env.PREVIEW_DIR }}/studio-local.exe',
       'if-no-files-found': 'error',
       'retention-days': '3',
@@ -466,7 +472,7 @@ function validateHeavySteps(errors, workflow, jobId) {
     if (!runtime.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
     expectEnv(errors, label, runtime, null)
     expectWith(errors, label, runtime, {
-      name: 'RuntimeBundle-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}',
+      name: 'RuntimeBundle-' + RULES_SHA_EXPR + '-${{ github.run_id }}-${{ github.run_attempt }}',
       path: RUNTIME_PATH,
       'if-no-files-found': 'error',
       'retention-days': '3',
@@ -480,7 +486,7 @@ function validateHeavySteps(errors, workflow, jobId) {
     if (!installer.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
     expectEnv(errors, label, installer, null)
     expectWith(errors, label, installer, {
-      name: 'WindowsInstaller-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}',
+      name: 'WindowsInstaller-' + RULES_SHA_EXPR + '-${{ github.run_id }}-${{ github.run_attempt }}',
       path: '${{ env.PREVIEW_DIR }}/*-Setup.zip',
       'if-no-files-found': 'error',
       'retention-days': '3',
@@ -528,7 +534,7 @@ function validateWorkflowSet(workflows) {
       if (!allowedTopKeys.includes(key)) errors.push(`${file}: 未识别顶层配置 ${key}`)
     }
     if (!workflow.name) errors.push(`${file}: 缺少 name`)
-    if (typeof workflow['run-name'] !== 'string' || !workflow['run-name'].includes('取件 ${{ inputs.deliver }}')) {
+    if (typeof workflow['run-name'] !== 'string' || !workflow['run-name'].includes(`取件 ${DELIVER_FLAG_EXPR}`)) {
       errors.push(`${file}: run-name 必须记录取件选择 inputs.deliver`)
     }
     if (typeof workflow['run-name'] === 'string' && (!workflow['run-name'].includes('inputs.release') || !workflow['run-name'].includes('主线发布'))) {
@@ -547,10 +553,22 @@ function validateWorkflowSet(workflows) {
       for (const needle of GATE_CHECKS) {
         if (!workflowEnv.PREFLIGHT_SCRIPT.includes(needle)) errors.push(`check.yml: 受验脚本必须包含 ${needle}`)
       }
+      if (workflowEnv.PREFLIGHT_SCRIPT.includes('$env:GITHUB_SHA')) {
+        errors.push('check.yml: 受验脚本必须用 GITHUB_WORKFLOW_SHA 取受信执行器提交，不得用 PR 合并提交 GITHUB_SHA')
+      }
     }
     const triggers = workflow.on && typeof workflow.on === 'object' && !Array.isArray(workflow.on) ? Object.keys(workflow.on) : []
-    if (triggers.length !== 1 || triggers[0] !== 'workflow_dispatch') {
-      errors.push(`${file}: 只允许 workflow_dispatch 触发，禁止 workflow_call/pull_request 等入口`)
+    if (triggers.length !== 2 || !triggers.includes('pull_request_target') || !triggers.includes('workflow_dispatch')) {
+      errors.push(`${file}: 只允许 pull_request_target 与 workflow_dispatch 两个入口，禁止 workflow_call/pull_request 等旁路入口`)
+    }
+    const pullRequestTrigger = workflow.on?.pull_request_target
+    if (pullRequestTrigger) {
+      if (JSON.stringify(pullRequestTrigger.branches) !== JSON.stringify(['main'])) {
+        errors.push('check.yml: pull_request_target 只允许 main 目标分支')
+      }
+      if (!Array.isArray(pullRequestTrigger.types) || !pullRequestTrigger.types.includes('synchronize') || !pullRequestTrigger.types.includes('ready_for_review')) {
+        errors.push('check.yml: pull_request_target 必须监听 synchronize 与 ready_for_review，PR 头变化或转正式后都要复验')
+      }
     }
     const inputs = workflow.on?.workflow_dispatch?.inputs
     if (!inputs || typeof inputs !== 'object' || Object.keys(inputs).sort().join(',') !== 'commit,deliver,pr,release,season200') {
@@ -667,9 +685,9 @@ function validateWorkflowSet(workflows) {
     }
     const checkEnv = workflow.jobs?.check?.env
     const expectedCheckEnv = {
-      CANDIDATE_COMMIT: RELEASE_CANDIDATE,
-      RULES_SHA: '${{ github.sha }}',
-      RELEASE_MODE: '${{ inputs.release }}',
+      CANDIDATE_COMMIT: CANDIDATE_EXPR,
+      RULES_SHA: RULES_SHA_EXPR,
+      RELEASE_MODE: RELEASE_MODE_EXPR,
     }
     if (!sameFlatMap(checkEnv, expectedCheckEnv)) {
       errors.push('check.yml:check: env 必须严格固定 CANDIDATE_COMMIT、RULES_SHA 与 RELEASE_MODE')
@@ -785,9 +803,33 @@ function resolvedRunContext(rules, candidate, runId, attempt, deliver = false, r
     inputs: { release, pr: release ? '' : '175', commit: release ? '' : candidate, season200: false, deliver },
     github: {
       sha: rules,
+      workflow_sha: rules,
+      event_name: 'workflow_dispatch',
+      event: { pull_request: { number: 0, head: { sha: '' }, base: { ref: 'main' } } },
       ref: 'refs/heads/main',
       ref_type: 'branch',
       ref_name: 'main',
+      repository: 'bobie-labs/1214juben',
+      run_id: runId,
+      run_attempt: attempt,
+      actor: 'original-dispatcher',
+      triggering_actor: 'rerun-actor',
+      workflow_ref: TRUSTED_WORKFLOW_REF,
+    },
+  }
+}
+
+function resolvedPullRequestContext(rules, candidate, runId, attempt, prNumber = '175') {
+  return {
+    inputs: { release: false, pr: '', commit: '', season200: false, deliver: false },
+    github: {
+      sha: 'f'.repeat(40),
+      workflow_sha: rules,
+      event_name: 'pull_request_target',
+      event: { pull_request: { number: prNumber, head: { sha: candidate }, base: { ref: 'main' } } },
+      ref: `refs/pull/${prNumber}/merge`,
+      ref_type: 'branch',
+      ref_name: `${prNumber}/merge`,
       repository: 'bobie-labs/1214juben',
       run_id: runId,
       run_attempt: attempt,
@@ -836,6 +878,21 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
       map.set('windows.yml', 'name: windows\non: workflow_call\njobs:\n  windows:\n    runs-on: [self-hosted, Windows, X64, agentxinjuben-ci]\n    steps:\n      - run: echo bypass\n')
       return validateWorkflowSet(map).errors
     }, /未登记/],
+    ['去掉 PR 自动复验入口', () => mutate((workflow) => { delete workflow.on.pull_request_target }), /只允许 pull_request_target 与 workflow_dispatch/],
+    ['去掉手工验收入口', () => mutate((workflow) => { delete workflow.on.workflow_dispatch }), /只允许 pull_request_target 与 workflow_dispatch/],
+    ['PR 自动复验指向别的分支', () => mutate((workflow) => { workflow.on.pull_request_target.branches = ['develop'] }), /pull_request_target 只允许 main/],
+    ['PR 自动复验不监听 PR 头变化', () => mutate((workflow) => { workflow.on.pull_request_target.types = ['opened'] }), /pull_request_target 必须监听/],
+    ['受验脚本删掉 PR 合并 ref 守卫', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Trusted executor must run on the pull request merge ref', 'merge ref check removed')
+    }), /受验脚本必须包含 Trusted executor must run on the pull request merge ref/],
+    ['受验脚本用 PR 合并提交当执行器', () => mutate((workflow) => {
+      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('$env:GITHUB_WORKFLOW_SHA', '$env:GITHUB_SHA')
+    }), /不得用 PR 合并提交 GITHUB_SHA/],
+    ['规则基线退回 github.sha', () => mutate((workflow) => { workflow.jobs.check.env.RULES_SHA = '${{ github.sha }}' }), /check: env 必须严格固定/],
+    ['windows 规则基线退回 github.sha', () => mutate((workflow) => { workflow.jobs.windows.env.RULES_SHA = '${{ github.sha }}' }), /windows: env 必须严格固定/],
+    ['程序产物上传在 PR 自动复验也进入', () => mutate((workflow) => {
+      artifactUploads(workflow.jobs.windows)[1].if = "${{ github.event_name != 'workflow_dispatch' && inputs.deliver == true && success() }}"
+    }), /程序产物上传必须仅在 PR 模式/],
     ['作业按 ref 跳过受验', () => mutate((workflow) => {
       workflow.jobs.windows.if = `${REPOSITORY_GUARD} && github.ref == 'refs/heads/main'`
     }), /不得按 ref 跳过受验作业/],
@@ -890,7 +947,7 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     ['pr 设置默认值', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.pr.default = '1' }), /pr\/commit 不得设置默认值/],
     ['commit 设置默认值', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.commit.default = 'abc' }), /pr\/commit 不得设置默认值/],
     ['run-name 不记录取件选择', () => mutate((workflow) => {
-      workflow['run-name'] = workflow['run-name'].replace(' / 取件 ${{ inputs.deliver }}', '')
+      workflow['run-name'] = workflow['run-name'].replace(` / 取件 ${DELIVER_FLAG_EXPR}`, '')
     }), /run-name 必须记录取件/],
     ['run-name 不记录主线发布模式', () => mutate((workflow) => {
       workflow['run-name'] = '受信复验 PR #${{ inputs.pr }} / 候选 ${{ inputs.commit }} / 规则 ${{ github.sha }} / 取件 ${{ inputs.deliver }}'
@@ -919,7 +976,7 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
       delete workflow.jobs.check.steps[0].env.RELEASE_MODE
     }), /env 必须严格为/],
     ['核对实际检出缺少主线发布 GITHUB_SHA 复核', () => mutate((workflow) => {
-      workflow.jobs.check.steps[2].run = workflow.jobs.check.steps[2].run.replace("if ($env:RELEASE_MODE -ceq 'true' -and $head -cne $env:GITHUB_SHA) { throw 'Release checkout must match workflow commit' }", '')
+      workflow.jobs.check.steps[2].run = workflow.jobs.check.steps[2].run.replace("if ($env:RELEASE_MODE -ceq 'true' -and $head -cne $env:RULES_SHA) { throw 'Release checkout must match workflow commit' }", '')
     }), /Release checkout must match workflow commit/],
     ['摘要步骤不写 build.json', () => mutate((workflow) => {
       workflow.jobs.windows.steps[5].run = workflow.jobs.windows.steps[5].run.replace("[IO.File]::WriteAllText((Join-Path $env:PREVIEW_DIR 'build.json'), ($manifest | ConvertTo-Json), [Text.UTF8Encoding]::new($false))", '')
@@ -1108,7 +1165,7 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
     const uploads = artifactUploads(workflow.jobs.windows)
     assert.deepEqual(uploads.map((step) => resolveExpressions(step.with.name, context)), [
       `studio-screens-${rules}-${runId}-${attempt}`,
-      `studio-local--${runId}-${attempt}`,
+      `studio-local-${rules}-${runId}-${attempt}`,
       `RuntimeBundle-${rules}-${runId}-${attempt}`,
       `WindowsInstaller-${rules}-${runId}-${attempt}`,
     ])
@@ -1119,17 +1176,64 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
     const digest = workflow.jobs.windows.steps.find((step) => typeof step.run === 'string' && step.run.includes('studio-local candidate='))
     assert.match(digest.run, /studio-local candidate=\$env:CANDIDATE_COMMIT rules=\$env:RULES_SHA run=\$env:GITHUB_RUN_ID\/\$env:GITHUB_RUN_ATTEMPT \$target sha256=\$digest/)
   }
+  const pullRequestCases = [
+    { rules: '6'.repeat(40), candidate: 'c'.repeat(40), runId: '701', attempt: '1' },
+    { rules: '7'.repeat(40), candidate: 'd'.repeat(40), runId: '702', attempt: '4' },
+  ]
+  for (const { rules, candidate, runId, attempt } of pullRequestCases) {
+    const context = resolvedPullRequestContext(rules, candidate, runId, attempt)
+    const runName = resolveExpressions(workflow['run-name'], context)
+    assert.ok(runName.includes('受信复验 PR #175'), runName)
+    assert.ok(runName.includes(candidate), runName)
+    assert.ok(runName.includes(rules), runName)
+    assert.ok(runName.includes('取件 false'), runName)
+    assert.ok(!runName.includes('主线发布'), runName)
+    for (const jobId of ['approve', 'check', 'windows']) {
+      const job = workflow.jobs[jobId]
+      const preflight = job.steps[0]
+      assert.equal(resolveExpressions(preflight.env.PR_NUMBER, context), '175')
+      assert.equal(resolveExpressions(preflight.env.EXPECTED_COMMIT, context), candidate)
+      assert.equal(resolveExpressions(preflight.env.RELEASE_MODE, context), 'false')
+    }
+    for (const jobId of ['check', 'windows']) {
+      const job = workflow.jobs[jobId]
+      assert.equal(resolveExpressions(job.env.CANDIDATE_COMMIT, context), candidate)
+      assert.equal(resolveExpressions(job.env.RULES_SHA, context), rules)
+      assert.equal(resolveExpressions(job.env.RULES_SHA, context) !== context.github.sha, true)
+      assert.equal(resolveExpressions(job.env.RELEASE_MODE, context), 'false')
+      const checkout = job.steps.find((step) => step.uses?.startsWith('actions/checkout@'))
+      assert.equal(resolveExpressions(checkout.with.ref, context), candidate)
+      const verify = job.steps.find((step) => step.name === '核对实际检出')
+      assert.equal(resolveExpressions(verify.env.PR_NUMBER, context), '175')
+    }
+    assert.equal(resolveExpressions(workflow.jobs.windows.env.PREVIEW_DIR, context), `target/preview-${runId}-${attempt}`)
+    const uploads = artifactUploads(workflow.jobs.windows)
+    assert.deepEqual(uploads.map((step) => resolveExpressions(step.with.name, context)), [
+      `studio-screens-${candidate}-${runId}-${attempt}`,
+      `studio-local-${candidate}-${runId}-${attempt}`,
+      `RuntimeBundle-${rules}-${runId}-${attempt}`,
+      `WindowsInstaller-${rules}-${runId}-${attempt}`,
+    ])
+    assert.equal(uploads[0].if, SCREENSHOT_UPLOAD_IF)
+    assert.equal(uploads[1].if, PROGRAM_UPLOAD_IF)
+    assert.equal(uploads[2].if, RUNTIME_UPLOAD_IF)
+    assert.equal(uploads[3].if, INSTALLER_UPLOAD_IF)
+  }
   const checklist = readFileSync(join(root, 'docs/检查表.md'), 'utf8')
   assert.ok(checklist.includes('studio-local-候选完整提交号-运行编号-尝试编号'))
   assert.ok(checklist.includes('studio-screens-候选完整提交号-运行编号-尝试编号'))
   assert.ok(checklist.includes('studio-local candidate=<候选提交号> rules=<规则提交号> run=<运行编号>/<尝试编号>'))
-  assert.ok(checklist.includes('本仓已停用所有托管计算'))
-  assert.ok(checklist.includes('后续正常 PR 直接沿用主线入口'))
+  assert.ok(checklist.includes('pull_request_target'))
+  assert.ok(checklist.includes('protected=false'))
+  assert.ok(checklist.includes('保护与 rulesets API 返回 403'))
   const readme = readFileSync(join(root, 'README.md'), 'utf8')
   const collaboration = readFileSync(join(root, 'docs/项目协作.md'), 'utf8')
   for (const doc of [checklist, readme, collaboration]) {
     assert.ok(doc.includes('受信'))
+    assert.ok(doc.includes('pull_request_target'))
     assert.ok(doc.includes('-f deliver=true'))
+    assert.ok(doc.includes('protected=false'))
+    assert.ok(doc.includes('不能称受信入口成立'))
     assert.ok(!doc.includes('.github/workflows/windows.yml'))
     assert.ok(!doc.includes('当前主线仍部署旧入口'))
   }
@@ -1208,7 +1312,9 @@ test('受信执行器与候选分列：规则基线在 main 历史、PR 头与�
     EXPECTED_COMMIT: candidate,
     CANDIDATE_COMMIT: candidate,
     GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+    GITHUB_EVENT_NAME: 'workflow_dispatch',
     GITHUB_SHA: rules,
+    GITHUB_WORKFLOW_SHA: rules,
     GITHUB_REF: 'refs/heads/main',
     GITHUB_REF_TYPE: 'branch',
     GITHUB_REF_NAME: 'main',
@@ -1238,6 +1344,16 @@ test('受信执行器与候选分列：规则基线在 main 历史、PR 头与�
     assert.ok(positive.stdout.includes('run=9001/2'))
     assert.match(positive.stdout, /Refs #165 open/)
     assert.equal(lastAuthorization, 'Bearer test-token')
+    const pullRequestMode = await run({
+      GITHUB_EVENT_NAME: 'pull_request_target',
+      GITHUB_REF: `refs/pull/${prNumber}/merge`,
+      GITHUB_REF_NAME: `${prNumber}/merge`,
+    })
+    assert.equal(pullRequestMode.ok, true, pullRequestMode.stderr)
+    assert.ok(pullRequestMode.stdout.includes('Preflight PR #175:'), pullRequestMode.stdout)
+    assert.ok(pullRequestMode.stdout.includes(`Preflight PR #175: candidate=${candidate} rules=${rules}`), pullRequestMode.stdout)
+    const ignoreMergeCommit = await run({ GITHUB_SHA: 'e'.repeat(40) })
+    assert.equal(ignoreMergeCommit.ok, true, ignoreMergeCommit.stderr)
     const prIssueBefore = prIssueRequests
     const release = await run({ RELEASE_MODE: 'true', PR_NUMBER: '', EXPECTED_COMMIT: '', CANDIDATE_COMMIT: rules })
     assert.equal(release.ok, true, release.stderr)
@@ -1256,11 +1372,16 @@ test('受信执行器与候选分列：规则基线在 main 历史、PR 头与�
       ['候选与检出模式不一致', () => {}, { CANDIDATE_COMMIT: rules }, /Candidate commit does not match checked mode/],
       ['候选 ref 派发', () => {}, { GITHUB_REF: 'refs/heads/issue-165-trusted-ci' }, /Trusted executor must be dispatched from main/],
       ['候选 ref 名称', () => {}, { GITHUB_REF_NAME: 'issue-165-trusted-ci' }, /Trusted executor must be dispatched from main/],
-      ['非分支 ref', () => {}, { GITHUB_REF_TYPE: 'tag' }, /Trusted executor must be dispatched from main/],
+      ['非分支 ref', () => {}, { GITHUB_REF_TYPE: 'tag' }, /Trusted executor must run on a branch ref/],
+      ['PR 自动复验 ref 与 PR 号不符', () => {}, { GITHUB_EVENT_NAME: 'pull_request_target', GITHUB_REF: 'refs/pull/176/merge', GITHUB_REF_NAME: '176/merge' }, /Trusted executor must run on the pull request merge ref/],
+      ['PR 自动复验按主线 ref 放行', () => {}, { GITHUB_EVENT_NAME: 'pull_request_target' }, /Trusted executor must run on the pull request merge ref/],
+      ['PR 自动复验走发布模式', () => {}, { GITHUB_EVENT_NAME: 'pull_request_target', GITHUB_REF: 'refs/pull/175/merge', GITHUB_REF_NAME: '175/merge', RELEASE_MODE: 'true' }, /Pull request target must not run in release mode/],
+      ['未知触发事件', () => {}, { GITHUB_EVENT_NAME: 'push' }, /Unexpected trigger/],
       ['执行器来源工作流异源', () => {}, { GITHUB_WORKFLOW_REF: 'bobie-labs/1214juben/.github/workflows/check.yml@refs/heads/issue-165-trusted-ci' }, /Trusted executor must come from check\.yml on main/],
       ['缺来源工作流', () => {}, { GITHUB_WORKFLOW_REF: '' }, /Trusted executor must come from check\.yml on main/],
       ['错误仓库', () => {}, { REPOSITORY: 'other/repo' }, /Unexpected repository/],
-      ['规则提交号非法', () => {}, { GITHUB_SHA: 'not-a-sha' }, /Invalid rules commit/],
+      ['规则提交号非法', () => {}, { GITHUB_WORKFLOW_SHA: 'not-a-sha' }, /Invalid rules commit/],
+      ['规则提交号缺失', () => {}, { GITHUB_WORKFLOW_SHA: '' }, /Invalid rules commit/],
       ['候选提交号非法', () => {}, { EXPECTED_COMMIT: 'ABC' }, /Invalid candidate commit/],
       ['PR 编号非法', () => {}, { PR_NUMBER: 'abc' }, /Invalid PR number/],
       ['非法发布模式', () => {}, { RELEASE_MODE: 'yes' }, /Invalid release mode/],
@@ -1347,6 +1468,7 @@ test('核对实际检出同时核对候选、受信工作流副本与可合并�
     CANDIDATE_COMMIT: candidate,
     RELEASE_MODE: 'false',
     GITHUB_SHA: executor,
+    GITHUB_WORKFLOW_SHA: executor,
     RULES_SHA: executor,
     PR_NUMBER: '175',
     GITHUB_RUN_ID: '9001',

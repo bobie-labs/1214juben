@@ -1259,7 +1259,7 @@ test('S3-甲 DeepSeek 思考档位经回环网关透传 reasoning_effort，缺�
       assert.equal(result.requested, DEFAULT_MODEL)
       assert.equal(result.reported, 'writer-v2')
     }
-    assert.equal((await clientA.balance()).balance, 200_000_000 - 30)
+    assert.equal((await clientA.balance()).balance, 100_000_000 - 30)
     assert.equal(control.calls.length, 2)
   })
 })

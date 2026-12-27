@@ -169,9 +169,25 @@ export function verifySignature({ manifest, signature, publicKeyPath }) {
     return { ok: false, code: 'signature_key_missing', detail: '该版本带签名信息，但未提供校验公钥' }
   }
   const algorithm = signature.algorithm ?? 'RSA-SHA256'
-  const key = readFileSync(publicKeyPath)
-  const verified = createVerify(algorithm).update(Buffer.from(canonicalJson(signingPayload(manifest)), 'utf8'))
-    .verify(key, Buffer.from(signature.value ?? '', 'base64'))
+  if (algorithm !== 'RSA-SHA256') {
+    return { ok: false, code: 'signature_invalid', detail: `签名算法不受支持：${algorithm}` }
+  }
+  let key
+  try {
+    key = readFileSync(publicKeyPath)
+  } catch {
+    return { ok: false, code: 'signature_key_missing', detail: '校验公钥缺失或不可读' }
+  }
+  if (typeof signature.key_id !== 'string' || !signature.key_id) {
+    return { ok: false, code: 'signature_invalid', detail: `签名缺少 key_id（${algorithm}）` }
+  }
+  let verified = false
+  try {
+    verified = createVerify(algorithm).update(Buffer.from(canonicalJson(signingPayload(manifest)), 'utf8'))
+      .verify(key, Buffer.from(signature.value ?? '', 'base64'))
+  } catch {
+    verified = false
+  }
   if (!verified) return { ok: false, code: 'signature_invalid', detail: `签名校验未通过（${algorithm}）` }
   return { ok: true, code: 'signature_valid', detail: `签名校验通过（${algorithm}）` }
 }

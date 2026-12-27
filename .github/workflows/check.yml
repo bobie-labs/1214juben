@@ -207,6 +207,7 @@ jobs:
       RULES_SHA: ${{ github.sha }}
       RELEASE_MODE: ${{ inputs.release }}
       PREVIEW_DIR: target/preview-${{ github.run_id }}-${{ github.run_attempt }}
+      RELEASE_VERSION: v0.0.0-ci.${{ github.run_number }}
     defaults:
       run:
         shell: powershell
@@ -262,6 +263,11 @@ jobs:
               workflow_sha = $env:RULES_SHA
           }
           [IO.File]::WriteAllText((Join-Path $env:PREVIEW_DIR 'build.json'), ($manifest | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+      - name: 从 RuntimeBundle 构建正式 Windows 安装器
+        if: ${{ inputs.release == true && success() }}
+        run: |
+          node ops/release/release.mjs build-installer --runtime-bundle "$env:PREVIEW_DIR" --version "$env:RELEASE_VERSION" --commit "$env:CANDIDATE_COMMIT" --output "$env:PREVIEW_DIR\1214juben-$env:RELEASE_VERSION-Setup.zip"
+          if ($LASTEXITCODE) { throw 'Windows installer build failed' }
       - name: 独立浏览器从空作品库到跨季重开
         env:
           JOURNEY_SEASON_200: ${{ inputs.season200 }}
@@ -287,6 +293,13 @@ jobs:
           path: |
             ${{ env.PREVIEW_DIR }}/studio-local.exe
             ${{ env.PREVIEW_DIR }}/build.json
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ inputs.release == true && success() && env.PREVIEW_OWNER != '' }}
+        with:
+          name: WindowsInstaller-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.PREVIEW_DIR }}/*-Setup.zip
           if-no-files-found: error
           retention-days: 3
       - name: 清理本次预览副本

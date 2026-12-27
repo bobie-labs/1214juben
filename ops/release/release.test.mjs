@@ -1,16 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createSign, generateKeyPairSync } from 'node:crypto'
+import { createHash, createSign, generateKeyPairSync } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { installVersion, rollbackVersion } from './install.mjs'
 import { buildServerManifest, canonicalJson, digest, signingPayload, versionManifestDigest } from './manifest.mjs'
+import { createWindowsInstaller, readInstallerZip } from './installer.mjs'
 import { publishVersion } from './publish.mjs'
 import { runCommand } from './release.mjs'
 import { readPointer, readServerManifest, readState, writeServerManifest } from './store.mjs'
 import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../verify/temp.mjs'
-import { writeZip } from './zip.mjs'
 
 const commitA = 'a'.repeat(40)
 const commitB = 'b'.repeat(40)
@@ -27,14 +27,21 @@ function fakeGit(args) {
   const command = args.join(' ')
   if (command.startsWith('cat-file')) return ''
   if (command.startsWith('merge-base')) return ''
-  if (command.startsWith('archive')) {
-    const output = args[args.indexOf('--output') + 1]
-    writeFileSync(output, writeZip([{ name: 'payload/app.txt', bytes: Buffer.from('版本内容') }]))
-    return ''
-  }
   if (command.startsWith('ls-tree')) return 'payload/app.txt\n'
   if (command.startsWith('diff')) return 'M\tpayload/app.txt\n'
   throw new Error(`测试里没有实现的 git 调用：${command}`)
+}
+
+function runtimeBundle(server, commitSha) {
+  const directory = join(server, `.runtime-${commitSha}`)
+  mkdirSync(directory, { recursive: true })
+  const executable = Buffer.from('版本内容')
+  writeFileSync(join(directory, 'studio-local.exe'), executable)
+  writeFileSync(join(directory, 'build.json'), JSON.stringify({
+    commit: commitSha,
+    sha256: createHash('sha256').update(executable).digest('hex'),
+  }) + '\n', 'utf8')
+  return directory
 }
 
 function realGitRepo(root) {
@@ -76,6 +83,7 @@ function publish(server, version, commitSha, options = {}) {
     git: fakeGit,
     publishedAt: '2026-12-27T00:00:00.000Z',
     startupCheck: passingStartupCheck(),
+    runtimeBundleDir: options.runtimeBundleDir ?? (options.artifactPath ? undefined : runtimeBundle(server, commitSha)),
     ...options,
   })
 }
@@ -117,7 +125,7 @@ test('安装校验清单与安装包摘要，成功后切换当前版本', () =>
     assert.equal(installed.ok, true)
     assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
     assert.equal(installed.data_preservation.unchanged, true)
-    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')))
   } finally {
     removeTempDirectory(workspaceRoot, root)
   }
@@ -224,7 +232,7 @@ test('启动自检失败时回滚并保留当前可用版本与作品数据', ()
     assert.equal(state.rollback_result, 'kept_current_v0.1.0-preview.26')
     assert.equal(state.data_preservation.unchanged, true)
     assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
-    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')))
     assert.equal(readFileSync(join(protectedPaths[0], 'draft.md'), 'utf8'), '作者原稿')
   } finally {
     removeTempDirectory(workspaceRoot, root)
@@ -281,11 +289,11 @@ test('重装当前版本不覆盖 previous，且仍可回滚到真正的上一�
     installVersion({ serverRoot: server, version: 'v0.1.0-preview.27', clientVersion: 'v0.1.0-preview.27', protectedPaths })
     assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.27')
     assert.equal(readPointer(server, 'previous').version, 'v0.1.0-preview.26')
-    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')))
     const rolled = rollbackVersion({ serverRoot: server, reason: 'reinstall_keep_previous', protectedPaths })
     assert.equal(rolled.rolled_back_to, 'v0.1.0-preview.26')
     assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
-    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')))
   } finally {
     removeTempDirectory(workspaceRoot, root)
   }
@@ -297,14 +305,14 @@ test('正式发布命令按 --startup-check 声明执行自检并在失败时保
     const { repo, commitSha: realCommit } = realGitRepo(root)
     const marker = join(root, 'cli-selfcheck.marker')
     runCommand(['publish', '--repo', repo, '--server', server, '--version', 'v0.1.0-preview.26', '--commit', realCommit,
-      '--startup-check', JSON.stringify(passingStartupCheck())])
+      '--runtime-bundle', runtimeBundle(server, realCommit), '--startup-check', JSON.stringify(passingStartupCheck())])
     runCommand(['install', '--server', server, '--version', 'v0.1.0-preview.26', '--client', 'v0.1.0-preview.26',
       '--protected', protectedPaths.join(',')])
     assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'selfcheck.marker')))
 
     const failing = { command: process.execPath, args: ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'ran');process.exit(5)`] }
     runCommand(['publish', '--repo', repo, '--server', server, '--version', 'v0.1.0-preview.27', '--commit', realCommit,
-      '--startup-check', JSON.stringify(failing)])
+      '--runtime-bundle', runtimeBundle(server, realCommit), '--startup-check', JSON.stringify(failing)])
     const { manifest } = readServerManifest(server)
     assert.deepEqual(manifest.entries.find(e => e.version === 'v0.1.0-preview.27').startup_check, failing)
     let failed = false
@@ -325,7 +333,7 @@ test('正式发布命令按 --startup-check 声明执行自检并在失败时保
   }
 })
 
-test('正式发布入口拒绝未知参数 --payload，安装包只由真实 git archive 生成', () => {
+test('正式发布入口拒绝未知参数 --payload，安装包只由 RuntimeBundle 生成', () => {
   const { root, server } = fixture()
   try {
     const { repo, commitSha } = realGitRepo(root)
@@ -340,10 +348,10 @@ test('正式发布入口拒绝未知参数 --payload，安装包只由真实 git
       /无法识别的参数：--payload/,
     )
     runCommand(['publish', '--repo', repo, '--server', server, '--version', 'v0.1.0-preview.26', '--commit', commitSha,
-      '--startup-check', JSON.stringify(passingStartupCheck())])
+      '--runtime-bundle', runtimeBundle(server, commitSha), '--startup-check', JSON.stringify(passingStartupCheck())])
     installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26' })
     const payloadDir = join(server, 'versions', 'v0.1.0-preview.26', 'payload')
-    assert.equal(readFileSync(join(payloadDir, 'tracked.txt'), 'utf8'), '已提交内容\n')
+    assert.equal(readFileSync(join(payloadDir, 'studio-local.exe'), 'utf8'), '版本内容')
     assert.equal(existsSync(join(payloadDir, 'foreign.txt')), false, '--payload 内容不得进入安装包')
   } finally {
     removeTempDirectory(workspaceRoot, root)
@@ -388,7 +396,7 @@ test('服务器保留最新发布版本与指针引用的回滚目标', () => {
     assert.deepEqual(manifest.entries.map(entry => entry.version), ['v0.1.0-preview.26', 'v0.1.0-preview.27', 'v0.1.0-preview.28'])
     assert.equal(manifest.retain_count, 3)
     assert.equal(existsSync(join(server, 'downloads', 'v0.1.0-preview.26')), true)
-    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')))
   } finally {
     removeTempDirectory(workspaceRoot, root)
   }
@@ -403,11 +411,11 @@ test('发布新版本后回滚目标仍在服务器上并可回滚', () => {
     installVersion({ serverRoot: server, version: 'v0.1.0-preview.27', clientVersion: 'v0.1.0-preview.27', protectedPaths })
     publish(server, 'v0.1.0-preview.28', commitA)
     assert.equal(readPointer(server, 'previous').version, 'v0.1.0-preview.26')
-    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')))
     const result = rollbackVersion({ serverRoot: server, reason: 'install_failed', protectedPaths })
     assert.equal(result.rolled_back_to, 'v0.1.0-preview.26')
     assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
-    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'payload', 'app.txt')))
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')))
     assert.equal(existsSync(join(server, 'downloads', 'v0.1.0-preview.28')), true)
   } finally {
     removeTempDirectory(workspaceRoot, root)
@@ -430,7 +438,7 @@ test('安装包带签名信息但没有公钥时拒绝安装', () => {
       manifest_sha256: versionManifest.manifest_sha256,
     }]))
     assert.throws(
-      () => installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', protectedPaths }),
+      () => installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', publicKeyPath: join(root, 'missing-public.pem'), protectedPaths }),
       error => error.code === 'signature_key_missing',
     )
   } finally {
@@ -517,9 +525,9 @@ test('重装当前版本自检失败时保留当前可用版本的项目文件�
     )
     assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.27')
     assert.equal(readPointer(server, 'previous').version, 'v0.1.0-preview.26')
-    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.27', 'payload', 'payload', 'app.txt')),
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.27', 'payload', 'studio-local.exe')),
       '重装失败不得删掉当前版本已经可用的程序文件')
-    assert.equal(readFileSync(join(server, 'versions', 'v0.1.0-preview.27', 'payload', 'payload', 'app.txt'), 'utf8'), '版本内容')
+    assert.equal(readFileSync(join(server, 'versions', 'v0.1.0-preview.27', 'payload', 'studio-local.exe'), 'utf8'), '版本内容')
     const state = readState(server)
     assert.equal(state.rollback_reason, 'startup_check_failed')
     assert.equal(state.rollback_result, 'kept_current_v0.1.0-preview.27')
@@ -643,6 +651,65 @@ test('带真实签名时逐版元数据摘要与服务端清单绑定、签名�
       () => installVersion({ serverRoot: server, version: 'v0.1.0-preview.26', clientVersion: 'v0.1.0-preview.26', publicKeyPath, protectedPaths }),
       error => error.code === 'signature_invalid',
     )
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('RuntimeBundle 的提交与程序摘要绑定不符时拒绝发布', () => {
+  const { root, server } = fixture()
+  try {
+    const bundle = runtimeBundle(server, commitB)
+    assert.throws(
+      () => publish(server, 'v0.1.0-preview.26', commitA, { runtimeBundleDir: bundle }),
+      error => error.code === 'build_commit_mismatch',
+    )
+    const matching = runtimeBundle(server, commitA)
+    const buildPath = join(matching, 'build.json')
+    const build = JSON.parse(readFileSync(buildPath, 'utf8'))
+    build.sha256 = '0'.repeat(64)
+    writeFileSync(buildPath, JSON.stringify(build) + '\n', 'utf8')
+    assert.throws(
+      () => publish(server, 'v0.1.0-preview.26', commitA, { runtimeBundleDir: matching }),
+      error => error.code === 'build_sha256_mismatch',
+    )
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('发布从 RuntimeBundle 构建可校验的正式 Windows 安装器并支持签名', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    const privatePath = join(root, 'temporary-release-key.pem')
+    const publicPath = join(root, 'temporary-release-public.pem')
+    writeFileSync(privatePath, privateKey.export({ type: 'pkcs8', format: 'pem' }), 'utf8')
+    writeFileSync(publicPath, publicKey.export({ type: 'spki', format: 'pem' }), 'utf8')
+    const bundle = runtimeBundle(server, commitA)
+    const built = createWindowsInstaller({
+      runtimeBundleDir: bundle,
+      version: 'v0.1.0-preview.26',
+      commitSha: commitA,
+      templateDir: join(workspaceRoot, 'ops', 'release', 'installer-template'),
+    })
+    assert.equal(readInstallerZip(built.bytes, { version: 'v0.1.0-preview.26', commitSha: commitA }).ok, true)
+    const artifactPath = join(root, 'candidate-setup.zip')
+    writeFileSync(artifactPath, built.bytes)
+    const published = publish(server, 'v0.1.0-preview.26', commitA, {
+      artifactPath,
+      signingKeyPath: privatePath,
+    })
+    assert.equal(published.signature.algorithm, 'RSA-SHA256')
+    const installed = installVersion({
+      serverRoot: server,
+      version: 'v0.1.0-preview.26',
+      clientVersion: 'v0.1.0-preview.26',
+      publicKeyPath: publicPath,
+      protectedPaths,
+    })
+    assert.equal(installed.signature, 'signature_valid')
+    assert.ok(existsSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')))
   } finally {
     removeTempDirectory(workspaceRoot, root)
   }

@@ -1,0 +1,176 @@
+# Install or upgrade 1214juben from an extracted installer package.
+# Requires Windows PowerShell 5.1 or PowerShell 7+.
+param(
+    [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA '1214juben'),
+    [string]$DataRoot = '',
+    [switch]$NoSelfCheck,
+    [switch]$Help
+)
+$ErrorActionPreference = 'Stop'
+if ($Help) {
+    Write-Output 'Usage: Install.ps1 [-InstallRoot <dir>] [-DataRoot <dir>] [-NoSelfCheck]'
+    exit 0
+}
+$package = $PSScriptRoot
+$manifestPath = Join-Path $package 'installer.json'
+$buildPath = Join-Path $package 'build.json'
+$exePath = Join-Path $package 'studio-local.exe'
+
+function Fail([string]$Code, [string]$Message) {
+    throw (New-Object System.Exception("[${Code}] ${Message}"))
+}
+
+function Sha256([string]$Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Snapshot([string[]]$Paths) {
+    $items = @()
+    foreach ($path in $Paths) {
+        if (Test-Path -LiteralPath $path) {
+            $info = Get-Item -LiteralPath $path -Force
+            if ($info.Attributes -band [IO.FileAttributes]::ReparsePoint) { Fail 'protected_link' "受保护数据目录是链接：$path" }
+            $names = @(Get-ChildItem -LiteralPath $path -Recurse -File -Force -ErrorAction Stop |
+                Sort-Object -Property FullName | ForEach-Object { $_.FullName })
+            $items += [ordered]@{ path=$path; exists=$true; files=$names.Count; names=$names }
+        } else {
+            $items += [ordered]@{ path=$path; exists=$false; files=0; names=@() }
+        }
+    }
+    return $items
+}
+
+function SameSnapshot($Before, $After) {
+    return (($Before | ConvertTo-Json -Compress -Depth 8) -ceq ($After | ConvertTo-Json -Compress -Depth 8))
+}
+
+if (!(Test-Path -LiteralPath $manifestPath -PathType Leaf) -or
+    !(Test-Path -LiteralPath $buildPath -PathType Leaf) -or
+    !(Test-Path -LiteralPath $exePath -PathType Leaf)) {
+    Fail 'installer_incomplete' '安装包缺少 installer.json、build.json 或 studio-local.exe。'
+}
+$meta = [IO.File]::ReadAllText($manifestPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+$build = [IO.File]::ReadAllText($buildPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+if ($meta.kind -cne '1214juben-windows-installer' -or $meta.platform -cne 'windows-x64' -or
+    [string]::IsNullOrWhiteSpace($meta.version) -or $meta.version -cne $meta.installer_version -or
+    $meta.commit_sha -cnotmatch '^[0-9a-f]{40}$' -or $meta.commit_sha -cne $build.commit -or
+    $meta.build_sha256 -cnotmatch '^[0-9a-f]{64}$' -or $meta.build_sha256 -cne $build.sha256 -or
+    $meta.files.'studio-local.exe' -cne $meta.build_sha256) {
+    Fail 'installer_metadata' 'installer.json 与 build.json 的版本、提交或 SHA256 绑定无效。'
+}
+$expectedFiles = @('Install.cmd','Install.ps1','Rollback.cmd','Rollback.ps1','studio-local.exe','build.json','installer.json')
+foreach ($name in $expectedFiles) {
+    if ($name -eq 'installer.json') { continue }
+    if ($meta.files.$name -cnotmatch '^[0-9a-f]{64}$') { Fail 'installer_metadata' "缺少逐文件 SHA256：$name" }
+    if ((Sha256 (Join-Path $package $name)) -cne $meta.files.$name) {
+        Fail 'installer_digest_mismatch' "安装包文件 $name 的 SHA256 不符。"
+    }
+}
+
+$InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
+$statePath = Join-Path $InstallRoot 'state.json'
+$currentPath = Join-Path $InstallRoot 'current.txt'
+$previousPath = Join-Path $InstallRoot 'previous.txt'
+$versionsRoot = Join-Path $InstallRoot 'versions'
+if ([string]::IsNullOrWhiteSpace($DataRoot)) {
+    if ($env:STUDIO_INSTALL_DATA) { $DataRoot = $env:STUDIO_INSTALL_DATA }
+    elseif ($env:STUDIO_DATA_ROOT) { $DataRoot = $env:STUDIO_DATA_ROOT }
+    else { $DataRoot = Join-Path $InstallRoot 'data' }
+}
+$DataRoot = [IO.Path]::GetFullPath($DataRoot)
+$before = Snapshot @($DataRoot)
+$hadCurrent = Test-Path -LiteralPath $currentPath -PathType Leaf
+$oldVersion = if ($hadCurrent) { ([IO.File]::ReadAllText($currentPath, [Text.Encoding]::UTF8)).Trim() } else { '' }
+[void][IO.Directory]::CreateDirectory($versionsRoot)
+$versionDir = Join-Path $versionsRoot $meta.version
+$stage = Join-Path $versionsRoot ('.stage-' + [guid]::NewGuid().ToString('N'))
+$oldDir = Join-Path $versionsRoot ('.old-' + [guid]::NewGuid().ToString('N'))
+$movedOld = $false
+$installed = $false
+[void][IO.Directory]::CreateDirectory($stage)
+try {
+    foreach ($name in @('studio-local.exe','build.json','installer.json','Install.ps1','Rollback.ps1','Install.cmd','Rollback.cmd')) {
+        Copy-Item -LiteralPath (Join-Path $package $name) -Destination (Join-Path $stage $name)
+    }
+    if ((Sha256 (Join-Path $stage 'studio-local.exe')) -cne $meta.build_sha256) {
+        Fail 'installer_digest_mismatch' '暂存程序摘要不符。'
+    }
+    if (!$NoSelfCheck) {
+        $probe = Join-Path ([IO.Path]::GetTempPath()) ('1214juben-selfcheck-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($probe)
+        try {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = Join-Path $stage 'studio-local.exe'
+            $psi.Arguments = '"' + $probe + '"'
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $true
+            $psi.RedirectStandardInput = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $psi.WorkingDirectory = $stage
+            $process = [System.Diagnostics.Process]::Start($psi)
+            $process.StandardInput.Write('{"action":"catalog"}')
+            $process.StandardInput.Close()
+            $stdout = $process.StandardOutput.ReadToEnd()
+            $stderr = $process.StandardError.ReadToEnd()
+            $process.WaitForExit()
+            if ($process.ExitCode -ne 0) { Fail 'self_check_failed' ("studio-local 启动自检失败：" + $stderr + ' ' + $stdout) }
+            $catalog = $stdout | ConvertFrom-Json
+            if ($null -ne $catalog -and @($catalog).Count -ne 0) { Fail 'self_check_failed' '空作品库启动自检返回了非空目录。' }
+        } finally {
+            if (Test-Path -LiteralPath $probe) { Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    if (Test-Path -LiteralPath $versionDir -PathType Container) {
+        [IO.Directory]::Move($versionDir, $oldDir)
+        $movedOld = $true
+    }
+    [IO.Directory]::Move($stage, $versionDir)
+    $installed = $true
+    if ($hadCurrent -and $oldVersion -cne $meta.version) {
+        if (![string]::IsNullOrWhiteSpace($oldVersion)) {
+            [IO.File]::WriteAllText($previousPath, $oldVersion, [Text.Encoding]::UTF8)
+        } else {
+            Remove-Item -LiteralPath $previousPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+    [IO.File]::WriteAllText($currentPath, $meta.version, [Text.Encoding]::UTF8)
+    if ($movedOld -and (Test-Path -LiteralPath $oldDir)) { Remove-Item -LiteralPath $oldDir -Recurse -Force }
+    $after = Snapshot @($DataRoot)
+    $state = [ordered]@{
+        version = $meta.version
+        commit_sha = $meta.commit_sha
+        artifact_sha256 = $meta.build_sha256
+        install_root = $InstallRoot
+        data_root = $DataRoot
+        self_check = $(if ($NoSelfCheck) { 'skipped' } else { 'passed' })
+        updated_at = [DateTime]::UtcNow.ToString('o')
+        rollback_reason = $null
+        rollback_result = $null
+        data_preservation = [ordered]@{ checked = $before.Count; unchanged = (SameSnapshot $before $after) }
+    }
+    [IO.File]::WriteAllText($statePath, ($state | ConvertTo-Json -Depth 8), [Text.Encoding]::UTF8)
+    Write-Output ("Installed " + $meta.version + " from commit " + $meta.commit_sha)
+    Write-Output ("Install root: " + $InstallRoot)
+    Write-Output ("Data root: " + $DataRoot)
+} catch {
+    if (!$installed) {
+        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+        if ($movedOld -and !(Test-Path -LiteralPath $versionDir) -and (Test-Path -LiteralPath $oldDir)) {
+            try { [IO.Directory]::Move($oldDir, $versionDir) } catch {}
+        }
+    }
+    $message = if ($_.Exception) { $_.Exception.Message } else { [string]$_ }
+    $after = Snapshot @($DataRoot)
+    $state = [ordered]@{
+        version = $(if ($hadCurrent) { $oldVersion } else { $null })
+        rollback_reason = 'install_failed'
+        rollback_result = $(if ($hadCurrent) { 'kept_current' } else { 'no_current_version' })
+        failed_version = $meta.version
+        updated_at = [DateTime]::UtcNow.ToString('o')
+        data_preservation = [ordered]@{ checked = $before.Count; unchanged = (SameSnapshot $before $after) }
+    }
+    try { [IO.File]::WriteAllText($statePath, ($state | ConvertTo-Json -Depth 8), [Text.Encoding]::UTF8) } catch {}
+    Write-Error ("Install failed: " + $message)
+    exit 1
+}

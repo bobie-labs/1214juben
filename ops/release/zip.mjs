@@ -86,9 +86,13 @@ export function writeZip(files) {
   const locals = []
   const centrals = []
   let offset = 0
+  if (files.length > 0xffff) throw new Error('安装包文件数量超过 zip 上限')
   for (const file of files) {
     const name = Buffer.from(file.name.replace(/\\/g, '/'), 'utf8')
     const bytes = Buffer.isBuffer(file.bytes) ? file.bytes : Buffer.from(file.bytes)
+    if (bytes.length > 0xffffffff || offset + 30 + name.length + bytes.length > 0xffffffff) {
+      throw new Error('安装包超过标准 zip 的 4 GiB 上限')
+    }
     const checksum = crc32(bytes)
     const local = Buffer.alloc(30)
     local.writeUInt32LE(localSignature, 0)
@@ -125,6 +129,7 @@ export function writeZip(files) {
     offset += 30 + name.length + bytes.length
   }
   const directory = Buffer.concat(centrals)
+  if (offset > 0xffffffff || directory.length > 0xffffffff) throw new Error('安装包超过标准 zip 的 4 GiB 上限')
   const end = Buffer.alloc(22)
   end.writeUInt32LE(endSignature, 0)
   end.writeUInt16LE(0, 4)

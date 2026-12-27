@@ -14,7 +14,6 @@ const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage',
 const normalStatuses = new Set([
   'written', 'proposed', 'stopped', 'truncated', 'incomplete', 'empty', 'rejected', 'provider_error', 'interrupted', 'timeout',
 ])
-const reasoningEfforts = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
 const notSentStatuses = new Set(['inactive', 'exhausted', 'locked', 'rejected'])
 
 export class GatewayUnavailable extends Error {}
@@ -220,20 +219,17 @@ async function writeStream(port, credential, request, onText, timeout) {
   if (!request || typeof request !== 'object') throw new TypeError('缺少请求内容')
   if (typeof onText !== 'function') throw new TypeError('缺少输出目标')
   if (request.signal?.aborted) return { status: 'stopped' }
-  if (request.reasoningEffort !== undefined && !reasoningEfforts.has(request.reasoningEffort)) {
-    throw new TypeError('思考档位无效。')
-  }
   const body = {
     operation: request.operation,
     ...(request.task === undefined ? {} : { task: request.task }),
     ...(request.slot === undefined ? {} : { slot: request.slot }),
     ...(request.model === undefined ? {} : { model: request.model }),
+    ...(request.reasoningEffort === undefined ? {} : { reasoningEffort: request.reasoningEffort }),
     messages: Array.isArray(request.messages)
       ? request.messages.map(({ role, content }) => ({ role, content }))
       : request.messages,
     maxTokens: request.maxTokens,
     ...(request.direct === undefined ? {} : { direct: request.direct }),
-    ...(request.reasoningEffort === undefined ? {} : { reasoningEffort: request.reasoningEffort }),
     ...(request.episodeDraft === undefined ? {} : { episodeDraft: request.episodeDraft }),
     ...(request.authority === undefined ? {} : { authority: request.authority }),
     ...(request.inputBoundary === undefined ? {} : { inputBoundary: request.inputBoundary }),

@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto'
 import { readEpisodeProposal } from '../providers/episode-draft.mjs'
-import { isKnownModel } from '../providers/routes.mjs'
+import {
+  DEFAULT_MODEL, isKnownModel, isReasoningEffort, supportsReasoningEffort,
+} from '../providers/routes.mjs'
 
 export const MAX_WRITE_BODY = 4 * 1024 * 1024
 
 const operationKey = /^[a-zA-Z0-9_-]{1,128}$/
 const roles = new Set(['system', 'user', 'assistant'])
-const writeKeys = new Set(['operation', 'task', 'slot', 'messages', 'maxTokens', 'direct', 'reasoningEffort', 'episodeDraft', 'model',
-  'authority', 'inputBoundary', 'outputBoundary'])
+const writeKeys = new Set(['operation', 'task', 'slot', 'messages', 'maxTokens', 'direct', 'episodeDraft', 'model',
+  'reasoningEffort', 'authority', 'inputBoundary', 'outputBoundary'])
 const businessErrors = new Set([
   '设备凭据无效', '请核对兑换码。', '没有找到这个兑换码。', '兑换码已绑定另一台电脑。',
   '余额超限，请联系管理员。', '调用编号无效', '线路不明', '调用归属冲突',
@@ -70,6 +72,9 @@ export function parseWrite(value) {
   const slot = value.slot ?? 'primary'
   if (!['primary', 'backup'].includes(slot)) invalid()
   if (Object.hasOwn(value, 'model') && !isKnownModel(value.model)) invalid()
+  const model = Object.hasOwn(value, 'model') ? value.model : DEFAULT_MODEL
+  if (Object.hasOwn(value, 'reasoningEffort') &&
+      (!isReasoningEffort(value.reasoningEffort) || !supportsReasoningEffort(model))) invalid()
   if (!Array.isArray(value.messages) || value.messages.length < 1 || value.messages.length > 512) invalid()
   const messages = value.messages.map(message => {
     object(message)
@@ -81,8 +86,6 @@ export function parseWrite(value) {
   })
   if (!Number.isSafeInteger(value.maxTokens) || value.maxTokens < 1 || value.maxTokens > 100_000) invalid()
   if (Object.hasOwn(value, 'direct') && typeof value.direct !== 'boolean') invalid()
-  if (Object.hasOwn(value, 'reasoningEffort') &&
-      !['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(value.reasoningEffort)) invalid()
   if (Object.hasOwn(value, 'episodeDraft') && typeof value.episodeDraft !== 'boolean') invalid()
   if (Object.hasOwn(value, 'authority') &&
       (typeof value.authority !== 'string' || !value.authority.trim() || value.authority.length > 128)) invalid()
@@ -93,10 +96,10 @@ export function parseWrite(value) {
     slot,
     ...(task === undefined ? {} : { task }),
     ...(Object.hasOwn(value, 'model') ? { model: value.model } : {}),
+    ...(Object.hasOwn(value, 'reasoningEffort') ? { reasoningEffort: value.reasoningEffort } : {}),
     messages,
     maxTokens: value.maxTokens,
     ...(Object.hasOwn(value, 'direct') ? { direct: value.direct } : {}),
-    ...(Object.hasOwn(value, 'reasoningEffort') ? { reasoningEffort: value.reasoningEffort } : {}),
     ...(Object.hasOwn(value, 'episodeDraft') ? { episodeDraft: value.episodeDraft } : {}),
     ...(Object.hasOwn(value, 'authority') ? { authority: value.authority } : {}),
     ...(Object.hasOwn(value, 'inputBoundary') ? { inputBoundary: value.inputBoundary } : {}),

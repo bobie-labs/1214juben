@@ -1,4 +1,6 @@
-import { DEFAULT_MODEL, isKnownModel, loadRoutes } from './routes.mjs'
+import {
+  DEFAULT_MODEL, isKnownModel, isReasoningEffort, loadRoutes, supportsReasoningEffort,
+} from './routes.mjs'
 import { windowsCredential } from './credential.mjs'
 import { dataEvents, readUsage } from './events.mjs'
 import { EPISODE_DRAFT_TOOL, readEpisodeProposal } from './episode-draft.mjs'
@@ -11,7 +13,7 @@ const middlewareRejectCodes = new Set([
   'GROUP_DELETED', 'GROUP_DISABLED',
 ])
 
-function requestBody(model, { messages, maxTokens, direct, reasoningEffort, episodeDraft }) {
+function requestBody(model, { messages, maxTokens, direct, episodeDraft, reasoningEffort }) {
   if (!Array.isArray(messages) || !messages.length ||
       !Number.isSafeInteger(maxTokens) || maxTokens < 1) throw new TypeError('缺少对话或输出预算')
   const turns = messages.map(({ role, content }) => {
@@ -27,9 +29,7 @@ function requestBody(model, { messages, maxTokens, direct, reasoningEffort, epis
     stream: true,
     stream_options: { include_usage: true },
     ...(episodeDraft === true ? { tools: [EPISODE_DRAFT_TOOL] } : {}),
-    ...(reasoningEffort === undefined
-      ? (direct ? { thinking: { type: 'disabled' } } : {})
-      : { reasoning_effort: reasoningEffort, thinking: { type: 'enabled' } }),
+    ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : direct ? { thinking: { type: 'disabled' } } : {}),
   })
 }
 
@@ -84,9 +84,9 @@ export async function openModels({ file = process.env.STUDIO_MODELS_FILE, transp
     if (!Object.hasOwn(routes, slot)) throw new TypeError(`模型线路未配置：${slot}`)
     const model = request.model === undefined ? DEFAULT_MODEL : request.model
     if (!isKnownModel(model)) throw new Error(`未知模型：${model}`)
-    if (request.reasoningEffort !== undefined &&
-        !['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(request.reasoningEffort)) {
-      throw new TypeError('思考档位无效。')
+    if (request.reasoningEffort !== undefined) {
+      if (!isReasoningEffort(request.reasoningEffort)) throw new TypeError('思考档位无效。')
+      if (!supportsReasoningEffort(model)) throw new TypeError('当前模型不支持思考档位。')
     }
     const route = routes[slot]
     const body = requestBody(model, request)

@@ -838,6 +838,8 @@ test('J127 普通请求不声明工具，文字与工具同在时文字仍是聊
     const plainCall = await control.waitCall(0)
     assert.deepEqual(Object.keys(plainCall.body),
       ['model', 'messages', 'max_tokens', 'stream', 'stream_options', 'thinking'])
+    assert.deepEqual(plainCall.body.thinking, { type: 'disabled' })
+    assert.equal(Object.hasOwn(plainCall.body, 'reasoning_effort'), false)
     assert.equal(Object.hasOwn(plainCall.body, 'tools'), false)
     plainCall.push('普通聊天')
     plainCall.usage({ prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 })
@@ -865,24 +867,6 @@ test('J127 普通请求不声明工具，文字与工具同在时文字仍是聊
     assert.equal(JSON.stringify(result).includes('先聊两句'), false)
     assert.equal((await clientA.balance()).balance, 200_000_000 - 15 - 120)
     assert.equal(control.calls.length, 2)
-  })
-})
-
-test('J128 reasoningEffort medium 透传为启用思考请求', async () => {
-  await withGateway(async ({ ledger, control, clientA }) => {
-    await clientA.redeem(ledger.issue())
-    const text = []
-    const writing = clientA.write({ ...task, operation: 'reasoning-medium-1', task: 'task-reasoning-medium',
-      direct: false, reasoningEffort: 'medium' }, value => text.push(value))
-    const call = await control.waitCall(0)
-    assert.equal(call.body.reasoning_effort, 'medium')
-    assert.deepEqual(call.body.thinking, { type: 'enabled' })
-    call.push('正文')
-    call.usage({ prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 })
-    call.stop()
-    const result = await writing
-    assert.equal(result.status, 'written')
-    assert.deepEqual(text, ['正文'])
   })
 })
 
@@ -1144,7 +1128,7 @@ test('#285 未知码或无体的 403 仍记待核并锁住后续操作', async t
   }
 })
 
-test('S3-甲 写请求字段白名单只新增 model，未知模型与未知字段仍被拒', async () => {
+test('S3-甲 写请求字段白名单只新增 model 与 reasoningEffort，未知模型与未知字段仍被拒', async () => {
   await withGateway(async ({ gateway, credentialA, control }) => {
     const send = body => raw(gateway.origin, { path: '/v1/write', headers: auth(credentialA), body })
     for (const body of [
@@ -1152,6 +1136,15 @@ test('S3-甲 写请求字段白名单只新增 model，未知模型与未知字�
       { ...task, model: 42 },
       { ...task, model: null },
       { ...task, modelName: 'gpt-6.3-astra' },
+      { ...task, model: 'gpt-6.3-astra', reasoningEffort: 'low' },
+      { ...task, model: 'gpt-6.2-sol', reasoningEffort: 'medium' },
+      { ...task, reasoningEffort: 'high' },
+      { ...task, reasoningEffort: 'disabled' },
+      { ...task, reasoningEffort: 'LOW' },
+      { ...task, reasoningEffort: 1 },
+      { ...task, reasoningEffort: null },
+      { ...task, reasoning_effort: 'low' },
+      { ...task, thinking: { type: 'enabled' } },
       { ...task, extra: 1 },
     ]) {
       assert.equal((await send(body)).status, 400, JSON.stringify(body))
@@ -1174,6 +1167,30 @@ test('S3-甲 写请求的 model 原样透传到上游，回执 requested 等于�
     assert.equal(result.status, 'written')
     assert.equal(result.requested, 'gpt-6.3-astra')
     assert.equal(result.reported, 'writer-v2')
+  })
+})
+
+test('S3-甲 DeepSeek 思考档位经回环网关透传 reasoning_effort，缺省仍禁用思考', async () => {
+  await withGateway(async ({ ledger, control, clientA }) => {
+    await clientA.redeem(ledger.issue())
+    for (const [index, effort] of ['low', 'medium'].entries()) {
+      const operation = 'effort-' + effort
+      const writing = clientA.write({ ...task, operation, task: 'task-' + effort,
+        reasoningEffort: effort }, () => {})
+      const call = await control.waitCall(index)
+      assert.equal(call.body.model, DEFAULT_MODEL)
+      assert.equal(call.body.reasoning_effort, effort)
+      assert.equal(Object.hasOwn(call.body, 'thinking'), false)
+      call.push('正文')
+      call.usage({ prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 })
+      call.stop()
+      const result = await writing
+      assert.equal(result.status, 'written')
+      assert.equal(result.requested, DEFAULT_MODEL)
+      assert.equal(result.reported, 'writer-v2')
+    }
+    assert.equal((await clientA.balance()).balance, 200_000_000 - 30)
+    assert.equal(control.calls.length, 2)
   })
 })
 

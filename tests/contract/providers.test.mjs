@@ -428,6 +428,61 @@ test('S3-甲 不传模型时用目录默认模型', async () => {
   assert.equal(result.requested, 'deepseek-v4.1-flash-eco-1214')
 })
 
+test('DeepSeek 显式思考档位发 reasoning_effort，缺省直接回答与其他模型保持原请求体', async () => {
+  const bodies = []
+  const write = await providerFor(oneRoute, { transport: (url, options) => {
+    bodies.push(JSON.parse(options.body))
+    return new Response(delta('正文') + stop + bill + end)
+  } })
+  const defaultResult = await write({ ...task, direct: true }, () => {})
+  assert.equal(defaultResult.requested, DEFAULT_MODEL)
+  assert.deepEqual(bodies[0], {
+    model: DEFAULT_MODEL, messages: task.messages, max_tokens: 512,
+    stream: true, stream_options: { include_usage: true },
+    thinking: { type: 'disabled' },
+  })
+
+  const low = await write({ ...task, direct: true, reasoningEffort: 'low' }, () => {})
+  assert.equal(low.status, 'written')
+  assert.deepEqual(bodies[1], {
+    model: DEFAULT_MODEL, messages: task.messages, max_tokens: 512,
+    stream: true, stream_options: { include_usage: true },
+    reasoning_effort: 'low',
+  })
+  assert.equal(Object.hasOwn(bodies[1], 'thinking'), false)
+
+  const medium = await write({ ...task, model: 'deepseek-v4.1-flash-1214', reasoningEffort: 'medium' }, () => {})
+  assert.equal(medium.requested, 'deepseek-v4.1-flash-1214')
+  assert.equal(bodies[2].reasoning_effort, 'medium')
+  assert.equal(Object.hasOwn(bodies[2], 'thinking'), false)
+
+  const other = await write({ ...task, model: 'gpt-6.3-astra', direct: true }, () => {})
+  assert.equal(other.requested, 'gpt-6.3-astra')
+  assert.deepEqual(bodies[3], {
+    model: 'gpt-6.3-astra', messages: task.messages, max_tokens: 512,
+    stream: true, stream_options: { include_usage: true },
+    thinking: { type: 'disabled' },
+  })
+})
+
+test('DeepSeek 以外模型与非法思考档位本地拒绝，transport 零调用', async () => {
+  let calls = 0
+  const write = await providerFor(oneRoute, { transport: () => { calls++; return new Response('') } })
+  for (const request of [
+    { ...task, model: 'gpt-6.3-astra', reasoningEffort: 'low' },
+    { ...task, model: 'gpt-6.2-sol', reasoningEffort: 'medium' },
+    { ...task, reasoningEffort: 'high' },
+    { ...task, reasoningEffort: 'disabled' },
+    { ...task, reasoningEffort: 'LOW' },
+    { ...task, reasoningEffort: '' },
+    { ...task, reasoningEffort: 1 },
+    { ...task, reasoningEffort: null },
+  ]) {
+    await assert.rejects(write(request, () => {}), TypeError)
+  }
+  assert.equal(calls, 0)
+})
+
 test('S3-甲 单块配置可加载并完成一次请求，不再要求备用块', async () => {
   let calls = 0
   const write = await providerFor('https://only.invalid/v1\n', { transport: () => {

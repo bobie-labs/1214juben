@@ -1,0 +1,141 @@
+{
+  "schema": "377-stage-b-input-manifest/v1",
+  "generatedAt": "2026-12-27T17:34:23.580Z",
+  "repositoryHead": "09ff759c597cc7974e9974312b848572b2eea77b",
+  "baseline": {
+    "v1MergeCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+    "canonicalRelativePath": "docs/日常和校准/质量主验收/《潮汐档案》1-100集-canonical清单.md",
+    "canonicalSha256": "69ae49b748d7a4b03258e69009ebd3da1ae572653d8aac08398e7c6c47d9ad77"
+  },
+  "range": {
+    "first": 1,
+    "last": 10
+  },
+  "episodes": [
+    {
+      "episode": 1,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第1集-真实API.md",
+      "fileSha256": "0a3be41134e4a1f064bd6c0ef723912065b71f616152c2a7448942d5f805853e",
+      "bytes": 13601,
+      "lfLines": 306,
+      "cjkHan": 3518,
+      "lastWriteTime": "2026-12-27T17:30:34.583Z",
+      "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "role": "canonical-v1-input",
+      "qualityJudgment": "unobserved"
+    },
+    {
+      "episode": 2,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第2集-真实API-recovered.md",
+      "fileSha256": "33f13dd1166fd7acbb205d48d7e79dfa8e846ab3abbf46a6f7488598afdb9b04",
+      "bytes": 23943,
+      "lfLines": 519,
+      "cjkHan": 6259,
+      "lastWriteTime": "2026-12-27T17:30:34.596Z",
+      "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "role": "canonical-v1-input",
+      "qualityJudgment": "unobserved"
+    },
+    {
+      "episode": 3,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第3集-真实API.md",
+      "fileSha256": "29a3c4d47d9821cd63c34eade1ce4757938ab2555e0881a14e9d713791809300",
+      "bytes": 15089,
+      "lfLines": 268,
+      "cjkHan": 3903,
+      "lastWriteTime": "2026-12-27T17:30:34.612Z",
+      "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "role": "canonical-v1-input",
+      "qualityJudgment": "unobserved"
+    },
+    {
+      "episode": 4,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第4集-真实API.md",
+      "fileSha256": "09bed8186ddda412f46b6942b6f6ddb97ebe587ddef548ade64201cc0fd5cc65",
+      "bytes": 20318,
+      "lfLines": 292,
+      "cjkHan": 5428,
+      "lastWriteTime": "2026-12-27T17:30:34.629Z",
+      "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "role": "canonical-v1-input",
+      "qualityJudgment": "unobserved"
+    },
+    {
+      "episode": 5,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第5集-真实API.md",
+      "fileSha256": "71fe51f65b3027116091a59b676d3650f81e17a7267a6e4f2d3b415a72cf7d93",
+      "bytes": 22986,
+      "lfLines": 352,
+      "cjkHan": 6034,
+      "lastWriteTime": "2026-12-27T17:30:34.651Z",
+      "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "role": "canonical-v1-input",
+      "qualityJudgment": "unobserved"
+    },
+    {
+      "episode": 6,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第6集-真实API.md",
+      "fileSha256": "8dbf9924015e4d8429ee6e7a5ca16f7367d2d27f141a1177f3b0a23727c3555c",
+      "bytes": 22258,
+      "lfLines": 360,
+      "cjkHan": 5824,
+      "lastWriteTime": "2026-12-27T17:30:34.665Z",
+      "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "role": "canonical-v1-input",
+      "qualityJudgment": "unobserved"
+    },
+    {
+      "episode": 7,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第7集-真实API.md",
+      "fileSha256": "cef8ee3d316250de454ff1ef05461219458c2115e21018a48a4ead0077440dc7",
+      "bytes": 30969,
+      "lfLines": 466,
+      "cjkHan": 8137,
+      "lastWriteTime": "2026-12-27T17:30:34.681Z",
+      "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "role": "canonical-v1-input",
+      "qualityJudgment": "unobserved"
+    },
+    {
+      "episode": 8,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第8集-真实API.md",
+      "fileSha256": "99e94652d14cb872b7ce9a621ebd7bd108a3a9eed069a6fae52511b04b0d75f8",
+      "bytes": 17153,
+      "lfLines": 232,
+      "cjkHan": 4229,
+      "lastWriteTime": "2026-12-27T17:30:34.772Z",
+      "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "role": "canonical-v1-input",
+      "qualityJudgment": "unobserved"
+    },
+    {
+      "episode": 9,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第9集-真实API.md",
+      "fileSha256": "473285a57a90406ee7951a369a2adf5c38d9c353ed3edf9be1c71189406396d5",
+      "bytes": 24414,
+      "lfLines": 310,
+      "cjkHan": 6381,
+      "lastWriteTime": "2026-12-27T17:30:34.789Z",
+      "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "role": "canonical-v1-input",
+      "qualityJudgment": "unobserved"
+    },
+    {
+      "episode": 10,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第10集-真实API-direct.md",
+      "fileSha256": "f6ef2be334c09ce8c0756c4079d706b8706e9e24460734494b13df7065b26a61",
+      "bytes": 29228,
+      "lfLines": 286,
+      "cjkHan": 7798,
+      "lastWriteTime": "2026-12-27T17:30:34.574Z",
+      "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "role": "canonical-v1-input",
+      "qualityJudgment": "unobserved"
+    }
+  ],
+  "boundaries": [
+    "只固定第一层第1–10集的输入，不代表任何层级质量通过。",
+    "不修改V1正文，不把失败候选或未接受候选写入正式状态。",
+    "真实模型调用、usage、余额和作品库写回均未在此脚本中执行。"
+  ]
+}

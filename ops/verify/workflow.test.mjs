@@ -1225,7 +1225,7 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
   assert.ok(checklist.includes('studio-local candidate=<候选提交号> rules=<规则提交号> run=<运行编号>/<尝试编号>'))
   assert.ok(checklist.includes('pull_request_target'))
   assert.ok(checklist.includes('protected=false'))
-  assert.ok(checklist.includes('保护与 rulesets API 返回 403'))
+  assert.ok(checklist.includes('`branches/main/protection` 与 `rulesets` API 返回 403'))
   const readme = readFileSync(join(root, 'README.md'), 'utf8')
   const collaboration = readFileSync(join(root, 'docs/项目协作.md'), 'utf8')
   for (const doc of [checklist, readme, collaboration]) {

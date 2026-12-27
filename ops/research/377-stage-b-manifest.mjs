@@ -70,9 +70,9 @@ for (let episode = episodeRange.first; episode <= episodeRange.last; episode += 
 }
 
 const manifest = {
-  schema: '377-stage-b-input-manifest/v1',
+  schema: '377-stage-b-input-manifest/v2',
   generatedAt: new Date().toISOString(),
-  repositoryHead: runGit(['rev-parse', 'HEAD']),
+  sourceRepositoryHead: runGit(['rev-parse', 'HEAD']),
   baseline: {
     v1MergeCommit: baselineCommit,
     canonicalRelativePath,

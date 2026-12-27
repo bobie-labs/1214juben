@@ -1,7 +1,7 @@
 {
-  "schema": "377-stage-b-input-manifest/v1",
-  "generatedAt": "2026-12-27T17:38:44.635Z",
-  "repositoryHead": "05972a9ba545b1b6bb6b83fd1bdde99c4b7e3c28",
+  "schema": "377-stage-b-input-manifest/v2",
+  "generatedAt": "2026-12-27T17:42:47.123Z",
+  "sourceRepositoryHead": "fe968fee69b27531c77fed941f8cac64fe1a9110",
   "baseline": {
     "v1MergeCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
     "canonicalRelativePath": "docs/日常和校准/质量主验收/《潮汐档案》1-100集-canonical清单.md",

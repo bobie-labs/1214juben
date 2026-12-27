@@ -1,0 +1,16 @@
+{
+  "operation": "dd22ca09-324d-4f80-ab7c-b27c0ac29f37",
+  "status": "written",
+  "http": 200,
+  "requestedModel": "deepseek-v4.1-flash-eco-1214",
+  "responseModel": "deepseek-v4.1-flash-eco-1214",
+  "usage": {
+    "input": 6269,
+    "output": 6047
+  },
+  "inputCandidate": "docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-完整改稿候选.md",
+  "inputCandidateSha256": "DAE602C4AED0B68DCCF5C5E5B44C451A0E2C40C06571CF78DD9ECDB9EFA76DFA",
+  "formalObjectSha256": "d8a262ee19957a4a7173dc7975b9e455ac782cc771864d22f279432e9f9ea54b",
+  "direct": true,
+  "reasoningEffortSent": false
+}

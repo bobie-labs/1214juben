@@ -23,9 +23,9 @@ export async function openJourney(page,dir) {
     second.resolve(origin)
     return secondClose.promise
   }
-  process.env.STUDIO_MODELS_FILE=join(folder,'missing-test-config')
+  const modelsFile=join(folder,'missing-test-config')
+  process.env.STUDIO_MODELS_FILE=modelsFile
   const app=await workstation({folder,bin,show})
-  delete process.env.STUDIO_MODELS_FILE
   try {
     assert.equal(app.existing,false)
     const inactiveOrigin=await awake.promise
@@ -34,6 +34,7 @@ export async function openJourney(page,dir) {
     await button('新建第一部作品').waitFor({ state:'detached' })
     await button('市场情报').waitFor({ state:'detached' })
   } finally {
+    delete process.env.STUDIO_MODELS_FILE
     first.resolve()
     await app.finished
   }
@@ -43,6 +44,7 @@ export async function openJourney(page,dir) {
   ledger.redeem(owner,ledger.issue())
   ledger.close()
 
+  process.env.STUDIO_MODELS_FILE=modelsFile
   const active=await workstation({folder,bin,show})
   try {
     const origin=await second.promise
@@ -61,7 +63,7 @@ export async function openJourney(page,dir) {
     assert.equal(await second.promise,origin)
     assert.equal(opens,2)
     secondClose.resolve()
-  } finally { secondClose.resolve(); await active.finished }
+  } finally { secondClose.resolve(); await active.finished; delete process.env.STUDIO_MODELS_FILE }
   const again=Promise.withResolvers()
   const close=Promise.withResolvers()
   const reopened=await workstation({folder,bin,show(origin){again.resolve(origin);return close.promise}})

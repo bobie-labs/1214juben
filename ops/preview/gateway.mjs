@@ -33,7 +33,7 @@ try {
     if (error instanceof RouteConfigError) throw error
     throw new Error('网关无法读取模型配置。')
   }
-  gateway = await startGateway({ ledger, provider })
+  gateway = await startGateway({ ledger, provider, versionRoot: process.env.STUDIO_VERSION_ROOT ?? null })
   console.log('开发网关仅监听本机回环地址：' + gateway.origin)
 } catch (error) {
   await stop()

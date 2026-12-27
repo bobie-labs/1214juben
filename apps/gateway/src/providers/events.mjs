@@ -18,10 +18,18 @@ export async function* dataEvents(body) {
 }
 
 // prompt_tokens includes cached input. Only the confirmed cumulative receipt counts.
+function readCache(usage, input) {
+  const hit = usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens ?? 0
+  if (!Number.isSafeInteger(hit) || hit < 0 || hit > input) return null
+  return hit
+}
+
 export function readUsage(usage) {
   if (!usage) return null
   const { prompt_tokens: input, completion_tokens: output, total_tokens: total } = usage
   if (![input, output].every(value => Number.isSafeInteger(value) && value >= 0)) return null
   if (!Number.isSafeInteger(input + output) || (total != null && input + output !== total)) return null
-  return { input, output }
+  const cache = readCache(usage, input)
+  if (cache === null) return null
+  return cache ? { input, output, cache } : { input, output }
 }

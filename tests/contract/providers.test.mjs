@@ -102,9 +102,9 @@ test('主力逐字送达，推理内容和密钥不进入稿纸，最终用量�
   assert.equal(JSON.parse(sent.body).model, DEFAULT_MODEL)
   assert.deepEqual(messages, ['票号', '71'])
   assert.deepEqual(result, { status: 'written', slot: 'primary', requested: DEFAULT_MODEL,
-    reported: 'writer-v2', usage: { input: 41, output: 16 } })
+    reported: 'writer-v2', usage: { input: 41, output: 16, cache: 39 } })
   const receipt = { ...result.usage, id: 'operation-71' }
-  assert.equal(summarize([receipt, receipt]).tokens, 57)
+  assert.equal(summarize([receipt, receipt]).tokens, 18)
 })
 
 test('provider 保留运行时 authority 与边界元数据并随模型请求返回', async () => {
@@ -204,7 +204,7 @@ test('J127 仅在明确请求时声明固定单集工具，14 片原件以提议
   assert.equal(sent.includes('"tool_choice"'), false)
   assert.deepEqual(text, [])
   assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: DEFAULT_MODEL,
-    reported: 'writer-v2', usage: { input: 41, output: 16 }, proposal: { episode: 1, destination: 'paper' } })
+    reported: 'writer-v2', usage: { input: 41, output: 16, cache: 39 }, proposal: { episode: 1, destination: 'paper' } })
 })
 
 test('J133 工具声明支持字面 next，下一集提议连同原用量交回', async () => {
@@ -218,7 +218,7 @@ test('J133 工具声明支持字面 next，下一集提议连同原用量交回'
   const result = await write({ ...task, episodeDraft: true }, () => assert.fail('工具参数不得成为正文'))
   assertDraftTool(sent)
   assert.deepEqual(result, { status: 'proposed', slot: 'primary', requested: DEFAULT_MODEL,
-    reported: 'writer-v2', usage: { input: 41, output: 16 }, proposal: { episode: 'next', destination: 'paper' } })
+    reported: 'writer-v2', usage: { input: 41, output: 16, cache: 39 }, proposal: { episode: 'next', destination: 'paper' } })
 })
 
 test('J127 普通请求逐字节保持，提供工具的普通聊天仍可直接结束', async () => {
@@ -264,7 +264,7 @@ test('J127 文字和工具同在时文字仍是聊天增量，工具参数不进
   assert.equal(text, '先聊两句，再聊')
   assert.equal(result.status, 'proposed')
   assert.deepEqual(result.proposal, { episode: 4294967295, destination: 'sample' })
-  assert.deepEqual(result.usage, { input: 41, output: 16 })
+  assert.deepEqual(result.usage, { input: 41, output: 16, cache: 39 })
   assert.doesNotMatch(text, /episode|destination|sample|draft_episode/)
 })
 
@@ -278,46 +278,46 @@ test('J127 歧义、无效参数、坏片段或缺完整结束都不交提议', 
   const multi = toolHead('draft_episode', 0) + toolHead('draft_episode', 1) +
     toolPart(JSON.stringify(ok), 0) + toolPart(JSON.stringify(ok), 1) + toolFinish + bill + end
   const cases = [
-    ['多份调用', multi, 'incomplete', { input: 41, output: 16 }],
-    ['集号为零', withArgs({ episode: 0, destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
-    ['集号超上限', withArgs({ episode: 4294967296, destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
-    ['集号小数', withArgs({ episode: 1.5, destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
-    ['集号字符串', withArgs({ episode: '1', destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
-    ['下一集大小写不同', withArgs({ episode: 'Next', destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
-    ['下一集带空白', withArgs({ episode: ' next', destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
-    ['下一集写成中文', withArgs({ episode: '下一集', destination: 'paper' }), 'incomplete', { input: 41, output: 16 }],
-    ['缺去向', withArgs({ episode: 1 }), 'incomplete', { input: 41, output: 16 }],
-    ['去向未知', withArgs({ episode: 1, destination: 'draft' }), 'incomplete', { input: 41, output: 16 }],
-    ['多余参数', withArgs({ ...ok, season: 1 }), 'incomplete', { input: 41, output: 16 }],
-    ['参数不是对象', withArgs('[1]'), 'incomplete', { input: 41, output: 16 }],
-    ['坏参数', withArgs('{"episode":1'), 'interrupted', { input: 41, output: 16 }],
+    ['多份调用', multi, 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['集号为零', withArgs({ episode: 0, destination: 'paper' }), 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['集号超上限', withArgs({ episode: 4294967296, destination: 'paper' }), 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['集号小数', withArgs({ episode: 1.5, destination: 'paper' }), 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['集号字符串', withArgs({ episode: '1', destination: 'paper' }), 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['下一集大小写不同', withArgs({ episode: 'Next', destination: 'paper' }), 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['下一集带空白', withArgs({ episode: ' next', destination: 'paper' }), 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['下一集写成中文', withArgs({ episode: '下一集', destination: 'paper' }), 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['缺去向', withArgs({ episode: 1 }), 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['去向未知', withArgs({ episode: 1, destination: 'draft' }), 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['多余参数', withArgs({ ...ok, season: 1 }), 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['参数不是对象', withArgs('[1]'), 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['坏参数', withArgs('{"episode":1'), 'interrupted', { input: 41, output: 16, cache: 39 }],
     ['工具序号越界', toolHead('draft_episode', 4) + toolPart(JSON.stringify(ok), 4) + toolFinish + bill + end,
-      'incomplete', { input: 41, output: 16 }],
+      'incomplete', { input: 41, output: 16, cache: 39 }],
     ['工具参数不是文本', toolHead() + frame({ choices: [{ delta: {
       tool_calls: [{ index: 0, function: { arguments: 12 } }],
-    } }] }) + toolPart(JSON.stringify(ok)) + toolFinish + bill + end, 'incomplete', { input: 41, output: 16 }],
-    ['非固定工具', withArgs(ok, { name: 'write_episode' }), 'incomplete', { input: 41, output: 16 }],
+    } }] }) + toolPart(JSON.stringify(ok)) + toolFinish + bill + end, 'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['非固定工具', withArgs(ok, { name: 'write_episode' }), 'incomplete', { input: 41, output: 16, cache: 39 }],
     ['工具始终无名', toolHead(null) + toolPart(JSON.stringify(ok)) + toolFinish + bill + end,
-      'incomplete', { input: 41, output: 16 }],
+      'incomplete', { input: 41, output: 16, cache: 39 }],
     ['工具名称非文本', toolHead(12) + toolPart(JSON.stringify(ok)) + toolFinish + bill + end,
-      'incomplete', { input: 41, output: 16 }],
-    ['工具结束无调用', toolFinish + bill + end, 'incomplete', { input: 41, output: 16 }],
+      'incomplete', { input: 41, output: 16, cache: 39 }],
+    ['工具结束无调用', toolFinish + bill + end, 'incomplete', { input: 41, output: 16, cache: 39 }],
     ['缺结束标记', withArgs(ok, { ending: '' }), 'incomplete', null],
     ['缺真实用量', withArgs(ok, { usage: '' }), 'incomplete', null],
     ['用量冲突', withArgs(ok, { usage: incorrect }), 'incomplete', null],
-    ['截断工具提议', withArgs(ok, { finish: 'length' }), 'truncated', { input: 41, output: 16 }],
-    ['停止原因带工具', withArgs(ok, { finish: 'stop' }), 'incomplete', { input: 41, output: 16 }],
+    ['截断工具提议', withArgs(ok, { finish: 'length' }), 'truncated', { input: 41, output: 16, cache: 39 }],
+    ['停止原因带工具', withArgs(ok, { finish: 'stop' }), 'incomplete', { input: 41, output: 16, cache: 39 }],
     ['文字和工具却按停止收尾', delta('正文') + toolHead() + toolPart(JSON.stringify(ok)) +
-      frame({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + bill + end, 'incomplete', { input: 41, output: 16 }],
+      frame({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + bill + end, 'incomplete', { input: 41, output: 16, cache: 39 }],
     ['工具片段带未知类型', toolHead() + toolPart('{"episode":1}') + frame({ choices: [{ delta: {
       tool_calls: [{ index: 0, type: 'other', function: { name: 'draft_episode' } }],
-    } }] }) + toolFinish + bill + end, 'incomplete', { input: 41, output: 16 }],
+    } }] }) + toolFinish + bill + end, 'incomplete', { input: 41, output: 16, cache: 39 }],
     ['工具片段没有索引', toolHead() + frame({ choices: [{ delta: {
       tool_calls: [{ function: { arguments: '{"episode":1,"destination":"paper"}' } }],
-    } }] }) + toolFinish + bill + end, 'incomplete', { input: 41, output: 16 }],
+    } }] }) + toolFinish + bill + end, 'incomplete', { input: 41, output: 16, cache: 39 }],
     ['工具流中途供应商报错', toolHead() + toolPart('{"episode":1') +
       frame({ error: { message: '秘密' } }), 'provider_error', null],
-    ['工具流未知结束原因', withArgs(ok, { finish: 'content_filter' }), 'incomplete', { input: 41, output: 16 }],
+    ['工具流未知结束原因', withArgs(ok, { finish: 'content_filter' }), 'incomplete', { input: 41, output: 16, cache: 39 }],
   ]
   for (const [label, stream, status, usage] of cases) {
     let text = ''
@@ -345,7 +345,7 @@ test('J127 未声明工具时同一工具流不交提议', async () => {
     assert.equal(Object.hasOwn(sent, 'tools'), false)
     assert.equal(result.status, 'incomplete')
     assert.equal(Object.hasOwn(result, 'proposal'), false)
-    assert.deepEqual(result.usage, { input: 41, output: 16 })
+    assert.deepEqual(result.usage, { input: 41, output: 16, cache: 39 })
     assert.equal(text, '')
   }
 })

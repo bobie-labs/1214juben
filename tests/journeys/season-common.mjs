@@ -8,6 +8,8 @@ import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 
 export function contextOf(messages) {
   const text = messages[1].content
@@ -16,8 +18,8 @@ export function contextOf(messages) {
 
 export async function openSeasonService({ state, shelf, provider, owner, fresh }) {
   const ledger = openLedger(join(state, 'gateway.sqlite'))
-  const credits = bindDevice(ledger, owner, provider)
-  if (fresh) assert.equal(credits.redeem(ledger.issue()).added, 200_000_000)
+  const credits = openDeviceClient(bindDevice(ledger, owner, provider), deviceKeyFromCredential(owner), owner)
+  if (fresh) assert.equal(credits.redeem(ledger.issue()).added, 100_000_000)
   const journal = openJournal(join(state, 'conversation.sqlite'))
   const index = openIndex(join(state, 'story-index.sqlite'), shelf)
   const memory = storyMemory(index, credits.write)

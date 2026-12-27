@@ -131,7 +131,7 @@ async function runSeason200(bin, folder, report) {
 
     report.phase = 'write-to-stop'
     const service1 = await openService(true)
-    assert.equal(service1.credits.balance().balance, 200_000_000)
+    assert.equal(service1.ledger.balance(OWNER).balance_tokens, 100_000_000)
     stopOnSave = { project, episode: STOP_AFTER, request: planRequest }
     service1.goals.execute(planRequest)
     await service1.goals.wait()
@@ -146,7 +146,7 @@ async function runSeason200(bin, folder, report) {
     assert.equal(calls.length, STOP_AFTER)
     assert.deepEqual(calls.map(row => row.episode), range(1, STOP_AFTER))
     assert.deepEqual({ ...stopped.usage }, { tokens: 6000, paid: 6000, pending: 0 })
-    assert.equal(service1.credits.balance().balance, 199_994_000)
+    assert.equal(service1.ledger.balance(OWNER).balance_tokens, 99_994_000)
     report.completed = stopped.saved
     report.stop = { savedAt: stopped.saved, cursor: stopped.cursor, planId }
     report.usage = { tokens: stopped.usage.tokens, paid: stopped.usage.paid, pending: stopped.usage.pending }
@@ -166,7 +166,7 @@ async function runSeason200(bin, folder, report) {
 
     report.phase = 'reopen-and-resume'
     const service2 = await openService(false)
-    assert.equal(service2.credits.balance().balance, 199_994_000)
+    assert.equal(service2.ledger.balance(OWNER).balance_tokens, 99_994_000)
     const reopened = service2.goals.execute({ ...planRequest, action: 'status' })
     assert.equal(reopened.state, 'paused')
     assert.equal(reopened.id, planId)
@@ -186,7 +186,7 @@ async function runSeason200(bin, folder, report) {
     assert.deepEqual(calls.map(row => row.episode), range(1, EPISODES))
     assert.equal(new Set(calls.map(row => row.operation)).size, EPISODES)
     assert.deepEqual({ ...done.usage }, { tokens: 12000, paid: 12000, pending: 0 })
-    assert.equal(service2.credits.balance().balance, 199_988_000)
+    assert.equal(service2.ledger.balance(OWNER).balance_tokens, 99_988_000)
     const turn150 = service2.journal.page({ project, season: 1 }, 150).at(-1)
     assert.equal(turn150.state, 'written')
     assert.equal(turn150.body, draft150)
@@ -199,7 +199,7 @@ async function runSeason200(bin, folder, report) {
 
     report.phase = 'reopen-verify-and-replay'
     const service3 = await openService(false)
-    assert.equal(service3.credits.balance().balance, 199_988_000)
+    assert.equal(service3.ledger.balance(OWNER).balance_tokens, 99_988_000)
     const callsBeforeReplay = calls.length
     const tokensBeforeReplay = service3.credits.taskUsage(planId).tokens
     const replayed = service3.goals.execute(planRequest)
@@ -209,7 +209,7 @@ async function runSeason200(bin, folder, report) {
     assert.equal(replayed.usage.tokens, 12000)
     assert.equal(calls.length, callsBeforeReplay)
     assert.deepEqual({ ...service3.credits.taskUsage(planId) }, { tokens: tokensBeforeReplay, paid: 12000, pending: 0 })
-    assert.equal(service3.credits.balance().balance, 199_988_000)
+    assert.equal(service3.ledger.balance(OWNER).balance_tokens, 99_988_000)
     assert.deepEqual(service3.ledger.pending(), [])
 
     const heads = await call({ action: 'episodes', project })
@@ -237,7 +237,7 @@ async function runSeason200(bin, folder, report) {
     const newLookup = await call({ action: 'lookup', target: target(30), operation: editOperation })
     assert.deepEqual([newLookup.text, newLookup.revision.number], [newText, 2])
     assert.equal(calls.length, EPISODES)
-    assert.equal(service3.credits.balance().balance, 199_988_000)
+    assert.equal(service3.ledger.balance(OWNER).balance_tokens, 99_988_000)
     await closeSeasonService(opened, service3)
   } catch (error) {
     failure = error

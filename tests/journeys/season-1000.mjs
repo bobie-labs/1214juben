@@ -238,7 +238,7 @@ async function runSeason1000(bin, folder, report) {
 
     report.phase = 'reopen-and-write-season-2'
     const service = await openService(true)
-    assert.equal(service.credits.balance().balance, 200_000_000)
+    assert.equal(service.ledger.balance(OWNER).balance_tokens, 100_000_000)
     const planRequest = { project, season: 2, id: planId, action: 'start', start: 1, end: 1, prompt: authorPrompt }
     requestStarted = Date.now()
     service.goals.execute(planRequest)
@@ -251,7 +251,7 @@ async function runSeason1000(bin, folder, report) {
     assert.equal(done.state, 'done', JSON.stringify({ state: done.state, message: done.message, saved: done.saved, cursor: done.cursor, usage: done.usage }))
     assert.deepEqual([done.saved, done.skipped, done.cursor, done.last], [1, 0, 2, 1])
     assert.deepEqual({ ...done.usage }, { tokens: TOKENS, paid: TOKENS, pending: 0 })
-    assert.equal(service.credits.balance().balance, 200_000_000 - TOKENS)
+    assert.equal(service.ledger.balance(OWNER).balance_tokens, 100_000_000 - TOKENS)
     report.usage = { tokens: done.usage.tokens, paid: done.usage.paid, pending: done.usage.pending }
     const turn = service.journal.page({ project, season: 2 }, 1).at(-1)
     assert.equal(turn.state, 'written')
@@ -270,7 +270,7 @@ async function runSeason1000(bin, folder, report) {
 
     report.phase = 'reopen-verify-and-replay'
     const reopened = await openService(false)
-    assert.equal(reopened.credits.balance().balance, 200_000_000 - TOKENS)
+    assert.equal(reopened.ledger.balance(OWNER).balance_tokens, 100_000_000 - TOKENS)
     const callsBeforeReplay = calls.length
     const tokensBeforeReplay = reopened.credits.taskUsage(planId).tokens
     const replayed = reopened.goals.execute(planRequest)
@@ -279,7 +279,7 @@ async function runSeason1000(bin, folder, report) {
     assert.equal(replayed.usage.tokens, TOKENS)
     assert.equal(calls.length, callsBeforeReplay)
     assert.deepEqual({ ...reopened.credits.taskUsage(planId) }, { tokens: tokensBeforeReplay, paid: TOKENS, pending: 0 })
-    assert.equal(reopened.credits.balance().balance, 200_000_000 - TOKENS)
+    assert.equal(reopened.ledger.balance(OWNER).balance_tokens, 100_000_000 - TOKENS)
     assert.deepEqual(reopened.ledger.pending(), [])
 
     const headsAfter = await call({ action: 'episodes', project })

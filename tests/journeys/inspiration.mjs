@@ -6,7 +6,6 @@ import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { linkDesk } from '../../apps/desktop/agent/goals/linked.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
-import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { activeCredits } from './activation-harness.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
@@ -42,7 +41,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
   const handScene = '第2集手写场：妹妹把票箱塞到座位底下。'
   const planUsage = { input:20, output:6 }
   const planCost = planUsage.input + planUsage.output
-  const expectedBalance = writingCalls => 200_000_000 - writingCalls * 26 - planCost
+  const expectedBalance = writingCalls => 100_000_000 - writingCalls * 26 - planCost
   const chatTitle = '雨夜末班车'
   const chatSummary = '本季约定：妹妹知道票号 71，姐姐不知道。'
   const chatFirst = '窗玻璃一晃。林夏手里的票，是 71 号。'
@@ -511,7 +510,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(JSON.stringify(entries).includes(candidate3Scene),false)
     assert.equal(planCalls,1)
     assert.equal(calls.length,3)
-    assert.equal(credits.balance().balance,expectedBalance(3))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(3))
 
     await page.reload()
     await page.locator('.cover').filter({hasText:'车票上的海'}).click()
@@ -533,7 +532,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(historyBeforeReplay.length,3)
     assert.equal(historyBeforeReplay.at(-1).operation,intent.operation)
     assert.equal(historyBeforeReplay.at(-1).base+1,adoptedMap.revision.number)
-    const balanceBeforeReplay = credits.balance().balance
+    const balanceBeforeReplay = ledger.balance(owner).balance_tokens
     const replay = await page.evaluate(async intent=>{
       const reply = await fetch('/api/accept',{method:'POST',
         headers:{'Content-Type':'application/json','X-Studio-Request':'desktop'},
@@ -551,7 +550,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(afterReplay.revision.number,adoptedMap.revision.number)
     assert.equal(afterReplay.receipt.operation,intent.operation)
     assert.deepEqual(historyAfterReplay,historyBeforeReplay)
-    assert.equal(credits.balance().balance,balanceBeforeReplay)
+    assert.equal(ledger.balance(owner).balance_tokens,balanceBeforeReplay)
     assert.equal(planCalls,1)
     console.log('Journey verified: one planning call, arc edit and adoption revisions; reverse partial adopt keeps final dependency, handwriting, unselected entries and replay billing. ' +
       'Candidate visible in '+Math.round(candidateVisible-planStarted)+' ms; adopt and readback in '+Math.round(performance.now()-adoptStarted)+' ms')
@@ -628,11 +627,11 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
     assert.equal(await field.inputValue(),mine)
     assert.equal(calls.length,7)
-    assert.equal(credits.balance().balance,expectedBalance(calls.length))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(calls.length))
     await click('作品首页')
     await click('积分与兑换')
     await page.locator('.wallet b').waitFor()
-    assert.match(await page.locator('.wallet').innerText(), /1,999\.99792 积分/)
+    assert.match(await page.locator('.wallet').innerText(), /999\.99792 积分/)
     await shot(page,'wallet')
     await click('关闭')
     await page.locator('.cover').filter({hasText:'车票上的海'}).click()
@@ -719,7 +718,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('第 1 集')
     await page.getByText('已保存 · 第 2 版',{exact:true}).waitFor()
     assert.equal(await field.inputValue(),mine)
-    assert.equal(credits.balance().balance,expectedBalance(10))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(10))
     await click('第 4 集')
     await page.getByRole('heading',{name:'第 1 季 · 第 4 集'}).waitFor()
     const past='多年前的车站。\n这张蓝漆票是 17 号。\n\n车站那根杆上系着父亲的领带。'
@@ -792,7 +791,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.getByText('请先保存手上的修改，再按新稿核对。',{exact:true}).waitFor()
     assert.equal(await field.inputValue(),past+'妹妹把票放进口袋。')
     assert.equal(calls.length,11)
-    assert.equal(credits.balance().balance,expectedBalance(11))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(11))
     await field.fill(past+mistake)
     await click('查看草稿')
     console.log('Journey verified: narrow review selects only the second occurrence, hand edit protected at no charge')
@@ -805,12 +804,12 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('[data-review]').waitFor()
     assert.equal(await page.locator('[data-locate]').count(),0)
     assert.equal(calls.length,11)
-    assert.equal(credits.balance().balance,expectedBalance(11))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(11))
     await click('查本集穿帮 · 另计积分')
     await page.getByText(/这次没有可核实的改动建议/).waitFor()
     assert.equal(await page.locator('.desk-input [role=alert]').textContent(),'')
     assert.equal(calls.length,12)
-    assert.equal(credits.balance().balance,expectedBalance(12))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(12))
     assert.match(await field.inputValue(),/71 号/)
     console.log('Journey verified: explicit no change ends review without a stream error or new draft')
     await click('连续写作')
@@ -834,7 +833,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('第 3 集')
     await page.getByText('已保存 · 第 3 版',{exact:true}).waitFor()
     assert.match(await field.inputValue(),/报站声突然停住/)
-    assert.equal(credits.balance().balance,expectedBalance(15))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(15))
     await click('连续写作')
     await click('新委托')
     await page.getByLabel('从第几集开始').fill('5')
@@ -870,7 +869,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await cards.filter({hasText:'手上护着另一件'}).getByRole('button',{name:'试写一版'}).click()
     await page.locator('.preview ins').first().waitFor()
     assert.ok(calls[17].some(m=>m.content.includes('不合常理的在意')))
-    assert.equal(credits.balance().balance,expectedBalance(18))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(18))
     await click('回到原稿')
     assert.match(await field.inputValue(),/门童把红伞锁进柜子/)
     await page.locator('.method-used summary').click()
@@ -938,7 +937,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('开始连续写作')
     await page.locator('.goal-progress').filter({hasText:'已交稿'}).waitFor()
     assert.equal(calls.length,22)
-    assert.equal(credits.balance().balance,expectedBalance(22))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(22))
     await shot(page,'goal-written')
     await click('看第 2 集')
     await page.getByRole('heading',{name:'第 1 季 · 第 2 集'}).waitFor()
@@ -970,7 +969,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('[data-ep="2"]').click()
     await page.waitForFunction(()=>document.querySelector('#text')?.value.includes('举着红灯'))
     assert.equal(calls.length,23)
-    assert.equal(credits.balance().balance,expectedBalance(23))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(23))
     console.log('Journey verified: linked preview, atomic adoption, reload and grouped undo, charged only for the proposal')
     await page.locator('[data-move="season"]').click()
     await page.locator('[data-sequel]').click()
@@ -1027,7 +1026,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('采用 B 稿')
     await page.waitForFunction(()=>document.querySelector('#text')?.value.includes('藏进掌心'))
     assert.equal(calls.length,26)
-    assert.equal(credits.balance().balance,expectedBalance(26))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(26))
     console.log('Journey verified: paired drafts hidden until choice, two charges, reload and explicit adoption')
     const original=await field.inputValue()
     const replaced=original.replace('藏进掌心','背到身后')
@@ -1062,7 +1061,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await click('恢复这一版')
     await page.waitForFunction(value=>document.querySelector('#text')?.value===value,original)
     assert.equal(calls.length,27)
-    assert.equal(credits.balance().balance,expectedBalance(27))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(27))
     console.log('Journey verified: retake masked, selected, compared after reload, adopted and restored')
     await click('换个写法')
     await click('回看历次试写与反馈')
@@ -1100,7 +1099,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(await page.locator('.responses').count(),0)
     assert.equal(await field.inputValue(),original)
     assert.equal(calls.length,29)
-    assert.equal(credits.balance().balance,expectedBalance(29))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(29))
     await click('关闭')
     console.log('Journey verified: audience observations scoped to each blind pair, history after restart without further charges')
 
@@ -1119,7 +1118,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await shot(page,'opposite-choice')
     await click('关闭')
     assert.equal(calls.length,29)
-    assert.equal(credits.balance().balance,expectedBalance(29))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(29))
     console.log('Journey verified: North American method and evidence available before writing, no call or charge')
 
     const five = []
@@ -1178,7 +1177,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
       if (path.startsWith('/api/')) pagingRequests.push(path)
     }
     page.on('request', watchPaging)
-    const callsBefore = calls.length, balanceBefore = credits.balance().balance
+    const callsBefore = calls.length, balanceBefore = ledger.balance(owner).balance_tokens
     await turn('下一组')
     await expect(`第 5–8 条 · 共 ${total} 条`, 4)
     const fifth = resumeItems.first().locator('button[data-goal]')
@@ -1234,7 +1233,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await expect(firstRange, 4)
     assert.deepEqual(pagingRequests, [])
     assert.equal(calls.length, callsBefore)
-    assert.equal(credits.balance().balance, balanceBefore)
+    assert.equal(ledger.balance(owner).balance_tokens, balanceBefore)
     page.off('request', watchPaging)
 
     await page.getByLabel('搜索作品').fill('同名五部')
@@ -1318,7 +1317,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await closeReload()
     assert.equal(await field.inputValue(),linkedEp1)
     assert.equal((await readShelf({action:'read',target:{project:linkedProject.id,season:1,episode:2}})).text,linkedAfter)
-    assert.equal(credits.balance().balance,expectedBalance(30))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(30))
     await field.evaluate(node=>node.setSelectionRange(0,0))
     await click('联动改稿')
     await page.getByText('整组已保存',{exact:true}).waitFor()
@@ -1349,7 +1348,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.getByText('没有收到需要联动的改动',{exact:true}).waitFor()
     assert.equal(await page.locator('.linked .link-basis').count(),0)
     assert.equal(calls.length,31)
-    assert.equal(credits.balance().balance,expectedBalance(31))
+    assert.equal(ledger.balance(owner).balance_tokens,expectedBalance(31))
     await click('关闭')
     console.log('Journey verified: saved selection is shown as read-only shared basis and excluded from editable range, can be removed before sending, travels once per batch, and apply/undo keep the basis page intact')
     const sameNameBooks = []
@@ -1368,7 +1367,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('.writer [data-jump="inspiration"]').click()
     await input.waitFor()
     assert.equal(await page.locator('.inspiration').isVisible(), true)
-    const chatBaseline = credits.balance().balance
+    const chatBaseline = ledger.balance(owner).balance_tokens
     const chatCalls = calls.length
     draftPhase = 'chatPaper'
     await input.fill(chatAuthor)
@@ -1378,7 +1377,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(await field.inputValue(), chatFirst)
     await page.locator('.writer .instruction').filter({ hasText:chatAuthor }).waitFor()
     assert.equal(calls.length, chatCalls + 2)
-    assert.equal(credits.balance().balance, chatBaseline - (37 + 5) - (20 + 6))
+    assert.equal(ledger.balance(owner).balance_tokens, chatBaseline - (37 + 5) - (20 + 6))
     const savedA1 = await readShelf({ action:'read', target:epA1 })
     assert.equal(savedA1.text, chatFirst)
     assert.equal(savedA1.revision.number, 1)
@@ -1398,7 +1397,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     console.log('Journey verified: saved summary returns to its conversation, chat proposal uses original words and same summary to save episode 1 with separate usage')
 
     const callsAfterChat = calls.length
-    const balanceAfterChat = credits.balance().balance
+    const balanceAfterChat = ledger.balance(owner).balance_tokens
     await page.reload()
     await page.locator(`.row[data-project="${workA}"]`).click()
     await page.getByRole('heading', { name:'第 1 季 · 第 1 集' }).waitFor()
@@ -1408,7 +1407,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('.turn').filter({ hasText:'这次提出写第 1 集' }).waitFor()
     assert.equal(await page.locator('.inspiration').isVisible(), true)
     assert.equal(calls.length, callsAfterChat)
-    assert.equal(credits.balance().balance, balanceAfterChat)
+    assert.equal(ledger.balance(owner).balance_tokens, balanceAfterChat)
     await shot(page, 'chat-history')
     console.log('Journey verified: reopen keeps episode 1 and viewing the proposal in history neither starts writing nor charges')
 
@@ -1424,13 +1423,13 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(await field.inputValue(), chatChoice)
     await page.locator('.writer .instruction').filter({ hasText:'照第二种写第 3 集。' }).waitFor()
     assert.equal(calls.length, callsAfterChat + 3)
-    assert.equal(credits.balance().balance, balanceAfterChat - (10 + 4) - (30 + 5) - (20 + 6))
+    assert.equal(ledger.balance(owner).balance_tokens, balanceAfterChat - (10 + 4) - (30 + 5) - (20 + 6))
     await shot(page, 'chat-choice')
 
     await click('灵感')
     await input.waitFor()
     const beforeSample = calls.length
-    const balanceBeforeSample = credits.balance().balance
+    const balanceBeforeSample = ledger.balance(owner).balance_tokens
     draftPhase = 'sample'
     await input.fill(chatSample)
     await click('发送')
@@ -1440,7 +1439,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(await page.getByText('已保存 · 第 1 版', { exact:true }).isVisible(), true)
     assert.equal(await field.inputValue(), chatFirst)
     assert.equal(calls.length, beforeSample + 2)
-    assert.equal(credits.balance().balance, balanceBeforeSample - (31 + 4) - (22 + 8))
+    assert.equal(ledger.balance(owner).balance_tokens, balanceBeforeSample - (31 + 4) - (22 + 8))
     const sampleTurn = journal.page({ project:workA, season:1 }, 1).at(-1)
     assert.equal(sampleTurn.kind, 'preview')
     assert.equal(sampleTurn.state, 'written')
@@ -1451,7 +1450,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(await field.inputValue(), chatEdit)
     assert.equal((await readShelf({ action:'read', target:epA1 })).text, chatFirst)
     const callsBeforeReopen = calls.length
-    const balanceBeforeReopen = credits.balance().balance
+    const balanceBeforeReopen = ledger.balance(owner).balance_tokens
     await page.reload()
     await page.locator(`.row[data-project="${workA}"]`).click()
     await page.getByRole('heading', { name:'第 1 季 · 第 3 集' }).waitFor()
@@ -1470,14 +1469,14 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(savedPreview.text, chatPreview)
     assert.equal(savedPreview.revision.number, 2)
     assert.equal(calls.length, callsBeforeReopen)
-    assert.equal(credits.balance().balance, balanceBeforeReopen)
+    assert.equal(ledger.balance(owner).balance_tokens, balanceBeforeReopen)
     await shot(page, 'chat-preview')
     console.log('Journey verified: sample proposal keeps existing episode, unsaved hand edit stays, reopened candidate saves only on adoption')
 
     await click('灵感')
     await input.waitFor()
     const beforeStop = calls.length
-    const balanceBeforeStop = credits.balance().balance
+    const balanceBeforeStop = ledger.balance(owner).balance_tokens
     draftPhase = 'stop'
     await input.fill(chatStop)
     await click('发送')
@@ -1493,7 +1492,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.equal(stoppedTurn.body, chatPartial)
     assert.deepEqual(stoppedTurn.meta.usage, { input:9, output:3 })
     assert.equal(calls.length, beforeStop + 2)
-    assert.equal(credits.balance().balance, balanceBeforeStop - (19 + 4) - (9 + 3))
+    assert.equal(ledger.balance(owner).balance_tokens, balanceBeforeStop - (19 + 4) - (9 + 3))
     await shot(page, 'chat-stop')
     console.log('Journey verified: stop keeps the partial chat episode visible without saving an empty target')
 
@@ -1503,7 +1502,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     await page.locator('.writer [data-jump="1"]').click()
     await page.getByRole('heading', { name:'第 1 季 · 第 1 集' }).waitFor()
     const beforeButton = calls.length
-    const balanceBeforeButton = credits.balance().balance
+    const balanceBeforeButton = ledger.balance(owner).balance_tokens
     draftPhase = 'button'
     await click('写第 1 集')
     await page.getByText('已保存 · 第 1 版', { exact:true }).waitFor()
@@ -1519,14 +1518,14 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.deepEqual(buttonTurn.meta.usage, { input:20, output:6 })
     assert.equal(journal.page({ project:workB, season:1 }, null).length, 0)
     assert.equal(calls.length, beforeButton + 1)
-    assert.equal(credits.balance().balance, balanceBeforeButton - (20 + 6))
+    assert.equal(ledger.balance(owner).balance_tokens, balanceBeforeButton - (20 + 6))
     assert.equal((await readShelf({ action:'catalog' })).filter(book => book.project.title === chatTitle).length, 2)
     console.log('Journey verified: same-name second work saves the same compose episode from the original button with separate usage')
 
     await click('灵感')
     await input.waitFor()
     const beforeNext = calls.length
-    const balanceBeforeNext = credits.balance().balance
+    const balanceBeforeNext = ledger.balance(owner).balance_tokens
     draftPhase = 'next'
     await input.fill(chatNext)
     await click('发送')
@@ -1543,7 +1542,7 @@ export async function inspirationJourney(page, shelf, shot, deviceDir) {
     assert.deepEqual(nextTurn.meta.usage, { input:29, output:6 })
     assert.deepEqual(nextDraft.turn.meta.usage, { input:24, output:8 })
     assert.equal(calls.length, beforeNext + 2)
-    assert.equal(credits.balance().balance, balanceBeforeNext - (29 + 6) - (24 + 8))
+    assert.equal(ledger.balance(owner).balance_tokens, balanceBeforeNext - (29 + 6) - (24 + 8))
     await shot(page, 'chat-next')
     console.log('Journey verified: next episode resolves to episode 2 for the second same-name work and saves with numeric proposal operation and separate usage')
   } finally {

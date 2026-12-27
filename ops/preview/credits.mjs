@@ -1,6 +1,8 @@
 import { join } from 'node:path'
 import { deviceCredential, deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { GatewayRejection, GatewayUnavailable, openGatewayClient } from './gateway-client.mjs'
 import { openActivationCore } from '../../apps/desktop/local/activation-core.mjs'
@@ -11,9 +13,12 @@ export function connectCredits(directory, provider) {
     if (provider) throw new Error('启用模型前请指定本机开发积分目录。')
     return {}
   }
+  const credential = deviceCredential(directory)
   const owner = deviceIdentity(directory)
   const ledger = openLedger(join(directory,'gateway.sqlite'))
-  return { ...bindDevice(ledger,owner,provider), close:ledger.close }
+  const session = bindDevice(ledger,owner,provider)
+  const key = deviceKeyFromCredential(credential)
+  return { ...openDeviceClient(session,key,credential), close:ledger.close }
 }
 
 // Independent gateway mode keeps the model config and ledger in the gateway process.

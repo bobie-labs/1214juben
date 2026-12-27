@@ -1,13 +1,15 @@
 import { createServer } from 'node:http'
 import { bindDevice } from '../activation/device.mjs'
+import { readServerManifest } from '../../../../ops/release/store.mjs'
 import {
-  MAX_WRITE_BODY, ownerFromAuthorization, parseCredits, parseUsage, parseWrite, publicErrorMessage, publicReceipt,
+  MAX_WRITE_BODY, ownerFromAuthorization, parseActivation, parseScope, parseUsage, parseVoucher, parseWrite,
+  publicActivation, publicChallenge, publicErrorMessage, publicReceipt, publicVoucher,
 } from './protocol.mjs'
 
 const JSON_TYPE = 'application/json; charset=utf-8'
 const SSE_TYPE = 'text/event-stream; charset=utf-8'
 const SMALL_BODY = 4096
-const routes = new Set(['/v1/credits', '/v1/usage', '/v1/write'])
+const routes = new Set(['/v1/activation', '/v1/voucher', '/v1/challenge', '/v1/usage', '/v1/write', '/v1/version'])
 
 class BodyError extends Error {
   constructor(status, message) {
@@ -99,7 +101,7 @@ function writeFrame(res, event, data) {
   })
 }
 
-export async function startGateway({ ledger, provider, port = 0 } = {}) {
+export async function startGateway({ ledger, provider, versionRoot = null, port = 0 } = {}) {
   if (!ledger || typeof provider !== 'function') throw new TypeError('网关缺少账本或模型入口')
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new RangeError('网关端口无效')
   let host
@@ -161,6 +163,17 @@ export async function startGateway({ ledger, provider, port = 0 } = {}) {
     if (stopping) return sendJson(res, 503, { message: '网关正在停止。' }, { Connection: 'close' })
     if (req.headers.host !== host) return sendJson(res, 403, { message: '请求来源无效。' })
     if (!routes.has(req.url)) return sendJson(res, 404, { message: '接口不存在。' })
+    if (req.url === '/v1/version') {
+      if (req.method !== 'GET') return sendJson(res, 405, { message: '请求方法无效。' }, { Allow: 'GET' })
+      if (req.headers.origin !== undefined) return sendJson(res, 403, { message: '请求来源无效。' })
+      if (typeof versionRoot !== 'string' || !versionRoot) return sendJson(res, 503, { message: '版本清单暂不可用。' })
+      try {
+        const { manifest, digest } = readServerManifest(versionRoot)
+        return sendJson(res, 200, { manifest, digest })
+      } catch {
+        return sendJson(res, 503, { message: '版本清单暂不可用。' })
+      }
+    }
     if (req.method !== 'POST') return sendJson(res, 405, { message: '请求方法无效。' }, { Allow: 'POST' })
     if (req.headers.origin !== undefined) return sendJson(res, 403, { message: '请求来源无效。' })
     const owner = ownerFromAuthorization(req.headers.authorization)
@@ -183,11 +196,35 @@ export async function startGateway({ ledger, provider, port = 0 } = {}) {
       return sendJson(res, error.status, { message: error.message }, error.status === 413 ? { Connection: 'close' } : {})
     }
     const device = bindDevice(ledger, owner, provider)
-    if (req.url === '/v1/credits') {
+    if (req.url === '/v1/activation') {
       let input
-      try { input = parseCredits(body) }
+      try { input = parseActivation(body) }
       catch { return sendJson(res, 400, { message: '请求内容无效。' }) }
-      try { sendJson(res, 200, input.action === 'redeem' ? device.redeem(input.voucher) : device.balance()) }
+      try { sendJson(res, 200, publicActivation(device.activation())) }
+      catch (error) {
+        const message = publicErrorMessage(error)
+        if (!message) throw error
+        sendJson(res, 409, { message })
+      }
+      return
+    }
+    if (req.url === '/v1/challenge') {
+      let input
+      try { input = parseScope(body) }
+      catch { return sendJson(res, 400, { message: '请求内容无效。' }) }
+      try { sendJson(res, 200, publicChallenge(device.challenge(input.scope))) }
+      catch (error) {
+        const message = publicErrorMessage(error)
+        if (!message) throw error
+        sendJson(res, 409, { message })
+      }
+      return
+    }
+    if (req.url === '/v1/voucher') {
+      let input
+      try { input = parseVoucher(body) }
+      catch { return sendJson(res, 400, { message: '请求内容无效。' }) }
+      try { sendJson(res, 200, publicVoucher(device.redeem(input.voucher, input))) }
       catch (error) {
         const message = publicErrorMessage(error)
         if (!message) throw error

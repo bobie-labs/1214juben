@@ -12,6 +12,8 @@ import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 
 export async function longStoryJourney(bin) {
   const folder = createTempDirectory(workspaceRoot, 'long-story-')
@@ -44,7 +46,9 @@ async function runLongStory(bin, folder) {
   const opened = []
   async function openService(provider) {
     const ledger = openLedger(':memory:')
-    const credits = bindDevice(ledger, 'd'.repeat(64), provider)
+    const owner = 'd'.repeat(64)
+    const credits = openDeviceClient(bindDevice(ledger, owner, provider),
+      deviceKeyFromCredential(owner), owner)
     credits.redeem(ledger.issue())
     const journal = openJournal(join(state, 'conversation.sqlite'))
     const index = openIndex(join(state, 'story-index.sqlite'), shelf)

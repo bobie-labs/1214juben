@@ -6,6 +6,8 @@ import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import {
@@ -40,7 +42,8 @@ export async function continuousJourney(page, shelf, shot, origin) {
   const calls = []
   const journal = openJournal(':memory:')
   const ledger = openLedger(':memory:')
-  const credits = bindDevice(ledger, 'd'.repeat(64), async (input, output) => {
+  const owner = 'd'.repeat(64)
+  const credits = openDeviceClient(bindDevice(ledger, owner, async (input, output) => {
     calls.push(input.messages)
     const context = contextOf(input.messages)
     if (context.title === title) {
@@ -59,7 +62,7 @@ export async function continuousJourney(page, shelf, shot, origin) {
       output('第2集旧纲候选：还没核对新纲。')
     } else output('第2集新纲正文：按新纲。')
     return { status:'written', usage:{ input:20, output:6 }, reported:'fixture' }
-  })
+  }), deviceKeyFromCredential(owner), owner)
   credits.redeem(ledger.issue())
   const index = openIndex(':memory:', shelf)
   const memory = storyMemory(index, credits.write)

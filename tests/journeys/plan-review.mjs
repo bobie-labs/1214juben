@@ -4,6 +4,8 @@ import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
+import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
+import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
 import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
 import { emptyMap, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
@@ -23,10 +25,9 @@ export async function planReviewJourney(page, shelf, shot, deviceDir) {
   const mapTarget = { project:'', document:'map' }
   const ledger = openLedger(':memory:')
   const owner = deviceIdentity(deviceDir)
-  ledger.redeem(owner, ledger.issue())
   const calls = []
   let phase = 'planned'
-  const credits = bindDevice(ledger, owner, async (input, output) => {
+  const credits = openDeviceClient(bindDevice(ledger, owner, async (input, output) => {
     calls.push(input)
     const payload = JSON.parse(input.messages[1].content)
     const pages = payload.本集及参考原文
@@ -57,7 +58,8 @@ export async function planReviewJourney(page, shelf, shot, deviceDir) {
       }))
     }
     return { status:'written', usage:{ input:40, output:25 }, reported:'fixture' }
-  })
+  }), deviceKeyFromCredential(owner), owner)
+  credits.redeem(ledger.issue())
 
   const created = await call({ action:'create', title:'对照计划', market:'CN' })
   const project = created.id
@@ -81,7 +83,7 @@ export async function planReviewJourney(page, shelf, shot, deviceDir) {
   const journal = openJournal(':memory:')
   const agent = studioAgent({ journal, shelf, write:credits.write })
   const host = await startPreview({ shelf, agent, credits })
-  const startBalance = credits.balance().balance
+  const startBalance = ledger.balance(owner).balance_tokens
   const click = name => page.getByRole('button', { name, exact:true }).click()
   try {
     await page.goto(host.origin)
@@ -109,7 +111,7 @@ export async function planReviewJourney(page, shelf, shot, deviceDir) {
     assert.match(knowledgeText, /尚无被告知/)
     assert.equal(await page.locator('#text').inputValue(), beforeText, '查稿不自动改正文')
     assert.match(await page.locator('.exchange > small').first().innerText(), /65 Token/)
-    assert.equal(credits.balance().balance, startBalance - 65)
+    assert.equal(ledger.balance(owner).balance_tokens, startBalance - 65)
     assert.equal((await read({ project, document:'map' })).text, mapBefore.text, '诊断不改计划')
     assert.equal((await read({ project, season:1, episode:6 })).text, beforeText)
     await shot(page, 'plan-review-planned')
@@ -153,7 +155,7 @@ export async function planReviewJourney(page, shelf, shot, deviceDir) {
     assert.equal(await page.locator('#text').inputValue(), afterText, '新查稿也不自动改正文')
     assert.equal(await page.locator('.finding').count(), 3, '旧意见和新意见并存')
     assert.equal(calls.length, 2)
-    assert.equal(credits.balance().balance, startBalance - 130)
+    assert.equal(ledger.balance(owner).balance_tokens, startBalance - 130)
     assert.equal((await read({ project, document:'map' })).text, blankMap.text, '诊断不改计划')
     assert.equal((await read({ project, season:1, episode:6 })).text, afterText)
     await page.getByLabel('审稿线路').selectOption('backup')

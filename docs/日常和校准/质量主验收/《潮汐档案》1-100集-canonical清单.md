@@ -21,9 +21,9 @@
 - 最近提交：待本次恢复提交固定
 - 上游handoff：第1集 canonical 正文结尾
 - 分段合并关系：无独立分段文件
-- 失败候选：`2026-12-27-潮汐档案-第2集-真实API.md` → truncated，content为空，保留但不得导入
+- 失败候选：`2026-12-27-潮汐档案-第2集-真实API.md` → truncated（订正：实际324行/15611字节，有非空正文，末尾截断于“他忽然伸手，从”；SHA256=2b5106f0d2d5d0341a7882805d6b120d5df2e486fc25a330d7cb97f0f8bc20cd；原“content为空”记载有误，原文保留，不覆盖，不得导入）
 - 恢复调用：HTTP200，usage=3693/6118/9811，余额99.41987981→99.41565506 USD，written
-- 正式对象：正文SHA256=d8a262ee19957a4a7173dc7975b9e455ac782cc771864d22f279432e9f9ea54b，operation=e7ec6f6c-32bd-4c64-acb1-637cc9d9cf52，revision=1，receipt=passed。文件SHA256=33F13DD1166FD7ACBB205D48D7E79DFA8E846AB3ABBF46A6F7488598AFDB9B04。
+- 正式对象：正文SHA256=d8a262ee19957a4a7173dc7975b9e455ac782cc771864d22f279432e9f9ea54b，operation=e7ec6f6c-32bd-4c25-acb1-637cc9d9cf52（订正：原写...4c64...，系本清单转述误差；作品数据席已按正式保存回执复核，唯一权威值为...4c25...，见 `2026-12-27-潮汐档案-第2集-正式对象绑定.md`“订正结果”），revision=1，receipt=passed。文件SHA256=33F13DD1166FD7ACBB205D48D7E79DFA8E846AB3ABBF46A6F7488598AFDB9B04。
 
 ### 第3集
 

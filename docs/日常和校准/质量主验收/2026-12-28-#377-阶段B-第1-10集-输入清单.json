@@ -1,11 +1,11 @@
 {
   "schema": "377-stage-b-input-manifest/v2",
-  "generatedAt": "2026-12-27T17:42:47.123Z",
-  "sourceRepositoryHead": "fe968fee69b27531c77fed941f8cac64fe1a9110",
+  "generatedAt": "2026-12-27T18:03:00.004Z",
+  "sourceRepositoryHead": "9ba05e35cdc52611660cc8e3dcdb239e810c7ade",
   "baseline": {
     "v1MergeCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
     "canonicalRelativePath": "docs/日常和校准/质量主验收/《潮汐档案》1-100集-canonical清单.md",
-    "canonicalSha256": "69ae49b748d7a4b03258e69009ebd3da1ae572653d8aac08398e7c6c47d9ad77"
+    "canonicalSha256": "e8683c80fbe1d44b85b9694eb2b9d0fde9f07f6ddf505c4fb4f225f22c4887f0"
   },
   "range": {
     "first": 1,
@@ -21,6 +21,7 @@
       "cjkHan": 3518,
       "lastWriteTime": "2026-12-27T17:30:34.583Z",
       "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
       "role": "canonical-v1-input",
       "qualityJudgment": "unobserved"
     },
@@ -33,6 +34,7 @@
       "cjkHan": 6259,
       "lastWriteTime": "2026-12-27T17:30:34.596Z",
       "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
       "role": "canonical-v1-input",
       "qualityJudgment": "unobserved"
     },
@@ -45,6 +47,7 @@
       "cjkHan": 3903,
       "lastWriteTime": "2026-12-27T17:30:34.612Z",
       "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
       "role": "canonical-v1-input",
       "qualityJudgment": "unobserved"
     },
@@ -57,6 +60,7 @@
       "cjkHan": 5428,
       "lastWriteTime": "2026-12-27T17:30:34.629Z",
       "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
       "role": "canonical-v1-input",
       "qualityJudgment": "unobserved"
     },
@@ -69,6 +73,7 @@
       "cjkHan": 6034,
       "lastWriteTime": "2026-12-27T17:30:34.651Z",
       "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
       "role": "canonical-v1-input",
       "qualityJudgment": "unobserved"
     },
@@ -81,6 +86,7 @@
       "cjkHan": 5824,
       "lastWriteTime": "2026-12-27T17:30:34.665Z",
       "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
       "role": "canonical-v1-input",
       "qualityJudgment": "unobserved"
     },
@@ -93,6 +99,7 @@
       "cjkHan": 8137,
       "lastWriteTime": "2026-12-27T17:30:34.681Z",
       "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
       "role": "canonical-v1-input",
       "qualityJudgment": "unobserved"
     },
@@ -105,6 +112,7 @@
       "cjkHan": 4229,
       "lastWriteTime": "2026-12-27T17:30:34.772Z",
       "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
       "role": "canonical-v1-input",
       "qualityJudgment": "unobserved"
     },
@@ -117,6 +125,7 @@
       "cjkHan": 6381,
       "lastWriteTime": "2026-12-27T17:30:34.789Z",
       "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
       "role": "canonical-v1-input",
       "qualityJudgment": "unobserved"
     },
@@ -129,6 +138,7 @@
       "cjkHan": 7798,
       "lastWriteTime": "2026-12-27T17:30:34.574Z",
       "latestCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
       "role": "canonical-v1-input",
       "qualityJudgment": "unobserved"
     }

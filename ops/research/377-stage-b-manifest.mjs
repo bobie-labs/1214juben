@@ -17,6 +17,14 @@ function runGit(args) {
   return result.stdout.trim();
 }
 
+function runGitBuffer(args) {
+  const result = spawnSync('git', ['-C', repositoryRoot, ...args], { encoding: null });
+  if (result.status !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${result.stderr?.toString('utf8') || result.stdout?.toString('utf8')}`);
+  }
+  return result.stdout;
+}
+
 function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
@@ -40,8 +48,7 @@ function parseCanonical(canonicalText) {
   return entries;
 }
 
-const canonicalPath = path.join(repositoryRoot, canonicalRelativePath);
-const canonicalBuffer = fs.readFileSync(canonicalPath);
+const canonicalBuffer = runGitBuffer(['show', `${baselineCommit}:${canonicalRelativePath}`]);
 const canonicalText = canonicalBuffer.toString('utf8');
 const canonicalEntries = parseCanonical(canonicalText);
 const episodes = [];
@@ -52,7 +59,11 @@ for (let episode = episodeRange.first; episode <= episodeRange.last; episode += 
     throw new Error(`missing canonical episode ${episode}`);
   }
   const absolutePath = path.join(repositoryRoot, relativePath);
-  const buffer = fs.readFileSync(absolutePath);
+  const workingTreeBuffer = fs.readFileSync(absolutePath);
+  const buffer = runGitBuffer(['show', `${baselineCommit}:${relativePath}`]);
+  if (sha256(workingTreeBuffer) !== sha256(buffer)) {
+    throw new Error(`working tree drift for V1 input ${relativePath}`);
+  }
   const text = buffer.toString('utf8');
   const stat = fs.statSync(absolutePath);
   episodes.push({
@@ -64,6 +75,7 @@ for (let episode = episodeRange.first; episode <= episodeRange.last; episode += 
     cjkHan: countHan(text),
     lastWriteTime: stat.mtime.toISOString(),
     latestCommit: runGit(['log', '-1', '--format=%H', '--', relativePath]),
+    sourceCommit: baselineCommit,
     role: 'canonical-v1-input',
     qualityJudgment: 'unobserved',
   });

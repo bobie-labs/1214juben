@@ -1,0 +1,193 @@
+{
+  "operation": "5b4f7980-75c5-4dcc-9b1c-18ed1350c761",
+  "startedAt": "2026-12-27T09:42:20.335Z",
+  "finishedAt": "2026-12-27T09:42:34.966Z",
+  "requestedModel": "deepseek-v4.1-flash-eco-1214",
+  "responseModel": "deepseek-v4.1-flash-eco-1214",
+  "status": "written",
+  "http": 200,
+  "fetchError": null,
+  "stream": {
+    "direct": true,
+    "reasoningEffortSent": false,
+    "maxTokens": 8000,
+    "includeUsage": true
+  },
+  "requestBodyFile": "C:/Users/Administrator/Desktop/项目/1214juben/tmp/worktrees/201-real-episode-1/docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-第2场-最终重跑-请求体.json",
+  "requestBodySha256": "5462bf8c8b1467943db79e5af616571d42e9f8c917a8b96b3108c39ab72643de",
+  "rawSseFile": "C:/Users/Administrator/Desktop/项目/1214juben/tmp/worktrees/201-real-episode-1/docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-第2场-最终重跑-原始SSE.bin",
+  "rawSseSha256": "9f9976b55a749efbec39d28cb19bd6f544c9fad0930758885ab081b38ca4d682",
+  "responseHeadersFile": "C:/Users/Administrator/Desktop/项目/1214juben/tmp/worktrees/201-real-episode-1/docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-第2场-最终重跑-响应头.json",
+  "candidateFile": "C:/Users/Administrator/Desktop/项目/1214juben/tmp/worktrees/201-real-episode-1/docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-第2场-最终重跑-模型原稿.md",
+  "candidateSha256": "3646ba1abf8727ff8b75518a55bf5c4c52395c2cdb630d182bf25c29990c877e",
+  "candidateBytes": 4467,
+  "candidateLines": 83,
+  "finishReasons": [
+    "stop"
+  ],
+  "doneSeen": true,
+  "rawUsage": {
+    "prompt_tokens": 7203,
+    "prompt_tokens_details": {
+      "cached_read_tokens": 0,
+      "cached_tokens": 0
+    },
+    "completion_tokens": 1187,
+    "completion_tokens_details": {},
+    "total_tokens": 8390
+  },
+  "usageBefore": {
+    "balance": 99.37793145,
+    "daily_usage": [
+      {
+        "date": "2026-12-27",
+        "requests": 459,
+        "input_tokens": 1147376,
+        "output_tokens": 749609,
+        "cache_read_tokens": 28800,
+        "cache_write_tokens": 0,
+        "total_tokens": 1925785,
+        "cost": 0.62206855,
+        "actual_cost": 0.62206855
+      }
+    ],
+    "isValid": true,
+    "mode": "unrestricted",
+    "model_stats": [
+      {
+        "model": "deepseek-v4.1-flash-eco-1214",
+        "requests": 458,
+        "input_tokens": 1147357,
+        "output_tokens": 749601,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 28800,
+        "total_tokens": 1925758,
+        "cost": 0.62195055,
+        "actual_cost": 0.62195055,
+        "account_cost": 0.62195055
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "requests": 1,
+        "input_tokens": 19,
+        "output_tokens": 8,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 0,
+        "total_tokens": 27,
+        "cost": 0.000118,
+        "actual_cost": 0.000118,
+        "account_cost": 0.000118
+      }
+    ],
+    "planName": "钱包余额",
+    "remaining": 99.37793145,
+    "unit": "USD",
+    "usage": {
+      "average_duration_ms": 16490.97167755991,
+      "rpm": 0,
+      "today": {
+        "actual_cost": 0.62206855,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 28800,
+        "cost": 0.62206855,
+        "input_tokens": 1147376,
+        "output_tokens": 749609,
+        "requests": 459,
+        "total_tokens": 1925785
+      },
+      "total": {
+        "actual_cost": 0.62206855,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 28800,
+        "cost": 0.62206855,
+        "input_tokens": 1147376,
+        "output_tokens": 749609,
+        "requests": 459,
+        "total_tokens": 1925785
+      },
+      "tpm": 707
+    }
+  },
+  "usageAfter": {
+    "balance": 99.3761388,
+    "daily_usage": [
+      {
+        "date": "2026-12-27",
+        "requests": 460,
+        "input_tokens": 1154579,
+        "output_tokens": 750796,
+        "cache_read_tokens": 28800,
+        "cache_write_tokens": 0,
+        "total_tokens": 1934175,
+        "cost": 0.6238612,
+        "actual_cost": 0.6238612
+      }
+    ],
+    "isValid": true,
+    "mode": "unrestricted",
+    "model_stats": [
+      {
+        "model": "deepseek-v4.1-flash-eco-1214",
+        "requests": 459,
+        "input_tokens": 1154560,
+        "output_tokens": 750788,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 28800,
+        "total_tokens": 1934148,
+        "cost": 0.6237432,
+        "actual_cost": 0.6237432,
+        "account_cost": 0.6237432
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "requests": 1,
+        "input_tokens": 19,
+        "output_tokens": 8,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 0,
+        "total_tokens": 27,
+        "cost": 0.000118,
+        "actual_cost": 0.000118,
+        "account_cost": 0.000118
+      }
+    ],
+    "planName": "钱包余额",
+    "remaining": 99.3761388,
+    "unit": "USD",
+    "usage": {
+      "average_duration_ms": 16485.078260869566,
+      "rpm": 0,
+      "today": {
+        "actual_cost": 0.6238612,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 28800,
+        "cost": 0.6238612,
+        "input_tokens": 1154579,
+        "output_tokens": 750796,
+        "requests": 460,
+        "total_tokens": 1934175
+      },
+      "total": {
+        "actual_cost": 0.6238612,
+        "cache_creation_tokens": 0,
+        "cache_read_tokens": 28800,
+        "cost": 0.6238612,
+        "input_tokens": 1154579,
+        "output_tokens": 750796,
+        "requests": 460,
+        "total_tokens": 1934175
+      },
+      "tpm": 2385
+    }
+  },
+  "delta": {
+    "input": 7203,
+    "output": 1187,
+    "total": 8390
+  },
+  "packPath": "C:/Users/Administrator/Desktop/项目/1214juben/tmp/worktrees/201-real-episode-1/docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-上游承接包.md",
+  "packSha256": "ad91b9bc4cf02280becdc404a9aa5a0ff5d543ceac28250351ff3311a56e87d6",
+  "scene1Path": "C:/Users/Administrator/Desktop/项目/1214juben/tmp/worktrees/201-real-episode-1/docs/日常和校准/质量主验收/第一层上级编剧/2026-12-27-潮汐档案-第2集-根因重改-第1场-最终重跑-模型原稿.md",
+  "scene1Sha256": "f5f5edf1eac2279ec08a5a3ed515ef1b58d68b0fc585db5fe0721b43e67385da",
+  "formalObjectSha256": "d8a262ee19957a4a7173dc7975b9e455ac782cc771864d22f279432e9f9ea54b"
+}

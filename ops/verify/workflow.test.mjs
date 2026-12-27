@@ -35,6 +35,7 @@ const PREFLIGHT_STEP_RUN = "$ErrorActionPreference = 'Stop'\nif ([string]::IsNul
 const SCREENSHOT_UPLOAD_IF = "${{ inputs.deliver == true && !cancelled() && env.PREVIEW_OWNER != '' }}"
 const PROGRAM_UPLOAD_IF = "${{ inputs.release == false && inputs.deliver == true && success() }}"
 const RUNTIME_UPLOAD_IF = "${{ inputs.release == true && success() && env.PREVIEW_OWNER != '' }}"
+const INSTALLER_UPLOAD_IF = RUNTIME_UPLOAD_IF
 const CLEANUP_IF = "${{ always() && env.PREVIEW_OWNER != '' }}"
 const RELEASE_CANDIDATE = "${{ inputs.release == true && github.sha || inputs.commit }}"
 const RUNTIME_PATH = '${{ env.PREVIEW_DIR }}/studio-local.exe\n${{ env.PREVIEW_DIR }}/build.json\n'
@@ -43,6 +44,7 @@ const isArtifactUploadNamed = (step, prefix) => isArtifactUpload(step) && typeof
 const isScreenshotUpload = (step) => isArtifactUploadNamed(step, 'studio-screens-')
 const isProgramUpload = (step) => isArtifactUploadNamed(step, 'studio-local-')
 const isRuntimeUpload = (step) => isArtifactUploadNamed(step, 'RuntimeBundle-')
+const isInstallerUpload = (step) => isArtifactUploadNamed(step, 'WindowsInstaller-')
 const artifactUploads = (job) => job.steps.filter(isArtifactUpload)
 
 function findColon(text) {
@@ -259,7 +261,8 @@ function validateStepFields(errors, label, step) {
   }
   if (step.run !== undefined && step.uses !== undefined) errors.push(`${label}: run 与 uses 不能同时声明`)
   if (step.run === undefined && step.uses === undefined) errors.push(`${label}: 缺少 run 或 uses`)
-  const isGuardedStep = isScreenshotUpload(step) || isProgramUpload(step) || isRuntimeUpload(step)
+  const isGuardedStep = isScreenshotUpload(step) || isProgramUpload(step) || isRuntimeUpload(step) || isInstallerUpload(step)
+    || step.name === '从 RuntimeBundle 构建正式 Windows 安装器'
     || (typeof step.name === 'string' && step.name.includes('清理本次预览副本'))
   if (hasOwn(step, 'if') && !isGuardedStep) errors.push(`${label}: 必验步骤不得设置 if 跳过条件`)
   if (typeof step.uses === 'string') {
@@ -297,7 +300,7 @@ function validateHeavySteps(errors, workflow, jobId) {
   const job = workflow.jobs[jobId]
   if (!job || !Array.isArray(job.steps)) return
   const prefix = `check.yml:${jobId}`
-  const expectedCount = jobId === 'check' ? 6 : 11
+  const expectedCount = jobId === 'check' ? 6 : 13
   if (job.steps.length !== expectedCount) errors.push(`${prefix}: 步骤数量必须为 ${expectedCount}，禁止新增或遗漏步骤`)
   const steps = job.steps
   const preflightEnv = {
@@ -393,14 +396,21 @@ function validateHeavySteps(errors, workflow, jobId) {
       ],
     })
   }
-  const journeys = steps[6]
+  const buildInstaller = steps[6]
+  if (buildInstaller) {
+    const label = `${prefix} 步骤 6 安装器构建`
+    if (buildInstaller.name !== '从 RuntimeBundle 构建正式 Windows 安装器') errors.push(`${label}: 未识别安装器构建步骤`)
+    expectEnv(errors, label, buildInstaller, null)
+    expectRun(errors, label, buildInstaller, { includes: ['ops/release/release.mjs build-installer', '$env:PREVIEW_DIR', '$env:CANDIDATE_COMMIT'] })
+  }
+  const journeys = steps[7]
   if (journeys) {
     const label = `${prefix} 步骤 6 窗口旅程`
     if (journeys.name !== '独立浏览器从空作品库到跨季重开') errors.push(`${label}: 未识别窗口旅程步骤`)
     expectEnv(errors, label, journeys, { JOURNEY_SEASON_200: '${{ inputs.season200 }}' })
     expectRun(errors, label, journeys, { equals: './ops/verify/journeys.ps1' })
   }
-  const screens = steps[7]
+  const screens = steps[8]
   if (screens) {
     const label = `${prefix} 步骤 7 截图产物`
     if (!screens.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
@@ -414,7 +424,7 @@ function validateHeavySteps(errors, workflow, jobId) {
     if (screens.with?.['if-no-files-found'] !== 'error') errors.push(`${label}: 显式取件缺截图必须报错`)
     if (screens.if !== SCREENSHOT_UPLOAD_IF) errors.push(`${label}: 截图上传必须显式取件 deliver == true，并保留原 !cancelled 与本次预览归属守卫`)
   }
-  const local = steps[8]
+  const local = steps[9]
   if (local) {
     const label = `${prefix} 步骤 8 程序产物`
     if (!local.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
@@ -428,7 +438,7 @@ function validateHeavySteps(errors, workflow, jobId) {
     if (local.with?.['if-no-files-found'] !== 'error') errors.push(`${label}: 显式取件缺程序必须报错`)
     if (local.if !== PROGRAM_UPLOAD_IF) errors.push(`${label}: 程序产物上传必须仅在 PR 模式且显式取件 deliver == true 与 success()`)
   }
-  const runtime = steps[9]
+  const runtime = steps[10]
   if (runtime) {
     const label = `${prefix} 步骤 9 RuntimeBundle 产物`
     if (!runtime.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
@@ -442,7 +452,20 @@ function validateHeavySteps(errors, workflow, jobId) {
     if (runtime.with?.['if-no-files-found'] !== 'error') errors.push(`${label}: 主线发布缺程序或 build.json 必须报错`)
     if (runtime.if !== RUNTIME_UPLOAD_IF) errors.push(`${label}: RuntimeBundle 上传必须仅在主线发布模式 success() 且预览归属存在时进入`)
   }
-  const cleanup = steps[10]
+  const installer = steps[11]
+  if (installer) {
+    const label = `${prefix} 步骤 10 WindowsInstaller 产物`
+    if (!installer.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
+    expectEnv(errors, label, installer, null)
+    expectWith(errors, label, installer, {
+      name: 'WindowsInstaller-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}',
+      path: '${{ env.PREVIEW_DIR }}/*-Setup.zip',
+      'if-no-files-found': 'error',
+      'retention-days': '3',
+    })
+    if (installer.if !== INSTALLER_UPLOAD_IF) errors.push(`${label}: WindowsInstaller 上传必须仅在主线发布模式 success() 且预览归属存在时进入`)
+  }
+  const cleanup = steps[12]
   if (cleanup) {
     const label = `${prefix} 步骤 10 清理`
     if (cleanup.name !== '清理本次预览副本') errors.push(`${label}: 未识别清理步骤`)
@@ -626,8 +649,9 @@ function validateWorkflowSet(workflows) {
     if (!sameFlatMap(windowsEnv, {
       ...expectedCheckEnv,
       PREVIEW_DIR: 'target/preview-${{ github.run_id }}-${{ github.run_attempt }}',
+      RELEASE_VERSION: 'v0.0.0-ci.${{ github.run_number }}',
     })) {
-      errors.push('check.yml:windows: env 必须严格固定 CANDIDATE_COMMIT、RULES_SHA、RELEASE_MODE 与 PREVIEW_DIR')
+      errors.push('check.yml:windows: env 必须严格固定 CANDIDATE_COMMIT、RULES_SHA、RELEASE_MODE、PREVIEW_DIR 与 RELEASE_VERSION')
     }
     const checkPreflight = workflow.jobs?.check?.steps?.[0]?.run
     const windowsPreflight = workflow.jobs?.windows?.steps?.[0]?.run
@@ -945,7 +969,8 @@ test('串行依赖前项失败不启动下游，必验步骤不能被跳过或�
   for (const jobId of order) {
     for (const step of check.jobs[jobId].steps) {
       const allowedGuard = isScreenshotUpload(step) || isProgramUpload(step)
-        || isRuntimeUpload(step)
+        || isRuntimeUpload(step) || isInstallerUpload(step)
+        || step.name === '从 RuntimeBundle 构建正式 Windows 安装器'
         || step.name === '清理本次预览副本'
       if (allowedGuard) continue
       assert.equal(hasOwn(step, 'if'), false, `${jobId} required step must not be conditional`)
@@ -986,10 +1011,12 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
       `studio-screens-${candidate}-${runId}-${attempt}`,
       `studio-local-${candidate}-${runId}-${attempt}`,
       `RuntimeBundle-${rules}-${runId}-${attempt}`,
+      `WindowsInstaller-${rules}-${runId}-${attempt}`,
     ])
     assert.equal(uploads[0].if, SCREENSHOT_UPLOAD_IF)
     assert.equal(uploads[1].if, PROGRAM_UPLOAD_IF)
     assert.equal(uploads[2].if, RUNTIME_UPLOAD_IF)
+    assert.equal(uploads[3].if, INSTALLER_UPLOAD_IF)
     const digest = workflow.jobs.windows.steps.find((step) => typeof step.run === 'string' && step.run.includes('studio-local candidate='))
     assert.match(digest.run, /studio-local candidate=\$env:CANDIDATE_COMMIT rules=\$env:RULES_SHA run=\$env:GITHUB_RUN_ID\/\$env:GITHUB_RUN_ATTEMPT \$target sha256=\$digest/)
   }
@@ -1021,10 +1048,12 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
       `studio-screens-${rules}-${runId}-${attempt}`,
       `studio-local--${runId}-${attempt}`,
       `RuntimeBundle-${rules}-${runId}-${attempt}`,
+      `WindowsInstaller-${rules}-${runId}-${attempt}`,
     ])
     assert.equal(uploads[0].if, SCREENSHOT_UPLOAD_IF)
     assert.equal(uploads[1].if, PROGRAM_UPLOAD_IF)
     assert.equal(uploads[2].if, RUNTIME_UPLOAD_IF)
+    assert.equal(uploads[3].if, INSTALLER_UPLOAD_IF)
     const digest = workflow.jobs.windows.steps.find((step) => typeof step.run === 'string' && step.run.includes('studio-local candidate='))
     assert.match(digest.run, /studio-local candidate=\$env:CANDIDATE_COMMIT rules=\$env:RULES_SHA run=\$env:GITHUB_RUN_ID\/\$env:GITHUB_RUN_ATTEMPT \$target sha256=\$digest/)
   }

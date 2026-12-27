@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   buildServerManifest,
   checkCompatibility,
@@ -9,6 +10,7 @@ import {
   findEntry,
   retainedVersions,
   versionManifestDigest,
+  verifyServerEntryBinding,
   verifySignature,
 } from './manifest.mjs'
 import {
@@ -24,7 +26,9 @@ import {
   writeServerManifest,
   writeState,
 } from './store.mjs'
-import { extractZip } from './zip.mjs'
+import { installerPayload } from './installer.mjs'
+
+const defaultPublicKeyPath = join(fileURLToPath(new URL('.', import.meta.url)), 'release-signing-public.pub')
 
 function fail(code, message) {
   const error = new Error(message)
@@ -82,7 +86,7 @@ export function installVersion({
   version,
   artifactPath,
   clientVersion,
-  publicKeyPath,
+  publicKeyPath = defaultPublicKeyPath,
   protectedPaths = [],
   runSelfCheck = declaredSelfCheck,
   now = () => new Date().toISOString(),
@@ -112,20 +116,22 @@ export function installVersion({
   }
   const signature = verifySignature({ manifest: versionManifest, signature: entry.signature, publicKeyPath })
   if (!signature.ok) throw fail(signature.code, signature.detail)
+  const binding = verifyServerEntryBinding(entry, versionManifest)
+  if (!binding.ok) throw fail(binding.code, binding.detail)
   const compatibility = checkCompatibility(entry, clientVersion)
   if (!compatibility.ok) throw fail(compatibility.code, compatibility.detail)
 
   const payloadDir = insideRoot(layout.root, 'versions', entry.version, 'payload')
   const stagingDir = insideRoot(layout.root, 'versions', entry.version, 'payload.staging')
   const backupDir = insideRoot(layout.root, 'versions', entry.version, 'payload.previous')
-  let files
+  let payload
   try {
-    files = extractZip(readFileSync(artifact))
+    payload = installerPayload(readFileSync(artifact), { version: entry.version, commitSha: entry.commit_sha })
   } catch (error) {
-    throw fail('artifact_corrupt', `安装包已损坏：${error instanceof Error ? error.message : error}`)
+    throw fail(error?.code ?? 'artifact_corrupt', `安装包校验失败：${error instanceof Error ? error.message : error}`)
   }
   try {
-    writePayload(stagingDir, files)
+    writePayload(stagingDir, payload.files)
   } catch (error) {
     rmSync(stagingDir, { recursive: true, force: true })
     throw fail('install_failed', `安装写入失败：${error instanceof Error ? error.message : error}`)

@@ -1,6 +1,8 @@
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { installVersion, rollbackVersion } from './install.mjs'
+import { buildWindowsInstaller } from './installer.mjs'
 import { publishVersion, releaseAssets } from './publish.mjs'
 import { readPointer, readServerManifest, readState, serverLayout } from './store.mjs'
 
@@ -24,7 +26,8 @@ function parseArguments(argv) {
 }
 
 const allowedOptions = {
-  publish: ['repo', 'server', 'version', 'commit', 'min-client', 'compatible', 'startup-check'],
+  publish: ['repo', 'server', 'version', 'commit', 'min-client', 'compatible', 'startup-check', 'artifact', 'runtime-bundle', 'installer-template', 'signing-key', 'signing-key-id'],
+  'build-installer': ['runtime-bundle', 'version', 'commit', 'output', 'installer-template'],
   install: ['server', 'version', 'client', 'artifact', 'key', 'protected'],
   rollback: ['server', 'reason', 'protected'],
   verify: ['server', 'version'],
@@ -66,7 +69,7 @@ export function runCommand(argv = process.argv.slice(2)) {
   const [command, ...rest] = argv
   const options = parseArguments(rest)
   if (!Object.hasOwn(allowedOptions, command ?? '')) {
-    throw new Error('用法：publish | install | rollback | verify | list')
+    throw new Error('用法：publish | build-installer | install | rollback | verify | list')
   }
   rejectUnknownOptions(options, allowedOptions[command])
   if (command === 'publish') {
@@ -78,6 +81,20 @@ export function runCommand(argv = process.argv.slice(2)) {
       minClientVersion: typeof options['min-client'] === 'string' ? options['min-client'] : undefined,
       compatibleClientVersions: typeof options.compatible === 'string' ? options.compatible.split(',') : undefined,
       startupCheck: parseStartupCheck(options['startup-check']),
+      artifactPath: typeof options.artifact === 'string' ? options.artifact : undefined,
+      runtimeBundleDir: typeof options['runtime-bundle'] === 'string' ? options['runtime-bundle'] : undefined,
+      installerTemplateDir: typeof options['installer-template'] === 'string' ? options['installer-template'] : undefined,
+      signingKeyPath: typeof options['signing-key'] === 'string' ? options['signing-key'] : undefined,
+      signingKeyId: typeof options['signing-key-id'] === 'string' ? options['signing-key-id'] : undefined,
+    })
+  }
+  if (command === 'build-installer') {
+    return buildWindowsInstaller({
+      runtimeBundleDir: required(options, 'runtime-bundle'),
+      version: required(options, 'version'),
+      commitSha: required(options, 'commit'),
+      outputPath: required(options, 'output'),
+      templateDir: typeof options['installer-template'] === 'string' ? options['installer-template'] : join(workspaceRoot, 'ops', 'release', 'installer-template'),
     })
   }
   if (command === 'install') {
@@ -126,7 +143,7 @@ export function runCommand(argv = process.argv.slice(2)) {
       state: readState(serverRoot),
     }
   }
-  throw new Error('用法：publish | install | rollback | verify | list')
+  throw new Error('用法：publish | build-installer | install | rollback | verify | list')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

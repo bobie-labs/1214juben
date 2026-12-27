@@ -169,11 +169,53 @@ export function verifySignature({ manifest, signature, publicKeyPath }) {
     return { ok: false, code: 'signature_key_missing', detail: '该版本带签名信息，但未提供校验公钥' }
   }
   const algorithm = signature.algorithm ?? 'RSA-SHA256'
-  const key = readFileSync(publicKeyPath)
-  const verified = createVerify(algorithm).update(Buffer.from(canonicalJson(signingPayload(manifest)), 'utf8'))
-    .verify(key, Buffer.from(signature.value ?? '', 'base64'))
+  if (algorithm !== 'RSA-SHA256') {
+    return { ok: false, code: 'signature_invalid', detail: `签名算法不受支持：${algorithm}` }
+  }
+  let key
+  try {
+    key = readFileSync(publicKeyPath)
+  } catch {
+    return { ok: false, code: 'signature_key_missing', detail: '校验公钥缺失或不可读' }
+  }
+  if (typeof signature.key_id !== 'string' || !signature.key_id) {
+    return { ok: false, code: 'signature_invalid', detail: `签名缺少 key_id（${algorithm}）` }
+  }
+  let verified = false
+  try {
+    verified = createVerify(algorithm).update(Buffer.from(canonicalJson(signingPayload(manifest)), 'utf8'))
+      .verify(key, Buffer.from(signature.value ?? '', 'base64'))
+  } catch {
+    verified = false
+  }
   if (!verified) return { ok: false, code: 'signature_invalid', detail: `签名校验未通过（${algorithm}）` }
   return { ok: true, code: 'signature_valid', detail: `签名校验通过（${algorithm}）` }
+}
+
+// 服务端 entry 是客户端直接读取的清单行；它必须与内层已签名的逐版 manifest.json 完全一致，
+// 否则只改 entry.artifact_sha256（并重算服务端清单摘要）就能把同提交的另一份安装器冒充成受签版本。
+export const serverEntryFields = [
+  'version',
+  'commit_sha',
+  'artifact_name',
+  'artifact_sha256',
+  'manifest_sha256',
+  'min_client_version',
+  'compatible_client_versions',
+  'published_at',
+  'startup_check',
+  'signature',
+]
+
+export function verifyServerEntryBinding(entry, versionManifest) {
+  for (const field of serverEntryFields) {
+    const expected = versionManifest[field] ?? null
+    const actual = entry[field] ?? null
+    if (canonicalJson(expected) !== canonicalJson(actual)) {
+      return { ok: false, code: 'server_entry_mismatch', detail: `服务端版本清单条目的 ${field} 与已签名版本元数据不一致，停止更新。` }
+    }
+  }
+  return { ok: true, code: 'entry_bound', detail: '服务端清单条目与已签名版本元数据逐字段一致' }
 }
 
 export function findEntry(manifest, version) {

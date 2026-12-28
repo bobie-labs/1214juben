@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { controlledCargoTarget, createTempDirectory, removeTempDirectory, tempEnvironment } from './temp.mjs'
+import { controlledCargoTarget, createTempDirectory, removeTempDirectory, tempEnvironment, testEnvironment } from './temp.mjs'
 
 export const root = fileURLToPath(new URL('../../', import.meta.url))
 export const manifest = 'apps/desktop/src-tauri/Cargo.toml'
@@ -22,7 +22,13 @@ export function run(command, args, { cwd = root, env = process.env, capture = fa
 }
 
 export function runSynthetic({ runCommand = run, ...options } = {}) {
-  runCommand(process.execPath, ['--import', './ops/verify/boundaries.mjs', '--test', '--test-concurrency=1', ...syntheticTests], options)
+  const env = options.env ?? testEnvironment(options.cwd ?? root)
+  try {
+    runCommand(process.execPath, ['--import', './ops/verify/boundaries.mjs', '--test', '--test-concurrency=1', ...syntheticTests],
+      { ...options, env })
+  } finally {
+    if (!options.env) removeTempDirectory(options.cwd ?? root, env.TEMP)
+  }
 }
 
 export function fetchCargo({ runCommand = run, ...options } = {}) {

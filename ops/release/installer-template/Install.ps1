@@ -72,14 +72,35 @@ $statePath = Join-Path $InstallRoot 'state.json'
 $currentPath = Join-Path $InstallRoot 'current.txt'
 $previousPath = Join-Path $InstallRoot 'previous.txt'
 $versionsRoot = Join-Path $InstallRoot 'versions'
-if ([string]::IsNullOrWhiteSpace($DataRoot)) {
-    if ($env:STUDIO_INSTALL_DATA) { $DataRoot = $env:STUDIO_INSTALL_DATA }
-    elseif ($env:STUDIO_DATA_ROOT) { $DataRoot = $env:STUDIO_DATA_ROOT }
-    else { $DataRoot = Join-Path $InstallRoot 'data' }
-}
-$DataRoot = [IO.Path]::GetFullPath($DataRoot)
-$before = Snapshot @($DataRoot)
 $hadCurrent = Test-Path -LiteralPath $currentPath -PathType Leaf
+# 作品库目录只有一处真源：既有安装写下的 state.json.data_root。
+# 升级若按本次参数、环境变量或默认目录重算，用户的作品就会从旧目录"消失"。
+$existingState = $null
+if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+    try { $existingState = [IO.File]::ReadAllText($statePath, [Text.Encoding]::UTF8) | ConvertFrom-Json } catch { $existingState = $null }
+}
+$recordedDataRoot = ''
+if ($existingState -and $existingState.data_root -is [string] -and -not [string]::IsNullOrWhiteSpace($existingState.data_root)) {
+    $recordedDataRoot = [IO.Path]::GetFullPath([string]$existingState.data_root)
+}
+$requestedDataRoot = $DataRoot
+if ([string]::IsNullOrWhiteSpace($requestedDataRoot)) {
+    if ($env:STUDIO_INSTALL_DATA) { $requestedDataRoot = $env:STUDIO_INSTALL_DATA }
+    elseif ($env:STUDIO_DATA_ROOT) { $requestedDataRoot = $env:STUDIO_DATA_ROOT }
+    else { $requestedDataRoot = Join-Path $InstallRoot 'data' }
+}
+$requestedDataRoot = [IO.Path]::GetFullPath($requestedDataRoot)
+if ($recordedDataRoot) {
+    if (-not [string]::IsNullOrWhiteSpace($DataRoot) -and $requestedDataRoot -cne $recordedDataRoot) {
+        Fail 'data_root_change_unsupported' "既有安装的作品库目录是 $recordedDataRoot；本次指定的作品库目录不同，暂不支持更换作品库目录，已停止。"
+    }
+    $DataRoot = $recordedDataRoot
+} elseif ($hadCurrent) {
+    Fail 'install_state_incomplete' "既有安装没有记录作品库目录（$statePath），无法确认作品位置，已停止。"
+} else {
+    $DataRoot = $requestedDataRoot
+}
+$before = Snapshot @($DataRoot)
 $oldVersion = if ($hadCurrent) { ([IO.File]::ReadAllText($currentPath, [Text.Encoding]::UTF8)).Trim() } else { '' }
 [void][IO.Directory]::CreateDirectory($versionsRoot)
 $versionDir = Join-Path $versionsRoot $meta.version

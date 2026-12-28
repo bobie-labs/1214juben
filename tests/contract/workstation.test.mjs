@@ -46,7 +46,8 @@ test('跨季备份与散稿导入可超过单次稿纸限制，普通保存仍�
     assert.equal((await post('inspect_backup')).status,200)
     assert.equal((await post('import_copy')).status,200)
     assert.equal((await post('import_drafts')).status,200)
-    assert.deepEqual(received,['inspect_backup','import_copy','import_drafts'])
+    assert.equal((await post('import_exact')).status,200)
+    assert.deepEqual(received,['inspect_backup','import_copy','import_drafts','import_exact'])
   } finally { await host.close() }
 })
 
@@ -54,7 +55,7 @@ test('保存待核对仍可原地核对，新建、恢复副本和导入待核�
   const save = shelfFailure('save', { code: 'verify', message: '保存结果待核对' })
   assert.equal(save.code, 'verify')
   assert.equal(save.message, '还不能确认保存结果，请保留文字，再次保存会核对同一次操作。')
-  for (const action of ['create', 'import_copy', 'import_drafts']) {
+  for (const action of ['create', 'import_copy', 'import_drafts', 'import_exact']) {
     const result = shelfFailure(action, { code: 'verify', message: '建立作品后读回正文不一致' })
     assert.equal(result.code, 'verify')
     assert.match(result.message, /新作品可能已创建/)

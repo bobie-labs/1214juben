@@ -3,7 +3,7 @@ import { realpath, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 // Only the parent process chooses paths. No shell and no model credentials.
-const establishes = new Set(['create','import_copy','import_drafts'])
+const establishes = new Set(['create','import_copy','import_drafts','import_exact'])
 
 export function shelfFailure(action, value) {
   const messages = {
@@ -35,7 +35,7 @@ export async function openShelf(executable, folder, { exec = execFile } = {}) {
     env: { SystemRoot: process.env.SystemRoot }, encoding: 'utf8',
   }
   return request => new Promise((resolve, reject) => {
-    const archive = ['backup','inspect_backup','import_copy','import_drafts'].includes(request.action)
+    const archive = ['backup','inspect_backup','import_copy','import_drafts','import_exact'].includes(request.action)
     const limits = archive ? {...options, timeout:120000, maxBuffer:64 * 1024 ** 2} : options
     const child = exec(bin, [root], limits, (error, result) => {
       if (error?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER' && archive) {

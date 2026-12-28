@@ -15,8 +15,23 @@ const studio = 'ops/preview/studio.mjs'
 const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex')
 const display = (cwd, path) => relative(cwd, path).split(sep).join('/')
 
-export function builtBinary(target, platform = process.platform) {
-  return join(target, 'debug', platform === 'win32' ? 'studio-local.exe' : 'studio-local')
+export function builtBinary(target, platform = process.platform, profile = 'debug') {
+  return join(target, profile, platform === 'win32' ? 'studio-local.exe' : 'studio-local')
+}
+
+function buildStudio({ cwd, target, platform, cargoEnv, runCommand, profile = 'debug' }) {
+  const args = ['build', '--offline', '--locked', '--jobs', '1', '--manifest-path', manifest, '--bin', 'studio-local']
+  if (profile === 'release') args.push('--release')
+  try {
+    runCommand('cargo', args, { cwd, env: cargoEnv })
+  } catch (error) {
+    throw new Error(`编译 studio-local（${profile}）失败。请核对上方 Cargo 输出；本机需要平台链接器（Windows 的 MSVC Build Tools 或 MinGW，macOS/Linux 的 cc/clang）。`, { cause: error })
+  }
+  const built = builtBinary(target, platform, profile)
+  if (!existsSync(built) || !statSync(built).isFile()) {
+    throw new Error(`编译后未找到本平台程序 ${display(cwd, built)}。请确认使用的是本机 Rust 工具链且未设置交叉编译目标。`)
+  }
+  return built
 }
 
 function toolVersion(command, cwd, runCommand, env) {
@@ -81,16 +96,9 @@ export function verifySource({
     fetchCargo({ cwd, env: cargoEnv, runCommand })
     testCargo({ cwd, env: cargoEnv, runCommand })
     log('按锁离线编译本平台 studio-local：')
-    try {
-      runCommand('cargo', ['build', '--offline', '--locked', '--jobs', '1', '--manifest-path', manifest, '--bin', 'studio-local'], { cwd, env: cargoEnv })
-    } catch (error) {
-      throw new Error('编译 studio-local 失败。请核对上方 Cargo 输出；本机需要平台链接器（Windows 的 MSVC Build Tools 或 MinGW，macOS/Linux 的 cc/clang）。', { cause: error })
-    }
+    const buildOptions = { cwd, target, platform, cargoEnv, runCommand }
+    const built = buildStudio(buildOptions)
     if (digest(join(cwd, lock)) !== cargoLockSha256) throw new Error('Cargo.lock 在验收期间发生变化，已停止。')
-    const built = builtBinary(target, platform)
-    if (!existsSync(built) || !statSync(built).isFile()) {
-      throw new Error(`编译后未找到本平台程序 ${display(cwd, built)}。请确认使用的是本机 Rust 工具链且未设置交叉编译目标。`)
-    }
     const binary = join(workDir, basename(built))
     renameSync(built, binary)
     const binarySha256 = digest(binary)
@@ -102,8 +110,11 @@ export function verifySource({
     if (platform === 'win32') {
       log('Windows 安装器真实自检契约（同版 studio-local，PS 5.1 Install.cmd 与 PS 7 Install.ps1）：')
       runCommand(process.execPath, [installerSelfCheck, binary], { cwd, env: runEnv })
-      log('Windows 发布链整链验收（同版 studio-local，安装→升级→回滚→跨版本作品读回→坏包拒绝）：')
-      runCommand(process.execPath, [releaseChain, binary], { cwd, env: runEnv })
+      log('按锁离线编译 Windows release 产物：')
+      const release = buildStudio({ ...buildOptions, profile: 'release' })
+      if (digest(join(cwd, lock)) !== cargoLockSha256) throw new Error('Cargo.lock 在验收期间发生变化，已停止。')
+      log('Windows 发布链整链验收（debug 与 release 两份真实构建，安装→升级→回滚→跨版本作品读回→坏包拒绝）：')
+      runCommand(process.execPath, [releaseChain, binary, release], { cwd, env: runEnv })
     }
 
     deliverDir = createTempDirectory(cwd, 'source-')

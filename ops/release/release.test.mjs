@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path'
 import { installVersion, rollbackVersion } from './install.mjs'
 import { buildServerManifest, canonicalJson, digest, signingPayload, versionManifestDigest } from './manifest.mjs'
-import { createWindowsInstaller, readInstallerTemplates, readInstallerZip } from './installer.mjs'
+import { createWindowsInstaller, readInstallerTemplates, readInstallerZip, requiredInstallerFiles } from './installer.mjs'
 import { publishVersion } from './publish.mjs'
 import { runCommand } from './release.mjs'
 import { extractZip, writeZip } from './zip.mjs'
@@ -775,11 +775,13 @@ test('安装器 ZIP 内的 PowerShell 模板以 UTF-8 BOM 开头，能被 Window
       templateDir: installerTemplatesDir(),
     })
     const files = new Map(extractZip(built.bytes).map(file => [file.path, file.bytes]))
+    assert.deepEqual([...files.keys()].sort(), [...requiredInstallerFiles].sort())
     for (const name of ['Install.ps1', 'Rollback.ps1']) {
       assert.deepEqual([...files.get(name).subarray(0, 3)], [0xef, 0xbb, 0xbf], `${name} 入包后必须保留 BOM`)
       assert.equal(sha256Of(files.get(name)).length, 64)
     }
     const plain = new Map([...files].map(([name, bytes]) => [name, bytes.subarray(name.endsWith('.ps1') ? 3 : 0).toString('utf8')]))
+    assert.ok(plain.get('Install.ps1').includes(`$expectedFiles = @(${requiredInstallerFiles.map(name => `'${name}'`).join(',')})`))
     assert.match(plain.get('Install.ps1'), /安装包缺少 installer\.json/)
     assert.match(plain.get('Rollback.ps1'), /没有可回滚的上一版本/)
     if (process.platform === 'win32') {
@@ -907,7 +909,7 @@ test('同提交换入另一份安装器并改写 entry.artifact_sha256 时拒绝
   }
 })
 
-test('服务端 payload 的每个文件与发布安装包内同名文件字节一致，服务端不另造一套程序事实', () => {
+test('服务端 payload 仅提取程序和构建清单，安装和回滚脚本留在客户端 ZIP', () => {
   const { root, server, protectedPaths } = fixture()
   try {
     const built = createWindowsInstaller({
@@ -920,7 +922,6 @@ test('服务端 payload 的每个文件与发布安装包内同名文件字节�
     writeFileSync(artifactPath, built.bytes)
     publish(server, 'v0.1.0-preview.26', commitA, {
       artifactPath,
-      // 用不留痕的自检，避免自检产物混进 payload 目录，掩盖"服务端是否另造文件"这个问题。
       startupCheck: { command: process.execPath, args: ['-e', ''] },
     })
     installVersion({
@@ -932,12 +933,10 @@ test('服务端 payload 的每个文件与发布安装包内同名文件字节�
 
     const packageFiles = new Map(extractZip(readFileSync(artifactPath)).map(file => [file.path, file.bytes]))
     const payloadDir = join(server, 'versions', 'v0.1.0-preview.26', 'payload')
-    const landed = readdirSync(payloadDir)
-    assert.ok(landed.includes('studio-local.exe'), '服务端 payload 必须承载该版本的程序本体')
-    for (const name of landed) {
-      assert.ok(packageFiles.has(name), `服务端 payload 里的 ${name} 必须来自发布安装包，不能另造文件`)
-      assert.deepEqual(readFileSync(join(payloadDir, name)), packageFiles.get(name),
-        `服务端 payload 的 ${name} 必须与发布安装包字节一致，客户端与服务端不得各有一份程序`)
+    const runtimeFiles = ['build.json', 'studio-local.exe']
+    assert.deepEqual(readdirSync(payloadDir).sort(), runtimeFiles)
+    for (const name of runtimeFiles) {
+      assert.deepEqual(readFileSync(join(payloadDir, name)), packageFiles.get(name))
     }
   } finally {
     removeTempDirectory(workspaceRoot, root)

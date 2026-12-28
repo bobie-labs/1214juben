@@ -16,6 +16,7 @@ export const requiredInstallerFiles = [
   'installer.json',
 ]
 const digestInstallerFiles = requiredInstallerFiles.filter(name => name !== 'installer.json')
+const serverPayloadFiles = requiredInstallerFiles.filter(name => name === 'studio-local.exe' || name === 'build.json')
 const sha256Pattern = /^[0-9a-f]{64}$/
 const utf8Bom = Buffer.from([0xef, 0xbb, 0xbf])
 const powershellTemplates = new Set(['Install.ps1', 'Rollback.ps1'])
@@ -192,13 +193,10 @@ export function readInstallerZip(bytes, options = {}) {
 }
 
 export function installerPayload(bytes, options = {}) {
-  const { files } = validateInstallerZip(bytes, options)
+  const { files, metadata } = validateInstallerZip(bytes, options)
   return {
-    metadata: validateInstallerMetadata(JSON.parse(files.get('installer.json').toString('utf8')), options),
-    files: [
-      { path: 'studio-local.exe', bytes: files.get('studio-local.exe') },
-      { path: 'build.json', bytes: files.get('build.json') },
-    ],
+    metadata,
+    files: serverPayloadFiles.map(path => ({ path, bytes: files.get(path) })),
   }
 }
 
@@ -257,6 +255,13 @@ function installerTemplateBytes(name, raw) {
       text = new TextDecoder('utf-8', { fatal: true }).decode(content)
     } catch {
       throw fail('installer_template_invalid', `安装器模板 ${name} 不是有效的 UTF-8 文本`)
+    }
+    if (name === 'Install.ps1') {
+      const marker = '__REQUIRED_INSTALLER_FILES__'
+      if (text.split(marker).length !== 2) {
+        throw fail('installer_template_invalid', `安装器模板 ${name} 必须有且只有一个文件清单占位符：${marker}`)
+      }
+      text = text.replace(marker, requiredInstallerFiles.map(file => `'${file}'`).join(','))
     }
     return Buffer.concat([utf8Bom, Buffer.from(text, 'utf8')])
   }

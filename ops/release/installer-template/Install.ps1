@@ -58,7 +58,7 @@ if ($meta.kind -cne '1214juben-windows-installer' -or $meta.platform -cne 'windo
     $meta.files.'studio-local.exe' -cne $meta.build_sha256) {
     Fail 'installer_metadata' 'installer.json 与 build.json 的版本、提交或 SHA256 绑定无效。'
 }
-$expectedFiles = @('Install.cmd','Install.ps1','Rollback.cmd','Rollback.ps1','studio-local.exe','build.json','installer.json')
+$expectedFiles = @(__REQUIRED_INSTALLER_FILES__)
 foreach ($name in $expectedFiles) {
     if ($name -eq 'installer.json') { continue }
     if ($meta.files.$name -cnotmatch '^[0-9a-f]{64}$') { Fail 'installer_metadata' "缺少逐文件 SHA256：$name" }
@@ -89,7 +89,7 @@ $movedOld = $false
 $installed = $false
 [void][IO.Directory]::CreateDirectory($stage)
 try {
-    foreach ($name in @('studio-local.exe','build.json','installer.json','Install.ps1','Rollback.ps1','Install.cmd','Rollback.cmd')) {
+    foreach ($name in $expectedFiles) {
         Copy-Item -LiteralPath (Join-Path $package $name) -Destination (Join-Path $stage $name)
     }
     if ((Sha256 (Join-Path $stage 'studio-local.exe')) -cne $meta.build_sha256) {

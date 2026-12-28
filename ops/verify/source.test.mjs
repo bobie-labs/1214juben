@@ -48,11 +48,12 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
       }
       if (command === 'cargo' && args[0] === 'build') {
         target = options.env.CARGO_TARGET_DIR
-        assert.equal(existsSync(target), false)
         assert.equal(options.env.CARGO_BUILD_TARGET, undefined)
-        const file = builtBinary(target, platform)
+        const profile = args.includes('--release') ? 'release' : 'debug'
+        const file = builtBinary(target, platform, profile)
+        assert.equal(existsSync(file), false)
         mkdirSync(dirname(file), { recursive: true })
-        writeFileSync(file, bytes)
+        writeFileSync(file, profile === 'release' ? 'synthetic release bytes' : bytes)
       }
     }
     const keys = ['CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_BUILD_DIR', 'CARGO_BUILD_TARGET', 'TEMP', 'TMP', 'TMPDIR']
@@ -79,6 +80,7 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
     assert.deepEqual(cargo[0].args, ['fetch', '--locked', '--manifest-path', manifest])
     assert.deepEqual(cargo[1].args, ['test', '--offline', '--locked', '--jobs', '1', '--manifest-path', manifest])
     assert.deepEqual(cargo[2].args, ['build', '--offline', '--locked', '--jobs', '1', '--manifest-path', manifest, '--bin', 'studio-local'])
+    assert.equal(cargo.length, platform === 'win32' ? 4 : 3)
     assert.ok(cargo.every(call => call.options.env.CARGO_TARGET_DIR === target &&
       call.options.env.CARGO_BUILD_TARGET_DIR === target && call.options.env.CARGO_BUILD_BUILD_DIR === target &&
       call.options.env.CARGO_BUILD_TARGET === undefined && call.options.env.GIT_CEILING_DIRECTORIES === dirname(cwd)))
@@ -97,7 +99,10 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
       assert.deepEqual(installerRun.args, ['tests/journeys/installer-selfcheck.mjs', join(workDir, basename(result.binary))])
       assert.ok(calls.indexOf(handoffRun) < calls.indexOf(installerRun), '安装器自检契约须在编译与作品库核验之后执行')
       assert.equal(releaseChainRun?.command, process.execPath)
-      assert.deepEqual(releaseChainRun.args, ['tests/journeys/release-chain.mjs', join(workDir, basename(result.binary))])
+      assert.deepEqual(cargo[3].args, [...cargo[2].args, '--release'])
+      assert.ok(calls.indexOf(installerRun) < calls.indexOf(cargo[3]) && calls.indexOf(cargo[3]) < calls.indexOf(releaseChainRun))
+      assert.deepEqual(releaseChainRun.args, ['tests/journeys/release-chain.mjs', join(workDir, basename(result.binary)),
+        join(target, 'release', 'studio-local.exe')])
       assert.ok(calls.indexOf(installerRun) < calls.indexOf(releaseChainRun), '发布链整链验收须在安装器自检契约之后执行')
     } else {
       assert.equal(installerRun, undefined, '非 Windows 平台不运行 Windows PowerShell 安装器契约')

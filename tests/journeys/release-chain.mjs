@@ -1,4 +1,4 @@
-// Real Windows release chain: install -> upgrade -> rollback -> cross-version work readback -> bad package rejection.
+// Real Windows release chain: install -> upgrade -> bad package rejection -> rollback.
 // Everything here runs the shipped installer scripts against two real studio-local.exe builds on this machine.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -163,27 +163,18 @@ export function verifyReleaseChain(binOne, binTwo, { root = workspaceRoot } = {}
     assert.equal(afterUpgrade.status, 0, `升级后读回作品必须成功：${afterUpgrade.stderr}`)
     assert.equal(afterUpgrade.body.text, draftText, '升级后必须读回升级前写入的正文')
 
-    // 5) 回滚：Rollback.ps1 只声明 -InstallRoot，数据目录沿用回滚前 state.json 记录的 data_root。
-    const dataRootBeforeRollback = readJson(join(installRoot, 'state.json')).data_root
-    assert.equal(dataRootBeforeRollback, dataRoot, '回滚前的 data_root 必须是安装时记录的作品库目录')
-    const rolled = runScript(packageTwo, 'Rollback.cmd', ['-InstallRoot', installRoot])
-    assert.equal(rolled.status, 0, `回滚必须 exit 0：${rolled.stderr || rolled.stdout}`)
-    assert.equal(readText(join(installRoot, 'current.txt')), versionOne, '回滚后当前版本必须回到上一版本')
-    assert.equal(readText(join(installRoot, 'previous.txt')), versionTwo)
-    const rolledState = readJson(join(installRoot, 'state.json'))
-    assert.equal(rolledState.version, versionOne)
-    assert.equal(rolledState.artifact_sha256, exeShaOne)
-    assert.equal(rolledState.rollback_result, `rolled_back_to_${versionOne}`)
-    assert.equal(rolledState.data_root, dataRootBeforeRollback, '回滚后的 data_root 必须与回滚前完全一致')
-    assert.equal(readFileSync(authorMarker, 'utf8'), '作者原稿：升级与回滚都不许丢。')
-    assertInstalledVersion(installRoot, versionOne, exeShaOne)
-    const afterRollback = callStudio(join(installRoot, 'versions', versionOne, 'studio-local.exe'), rolledState.data_root, {
-      action: 'read', target: { project, season: 1, episode: 1 },
-    })
-    assert.equal(afterRollback.status, 0, `回滚后读回作品必须成功：${afterRollback.stderr}`)
-    assert.equal(afterRollback.body.text, draftText, '回滚后必须读回同一份正文')
+    const statePath = join(installRoot, 'state.json')
+    const stateBeforeRejections = readFileSync(statePath)
+    function assertUpgradeIntact() {
+      assert.equal(readText(join(installRoot, 'current.txt')), versionTwo)
+      assert.equal(readText(join(installRoot, 'previous.txt')), versionOne)
+      assert.equal(readJson(statePath).data_root, dataRoot, '坏包不得覆盖已记录的作品库目录')
+      assert.deepEqual(readFileSync(statePath), stateBeforeRejections, '坏包不得覆盖当前安装状态')
+      assert.equal(readFileSync(authorMarker, 'utf8'), '作者原稿：升级与回滚都不许丢。')
+      assertInstalledVersion(installRoot, versionTwo, exeShaTwo)
+    }
 
-    // 6) 坏包拒绝：篡改程序即使包内自洽更新 SHA256 也必须 exit 1，且不改变当前版本。
+    // 5) 包内摘要自洽但不能启动：故意传入不同目录，防止把失败请求的目录误记为当前作品库。
     const tamperedBundle = join(runDir, 'bundle-tampered')
     mkdirSync(tamperedBundle)
     const tamperedExe = Buffer.from(exeBytesTwo)
@@ -196,23 +187,55 @@ export function verifyReleaseChain(binOne, binTwo, { root = workspaceRoot } = {}
     writeInstallerPackage(createWindowsInstaller({
       runtimeBundleDir: tamperedBundle, version: 'v0.1.0-preview.403', commitSha, templateDir,
     }), tamperedPackage)
-    const tampered = runScript(tamperedPackage, 'Install.cmd', installArgs)
+    const tampered = runScript(tamperedPackage, 'Install.cmd', ['-InstallRoot', installRoot, '-DataRoot', join(runDir, 'rejected-data')])
     assert.equal(tampered.status, 1, '篡改包必须 exit 1')
     assert.match(tampered.stderr + tampered.stdout, /self_check_failed/)
-    assert.equal(readText(join(installRoot, 'current.txt')), versionOne, '坏包不得改变当前可用版本')
-    assert.equal(readFileSync(authorMarker, 'utf8'), '作者原稿：升级与回滚都不许丢。')
+    assertUpgradeIntact()
 
-    // 7) 坏包拒绝的另一半：把版本一的程序塞进版本二的包，安装器清单没变，摘要校验必须先挡住。
+    // 6) 包内摘要不符：用同一套状态断言覆盖拒绝入口。
     const swappedPackage = join(runDir, 'pkg-swapped')
     writeInstallerPackage(builtTwo, swappedPackage)
     writeFileSync(join(swappedPackage, 'studio-local.exe'), exeBytesOne)
     const swapped = runScript(swappedPackage, 'Install.cmd', installArgs)
     assert.equal(swapped.status, 1, '包内程序被换掉必须 exit 1')
     assert.match(swapped.stderr + swapped.stdout, /installer_digest_mismatch/)
+    assertUpgradeIntact()
+
+    const dataRootBeforeRollback = readJson(statePath).data_root
+    const beforeRollback = callStudio(join(installRoot, 'versions', versionTwo, 'studio-local.exe'), dataRootBeforeRollback, {
+      action: 'read', target: { project, season: 1, episode: 1 },
+    })
+    assert.equal(beforeRollback.status, 0, `坏包拒绝后仍能读回作品：${beforeRollback.stderr}`)
+    assert.equal(beforeRollback.body.text, draftText)
+
+    const rolled = runScript(packageTwo, 'Rollback.cmd', ['-InstallRoot', installRoot])
+    assert.equal(rolled.status, 0, `回滚必须 exit 0：${rolled.stderr || rolled.stdout}`)
     assert.equal(readText(join(installRoot, 'current.txt')), versionOne)
+    assert.equal(readText(join(installRoot, 'previous.txt')), versionTwo)
+    const rolledState = readJson(statePath)
+    assert.equal(rolledState.version, versionOne)
+    assert.equal(rolledState.artifact_sha256, exeShaOne)
+    assert.equal(rolledState.rollback_result, `rolled_back_to_${versionOne}`)
+    assert.equal(rolledState.data_root, dataRootBeforeRollback, '回滚后的 data_root 必须与回滚前完全一致')
+    assertInstalledVersion(installRoot, versionOne, exeShaOne)
+    const afterRollback = callStudio(join(installRoot, 'versions', versionOne, 'studio-local.exe'), rolledState.data_root, {
+      action: 'read', target: { project, season: 1, episode: 1 },
+    })
+    assert.equal(afterRollback.status, 0, `回滚后读回作品必须成功：${afterRollback.stderr}`)
+    assert.equal(afterRollback.body.text, beforeRollback.body.text, '回滚前后正文必须逐字一致')
     assert.equal(readFileSync(authorMarker, 'utf8'), '作者原稿：升级与回滚都不许丢。')
 
-    console.log(`Release chain verified (install -> upgrade -> rollback -> cross-version readback -> bad package rejected, exe sha256=${exeShaOne},${exeShaTwo}; ZIP sha256=${builtOne.sha256},${builtTwo.sha256})`)
+    const { data_root: _, ...incompleteState } = rolledState
+    const incompleteBytes = JSON.stringify(incompleteState)
+    writeFileSync(statePath, incompleteBytes)
+    const refused = runScript(packageTwo, 'Rollback.cmd', ['-InstallRoot', installRoot])
+    assert.equal(refused.status, 1, '缺少已记录的作品库目录时不得猜测默认目录')
+    assert.match(refused.stderr + refused.stdout, /rollback_state_invalid/)
+    assert.equal(readText(join(installRoot, 'current.txt')), versionOne)
+    assert.equal(readText(join(installRoot, 'previous.txt')), versionTwo)
+    assert.equal(readFileSync(statePath, 'utf8'), incompleteBytes)
+
+    console.log(`Release chain verified (install -> upgrade -> bad package rejected -> rollback with unchanged work, exe sha256=${exeShaOne},${exeShaTwo}; ZIP sha256=${builtOne.sha256},${builtTwo.sha256})`)
   } finally {
     removeTempDirectory(root, runDir)
   }

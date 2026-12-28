@@ -160,16 +160,18 @@ try {
         }
     }
     $message = if ($_.Exception) { $_.Exception.Message } else { [string]$_ }
-    $after = Snapshot @($DataRoot)
-    $state = [ordered]@{
-        version = $(if ($hadCurrent) { $oldVersion } else { $null })
-        rollback_reason = 'install_failed'
-        rollback_result = $(if ($hadCurrent) { 'kept_current' } else { 'no_current_version' })
-        failed_version = $meta.version
-        updated_at = [DateTime]::UtcNow.ToString('o')
-        data_preservation = [ordered]@{ checked = $before.Count; unchanged = (SameSnapshot $before $after) }
+    if (!$hadCurrent -and !(Test-Path -LiteralPath $statePath)) {
+        $after = Snapshot @($DataRoot)
+        $state = [ordered]@{
+            version = $null
+            rollback_reason = 'install_failed'
+            rollback_result = 'no_current_version'
+            failed_version = $meta.version
+            updated_at = [DateTime]::UtcNow.ToString('o')
+            data_preservation = [ordered]@{ checked = $before.Count; unchanged = (SameSnapshot $before $after) }
+        }
+        [IO.File]::WriteAllText($statePath, ($state | ConvertTo-Json -Depth 8), [Text.Encoding]::UTF8)
     }
-    try { [IO.File]::WriteAllText($statePath, ($state | ConvertTo-Json -Depth 8), [Text.Encoding]::UTF8) } catch {}
     Write-Error ("Install failed: " + $message)
     exit 1
 }

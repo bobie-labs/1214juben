@@ -1092,6 +1092,27 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
   }
 })
 
+test('三个 preflight 只使用受控 secret，拒绝普通 token 与 GH_TOKEN', () => {
+  const workflow = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
+  for (const jobId of ['approve', 'check', 'windows']) {
+    const step = workflow.jobs[jobId].steps[0]
+    assert.equal(step.env.TRUSTED_WORKFLOW_ADMIN_TOKEN, TRUSTED_ADMIN_TOKEN_EXPR)
+    assert.equal(hasOwn(step.env, 'GH_TOKEN'), false)
+
+    const ordinaryToken = structuredClone(workflow)
+    ordinaryToken.jobs[jobId].steps[0].env.TRUSTED_WORKFLOW_ADMIN_TOKEN = '${{ github.token }}'
+    const ordinaryErrors = validateWorkflowSet(new Map([['check.yml', ordinaryToken]])).errors
+    assert.ok(ordinaryErrors.some((error) => error.includes('env 必须严格为')), `${jobId} accepted github.token: ${ordinaryErrors}`)
+
+    const ghToken = structuredClone(workflow)
+    delete ghToken.jobs[jobId].steps[0].env.TRUSTED_WORKFLOW_ADMIN_TOKEN
+    ghToken.jobs[jobId].steps[0].env.GH_TOKEN = '${{ github.token }}'
+    const ghErrors = validateWorkflowSet(new Map([['check.yml', ghToken]])).errors
+    assert.ok(ghErrors.some((error) => error.includes('env 必须严格为')), `${jobId} accepted GH_TOKEN: ${ghErrors}`)
+  }
+  assert.doesNotMatch(workflow.env.PREFLIGHT_SCRIPT, /\$env:GH_TOKEN/)
+})
+
 test('串行依赖前项失败不启动下游，必验步骤不能被跳过或吞错，共用排队不取消在跑任务', () => {
   const check = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
   assert.equal(check.concurrency.group, '1214juben-shared-runner')
@@ -1262,6 +1283,7 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
   for (const doc of [checklist, readme, collaboration]) {
     assert.ok(doc.includes('受信'))
     assert.ok(doc.includes('pull_request_target'))
+    assert.ok(doc.includes('两种入口'))
     assert.ok(doc.includes('-f deliver=true'))
     assert.ok(doc.includes('protected=true'))
     assert.ok(doc.includes('保护 API HTTP 200'))

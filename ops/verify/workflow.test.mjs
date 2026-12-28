@@ -46,11 +46,12 @@ const ALLOWED_JOB_KEYS = {
   check: ['needs', 'if', 'runs-on', 'timeout-minutes', 'env', 'defaults', 'steps', 'permissions'],
   windows: ['needs', 'if', 'runs-on', 'timeout-minutes', 'env', 'defaults', 'steps', 'permissions'],
 }
-const ALLOWED_STEP_KEYS = ['name', 'id', 'uses', 'with', 'env', 'run', 'if']
+const ALLOWED_STEP_KEYS = ['name', 'id', 'uses', 'with', 'env', 'run', 'if', 'continue-on-error']
 const PREFLIGHT_STEP_RUN = "$ErrorActionPreference = 'Stop'\nif ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }\n& ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))"
 const GITHUB_TOKEN_EXPR = '${{ github.token }}'
 const EVIDENCE_IF = "${{ always() }}"
 const CLEANUP_IF = "${{ always() && env.PREVIEW_OWNER != '' }}"
+const RELEASE_EVIDENCE_IF = "${{ always() && env.RELEASE_MODE == 'true' && steps.installer_build.outcome == 'failure' }}"
 const CANDIDATE_EXPR = "${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}"
 const PR_NUMBER_EXPR = "${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}"
 const RELEASE_MODE_EXPR = "${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}"
@@ -69,6 +70,8 @@ const EVIDENCE_STEP_ENV = {
 }
 const isArtifactUpload = (step) => typeof step?.uses === 'string' && /action\/upload-artifact@|actions\/upload-artifact@/.test(step.uses)
 const artifactUploads = (job) => job.steps.filter(isArtifactUpload)
+const RELEASE_EVIDENCE_STEP = '发布链失败证据与恢复指引'
+const isReleaseOnlyStep = (step) => step.name === '从 RuntimeBundle 构建正式 Windows 安装器'
 
 function findColon(text) {
   let quote = null
@@ -286,8 +289,15 @@ function validateStepFields(errors, label, step) {
   if (step.run === undefined && step.uses === undefined) errors.push(`${label}: 缺少 run 或 uses`)
   const isGuardedStep = step.name === '将本次必要证据写入自托管 Runner 持久目录并记录摘要'
     || step.name === '从 RuntimeBundle 构建正式 Windows 安装器'
+    || step.name === RELEASE_EVIDENCE_STEP
     || (typeof step.name === 'string' && step.name.includes('清理本次预览副本'))
   if (hasOwn(step, 'if') && !isGuardedStep) errors.push(`${label}: 必验步骤不得设置 if 跳过条件`)
+  if (hasOwn(step, 'continue-on-error') && (!isReleaseOnlyStep(step) || step['continue-on-error'] !== true)) {
+    errors.push(`${label}: 未识别步骤配置 continue-on-error（只有 release 专属安装器构建可单独声明 true）`)
+  }
+  if (isReleaseOnlyStep(step) && step.name !== undefined && step['continue-on-error'] !== true) {
+    errors.push(`${label}: release 专属步骤必须 continue-on-error: true，发布失败不得使 windows 工程门失败`)
+  }
   if (typeof step.uses === 'string') {
     if (!ALLOWED_ACTION.test(step.uses)) errors.push(`${label}: 未登记动作 ${step.uses}`)
   } else if (typeof step.run !== 'string') {
@@ -323,7 +333,7 @@ function validateHeavySteps(errors, workflow, jobId) {
   const job = workflow.jobs[jobId]
   if (!job || !Array.isArray(job.steps)) return
   const prefix = `check.yml:${jobId}`
-  const expectedCount = jobId === 'check' ? 6 : 10
+  const expectedCount = jobId === 'check' ? 6 : 11
   if (job.steps.length !== expectedCount) errors.push(`${prefix}: 步骤数量必须为 ${expectedCount}，禁止新增或遗漏步骤`)
   const steps = job.steps
   const preflightEnv = {
@@ -433,6 +443,7 @@ function validateHeavySteps(errors, workflow, jobId) {
     if (buildInstaller.id !== 'installer_build') errors.push(`${label}: 必须登记 installer_build 供证据记录结果`)
     expectEnv(errors, label, buildInstaller, null)
     expectRun(errors, label, buildInstaller, { includes: ['ops/release/release.mjs build-installer', '$env:PREVIEW_DIR', '$env:CANDIDATE_COMMIT'] })
+    if (buildInstaller['continue-on-error'] !== true) errors.push(`${label}: 安装器构建属发布链，必须 continue-on-error: true，不得使 windows 工程门失败`)
   }
   const journeys = steps[7]
   if (journeys) {
@@ -460,6 +471,24 @@ function validateHeavySteps(errors, workflow, jobId) {
     expectEnv(errors, label, cleanup, null)
     expectRun(errors, label, cleanup, { equals: './ops/verify/cleanup-preview.ps1' })
     if (cleanup.if !== CLEANUP_IF) errors.push(`${label}: 清理必须在本次预览归属后 always 执行，不得依赖取件`)
+  }
+  const releaseEvidence = steps[10]
+  if (releaseEvidence) {
+    const label = `${prefix} 步骤 10 发布链失败证据`
+    if (releaseEvidence.name !== RELEASE_EVIDENCE_STEP) errors.push(`${label}: 未识别发布链失败证据步骤`)
+    expectEnv(errors, label, releaseEvidence, null)
+    expectRun(errors, label, releaseEvidence, {
+      includes: [
+        'RELEASE_FAILED candidate=',
+        'steps.installer_build.outcome',
+        '恢复路径',
+        'GITHUB_STEP_SUMMARY',
+        'release-failure.json',
+      ],
+    })
+    if (releaseEvidence.if !== RELEASE_EVIDENCE_IF) errors.push(`${label}: 发布链失败证据必须仅在 release=true 且安装器构建失败时进入`)
+    if (hasOwn(releaseEvidence, 'continue-on-error')) errors.push(`${label}: 失败证据步骤不得吞错`)
+    if (!String(releaseEvidence.run).includes('release-failure.json')) errors.push(`${label}: 发布链失败证据必须落盘 release-failure.json，不能只写日志`)
   }
 }
 
@@ -861,7 +890,7 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
         if: "${{ github.event_name != 'workflow_dispatch' && inputs.deliver == true && success() }}",
         with: { name: 'studio-local-x', path: 'target/studio-local.exe' },
       })
-    }), /步骤数量必须为 10|未登记动作/],
+    }), /步骤数量必须为 11|未登记动作/],
     ['作业按 ref 跳过受验', () => mutate((workflow) => {
       workflow.jobs.windows.if = `${REPOSITORY_GUARD} && github.ref == 'refs/heads/main'`
     }), /不得按 ref 跳过受验作业/],
@@ -883,7 +912,10 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
       workflow.jobs.check.steps.find((step) => typeof step.run === 'string' && step.run.includes('source-check.ps1')).if = false
     }), /必验步骤不得设置 if/],
     ['核准步骤 if: false', () => mutate((workflow) => { workflow.jobs.approve.steps[0].if = false }), /必验步骤不得设置 if|核准步骤不得设置/],
-    ['源码包步骤 continue-on-error', () => mutate((workflow) => {
+    ['安装器构建不再单独容错', () => mutate((workflow) => {
+      delete workflow.jobs.windows.steps[6]['continue-on-error']
+    }), /安装器构建属发布链/],
+    ['工程步骤声明 continue-on-error', () => mutate((workflow) => {
       workflow.jobs.check.steps.find((step) => typeof step.run === 'string' && step.run.includes('source-check.ps1'))['continue-on-error'] = true
     }), /未识别步骤配置 continue-on-error/],
     ['check 作业 continue-on-error', () => mutate((workflow) => { workflow.jobs.check['continue-on-error'] = true }), /未识别作业配置 continue-on-error/],
@@ -943,7 +975,7 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     }), /build\.json/],
     ['Runner 证据步骤删除', () => mutate((workflow) => {
       workflow.jobs.windows.steps.splice(8, 1)
-    }), /步骤数量必须为 10|Runner 持久证据/],
+    }), /步骤数量必须为 11|Runner 持久证据/],
     ['Runner 证据步骤改用 actions/upload-artifact', () => mutate((workflow) => {
       workflow.jobs.windows.steps[8].uses = `actions/upload-artifact@${'a'.repeat(40)}`
       delete workflow.jobs.windows.steps[8].run
@@ -957,6 +989,9 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     ['Runner 证据步骤吞错', () => mutate((workflow) => {
       workflow.jobs.windows.steps[8]['continue-on-error'] = true
     }), /未识别步骤配置 continue-on-error/],
+    ['删除发布链失败证据步骤', () => mutate((workflow) => {
+      workflow.jobs.windows.steps.pop()
+    }), /步骤数量必须为 11/],
     ['Runner 证据步骤缺少 outcomes 环境', () => mutate((workflow) => {
       delete workflow.jobs.windows.steps[8].env.JOURNEYS_OUTCOME
     }), /env 必须严格为/],
@@ -965,16 +1000,16 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     }), /run 必须为 \.\/ops\/verify\/runner-evidence\.ps1/],
     ['重新引入截图 upload-artifact', () => mutate((workflow) => {
       workflow.jobs.windows.steps.splice(8, 0, { uses: `actions/upload-artifact@${'b'.repeat(40)}`, with: { name: 'studio-screens-x', path: 'target/screens/*.png' } })
-    }), /步骤数量必须为 10|未登记动作/],
+    }), /步骤数量必须为 11|未登记动作/],
     ['重新引入程序 upload-artifact', () => mutate((workflow) => {
       workflow.jobs.windows.steps.splice(8, 0, { uses: `actions/upload-artifact@${'b'.repeat(40)}`, with: { name: 'studio-local-x', path: 'target/studio-local.exe' } })
-    }), /步骤数量必须为 10|未登记动作/],
+    }), /步骤数量必须为 11|未登记动作/],
     ['重新引入 RuntimeBundle upload-artifact', () => mutate((workflow) => {
       workflow.jobs.windows.steps.splice(8, 0, { uses: `actions/upload-artifact@${'b'.repeat(40)}`, with: { name: 'RuntimeBundle-x', path: 'target/studio-local.exe' } })
-    }), /步骤数量必须为 10|未登记动作/],
+    }), /步骤数量必须为 11|未登记动作/],
     ['重新引入 WindowsInstaller upload-artifact', () => mutate((workflow) => {
       workflow.jobs.windows.steps.splice(8, 0, { uses: `actions/upload-artifact@${'b'.repeat(40)}`, with: { name: 'WindowsInstaller-x', path: 'target/*-Setup.zip' } })
-    }), /步骤数量必须为 10|未登记动作/],
+    }), /步骤数量必须为 11|未登记动作/],
     ['Runner 证据根改到检出工作区', () => mutate((workflow) => {
       workflow.jobs.windows.env.EVIDENCE_ROOT = 'target/evidence'
     }), /windows: env 必须严格固定/],
@@ -1087,13 +1122,35 @@ test('串行依赖前项失败不启动下游，必验步骤不能被跳过或�
     for (const step of check.jobs[jobId].steps) {
       const allowedGuard = step.name === '将本次必要证据写入自托管 Runner 持久目录并记录摘要'
         || step.name === '从 RuntimeBundle 构建正式 Windows 安装器'
+        || step.name === RELEASE_EVIDENCE_STEP
         || step.name === '清理本次预览副本'
       if (allowedGuard) continue
       assert.equal(hasOwn(step, 'if'), false, `${jobId} required step must not be conditional`)
       assert.equal(hasOwn(step, 'continue-on-error'), false, `${jobId} required step must not ignore failure`)
     }
+    const releaseOnly = check.jobs[jobId].steps.filter(isReleaseOnlyStep)
+    for (const step of releaseOnly) {
+      assert.equal(step['continue-on-error'], true, `${jobId} release-only step must be isolated from the engineering gate`)
+    }
   }
   assert.deepEqual(artifactUploads(check.jobs.windows), [], '受信工程门不得依赖 artifact 上传')
+})
+
+test('发布链与合入主门分离：release 专属安装器构建单独容错，失败写独立证据与恢复指引，工程门只由工程步骤决定', () => {
+  const workflow = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
+  const windows = workflow.jobs.windows
+  const installer = windows.steps[6]
+  assert.equal(installer.name, '从 RuntimeBundle 构建正式 Windows 安装器')
+  assert.equal(installer['continue-on-error'], true)
+  const evidence = windows.steps[10]
+  assert.equal(evidence.name, RELEASE_EVIDENCE_STEP)
+  assert.equal(evidence.if, RELEASE_EVIDENCE_IF)
+  assert.equal(hasOwn(evidence, 'continue-on-error'), false)
+  assert.match(evidence.run, /RELEASE_FAILED candidate=/)
+  assert.match(evidence.run, /steps\.installer_build\.outcome/)
+  assert.match(evidence.run, /release-failure\.json/)
+  assert.match(evidence.run, /恢复路径/)
+  assert.match(evidence.run, /GITHUB_STEP_SUMMARY/)
 })
 
 test('两个不同提交号分别标出规则与候选，检出、产物和消费端只用候选', () => {

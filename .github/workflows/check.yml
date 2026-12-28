@@ -291,6 +291,7 @@ jobs:
           [IO.File]::WriteAllText((Join-Path $env:PREVIEW_DIR 'build.json'), ($manifest | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
       - name: 从 RuntimeBundle 构建正式 Windows 安装器
         id: installer_build
+        continue-on-error: true
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && success() }}
         run: |
           node ops/release/release.mjs build-installer --runtime-bundle "$env:PREVIEW_DIR" --version "$env:RELEASE_VERSION" --commit "$env:CANDIDATE_COMMIT" --output "$env:PREVIEW_DIR\1214juben-$env:RELEASE_VERSION-Setup.zip"
@@ -311,3 +312,30 @@ jobs:
       - name: 清理本次预览副本
         if: ${{ always() && env.PREVIEW_OWNER != '' }}
         run: ./ops/verify/cleanup-preview.ps1
+      - name: 发布链失败证据与恢复指引
+        if: ${{ always() && env.RELEASE_MODE == 'true' && steps.installer_build.outcome == 'failure' }}
+        run: |
+          $outcome = '${{ steps.installer_build.outcome }}'
+          if ($outcome -cne 'failure') { throw 'Release evidence requires a failed installer build' }
+          $root = (Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path
+          $evidenceDir = [IO.Path]::GetFullPath((Join-Path $root 'target'))
+          if (!(Test-Path -LiteralPath $evidenceDir -PathType Container)) { $null = New-Item -ItemType Directory -Path $evidenceDir }
+          $evidencePath = Join-Path $evidenceDir 'release-failure.json'
+          $recovery = '恢复路径：release 链失败独立于合入主门，windows 工程门结论只看工程检查。修复后重新派发 workflow_dispatch 并勾选 release=true（或 re-run failed jobs），每次发布使用新的运行编号，不复用旧产物。'
+          $record = [ordered]@{
+              candidate = $env:CANDIDATE_COMMIT
+              rules = $env:RULES_SHA
+              run_id = $env:GITHUB_RUN_ID
+              run_attempt = $env:GITHUB_RUN_ATTEMPT
+              failed_steps = @('installer_build') # outcome: ${{ steps.installer_build.outcome }}
+              engineering_gate = 'separate'
+              recovery = $recovery
+          }
+          [IO.File]::WriteAllText($evidencePath, ($record | ConvertTo-Json -Depth 3), [Text.UTF8Encoding]::new($false))
+          $evidence = "RELEASE_FAILED candidate=$env:CANDIDATE_COMMIT rules=$env:RULES_SHA run=$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT steps=installer_build outcome=$outcome"
+          Write-Output $evidence
+          Write-Output "Evidence: $evidencePath"
+          Write-Output $recovery
+          if ($env:GITHUB_STEP_SUMMARY) {
+              [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $evidence + "`n" + "Evidence: $evidencePath`n" + $recovery + "`n", [Text.UTF8Encoding]::new($false))
+          }

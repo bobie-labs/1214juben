@@ -36,6 +36,8 @@ node --import ./ops/verify/boundaries.mjs --test --test-concurrency=1 ops/verify
 
 第一条只在本仓启用已审过的提交和推送钩子。已有自定义钩子的检出先核职责，避免覆盖。无参数的 `node ops/verify/check.mjs` 保留原检出全检：G01/G02、同一批合成测试，按锁取依赖后离线测试 Rust 核心，隔离目录与 Cargo 输出改向由 [temp.mjs](ops/verify/temp.mjs) 和检查脚本统一管理，结束只回收本次目录。本仓 CI 使用共享 Windows Runner 上唯一的 [check.yml](.github/workflows/check.yml)，普通 PR 由 `pull_request_target` 自动检查 PR 头提交，`workflow_dispatch` 仅保留手工验收和主线发布：受信执行器固定为 `main` 上的当前副本，本轮规则基线是工作流来源提交（`executor_sha`），待验候选是 PR 头提交（`candidate_commit`），两者分列记录；受验脚本只存在于受信执行器副本内，三段作业共用同一份，候选工作树无法自带或改写它。PR 入口按结构校验 `main` 保护事实、PR base 仓库与分支、同仓来源、头提交及原票，PR 事件的 `GITHUB_REF` 不参与 base 判断，平台当前实读为 `protected=true`、保护 API HTTP 200、required checks 为 `approve`、`check`、`windows`，并要求 `strict=true`、`enforce_admins=true`；这些字段缺失或不匹配时受验失败。产物只按候选提交号消费。本仓 CI 默认只验证、不上传产物；手写验收需要取同版程序与截图时显式追加 `-f deliver=true`，取件条件、产物和 SHA256 摘要核对见[检查表](docs/检查表.md#workshop)。派发前提、串行 `approve → check → windows`、检出前后复核和合并条件见[项目协作](docs/项目协作.md)；各段检查内容见[检查表](docs/检查表.md#shared-windows)。源码包验收不替代 Git 检查、共享 Runner CI 或 Windows 独立验证。
 
+保护接口读取使用唯一的 `TRUSTED_WORKFLOW_ADMIN_TOKEN` secret（需 `Administration: read`），只由受保护 `main` 上的 `pull_request_target` 三段作业传入；缺失、权限不足或保护结构漂移都 fail-closed。secret 值不写入仓库、日志或 PR 正文，`workflow_dispatch` 不得回退到普通 `github.token`。
+
 ### GitHub 源码包换机验收
 
 解压 GitHub Release 或仓库源码 ZIP（没有 `.git`，也没有本机 `private`）后，在解压目录根使用现成的 Node.js 24、Rust/Cargo（版本下限见 `apps/desktop/src-tauri/Cargo.toml` 的 `rust-version`）和平台链接器（Windows 的 MSVC Build Tools 或 MinGW，macOS/Linux 的 `cc`/`clang`）。这里不下载或安装工具链，也不复制主目录的配置或作品；缺 Node、Cargo、符合版本的 rustc 或链接器时会直接失败并提示。源码包验收复用本机已装的工具链，不调用 [windows.ps1](ops/verify/windows.ps1) 再下载一套 Windows 工具链。

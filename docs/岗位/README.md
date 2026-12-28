@@ -19,4 +19,4 @@
 
 所有岗位的候选送审、独立审查、受信核对、合入放行、合入事实登记与全仓清场，唯一按[项目协作 · 交付电路](../项目协作.md#delivery-circuit)、[板块推进规则](../项目协作.md#progress-contract)和[从任务到交付](../项目协作.md#reporting-contract)执行；本目录、各岗位页与仓外 `SOUL.md` 只保留指针与本岗专有职责，不重抄公共流程步骤。
 
-远程执行（UU 远程观察本机与另一台 Windows Runner、通过豆包 App 执行已拆清简单动作）的边界与派单格式统一见[项目协作 · 远程执行入口](../项目协作.md#remote-execution-entry)，本页只放指针。
+远程执行（在共享 Windows Runner 唯一运行位置上，用 UU 远程观察本机与该机器并通过豆包 App 执行已拆清简单动作）的边界与派单格式统一见[项目协作 · 远程执行入口](../项目协作.md#remote-execution-entry)，本页只放指针。

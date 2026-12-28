@@ -13,6 +13,7 @@ const versionOne = 'v0.1.0-preview.401'
 const versionTwo = 'v0.1.0-preview.402'
 const versionThree = 'v0.1.0-preview.403'
 const versionFour = 'v0.1.0-preview.404'
+const versionFive = 'v0.1.0-preview.405'
 const commitSha = '2'.repeat(40)
 const draftText = '第 1 集正文：安装链真实保留作者原稿。'
 // 安装器声明支持 Windows PowerShell 5.1 与 PowerShell 7+，整链两条路径都必须真跑。
@@ -148,19 +149,35 @@ function runChain(shell, runDir, packages, built, exeShas) {
   assertInstalledVersion(installRoot, versionTwo, exeShaTwo)
   readDraft(join(installRoot, 'versions', versionTwo, 'studio-local.exe'), secondState.data_root, project)
 
+  // 3b) 等价路径写法反例：同一作品库目录换成大写并带尾分隔符传入，升级必须成功且目录不漂移。
+  const equivalentDataRoot = `${dataRoot.toUpperCase()}\\`
+  const third = runScript(packages.three, 'Install', ['-InstallRoot', installRoot, '-DataRoot', equivalentDataRoot], shell)
+  assert.equal(third.status, 0, `等价路径写法的升级必须 exit 0：${third.stderr || third.stdout}`)
+  const thirdState = readJson(statePath)
+  assert.equal(thirdState.version, versionThree)
+  assert.equal(thirdState.artifact_sha256, exeShaTwo)
+  assert.equal(thirdState.data_root, dataRoot, '等价路径写法不得改写已记录的作品库目录')
+  assert.equal(thirdState.data_preservation.unchanged, true)
+  assert.equal(readText(join(installRoot, 'current.txt')), versionThree)
+  assert.equal(readText(join(installRoot, 'previous.txt')), versionTwo)
+  assert.equal(existsSync(join(installRoot, 'data')), false, '等价路径写法不得把作品库目录漂到默认目录')
+  assert.equal(readFileSync(authorMarker, 'utf8'), '作者原稿：升级与回滚都不许丢。')
+  assertInstalledVersion(installRoot, versionThree, exeShaTwo)
+  readDraft(join(installRoot, 'versions', versionThree, 'studio-local.exe'), thirdState.data_root, project)
+
   const stateAfterUpgrade = readFileSync(statePath)
   function assertUpgradeIntact() {
-    assert.equal(readText(join(installRoot, 'current.txt')), versionTwo)
-    assert.equal(readText(join(installRoot, 'previous.txt')), versionOne)
+    assert.equal(readText(join(installRoot, 'current.txt')), versionThree)
+    assert.equal(readText(join(installRoot, 'previous.txt')), versionTwo)
     assert.equal(readJson(statePath).data_root, dataRoot, '被拒绝的安装不得改写已记录的作品库目录')
     assert.deepEqual(readFileSync(statePath), stateAfterUpgrade, '被拒绝的安装不得覆盖当前安装状态')
     assert.equal(readFileSync(authorMarker, 'utf8'), '作者原稿：升级与回滚都不许丢。')
-    assertInstalledVersion(installRoot, versionTwo, exeShaTwo)
-    readDraft(join(installRoot, 'versions', versionTwo, 'studio-local.exe'), dataRoot, project)
+    assertInstalledVersion(installRoot, versionThree, exeShaTwo)
+    readDraft(join(installRoot, 'versions', versionThree, 'studio-local.exe'), dataRoot, project)
   }
 
   // 4) 目录漂移反例：显式指定另一个作品库目录的升级必须被拒绝，既有安装不动。
-  const drift = runScript(packages.three, 'Install', ['-InstallRoot', installRoot, '-DataRoot', otherDataRoot], shell)
+  const drift = runScript(packages.four, 'Install', ['-InstallRoot', installRoot, '-DataRoot', otherDataRoot], shell)
   assert.equal(drift.status, 1, '更换作品库目录的升级必须被拒绝')
   assert.match(drift.stderr + drift.stdout, /data_root_change_unsupported/)
   assert.equal(existsSync(otherDataRoot), false, '被拒绝的升级不得创建新的作品库目录')
@@ -180,19 +197,19 @@ function runChain(shell, runDir, packages, built, exeShas) {
 
   // 7) 回滚：只传 -InstallRoot，沿用 state 记录的真实作品库目录，正文逐字不变。
   const dataRootBeforeRollback = readJson(statePath).data_root
-  const beforeRollback = readDraft(join(installRoot, 'versions', versionTwo, 'studio-local.exe'), dataRootBeforeRollback, project)
+  const beforeRollback = readDraft(join(installRoot, 'versions', versionThree, 'studio-local.exe'), dataRootBeforeRollback, project)
   const rolled = runScript(packages.two, 'Rollback', ['-InstallRoot', installRoot], shell)
   assert.equal(rolled.status, 0, `回滚必须 exit 0：${rolled.stderr || rolled.stdout}`)
-  assert.equal(readText(join(installRoot, 'current.txt')), versionOne)
-  assert.equal(readText(join(installRoot, 'previous.txt')), versionTwo)
+  assert.equal(readText(join(installRoot, 'current.txt')), versionTwo)
+  assert.equal(readText(join(installRoot, 'previous.txt')), versionThree)
   const rolledState = readJson(statePath)
-  assert.equal(rolledState.version, versionOne)
-  assert.equal(rolledState.artifact_sha256, exeShaOne)
+  assert.equal(rolledState.version, versionTwo)
+  assert.equal(rolledState.artifact_sha256, exeShaTwo)
   assert.equal(rolledState.self_check, 'rollback', '回滚后的状态必须如实记为 rollback，不得记成自检通过')
-  assert.equal(rolledState.rollback_result, `rolled_back_to_${versionOne}`)
+  assert.equal(rolledState.rollback_result, `rolled_back_to_${versionTwo}`)
   assert.equal(rolledState.data_root, dataRootBeforeRollback, '回滚后的 data_root 必须与回滚前完全一致')
-  assertInstalledVersion(installRoot, versionOne, exeShaOne)
-  const afterRollback = readDraft(join(installRoot, 'versions', versionOne, 'studio-local.exe'), rolledState.data_root, project)
+  assertInstalledVersion(installRoot, versionTwo, exeShaTwo)
+  const afterRollback = readDraft(join(installRoot, 'versions', versionTwo, 'studio-local.exe'), rolledState.data_root, project)
   assert.equal(afterRollback, beforeRollback, '回滚前后正文必须逐字一致')
   assert.equal(readFileSync(authorMarker, 'utf8'), '作者原稿：升级与回滚都不许丢。')
 
@@ -203,8 +220,8 @@ function runChain(shell, runDir, packages, built, exeShas) {
   const refused = runScript(packages.two, 'Rollback', ['-InstallRoot', installRoot], shell)
   assert.equal(refused.status, 1, '缺少已记录的作品库目录时不得猜测默认目录')
   assert.match(refused.stderr + refused.stdout, /rollback_state_invalid/)
-  assert.equal(readText(join(installRoot, 'current.txt')), versionOne)
-  assert.equal(readText(join(installRoot, 'previous.txt')), versionTwo)
+  assert.equal(readText(join(installRoot, 'current.txt')), versionTwo)
+  assert.equal(readText(join(installRoot, 'previous.txt')), versionThree)
   assert.equal(readFileSync(statePath, 'utf8'), incompleteBytes)
 
   // 9) 升级在状态缺少作品库目录时同样 fail-closed，不猜默认目录。
@@ -212,8 +229,8 @@ function runChain(shell, runDir, packages, built, exeShas) {
   const refusedInstall = runScript(packages.two, 'Install', ['-InstallRoot', installRoot], shell)
   assert.equal(refusedInstall.status, 1, '既有安装缺少作品库目录记录时升级必须被拒绝')
   assert.match(refusedInstall.stderr + refusedInstall.stdout, /install_state_incomplete/)
-  assert.equal(readText(join(installRoot, 'current.txt')), versionOne)
-  assert.equal(readText(join(installRoot, 'previous.txt')), versionTwo)
+  assert.equal(readText(join(installRoot, 'current.txt')), versionTwo)
+  assert.equal(readText(join(installRoot, 'previous.txt')), versionThree)
   assert.equal(readFileSync(statePath, 'utf8'), incompleteBytes)
   return { installRoot, dataRoot, project }
 }
@@ -249,6 +266,7 @@ export function verifyReleaseChain(binOne, binTwo, { root = workspaceRoot } = {}
     const builtTwo = createWindowsInstaller({ runtimeBundleDir: bundleTwo, version: versionTwo, commitSha, templateDir })
     assert.notEqual(builtOne.sha256, builtTwo.sha256)
     const builtThree = createWindowsInstaller({ runtimeBundleDir: bundleTwo, version: versionThree, commitSha, templateDir })
+    const builtFour = createWindowsInstaller({ runtimeBundleDir: bundleTwo, version: versionFour, commitSha, templateDir })
 
     const tamperedBundle = join(runDir, 'bundle-tampered')
     mkdirSync(tamperedBundle)
@@ -259,21 +277,23 @@ export function verifyReleaseChain(binOne, binTwo, { root = workspaceRoot } = {}
       commit: commitSha, sha256: sha256Bytes(tamperedExe),
     }) + '\n', 'utf8')
     const builtTampered = createWindowsInstaller({
-      runtimeBundleDir: tamperedBundle, version: versionFour, commitSha, templateDir,
+      runtimeBundleDir: tamperedBundle, version: versionFive, commitSha, templateDir,
     })
 
     const packages = {
       one: join(runDir, 'pkg-v1'),
       two: join(runDir, 'pkg-v2'),
       three: join(runDir, 'pkg-v3'),
+      four: join(runDir, 'pkg-v4'),
       tampered: join(runDir, 'pkg-tampered'),
       swapped: join(runDir, 'pkg-swapped'),
     }
     writeInstallerPackage(builtOne, packages.one)
     writeInstallerPackage(builtTwo, packages.two)
     writeInstallerPackage(builtThree, packages.three)
+    writeInstallerPackage(builtFour, packages.four)
     writeInstallerPackage(builtTampered, packages.tampered)
-    writeInstallerPackage(builtTwo, packages.swapped)
+    writeInstallerPackage(builtThree, packages.swapped)
     writeFileSync(join(packages.swapped, 'studio-local.exe'), exeBytesOne)
 
     for (const shell of shells) {

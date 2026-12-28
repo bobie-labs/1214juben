@@ -24,6 +24,20 @@ function Sha256([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+# Windows 路径比较口径：文件系统不区分大小写，末尾分隔符也不影响指向同一个目录。
+# 作品库目录的比较必须用同一口径，否则同一个目录换个写法就会被当成换目录。
+function CanonicalPath([string]$Path) {
+    $full = [IO.Path]::GetFullPath($Path)
+    $trimmed = $full.TrimEnd([char[]]@('\', '/'))
+    if ($trimmed.Length -lt 3) { return $full }
+    return $trimmed
+}
+
+function SamePath([string]$Left, [string]$Right) {
+    if ([string]::IsNullOrWhiteSpace($Left) -or [string]::IsNullOrWhiteSpace($Right)) { return $false }
+    return [StringComparer]::OrdinalIgnoreCase.Equals((CanonicalPath $Left), (CanonicalPath $Right))
+}
+
 function Snapshot([string[]]$Paths) {
     $items = @()
     foreach ($path in $Paths) {
@@ -81,17 +95,18 @@ if (Test-Path -LiteralPath $statePath -PathType Leaf) {
 }
 $recordedDataRoot = ''
 if ($existingState -and $existingState.data_root -is [string] -and -not [string]::IsNullOrWhiteSpace($existingState.data_root)) {
-    $recordedDataRoot = [IO.Path]::GetFullPath([string]$existingState.data_root)
+    $recordedDataRoot = CanonicalPath ([string]$existingState.data_root)
 }
 $requestedDataRoot = $DataRoot
+$requestedExplicit = -not [string]::IsNullOrWhiteSpace($DataRoot)
 if ([string]::IsNullOrWhiteSpace($requestedDataRoot)) {
     if ($env:STUDIO_INSTALL_DATA) { $requestedDataRoot = $env:STUDIO_INSTALL_DATA }
     elseif ($env:STUDIO_DATA_ROOT) { $requestedDataRoot = $env:STUDIO_DATA_ROOT }
     else { $requestedDataRoot = Join-Path $InstallRoot 'data' }
 }
-$requestedDataRoot = [IO.Path]::GetFullPath($requestedDataRoot)
+$requestedDataRoot = CanonicalPath $requestedDataRoot
 if ($recordedDataRoot) {
-    if (-not [string]::IsNullOrWhiteSpace($DataRoot) -and $requestedDataRoot -cne $recordedDataRoot) {
+    if ($requestedExplicit -and -not (SamePath $requestedDataRoot $recordedDataRoot)) {
         Fail 'data_root_change_unsupported' "既有安装的作品库目录是 $recordedDataRoot；本次指定的作品库目录不同，暂不支持更换作品库目录，已停止。"
     }
     $DataRoot = $recordedDataRoot

@@ -4,7 +4,7 @@ mod disk;
 mod drafts;
 pub use backup::Backup;
 pub use batch::Edit;
-pub use drafts::EpisodeDraft;
+pub use drafts::{EpisodeDraft, ExactEpisode};
 
 use crate::work::history::{Change, History, Market, Project};
 use crate::work::{Conflict, Draft, Reference, Revision, Target};

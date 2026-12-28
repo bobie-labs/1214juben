@@ -80,3 +80,34 @@ test('openShelf 适配器：业务失败经统一失败映射返回，非业务�
   assert.equal(failed.value.message, shelfFailure('save', { code:'edited' }).message)
   await assert.rejects(() => shelf({ action:'read', target }), /boom/)
 })
+
+test('openShelf 适配器：import_exact 沿正式作品库入口转发并使用恢复超时', async t => {
+  const directory = createTempDirectory(workspaceRoot, 'shelf-exact-')
+  t.after(() => removeTempDirectory(workspaceRoot, directory))
+  const bin = join(directory, 'studio-local-fixture.exe')
+  const folder = join(directory, 'store')
+  await writeFile(bin, 'fixture')
+  await mkdir(folder)
+  let seen
+  const shelf = await openShelf(bin, folder, {
+    exec(bin, args, options, callback) {
+      const child = new EventEmitter()
+      child.stdin = {
+        on() {},
+        end(payload) {
+          seen = { request:JSON.parse(payload), timeout:options.timeout }
+          queueMicrotask(() => callback(null, JSON.stringify({ id:seen.request.project }), ''))
+        },
+      }
+      return child
+    },
+  })
+  const project = randomUUID()
+  const result = await shelf({
+    action:'import_exact', title:'恢复作品', market:'CN', project, season:1,
+    expected_episodes:[1], episodes:[{ episode:1, text:'正文', sha256:'摘要' }],
+  })
+  assert.deepEqual(result, { ok:true, value:{ id:project } })
+  assert.equal(seen.request.action, 'import_exact')
+  assert.equal(seen.timeout, 120000)
+})

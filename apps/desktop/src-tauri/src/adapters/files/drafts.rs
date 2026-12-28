@@ -17,6 +17,14 @@ pub struct EpisodeDraft {
     text: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExactEpisode {
+    pub episode: u64,
+    pub text: String,
+    pub sha256: String,
+}
+
 impl Shelf {
     pub fn import_drafts(
         &self,
@@ -93,6 +101,76 @@ impl Shelf {
             texts.push(text);
         }
         history.validate(id)?;
+        self.establish(history, &texts)
+    }
+
+    pub fn import_exact(
+        &self,
+        title: String,
+        market: Market,
+        project: Uuid,
+        season: u64,
+        expected_episodes: Vec<u64>,
+        episodes: Vec<ExactEpisode>,
+    ) -> Result<Project> {
+        if title.trim().is_empty() {
+            return Err(Error::new("title", "请填写作品名称"));
+        }
+        let season = u32::try_from(season)
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or_else(|| Error::new("drafts", "季号无效"))?;
+        if expected_episodes.is_empty() || episodes.len() != expected_episodes.len() {
+            return Err(Error::new("drafts", "恢复清单与正文集数不一致"));
+        }
+        let mut expected = expected_episodes;
+        expected.sort_unstable();
+        expected.dedup();
+        if expected.len() != episodes.len() {
+            return Err(Error::new("drafts", "恢复清单包含重复集号"));
+        }
+        let mut seen = HashSet::new();
+        let mut sorted = Vec::with_capacity(episodes.len());
+        for episode in episodes {
+            let number = u32::try_from(episode.episode)
+                .ok()
+                .and_then(NonZeroU32::new)
+                .ok_or_else(|| Error::new("drafts", "集号无效"))?;
+            if !seen.insert(number.get() as u64) {
+                return Err(Error::new("drafts", "恢复正文包含重复集号"));
+            }
+            if episode.text.trim().is_empty() || episode.text.contains('\0') {
+                return Err(Error::new("drafts", "恢复正文为空或包含非法字符"));
+            }
+            let actual = digest(episode.text.as_bytes());
+            if episode.sha256 != actual {
+                return Err(Error::new("integrity", format!("第 {number} 集正文摘要不匹配")));
+            }
+            sorted.push((number, episode.text));
+        }
+        sorted.sort_by_key(|(number, _)| number.get());
+        if sorted.iter().map(|(number, _)| number.get() as u64).collect::<Vec<_>>() != expected {
+            return Err(Error::new("drafts", "恢复正文缺集或包含清单外集号"));
+        }
+        if self.dir(project).exists() {
+            return Err(Error::new("duplicate", "目标作品已经存在，拒绝重复恢复"));
+        }
+        let project_data = Project { id: project, title, market };
+        let mut history = History::new(project_data);
+        let mut texts = Vec::with_capacity(sorted.len());
+        for (index, (episode, text)) in sorted.into_iter().enumerate() {
+            history.append(Change {
+                operation: Uuid::new_v4(),
+                target: Target::Episode { project, season, episode },
+                base: 0,
+                restored_from: None,
+                sha256: digest(text.as_bytes()),
+                project_version: Some(index as u64 + 1),
+                references: vec![],
+            });
+            texts.push(text);
+        }
+        history.validate(project)?;
         self.establish(history, &texts)
     }
 }

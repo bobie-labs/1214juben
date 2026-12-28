@@ -164,6 +164,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       requireThat(['primary','backup'].includes(request.reviewRoute))
     }
     if (isWriting) {
+      requireThat(!Object.hasOwn(input, 'episode'))
       requireThat(input.part != null && Number.isSafeInteger(input.revision))
       request.part = input.part
       request.revision = input.revision

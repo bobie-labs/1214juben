@@ -1,0 +1,94 @@
+{
+  "schema": "377-stage-b-episode1-unique-request/v1",
+  "fixedMain": "9b166d5c7149a44a150834a36cf1620b9462f155",
+  "project": "c146679f-d1e1-4510-a749-ec4e53362b19",
+  "episode": 1,
+  "season": 1,
+  "operation": "49e1ed9a-533c-4768-a6ea-8710f29f75b9",
+  "request": {
+    "method": "POST",
+    "api": "/api/write",
+    "body": {
+      "project": "c146679f-d1e1-4510-a749-ec4e53362b19",
+      "season": 1,
+      "episode": 1,
+      "kind": "compose",
+      "revision": 1,
+      "operation": "49e1ed9a-533c-4768-a6ea-8710f29f75b9",
+      "after": null
+    },
+    "sha256": "ba7de4c7a5b4b0103503aa247e7a3a089b15f1702f6ba43cc022c8e64fc273af"
+  },
+  "result": {
+    "httpStatus": 409,
+    "apiMessage": "这部作品有新的内容。请重新打开，核对后再继续。",
+    "responseSha256": "c777e935235a85cebb3f85569391e3a07d869f4c4b7995b182553c89067d2d1e",
+    "responseBytes": 83,
+    "providerDispatched": false,
+    "conversationTurns": 0,
+    "bodyProduced": false,
+    "candidate": {
+      "path": "candidate.md",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "hasBody": false
+    },
+    "journalTurn": null,
+    "actualModel": null,
+    "usage": null,
+    "balance": null,
+    "mainSqliteChanged": false,
+    "formalRevisionAfter": 1,
+    "formalReadbackSha256": "d3cb39c97f7ea3c287a19120f130de3d4e762c1df094fb459c9c8b86c33a5bb3",
+    "reopenedReadbackRevision": 1,
+    "reopenedReadbackSha256": "d3cb39c97f7ea3c287a19120f130de3d4e762c1df094fb459c9c8b86c33a5bb3"
+  },
+  "rootCause": {
+    "codePath": "apps/desktop/agent/session.mjs",
+    "cause": "The payload used episode:1 instead of the required integer part:1. studioAgent.run rejected it with a RangeError before journal.begin and before provider dispatch; /api/write mapped the RangeError to HTTP 409.",
+    "providerCallPath": "apps/desktop/agent/session.mjs -> prepareWriting -> write was not reached"
+  },
+  "credits": {
+    "before": {
+      "httpStatus": 503,
+      "message": "积分服务暂时无法响应，本机稿件仍可读写。请稍后再试。"
+    },
+    "after": {
+      "httpStatus": 503,
+      "message": "积分服务暂时无法响应，本机稿件仍可读写。请稍后再试。"
+    },
+    "old503ExcludedBy": {
+      "fixedMain": "9b166d5c7149a44a150834a36cf1620b9462f155",
+      "gatewayCommand": "ops/preview/gateway.mjs",
+      "gatewayOrigin": "127.0.0.1:50967",
+      "studioOrigin": "127.0.0.1:51050",
+      "creditsEndpoint": "POST /api/credits",
+      "request": {},
+      "httpStatus": 200,
+      "enabled": true,
+      "activation": "unactivated",
+      "activated": false,
+      "balance": 0,
+      "modelDispatched": false,
+      "providerDispatched": false,
+      "billingOccurred": false,
+      "operation49eReplayed": false
+    },
+    "currentBlocker": "business activation incomplete and balance is 0"
+  },
+  "replay": {
+    "operation49eReplayed": false,
+    "newRealRequestSent": false,
+    "retry": false,
+    "fallback": false,
+    "newUuidIssued": false,
+    "worksLibraryWritten": false,
+    "sqliteMainWritten": false
+  },
+  "execution": {
+    "status": "frozen",
+    "requestedModel": "deepseek-v4.1-flash-eco-1214",
+    "actualModel": null
+  },
+  "privateArtifactNote": "The raw evidence files remain local under private/阶段B-潮汐档案作品库/第一层-1-10校准证据/第1集-唯一请求/ and are intentionally excluded from Git by the repository ignore policy."
+}

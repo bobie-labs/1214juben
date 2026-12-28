@@ -1,0 +1,93 @@
+{
+  "schema": "377-stage-b-calibration-state/v1",
+  "phase": "stage-b-layer-1-calibration",
+  "fixedMain": "9b166d5c7149a44a150834a36cf1620b9462f155",
+  "project": "c146679f-d1e1-4510-a749-ec4e53362b19",
+  "episodes": "1-10",
+  "v1Frozen": true,
+  "execution": {
+    "model": "deepseek-v4.1-flash-eco-1214",
+    "status": "frozen",
+    "actualModel": null,
+    "firstRequest": "episode-001 unique operation 49e1ed9a-533c-4768-a6ea-8710f29f75b9 failed before journal/provider dispatch; not replayed",
+    "resendAllowed": false,
+    "fallbackAllowed": false,
+    "retryAllowed": false,
+    "newRealRequestSent": false
+  },
+  "requestContract": {
+    "test": "tests/contract/stage-b-request-shape.test.mjs",
+    "requiredFields": ["project", "season", "part", "kind", "revision", "operation", "after", "prompt"],
+    "forbiddenFields": ["episode"],
+    "revisionSource": "same formal shelf read revision",
+    "after": null,
+    "rejectionBoundary": "apps/desktop/agent/session.mjs before journal.begin/provider"
+  },
+  "rootCause": {
+    "firstRequest": "HTTP 409 was caused by episode:1 without integer part:1; studioAgent.run rejected the request before provider dispatch",
+    "goals": "apps/desktop/agent/goals/step.mjs hardcoded revision:0; fixed to use page.revision.number from the same formal shelf read",
+    "forbiddenField": "studioAgent.run accepted payloads that contained both part and episode; now rejects any episode field for writing kinds"
+  },
+  "evidence": {
+    "firstRequest": "docs/日常和校准/质量主验收/2026-12-28-#377-阶段B-第1集-唯一请求证据.json",
+    "input": "canonical episodes 1-10",
+    "preserve": ["request", "SSE", "response headers", "usage", "balance", "actual model", "candidate sha256", "shelf readback"],
+    "failure": "one targeted rework; same root cause escalates upward; no fallback or full-episode redraw"
+  },
+  "negativeEntry": {
+    "entry": "studio.mjs openShelf(list/read) -> /api/write -> studioAgent.run",
+    "operation": "9b7a2d67-6f46-4f4c-9ebc-4b9b4d4bc28d",
+    "httpStatus": 409,
+    "resubmitted": false,
+    "modelRequestSent": false,
+    "conversationTurns": 0,
+    "bodyProduced": false,
+    "mainSqliteChanged": false,
+    "transientFilesTouched": ["story-index.sqlite-shm", "story-index.sqlite-wal", "writing-plans.sqlite-shm", "writing-plans.sqlite-wal"],
+    "processesCleaned": true
+  },
+  "firstRequest": {
+    "operation": "49e1ed9a-533c-4768-a6ea-8710f29f75b9",
+    "api": "/api/write",
+    "httpStatus": 409,
+    "apiMessage": "这部作品有新的内容。请重新打开，核对后再继续。",
+    "requestSha256": "ba7de4c7a5b4b0103503aa247e7a3a089b15f1702f6ba43cc022c8e64fc273af",
+    "responseSha256": "c777e935235a85cebb3f85569391e3a07d869f4c4b7995b182553c89067d2d1e",
+    "responseBytes": 83,
+    "providerDispatched": false,
+    "conversationTurns": 0,
+    "candidateSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "creditsBeforeStatus": 503,
+    "creditsAfterStatus": 503,
+    "usage": null,
+    "balance": null,
+    "actualModel": null,
+    "formalReadbackRevision": 1,
+    "formalReadbackSha256": "d3cb39c97f7ea3c287a19120f130de3d4e762c1df094fb459c9c8b86c33a5bb3",
+    "reopenedReadbackRevision": 1,
+    "reopenedReadbackSha256": "d3cb39c97f7ea3c287a19120f130de3d4e762c1df094fb459c9c8b86c33a5bb3"
+  },
+  "formalProductGateway": {
+    "baselineMain": "9b166d5c7149a44a150834a36cf1620b9462f155",
+    "gatewayCommand": "ops/preview/gateway.mjs",
+    "gatewayOrigin": "127.0.0.1:50967",
+    "studioOrigin": "127.0.0.1:51050",
+    "creditsEndpoint": "POST /api/credits",
+    "creditsRequestCount": 1,
+    "creditsRequestBody": {},
+    "httpStatus": 200,
+    "enabled": true,
+    "activation": "unactivated",
+    "activated": false,
+    "balance": 0,
+    "modelDispatched": false,
+    "providerDispatched": false,
+    "billingOccurred": false,
+    "providerCalled": false,
+    "operation49eReplayed": false,
+    "old503": "excluded; old 503 was Studio treating Sub2API /v1 as the 1214 product gateway",
+    "currentBlocker": "business activation incomplete and balance is 0",
+    "execution": "frozen"
+  },
+  "blocker": "第1集唯一请求已形成失败证据且未进入 provider；正式产品网关零模型核对已排除旧 credits 503，当前阻断为业务激活未完成且余额为 0，execution 继续 frozen。"
+}

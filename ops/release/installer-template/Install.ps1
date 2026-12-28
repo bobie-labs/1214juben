@@ -99,21 +99,20 @@ try {
         $probe = Join-Path ([IO.Path]::GetTempPath()) ('1214juben-selfcheck-' + [guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($probe)
         try {
+            $inputFile = Join-Path $probe 'selfcheck-input.json'
+            $stdoutFile = Join-Path $probe 'selfcheck-stdout.json'
+            $stderrFile = Join-Path $probe 'selfcheck-stderr.log'
+            [IO.File]::WriteAllBytes($inputFile, [Text.UTF8Encoding]::new($false).GetBytes('{"action":"catalog"}'))
             $psi = New-Object System.Diagnostics.ProcessStartInfo
-            $psi.FileName = Join-Path $stage 'studio-local.exe'
-            $psi.Arguments = '"' + $probe + '"'
+            $psi.FileName = 'cmd.exe'
+            $psi.Arguments = '/d /s /c ""' + (Join-Path $stage 'studio-local.exe') + '" "' + $probe + '" < "' + $inputFile + '" > "' + $stdoutFile + '" 2> "' + $stderrFile + '""'
             $psi.UseShellExecute = $false
             $psi.CreateNoWindow = $true
-            $psi.RedirectStandardInput = $true
-            $psi.RedirectStandardOutput = $true
-            $psi.RedirectStandardError = $true
             $psi.WorkingDirectory = $stage
             $process = [System.Diagnostics.Process]::Start($psi)
-            $process.StandardInput.Write('{"action":"catalog"}')
-            $process.StandardInput.Close()
-            $stdout = $process.StandardOutput.ReadToEnd()
-            $stderr = $process.StandardError.ReadToEnd()
             $process.WaitForExit()
+            $stdout = [IO.File]::ReadAllText($stdoutFile, [Text.Encoding]::UTF8).Trim()
+            $stderr = [IO.File]::ReadAllText($stderrFile, [Text.Encoding]::UTF8).Trim()
             if ($process.ExitCode -ne 0) { Fail 'self_check_failed' ("studio-local 启动自检失败：" + $stderr + ' ' + $stdout) }
             $catalog = $stdout | ConvertFrom-Json
             if ($null -ne $catalog -and @($catalog).Count -ne 0) { Fail 'self_check_failed' '空作品库启动自检返回了非空目录。' }

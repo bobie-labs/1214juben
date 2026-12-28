@@ -274,12 +274,20 @@ test('独立长篇样本只用 temp.mjs 的仓内 tmp 目录并拒绝外部临�
   }
 })
 
-test('Windows 截图上传与清理只在本次预览已归属时执行', () => {
+test('Windows 受信工作流不上传 artifact，Runner 证据与清理只在本次预览已归属时执行', () => {
   const workflow = readFileSync(join(root, '.github/workflows/check.yml'), 'utf8')
-  const screenshots = workflow.indexOf('name: studio-screens-')
-  assert.ok(screenshots > 0)
-  const upload = workflow.slice(workflow.lastIndexOf('      - uses:', screenshots), screenshots)
-  assert.match(upload, /if: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.deliver == true && !cancelled\(\) && env\.PREVIEW_OWNER != '' \}\}/)
+  assert.doesNotMatch(workflow, /actions\/upload-artifact@/)
+  assert.doesNotMatch(workflow, /studio-screens-/)
+  assert.doesNotMatch(workflow, /WindowsInstaller-/)
+  const evidence = workflow.indexOf('- name: 将本次必要证据写入自托管 Runner 持久目录并记录摘要')
+  assert.ok(evidence > 0)
+  const evidenceBlock = workflow.slice(evidence, workflow.indexOf('\n      - ', evidence + 1))
+  assert.match(evidenceBlock, /if: \$\{\{ always\(\) \}\}/)
+  assert.match(evidenceBlock, /run: \.\/ops\/verify\/runner-evidence\.ps1/)
+  assert.match(evidenceBlock, /EVIDENCE_RESULT: \$\{\{ job\.status \}\}/)
+  assert.match(evidenceBlock, /WINDOWS_OUTCOME: \$\{\{ steps\.windows_check\.outcome \}\}/)
+  assert.match(evidenceBlock, /JOURNEYS_OUTCOME: \$\{\{ steps\.journeys_check\.outcome \}\}/)
+  assert.match(workflow, /EVIDENCE_ROOT: C:\/runner-evidence\/1214juben/)
   const cleanup = workflow.indexOf('- name: 清理本次预览副本')
   assert.ok(cleanup > 0)
   const end = workflow.indexOf('\n      - ', cleanup + 1)

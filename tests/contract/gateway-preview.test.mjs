@@ -73,6 +73,8 @@ test('J84 操作员命令行显式选择独立网关，旧入口保留并拒绝�
     { bin: 'studio-local.exe', root: 'books', researchDir: 'research' })
   assert.deepEqual(parsePreviewArgs(['studio-local.exe', 'books', '--gateway', loopback, '--device', 'device-dir'], {}),
     { bin: 'studio-local.exe', root: 'books', researchDir: undefined, gateway: loopback, device: 'device-dir' })
+  assert.deepEqual(parsePreviewArgs(['studio-local.exe', 'books', '--gateway', loopback + '/v1', '--device', 'device-dir'], {}),
+    { bin: 'studio-local.exe', root: 'books', researchDir: undefined, gateway: loopback + '/v1', device: 'device-dir' })
   assert.deepEqual(parsePreviewArgs(['--gateway', loopback, '--device', 'device-dir', 'studio-local.exe', 'books', 'research'], {}),
     { bin: 'studio-local.exe', root: 'books', researchDir: 'research', gateway: loopback, device: 'device-dir' })
   assert.deepEqual(parsePreviewArgs(['studio-local.exe', 'books'], { STUDIO_GATEWAY: loopback }),
@@ -88,7 +90,8 @@ test('J84 操作员命令行显式选择独立网关，旧入口保留并拒绝�
   }
 
   for (const origin of [
-    'http://localhost:42001', 'https://127.0.0.1:42001', 'http://127.0.0.1:42001/v1',
+    'http://localhost:42001', 'https://127.0.0.1:42001', 'http://127.0.0.1:42001/v2',
+    'http://127.0.0.1:42001/v1/',
     'http://user:pass@127.0.0.1:42001', 'http://127.0.0.1', 'http://127.0.0.1:0',
     'http://127.0.0.1:65536', 'http://[::1]:42001', 'http://192.168.1.2:42001', 'not-an-address',
   ]) {
@@ -255,6 +258,67 @@ test('J84 业务拒绝清单只在协议一处维护，服务端仍只认 RangeE
   assert.equal(publicErrorMessage(new RangeError('兑换码已绑定另一台电脑。')), '兑换码已绑定另一台电脑。')
   assert.equal(publicErrorMessage(new Error('兑换码已绑定另一台电脑。')), null)
   assert.equal(publicErrorMessage(new RangeError('任意响应文案')), null)
+})
+
+test('J174 正式 /api/write 接受 written 的待核用量和有效用量', async t => {
+  const receipts = new Map([
+    ['write-unknown', { status:'written', slot:'primary', requested:'writer', reported:'writer-v2', usage:null }],
+    ['write-settled', { status:'written', slot:'primary', requested:'writer', reported:'writer-v2',
+      usage:{ input:5, output:2 } }],
+  ])
+  const gateway = createServer(async (req, res) => {
+    if (req.url === '/v1/challenge') {
+      req.resume()
+      res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ id:'api-write-contract', nonce:'d'.repeat(32), expires_at:Date.now() + 60_000 }))
+      return
+    }
+    if (req.url !== '/v1/write') {
+      req.resume()
+      res.writeHead(404)
+      res.end()
+      return
+    }
+    const body = JSON.parse(Buffer.concat(await (async () => {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      return chunks
+    })()).toString('utf8'))
+    const receipt = receipts.get(body.operation)
+    assert.ok(receipt, body.operation)
+    res.writeHead(200, { 'Content-Type':'text/event-stream; charset=utf-8' })
+    res.end('event: delta\ndata: {"text":"正文"}\n\nevent: receipt\ndata: ' + JSON.stringify(receipt) + '\n\n')
+  })
+  gateway.listen(0, '127.0.0.1')
+  await once(gateway, 'listening')
+  t.after(() => new Promise(resolve => {
+    gateway.closeAllConnections()
+    gateway.close(resolve)
+  }))
+  const client = openGatewayClient({ origin:'http://127.0.0.1:' + gateway.address().port, credential:newDeviceCredential() })
+  const events = []
+  const agent = {
+    async run(request, send) {
+      const receipt = await client.write({ operation:request.operation, task:request.task,
+        messages:[{ role:'user', content:request.prompt }], maxTokens:32 }, text => send({ type:'delta', text }, 1))
+      send({ type:'receipt', receipt }, 2)
+    },
+  }
+  const host = await startPreview({ shelf:async () => ({ ok:true, value:{} }), agent, credits:client })
+  t.after(host.close)
+  for (const operation of receipts.keys()) {
+    const response = await post(host.origin, '/api/write', {
+      operation, task:operation, prompt:'写一段正文。', kind:'talk', project:randomUUID(), season:1,
+    })
+    assert.equal(response.status, 200, operation)
+    const text = await response.text()
+    const data = text.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)))
+    assert.deepEqual(data.map(event => event.type), ['delta', 'receipt'], operation)
+    assert.equal(data[1].receipt.status, 'written', operation)
+    assert.deepEqual(data[1].receipt.usage, receipts.get(operation).usage, operation)
+    events.push(text)
+  }
+  assert.equal(events.join('\n').includes('RUN_ERROR'), false)
 })
 
 test('J84 Windows 设备凭据沿用同一受保护 32 字节，旧 deviceIdentity 摘要不变且磁盘不露明文',

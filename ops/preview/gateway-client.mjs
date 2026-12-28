@@ -45,7 +45,7 @@ export function loopbackPort(origin) {
   try { url = new URL(origin) }
   catch { throw new RangeError('网关地址必须是本机回环地址。') }
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port ||
-      url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+      url.username || url.password || !['/', '/v1'].includes(url.pathname) || url.search || url.hash) {
     throw new RangeError('网关地址必须是本机回环地址。')
   }
   const port = Number(url.port)
@@ -105,7 +105,7 @@ function validReceipt(value, hasText, allowProposal, hasDelta = false) {
     if (!allowProposal || !hasProposal || !readEpisodeProposal(value.proposal) || value.usage === null) return false
   } else if (hasProposal) return false
   return value.status !== 'written' ||
-    (value.usage !== null && (value.replayed === true ? !hasDelta : hasText))
+    (value.replayed === true ? value.usage !== null && !hasDelta : hasText)
 }
 
 function validTaskUsage(value) {

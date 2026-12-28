@@ -11,6 +11,7 @@ export const syntheticTests = [
   'ops/verify/repository.test.mjs',
   'ops/verify/temp.test.mjs',
   'ops/verify/source.test.mjs',
+  'ops/verify/toolchain.test.mjs',
   'ops/verify/workflow.test.mjs',
   'tests/contract/*.test.mjs',
 ]

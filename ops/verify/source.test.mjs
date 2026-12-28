@@ -19,6 +19,7 @@ function fixture() {
   mkdirSync(join(dir, 'tests/journeys'), { recursive: true })
   writeFileSync(join(dir, 'tests/journeys/handoff-shelf.mjs'), '// fixture\n')
   writeFileSync(join(dir, 'tests/journeys/installer-selfcheck.mjs'), '// fixture\n')
+  writeFileSync(join(dir, 'tests/journeys/release-chain.mjs'), '// fixture\n')
   writeFileSync(join(dir, 'ops/verify/preview.mjs'), '// fixture\n')
   writeFileSync(join(dir, 'ops/preview/studio.mjs'), '// fixture\n')
   return dir
@@ -90,21 +91,28 @@ test('源码包验收按锁测试与编译，隔离空库并打印新建工坊�
     assert.deepEqual(handoffRun.args, ['tests/journeys/handoff-shelf.mjs', join(workDir, basename(result.binary))])
     assert.ok(calls.indexOf(portable) < calls.indexOf(handoffRun), '显式委派真实库核验须在空库核验之后、交付目录生成之前执行')
     const installerRun = calls.find(call => call.args[0] === 'tests/journeys/installer-selfcheck.mjs')
+    const releaseChainRun = calls.find(call => call.args[0] === 'tests/journeys/release-chain.mjs')
     if (platform === 'win32') {
       assert.equal(installerRun?.command, process.execPath)
       assert.deepEqual(installerRun.args, ['tests/journeys/installer-selfcheck.mjs', join(workDir, basename(result.binary))])
       assert.ok(calls.indexOf(handoffRun) < calls.indexOf(installerRun), '安装器自检契约须在编译与作品库核验之后执行')
+      assert.equal(releaseChainRun?.command, process.execPath)
+      assert.deepEqual(releaseChainRun.args, ['tests/journeys/release-chain.mjs', join(workDir, basename(result.binary))])
+      assert.ok(calls.indexOf(installerRun) < calls.indexOf(releaseChainRun), '发布链整链验收须在安装器自检契约之后执行')
     } else {
       assert.equal(installerRun, undefined, '非 Windows 平台不运行 Windows PowerShell 安装器契约')
+      assert.equal(releaseChainRun, undefined, '非 Windows 平台不运行 Windows 发布链整链验收')
     }
     const deliverDir = dirname(result.binary)
     const temp = join(workDir, 'temp')
-    assert.ok([...versions, synthetic, ...cargo, portable, handoffRun, ...(installerRun ? [installerRun] : [])].every(call => call.options.cwd === cwd &&
+    assert.ok([...versions, synthetic, ...cargo, portable, handoffRun, ...(installerRun ? [installerRun] : []),
+      ...(releaseChainRun ? [releaseChainRun] : [])].every(call => call.options.cwd === cwd &&
       call.options.env.TEMP === temp && call.options.env.TMP === temp && call.options.env.TMPDIR === temp))
     assert.ok(versions.every(call => call.options.env.CARGO_TARGET_DIR === undefined &&
       call.options.env.CARGO_BUILD_TARGET_DIR === undefined && call.options.env.CARGO_BUILD_BUILD_DIR === undefined &&
       call.options.env.CARGO_BUILD_TARGET === undefined))
-    assert.ok([synthetic, portable, handoffRun, ...(installerRun ? [installerRun] : [])].every(call => call.options.env.CARGO_TARGET_DIR === undefined &&
+    assert.ok([synthetic, portable, handoffRun, ...(installerRun ? [installerRun] : []),
+      ...(releaseChainRun ? [releaseChainRun] : [])].every(call => call.options.env.CARGO_TARGET_DIR === undefined &&
       call.options.env.CARGO_BUILD_TARGET_DIR === undefined && call.options.env.CARGO_BUILD_BUILD_DIR === undefined &&
       call.options.env.CARGO_BUILD_TARGET === undefined))
     for (const key of keys) assert.equal(existsSync(join(cwd, 'external-' + key.toLowerCase())), false)

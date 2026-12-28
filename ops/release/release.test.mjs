@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash, createSign, generateKeyPairSync } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { installVersion, rollbackVersion } from './install.mjs'
 import { buildServerManifest, canonicalJson, digest, signingPayload, versionManifestDigest } from './manifest.mjs'
@@ -902,6 +902,43 @@ test('同提交换入另一份安装器并改写 entry.artifact_sha256 时拒绝
     assert.equal(installed.signature, 'signature_valid')
     assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
     assert.deepEqual(readFileSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')), Buffer.from('版本内容'))
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('服务端 payload 的每个文件与发布安装包内同名文件字节一致，服务端不另造一套程序事实', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    const built = createWindowsInstaller({
+      runtimeBundleDir: runtimeBundle(server, commitA),
+      version: 'v0.1.0-preview.26',
+      commitSha: commitA,
+      templateDir: installerTemplatesDir(),
+    })
+    const artifactPath = join(root, 'candidate-setup.zip')
+    writeFileSync(artifactPath, built.bytes)
+    publish(server, 'v0.1.0-preview.26', commitA, {
+      artifactPath,
+      // 用不留痕的自检，避免自检产物混进 payload 目录，掩盖"服务端是否另造文件"这个问题。
+      startupCheck: { command: process.execPath, args: ['-e', ''] },
+    })
+    installVersion({
+      serverRoot: server,
+      version: 'v0.1.0-preview.26',
+      clientVersion: 'v0.1.0-preview.26',
+      protectedPaths,
+    })
+
+    const packageFiles = new Map(extractZip(readFileSync(artifactPath)).map(file => [file.path, file.bytes]))
+    const payloadDir = join(server, 'versions', 'v0.1.0-preview.26', 'payload')
+    const landed = readdirSync(payloadDir)
+    assert.ok(landed.includes('studio-local.exe'), '服务端 payload 必须承载该版本的程序本体')
+    for (const name of landed) {
+      assert.ok(packageFiles.has(name), `服务端 payload 里的 ${name} 必须来自发布安装包，不能另造文件`)
+      assert.deepEqual(readFileSync(join(payloadDir, name)), packageFiles.get(name),
+        `服务端 payload 的 ${name} 必须与发布安装包字节一致，客户端与服务端不得各有一份程序`)
+    }
   } finally {
     removeTempDirectory(workspaceRoot, root)
   }

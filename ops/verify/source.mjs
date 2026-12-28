@@ -9,6 +9,7 @@ const lock = 'apps/desktop/src-tauri/Cargo.lock'
 const portable = 'ops/verify/portable.mjs'
 const handoffShelf = 'tests/journeys/handoff-shelf.mjs'
 const installerSelfCheck = 'tests/journeys/installer-selfcheck.mjs'
+const releaseChain = 'tests/journeys/release-chain.mjs'
 const preview = 'ops/verify/preview.mjs'
 const studio = 'ops/preview/studio.mjs'
 const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex')
@@ -40,7 +41,7 @@ export function verifySource({
   if (!Number.isInteger(nodeMajor) || nodeMajor < 24) {
     throw new Error(`需要 Node.js 24 或更高，当前 ${nodeVersion}。请切换到现成 Node 24，此入口不安装运行时。`)
   }
-  for (const path of [manifest, lock, portable, handoffShelf, installerSelfCheck, preview, studio]) {
+  for (const path of [manifest, lock, portable, handoffShelf, installerSelfCheck, releaseChain, preview, studio]) {
     const file = join(cwd, path)
     if (!existsSync(file) || !statSync(file).isFile()) throw new Error(`源码包缺少 ${path}，请重新下载完整源码包。`)
   }
@@ -101,6 +102,8 @@ export function verifySource({
     if (platform === 'win32') {
       log('Windows 安装器真实自检契约（同版 studio-local，PS 5.1 Install.cmd 与 PS 7 Install.ps1）：')
       runCommand(process.execPath, [installerSelfCheck, binary], { cwd, env: runEnv })
+      log('Windows 发布链整链验收（同版 studio-local，安装→升级→回滚→跨版本作品读回→坏包拒绝）：')
+      runCommand(process.execPath, [releaseChain, binary], { cwd, env: runEnv })
     }
 
     deliverDir = createTempDirectory(cwd, 'source-')

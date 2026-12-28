@@ -73,12 +73,16 @@ function ownedDirectory(root, path, verb = '清理') {
 export function tempEnvironment(directory, environment = process.env) {
   const result = {}
   for (const [key, value] of Object.entries(environment)) {
-    // Cargo output overrides are added only by cargoEnvironment.
+    // Cargo output overrides are added only by cargoEnvironment; TEMP/TMP/TMPDIR are reassigned below.
     if (!/^(?:TEMP|TMP|TMPDIR|CARGO_TARGET_DIR|CARGO_BUILD_TARGET_DIR|CARGO_BUILD_BUILD_DIR|CARGO_BUILD_TARGET)$/i.test(key)) {
       result[key] = value
     }
   }
   return { ...result, TEMP: directory, TMP: directory, TMPDIR: directory }
+}
+
+export function testEnvironment(root) {
+  return tempEnvironment(createTempDirectory(resolve(root), 'test-env-'), process.env)
 }
 
 export function createTempDirectory(root, prefix) {

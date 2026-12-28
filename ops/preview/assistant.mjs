@@ -6,6 +6,7 @@ import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { linkDesk } from '../../apps/desktop/agent/goals/linked.mjs'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
 import { RouteConfigError } from '../../apps/gateway/src/providers/routes.mjs'
+import { testModeFromEnvironment } from '../../apps/gateway/src/usage/test-mode.mjs'
 import { openArchive } from '../../apps/research/adapters/archive.mjs'
 import { dailyDesk } from '../../apps/research/analysis/desk.mjs'
 import { selectMethods } from '../../apps/research/knowledge/select.mjs'
@@ -26,6 +27,8 @@ export async function openAssistant(shelf, root, researchDir, creditDir, gateway
     credits = connectGateway(gateway)
   } else {
     if (creditDir === undefined) creditDir = process.env.STUDIO_CREDITS_DIR
+    const testMode = testModeFromEnvironment()
+    if (testMode && process.env.STUDIO_MODELS_FILE) throw new Error('测试模式不读取真实模型配置。')
     if (process.env.STUDIO_MODELS_FILE) {
       try { provider = await openModels() }
       catch (error) {

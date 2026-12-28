@@ -13,7 +13,7 @@ function verify(condition, message) {
   if (!condition) throw new RangeError(message)
 }
 
-export function createActivation(db, { audit, vouchers, account, atomic, balance, activation }) {
+export function createActivation(db, { audit, vouchers, account, atomic, balance, activation, testMode = false }) {
   const challengeInsert = db.prepare(`INSERT INTO challenges(id,owner,scope,nonce,issued_at,expires_at)
     VALUES(?,?,?,?,?,?)`)
   const challengeRow = db.prepare('SELECT * FROM challenges WHERE id=?')
@@ -115,8 +115,12 @@ export function createActivation(db, { audit, vouchers, account, atomic, balance
       }
       const row = vouchers.findByDigest(voucherDigest(code))
       if (!row) return { failure: '没有找到这个兑换码。' }
+      if (row.test === 1 && testMode !== true) return { failure: '测试兑换码仅在本地测试环境可用。' }
       if (row.state === 'revoked') return { failure: '兑换码已撤销。' }
       if (row.state === 'expired') return { failure: '兑换码已失效。' }
+      if (state === 'active' && current.code_id && (vouchers.findById(current.code_id)?.test === 1) !== (row.test === 1)) {
+        return { failure: '测试额度与正式额度不能混用。' }
+      }
       if (row.state === 'redeemed') {
         if (row.redeemed_by === owner && row.idempotency_key === idempotencyKey) {
           return { receipt: { ...JSON.parse(row.receipt), replayed: true } }
@@ -135,6 +139,7 @@ export function createActivation(db, { audit, vouchers, account, atomic, balance
         redeemed_at: Date.now(),
         activation_receipt_id: 'receipt_' + randomBytes(8).toString('hex'),
         replayed: false,
+        test: row.test === 1,
       }
       vouchers.markRedeemed(row, owner, idempotencyKey, receipt)
       if (state !== 'active') {
@@ -144,7 +149,8 @@ export function createActivation(db, { audit, vouchers, account, atomic, balance
       }
       audit.record({
         actor: owner, action: 'redeem', target: row.code_id,
-        before: { state: 'unused' }, after: { state: 'redeemed', tier: row.tier, grant_tokens: grant }, reason: null,
+        before: { state: 'unused' },
+        after: { state: 'redeemed', tier: row.tier, grant_tokens: grant, test: row.test === 1 }, reason: null,
       })
       return { receipt }
     })

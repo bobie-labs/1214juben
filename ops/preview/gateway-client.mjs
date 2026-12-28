@@ -13,11 +13,11 @@ const rowKeys = new Set(['started', 'route', 'state', 'model', 'rate', 'input', 
 const receiptKeys = new Set(['status', 'slot', 'requested', 'reported', 'usage', 'proposal', 'http', 'replayed',
   'authority', 'inputBoundary', 'outputBoundary'])
 const activationKeys = new Set(['state', 'code_id', 'device_key_digest', 'first_activation_at',
-  'activation_receipt_id', 'revoked_at', 'expired_at'])
+  'activation_receipt_id', 'revoked_at', 'expired_at', 'test'])
 const serverBalanceKeys = new Set(['grant_total_tokens', 'consumed_tokens', 'balance_tokens',
   'cache_input_tokens', 'cache_counted_tokens', 'pending', 'last'])
 const redemptionKeys = new Set(['code_id', 'tier', 'grant_tokens', 'added', 'redeemed_at',
-  'activation_receipt_id', 'replayed'])
+  'activation_receipt_id', 'replayed', 'test'])
 const normalStatuses = new Set([
   'written', 'proposed', 'stopped', 'truncated', 'incomplete', 'empty', 'rejected', 'provider_error', 'interrupted', 'timeout',
 ])
@@ -117,7 +117,10 @@ function validTaskUsage(value) {
 }
 
 function validActivation(value) {
-  return object(value) && Object.keys(value).length === activationKeys.size && onlyKeys(value, activationKeys) &&
+  const keys = object(value) ? Object.keys(value) : []
+  return object(value) && onlyKeys(value, activationKeys) &&
+    (keys.length === activationKeys.size - 1 ||
+      (keys.length === activationKeys.size && value.test === true)) &&
     ['unactivated', 'active', 'revoked', 'expired'].includes(value.state) &&
     (value.code_id === null || typeof value.code_id === 'string') &&
     (value.device_key_digest === null || typeof value.device_key_digest === 'string') &&
@@ -149,6 +152,7 @@ function validRedemption(value) {
     (value.receipt.redeemed_at === null || Number.isSafeInteger(value.receipt.redeemed_at)) &&
     (value.receipt.activation_receipt_id === null || typeof value.receipt.activation_receipt_id === 'string') &&
     typeof value.receipt.replayed === 'boolean' &&
+    (value.receipt.test === undefined || value.receipt.test === true) &&
     validActivation(value.activation) && validServerBalance(value.balance)
 }
 

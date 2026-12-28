@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { linkSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 
+const unlocked = new Map()
+
 function protect(input, decrypt) {
   if (process.platform !== 'win32') throw new Error('本机尚未接入系统凭据保护。')
   const shell = join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
@@ -31,8 +33,11 @@ function deviceKey(directory) {
     finally { unlinkSync(temp) }
     encrypted = readFileSync(file)
   }
+  const cached = unlocked.get(file)
+  if (cached && cached.encrypted.equals(encrypted)) return cached.key
   const key = protect(encrypted,true)
   if (key.length !== 32) throw new Error('设备凭据损坏，不能自动更换。')
+  unlocked.set(file, { encrypted, key })
   return key
 }
 

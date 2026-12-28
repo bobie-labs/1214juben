@@ -731,6 +731,7 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
     ['written-without-text', receipt(validReceipt)],
     ['missing-usage', delta('字') + receipt({ status: 'written', slot: 'primary', requested: 'writer', reported: 'writer-v2' })],
     ['bad-usage', delta('字') + receipt({ ...validReceipt, usage: { input: 5 } })],
+    ['written-without-usage', delta('字') + receipt({ ...validReceipt, usage: null })],
     ['whitespace-text', delta('   ') + receipt(validReceipt)],
     ['extra-field', delta('字') + receipt({ ...validReceipt, text: '秘密原文' })],
     ['valid', delta('字') + receipt(validReceipt)],
@@ -771,6 +772,7 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
       ['written-without-text', 'interrupted'],
       ['missing-usage', 'interrupted'],
       ['bad-usage', 'interrupted'],
+      ['written-without-usage', 'written'],
       ['whitespace-text', 'interrupted'],
       ['extra-field', 'interrupted'],
       ['valid', 'written'],
@@ -799,6 +801,10 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
         assert.equal(text, '字')
         assert.deepEqual(result, validReceipt)
       }
+      if (operation === 'written-without-usage') {
+        assert.equal(text, '字')
+        assert.deepEqual(result, { ...validReceipt, usage: null })
+      }
       if (operation === 'proposed-valid') {
         assert.equal(text, '')
         assert.deepEqual(result, proposedReceipt)
@@ -820,7 +826,7 @@ test('J79 客户端严格校验余额、任务用量与写作回执，拒绝空�
     }
   })
   assert.deepEqual(writeHits, [
-    'only-status', 'written-without-text', 'missing-usage', 'bad-usage',
+    'only-status', 'written-without-text', 'missing-usage', 'bad-usage', 'written-without-usage',
     'whitespace-text', 'extra-field', 'valid',
     'proposed-valid', 'proposed-with-text', 'proposed-unrequested', 'proposed-disabled',
     'proposed-no-proposal', 'proposed-no-usage', 'proposed-extra-property', 'proposed-extra-field',
@@ -1037,9 +1043,10 @@ test('J79 调用端只接受回环地址且不跟随重定向，网关停下后�
   const credential = newDeviceCredential()
   assert.match(credential, /^[0-9a-f]{64}$/)
   assert.notEqual(newDeviceCredential(), credential)
+  assert.doesNotThrow(() => openGatewayClient({ origin: 'http://127.0.0.1:1234/v1', credential }))
   for (const origin of [
     'http://example.com:1234', 'https://127.0.0.1:1234', 'http://localhost:1234',
-    'http://127.0.0.1:1234/v1', 'http://user:pass@127.0.0.1:1234',
+    'http://127.0.0.1:1234/v2', 'http://127.0.0.1:1234/v1/', 'http://user:pass@127.0.0.1:1234',
   ]) {
     assert.throws(() => openGatewayClient({ origin, credential }), /本机回环/)
   }
@@ -1078,6 +1085,60 @@ test('J79 调用端只接受回环地址且不跟随重定向，网关停下后�
     await assert.rejects(clientA.balance())
   })
   assert.ok(port > 0)
+})
+
+test('J79 根地址和 /v1 基址都只请求一次固定网关端点', async () => {
+  const credential = newDeviceCredential()
+  const paths = []
+  await withLoopback(async (req, res) => {
+    paths.push(req.url)
+    if (req.url === '/v1/activation') {
+      req.resume()
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({
+        activation: { state:'unactivated', code_id:null, device_key_digest:null, first_activation_at:null,
+          activation_receipt_id:null, revoked_at:null, expired_at:null },
+        balance: { grant_total_tokens:0, consumed_tokens:0, balance_tokens:0, cache_input_tokens:0,
+          cache_counted_tokens:0, last:[] },
+      }))
+      return
+    }
+    if (req.url === '/v1/usage') {
+      req.resume()
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ tokens:0, paid:0, pending:0 }))
+      return
+    }
+    if (req.url === '/v1/challenge') {
+      req.resume()
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ id:'path-contract', nonce:'c'.repeat(32), expires_at:Date.now() + 60_000 }))
+      return
+    }
+    if (req.url === '/v1/write') {
+      await requestJsonBody(req)
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
+      res.end('event: delta\ndata: {"text":"字"}\n\nevent: receipt\ndata: ' + JSON.stringify({
+        status:'written', slot:'primary', requested:'writer', reported:'writer-v2', usage:null,
+      }) + '\n\n')
+      return
+    }
+    res.writeHead(404)
+    res.end()
+  }, async origin => {
+    for (const [index, base] of [origin, origin + '/v1'].entries()) {
+      const client = openGatewayClient({ origin:base, credential })
+      await client.balance()
+      await client.taskUsage('path-task-' + index)
+      await client.write({ operation:'path-write-' + index, task:'path-task-' + index,
+        messages:[{ role:'user', content:'路径核对' }], maxTokens:32 }, () => {})
+    }
+  })
+  assert.deepEqual(paths, [
+    '/v1/activation', '/v1/usage', '/v1/challenge', '/v1/write',
+    '/v1/activation', '/v1/usage', '/v1/challenge', '/v1/write',
+  ])
+  assert.equal(paths.some(path => path.includes('/v1/v1')), false)
 })
 
 function writeModelsFile(directory, primaryBase) {

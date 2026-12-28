@@ -4,6 +4,7 @@ import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
 import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
 import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
+import { testModeFromEnvironment } from '../../apps/gateway/src/usage/test-mode.mjs'
 import { GatewayRejection, GatewayUnavailable, openGatewayClient } from './gateway-client.mjs'
 import { openActivationCore } from '../../apps/desktop/local/activation-core.mjs'
 
@@ -15,7 +16,7 @@ export function connectCredits(directory, provider) {
   }
   const credential = deviceCredential(directory)
   const owner = deviceIdentity(directory)
-  const ledger = openLedger(join(directory,'gateway.sqlite'))
+  const ledger = openLedger(join(directory,'gateway.sqlite'), { testMode: testModeFromEnvironment() })
   const session = bindDevice(ledger,owner,provider)
   const key = deviceKeyFromCredential(credential)
   return { ...openDeviceClient(session,key,credential), close:ledger.close }

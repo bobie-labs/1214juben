@@ -18,6 +18,7 @@ const businessErrors = new Set([
   '设备并发超限，激活已停用，请联系管理员。',
   '余额超限，请联系管理员。', '调用编号无效', '线路不明', '调用归属冲突',
   '模型名称异常', '调用归属不符', '回执冲突，请核对用量。',
+  '测试额度无效。', '测试兑换码仅在本地测试环境可用。', '测试额度与正式额度不能混用。',
 ])
 
 function invalid() {
@@ -170,6 +171,7 @@ export function publicActivation(value) {
       activation_receipt_id: activation.activation_receipt_id ?? null,
       revoked_at: activation.revoked_at ?? null,
       expired_at: activation.expired_at ?? null,
+      ...(activation.test === true ? { test: true } : {}),
     },
     balance: publicBalance(value?.balance),
   }
@@ -187,6 +189,7 @@ export function publicVoucher(value) {
       redeemed_at: receipt.redeemed_at ?? null,
       activation_receipt_id: receipt.activation_receipt_id ?? null,
       replayed: receipt.replayed === true,
+      ...(receipt.test === true ? { test: true } : {}),
     },
     activation: readback.activation,
     balance: readback.balance,

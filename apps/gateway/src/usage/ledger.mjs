@@ -30,13 +30,18 @@ function migrate(db) {
       db.exec(`CREATE TABLE vouchers_v2 (
         code_id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, tier INTEGER, grant_tokens INTEGER NOT NULL,
         state TEXT NOT NULL, issued_by TEXT, issued_at INTEGER, redeemed_by TEXT, redeemed_at INTEGER,
-        idempotency_key TEXT, receipt TEXT, reason TEXT, audit_event_id TEXT);
-        INSERT INTO vouchers_v2(code_id,digest,tier,grant_tokens,state,issued_by,issued_at,redeemed_by,redeemed_at)
+        idempotency_key TEXT, receipt TEXT, reason TEXT, audit_event_id TEXT, test INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO vouchers_v2(code_id,digest,tier,grant_tokens,state,issued_by,issued_at,redeemed_by,redeemed_at,test)
           SELECT digest,digest,NULL,grant_size,
             CASE WHEN redeemed IS NULL THEN 'unused' ELSE 'redeemed' END,
-            'legacy',0,owner,redeemed FROM vouchers;
+            'legacy',0,owner,redeemed,0 FROM vouchers;
         DROP TABLE vouchers;
         ALTER TABLE vouchers_v2 RENAME TO vouchers;`)
+    }
+    const upgradedVoucherColumns = columns(db, 'vouchers')
+    if (upgradedVoucherColumns.length && upgradedVoucherColumns.includes('code_id') &&
+        !upgradedVoucherColumns.includes('test')) {
+      db.exec('ALTER TABLE vouchers ADD COLUMN test INTEGER NOT NULL DEFAULT 0')
     }
     const accountColumns = columns(db, 'accounts')
     if (accountColumns.length && accountColumns.includes('balance')) {
@@ -67,7 +72,7 @@ function migrate(db) {
   }
 }
 
-export function openLedger(file) {
+export function openLedger(file, { testMode = false } = {}) {
   const db = new DatabaseSync(file)
   migrate(db)
   db.exec(`PRAGMA busy_timeout=4000;
@@ -86,7 +91,7 @@ export function openLedger(file) {
     CREATE TABLE IF NOT EXISTS vouchers (
       code_id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, tier INTEGER, grant_tokens INTEGER NOT NULL,
       state TEXT NOT NULL, issued_by TEXT, issued_at INTEGER, redeemed_by TEXT, redeemed_at INTEGER,
-      idempotency_key TEXT, receipt TEXT, reason TEXT, audit_event_id TEXT
+      idempotency_key TEXT, receipt TEXT, reason TEXT, audit_event_id TEXT, test INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS charges (
       call TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES accounts,
@@ -127,7 +132,7 @@ export function openLedger(file) {
     })
 
   const audit = createAudit(db)
-  const vouchers = createVouchers(db, audit)
+  const vouchers = createVouchers(db, audit, testMode === true)
 
   const account = {
     get(owner) {
@@ -186,6 +191,12 @@ export function openLedger(file) {
   function balance(owner) {
     accountKey(owner)
     const row = account.get(owner)
+    if (testMode !== true && voucherFor(row)?.test === 1) {
+      return {
+        grant_total_tokens: 0, consumed_tokens: 0, balance_tokens: 0,
+        cache_input_tokens: 0, cache_counted_tokens: 0, last: [],
+      }
+    }
     const grant = row?.grant_total_tokens ?? 0
     const consumed = row?.consumed_tokens ?? 0
     const last = db.prepare(`SELECT started,route,state,model,rate,input,output,paid,cache FROM charges
@@ -209,6 +220,13 @@ export function openLedger(file) {
   function activationState(owner) {
     accountKey(owner)
     const row = account.get(owner)
+    const voucher = voucherFor(row)
+    if (testMode !== true && voucher?.test === 1) {
+      return {
+        state: 'unactivated', code_id: null, device_key_digest: null,
+        first_activation_at: null, activation_receipt_id: null, revoked_at: null, expired_at: null,
+      }
+    }
     return {
       state: row?.activation_state ?? 'unactivated',
       code_id: row?.code_id ?? null,
@@ -217,11 +235,14 @@ export function openLedger(file) {
       activation_receipt_id: row?.activation_receipt_id ?? null,
       revoked_at: row?.revoked_at ?? null,
       expired_at: row?.expired_at ?? null,
+      ...(testMode === true && voucher?.test === 1 ? { test: true } : {}),
     }
   }
 
   function taskUsage(owner, task) {
     accountKey(owner)
+    if (testMode !== true && voucherFor(account.get(owner))?.test === 1)
+      return { tokens: 0, paid: 0, pending: 0 }
     const usage = db.prepare(`SELECT TOTAL(CASE WHEN state='settled' THEN input+output-coalesce(cache,0) END) AS tokens,
       TOTAL(CASE WHEN state='settled' THEN paid END) AS paid,
       COUNT(CASE WHEN state IN ('running','unknown') THEN 1 END) AS pending
@@ -229,8 +250,12 @@ export function openLedger(file) {
     return usage.pending ? { tokens:null, paid:null, pending:usage.pending } : usage
   }
 
+  function voucherFor(row) {
+    return row?.code_id ? vouchers.findById(row.code_id) : null
+  }
+
   const activationService = createActivation(db, {
-    audit, vouchers, account, atomic, balance, activation: activationState,
+    audit, vouchers, account, atomic, balance, activation: activationState, testMode: testMode === true,
   })
 
   function begin(owner, id, route, task = id) {
@@ -248,7 +273,7 @@ export function openLedger(file) {
         return attempt
       }
       const current = account.get(owner)
-      if (current?.activation_state !== 'active') return { state:'inactive', send:false }
+      if (activationState(owner).state !== 'active') return { state:'inactive', send:false }
       // 同一设备已有在途或待核调用时再次发起新付费动作，按 S7 判并发超限：
       // 就地停用设备并写审计，提交后在事务外抛公开业务错误，不再降级成可重试锁定。
       if (outstanding.get(owner)) {
@@ -331,6 +356,7 @@ export function openLedger(file) {
 
   return {
     issue: vouchers.issue,
+    issueTest: vouchers.issueTest,
     vouchers: vouchers.list,
     revokeVoucher: (codeId, actor, reason) => vouchers.setState(codeId, 'revoked', actor, reason),
     expireVoucher: (codeId, actor, reason) => vouchers.setState(codeId, 'expired', actor, reason),

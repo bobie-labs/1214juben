@@ -13,6 +13,7 @@ export function projectAccount(value, added) {
   const account = { activated: state === 'active', balance: balance.balance_tokens ?? 0 }
   if (balance.pending) account.pending = balance.pending
   if (balance.last) account.last = balance.last
+  if (value?.activation?.test === true || value?.receipt?.test === true) account.test = true
   if (added !== undefined) account.added = added
   return account
 }

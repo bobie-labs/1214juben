@@ -220,8 +220,9 @@ test('#348 三档兑换码只发放本档额度，明文只在发放那一刻出
     for (const row of rows) {
       assert.deepEqual(Object.keys(row).sort(),
         ['code_id', 'grant_tokens', 'issued_at', 'issued_by', 'reason', 'redeemed_at', 'redeemed_by',
-          'state', 'tier'].sort())
+          'state', 'tier', 'test'].sort())
       assert.equal(row.state, 'redeemed')
+      assert.equal(row.test, false)
     }
     const listed = JSON.stringify(rows)
     for (const row of rows) {

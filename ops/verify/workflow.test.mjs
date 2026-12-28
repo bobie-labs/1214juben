@@ -40,32 +40,34 @@ const REQUIRED_JOB_PERMISSIONS = {
   check: { contents: 'read', 'pull-requests': 'read' },
   windows: { contents: 'read', 'pull-requests': 'read' },
 }
-const ALLOWED_ACTION = /^actions\/(checkout|setup-node|upload-artifact)@[0-9a-f]{40}$/
+const ALLOWED_ACTION = /^actions\/(checkout|setup-node)@[0-9a-f]{40}$/
 const ALLOWED_JOB_KEYS = {
   approve: ['if', 'runs-on', 'timeout-minutes', 'defaults', 'steps', 'permissions'],
   check: ['needs', 'if', 'runs-on', 'timeout-minutes', 'env', 'defaults', 'steps', 'permissions'],
   windows: ['needs', 'if', 'runs-on', 'timeout-minutes', 'env', 'defaults', 'steps', 'permissions'],
 }
-const ALLOWED_STEP_KEYS = ['name', 'uses', 'with', 'env', 'run', 'if']
+const ALLOWED_STEP_KEYS = ['name', 'id', 'uses', 'with', 'env', 'run', 'if']
 const PREFLIGHT_STEP_RUN = "$ErrorActionPreference = 'Stop'\nif ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }\n& ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))"
 const GITHUB_TOKEN_EXPR = '${{ github.token }}'
-const SCREENSHOT_UPLOAD_IF = "${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && !cancelled() && env.PREVIEW_OWNER != '' }}"
-const PROGRAM_UPLOAD_IF = "${{ github.event_name == 'workflow_dispatch' && inputs.release == false && inputs.deliver == true && success() }}"
-const RUNTIME_UPLOAD_IF = "${{ github.event_name == 'workflow_dispatch' && inputs.release == true && success() && env.PREVIEW_OWNER != '' }}"
-const INSTALLER_UPLOAD_IF = RUNTIME_UPLOAD_IF
+const EVIDENCE_IF = "${{ always() }}"
 const CLEANUP_IF = "${{ always() && env.PREVIEW_OWNER != '' }}"
 const CANDIDATE_EXPR = "${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}"
 const PR_NUMBER_EXPR = "${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}"
 const RELEASE_MODE_EXPR = "${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}"
+const DELIVER_MODE_EXPR = "${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && 'true' || 'false' }}"
+const SEASON200_EXPR = "${{ github.event_name == 'workflow_dispatch' && inputs.season200 == true && 'true' || 'false' }}"
 const RULES_SHA_EXPR = '${{ github.workflow_sha }}'
-const DELIVER_FLAG_EXPR = "${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && 'true' || 'false' }}"
-const RUNTIME_PATH = '${{ env.PREVIEW_DIR }}/studio-local.exe\n${{ env.PREVIEW_DIR }}/build.json\n'
-const isArtifactUpload = (step) => typeof step?.uses === 'string' && step.uses.startsWith('actions/upload-artifact@')
-const isArtifactUploadNamed = (step, prefix) => isArtifactUpload(step) && typeof step.with?.name === 'string' && step.with.name.startsWith(prefix)
-const isScreenshotUpload = (step) => isArtifactUploadNamed(step, 'studio-screens-')
-const isProgramUpload = (step) => isArtifactUploadNamed(step, 'studio-local-')
-const isRuntimeUpload = (step) => isArtifactUploadNamed(step, 'RuntimeBundle-')
-const isInstallerUpload = (step) => isArtifactUploadNamed(step, 'WindowsInstaller-')
+const DELIVER_FLAG_EXPR = DELIVER_MODE_EXPR
+const EVIDENCE_ROOT_CONST = 'C:/runner-evidence/1214juben'
+const EVIDENCE_STEP_ENV = {
+  PR_NUMBER: PR_NUMBER_EXPR,
+  EVIDENCE_RESULT: '${{ job.status }}',
+  WINDOWS_OUTCOME: '${{ steps.windows_check.outcome }}',
+  PORTABLE_OUTCOME: '${{ steps.portable_check.outcome }}',
+  INSTALLER_OUTCOME: '${{ steps.installer_build.outcome }}',
+  JOURNEYS_OUTCOME: '${{ steps.journeys_check.outcome }}',
+}
+const isArtifactUpload = (step) => typeof step?.uses === 'string' && /action\/upload-artifact@|actions\/upload-artifact@/.test(step.uses)
 const artifactUploads = (job) => job.steps.filter(isArtifactUpload)
 
 function findColon(text) {
@@ -282,7 +284,7 @@ function validateStepFields(errors, label, step) {
   }
   if (step.run !== undefined && step.uses !== undefined) errors.push(`${label}: run 与 uses 不能同时声明`)
   if (step.run === undefined && step.uses === undefined) errors.push(`${label}: 缺少 run 或 uses`)
-  const isGuardedStep = isScreenshotUpload(step) || isProgramUpload(step) || isRuntimeUpload(step) || isInstallerUpload(step)
+  const isGuardedStep = step.name === '将本次必要证据写入自托管 Runner 持久目录并记录摘要'
     || step.name === '从 RuntimeBundle 构建正式 Windows 安装器'
     || (typeof step.name === 'string' && step.name.includes('清理本次预览副本'))
   if (hasOwn(step, 'if') && !isGuardedStep) errors.push(`${label}: 必验步骤不得设置 if 跳过条件`)
@@ -321,7 +323,7 @@ function validateHeavySteps(errors, workflow, jobId) {
   const job = workflow.jobs[jobId]
   if (!job || !Array.isArray(job.steps)) return
   const prefix = `check.yml:${jobId}`
-  const expectedCount = jobId === 'check' ? 6 : 13
+  const expectedCount = jobId === 'check' ? 6 : 10
   if (job.steps.length !== expectedCount) errors.push(`${prefix}: 步骤数量必须为 ${expectedCount}，禁止新增或遗漏步骤`)
   const steps = job.steps
   const preflightEnv = {
@@ -400,6 +402,7 @@ function validateHeavySteps(errors, workflow, jobId) {
   if (script) {
     const label = `${prefix} 步骤 4 Windows 全检`
     if (script.name !== '仓库、契约和 Windows 进程读回') errors.push(`${label}: 未识别 Windows 全检步骤`)
+    if (script.id !== 'windows_check') errors.push(`${label}: 必须登记 windows_check 供证据记录结果`)
     expectEnv(errors, label, script, null)
     expectRun(errors, label, script, { equals: './ops/verify/windows.ps1' })
   }
@@ -407,6 +410,7 @@ function validateHeavySteps(errors, workflow, jobId) {
   if (digest) {
     const label = `${prefix} 步骤 5 摘要与 build.json`
     if (digest.name !== '验证离开工具链的作品库，记录摘要并写入 build.json') errors.push(`${label}: 未识别摘要步骤`)
+    if (digest.id !== 'portable_check') errors.push(`${label}: 必须登记 portable_check 供证据记录结果`)
     expectEnv(errors, label, digest, { PR_NUMBER: PR_NUMBER_EXPR })
     expectRun(errors, label, digest, {
       includes: [
@@ -426,6 +430,7 @@ function validateHeavySteps(errors, workflow, jobId) {
   if (buildInstaller) {
     const label = `${prefix} 步骤 6 安装器构建`
     if (buildInstaller.name !== '从 RuntimeBundle 构建正式 Windows 安装器') errors.push(`${label}: 未识别安装器构建步骤`)
+    if (buildInstaller.id !== 'installer_build') errors.push(`${label}: 必须登记 installer_build 供证据记录结果`)
     expectEnv(errors, label, buildInstaller, null)
     expectRun(errors, label, buildInstaller, { includes: ['ops/release/release.mjs build-installer', '$env:PREVIEW_DIR', '$env:CANDIDATE_COMMIT'] })
   }
@@ -433,67 +438,23 @@ function validateHeavySteps(errors, workflow, jobId) {
   if (journeys) {
     const label = `${prefix} 步骤 6 窗口旅程`
     if (journeys.name !== '独立浏览器从空作品库到跨季重开') errors.push(`${label}: 未识别窗口旅程步骤`)
-    expectEnv(errors, label, journeys, { JOURNEY_SEASON_200: "${{ github.event_name == 'workflow_dispatch' && inputs.season200 == true && 'true' || 'false' }}" })
+    if (journeys.id !== 'journeys_check') errors.push(`${label}: 必须登记 journeys_check 供证据记录结果`)
+    expectEnv(errors, label, journeys, null)
     expectRun(errors, label, journeys, { equals: './ops/verify/journeys.ps1' })
   }
-  const screens = steps[8]
-  if (screens) {
-    const label = `${prefix} 步骤 7 截图产物`
-    if (!screens.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
-    expectEnv(errors, label, screens, null)
-    expectWith(errors, label, screens, {
-      name: 'studio-screens-' + CANDIDATE_EXPR + '-${{ github.run_id }}-${{ github.run_attempt }}',
-      path: '${{ env.PREVIEW_DIR }}/screens/*.png',
-      'if-no-files-found': 'error',
-      'retention-days': '3',
-    })
-    if (screens.with?.['if-no-files-found'] !== 'error') errors.push(`${label}: 显式取件缺截图必须报错`)
-    if (screens.if !== SCREENSHOT_UPLOAD_IF) errors.push(`${label}: 截图上传必须显式取件 deliver == true，并保留原 !cancelled 与本次预览归属守卫`)
+  const evidence = steps[8]
+  if (evidence) {
+    const label = `${prefix} 步骤 8 Runner 持久证据`
+    if (evidence.name !== '将本次必要证据写入自托管 Runner 持久目录并记录摘要') errors.push(`${label}: 未识别 Runner 持久证据步骤`)
+    if (evidence.uses !== undefined) errors.push(`${label}: Runner 证据不得调用 actions/upload-artifact 或其他动作`)
+    if (evidence.if !== EVIDENCE_IF) errors.push(`${label}: Runner 证据必须在 always 执行，工程失败也要留证`)
+    expectEnv(errors, label, evidence, EVIDENCE_STEP_ENV)
+    expectRun(errors, label, evidence, { equals: './ops/verify/runner-evidence.ps1' })
+    if (hasOwn(evidence, 'continue-on-error')) errors.push(`${label}: Runner 证据步骤不得吞错`)
   }
-  const local = steps[9]
-  if (local) {
-    const label = `${prefix} 步骤 8 程序产物`
-    if (!local.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
-    expectEnv(errors, label, local, null)
-    expectWith(errors, label, local, {
-      name: 'studio-local-' + CANDIDATE_EXPR + '-${{ github.run_id }}-${{ github.run_attempt }}',
-      path: '${{ env.PREVIEW_DIR }}/studio-local.exe',
-      'if-no-files-found': 'error',
-      'retention-days': '3',
-    })
-    if (local.with?.['if-no-files-found'] !== 'error') errors.push(`${label}: 显式取件缺程序必须报错`)
-    if (local.if !== PROGRAM_UPLOAD_IF) errors.push(`${label}: 程序产物上传必须仅在 PR 模式且显式取件 deliver == true 与 success()`)
-  }
-  const runtime = steps[10]
-  if (runtime) {
-    const label = `${prefix} 步骤 9 RuntimeBundle 产物`
-    if (!runtime.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
-    expectEnv(errors, label, runtime, null)
-    expectWith(errors, label, runtime, {
-      name: 'RuntimeBundle-' + RULES_SHA_EXPR + '-${{ github.run_id }}-${{ github.run_attempt }}',
-      path: RUNTIME_PATH,
-      'if-no-files-found': 'error',
-      'retention-days': '3',
-    })
-    if (runtime.with?.['if-no-files-found'] !== 'error') errors.push(`${label}: 主线发布缺程序或 build.json 必须报错`)
-    if (runtime.if !== RUNTIME_UPLOAD_IF) errors.push(`${label}: RuntimeBundle 上传必须仅在主线发布模式 success() 且预览归属存在时进入`)
-  }
-  const installer = steps[11]
-  if (installer) {
-    const label = `${prefix} 步骤 10 WindowsInstaller 产物`
-    if (!installer.uses?.startsWith('actions/upload-artifact@')) errors.push(`${label}: 必须使用已登记产物上传`)
-    expectEnv(errors, label, installer, null)
-    expectWith(errors, label, installer, {
-      name: 'WindowsInstaller-' + RULES_SHA_EXPR + '-${{ github.run_id }}-${{ github.run_attempt }}',
-      path: '${{ env.PREVIEW_DIR }}/*-Setup.zip',
-      'if-no-files-found': 'error',
-      'retention-days': '3',
-    })
-    if (installer.if !== INSTALLER_UPLOAD_IF) errors.push(`${label}: WindowsInstaller 上传必须仅在主线发布模式 success() 且预览归属存在时进入`)
-  }
-  const cleanup = steps[12]
+  const cleanup = steps[9]
   if (cleanup) {
-    const label = `${prefix} 步骤 10 清理`
+    const label = `${prefix} 步骤 9 清理`
     if (cleanup.name !== '清理本次预览副本') errors.push(`${label}: 未识别清理步骤`)
     if (cleanup.uses !== undefined) errors.push(`${label}: 清理不得调用动作`)
     expectEnv(errors, label, cleanup, null)
@@ -696,10 +657,13 @@ function validateWorkflowSet(workflows) {
     const windowsEnv = workflow.jobs?.windows?.env
     if (!sameFlatMap(windowsEnv, {
       ...expectedCheckEnv,
+      DELIVER_MODE: DELIVER_MODE_EXPR,
+      JOURNEY_SEASON_200: SEASON200_EXPR,
+      EVIDENCE_ROOT: EVIDENCE_ROOT_CONST,
       PREVIEW_DIR: 'target/preview-${{ github.run_id }}-${{ github.run_attempt }}',
       RELEASE_VERSION: 'v0.0.0-ci.${{ github.run_number }}',
     })) {
-      errors.push('check.yml:windows: env 必须严格固定 CANDIDATE_COMMIT、RULES_SHA、RELEASE_MODE、PREVIEW_DIR 与 RELEASE_VERSION')
+      errors.push('check.yml:windows: env 必须严格固定 CANDIDATE_COMMIT、RULES_SHA、RELEASE_MODE、DELIVER_MODE、JOURNEY_SEASON_200、EVIDENCE_ROOT、PREVIEW_DIR 与 RELEASE_VERSION')
     }
     const checkPreflight = workflow.jobs?.check?.steps?.[0]?.run
     const windowsPreflight = workflow.jobs?.windows?.steps?.[0]?.run
@@ -891,9 +855,13 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     }), /不得用 PR 合并提交 GITHUB_SHA/],
     ['规则基线退回 github.sha', () => mutate((workflow) => { workflow.jobs.check.env.RULES_SHA = '${{ github.sha }}' }), /check: env 必须严格固定/],
     ['windows 规则基线退回 github.sha', () => mutate((workflow) => { workflow.jobs.windows.env.RULES_SHA = '${{ github.sha }}' }), /windows: env 必须严格固定/],
-    ['程序产物上传在 PR 自动复验也进入', () => mutate((workflow) => {
-      artifactUploads(workflow.jobs.windows)[1].if = "${{ github.event_name != 'workflow_dispatch' && inputs.deliver == true && success() }}"
-    }), /程序产物上传必须仅在 PR 模式/],
+    ['PR 自动复验也进入取件上传', () => mutate((workflow) => {
+      workflow.jobs.windows.steps.splice(8, 0, {
+        uses: `actions/upload-artifact@${'b'.repeat(40)}`,
+        if: "${{ github.event_name != 'workflow_dispatch' && inputs.deliver == true && success() }}",
+        with: { name: 'studio-local-x', path: 'target/studio-local.exe' },
+      })
+    }), /步骤数量必须为 10|未登记动作/],
     ['作业按 ref 跳过受验', () => mutate((workflow) => {
       workflow.jobs.windows.if = `${REPOSITORY_GUARD} && github.ref == 'refs/heads/main'`
     }), /不得按 ref 跳过受验作业/],
@@ -973,21 +941,48 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     ['摘要步骤不写 build.json', () => mutate((workflow) => {
       workflow.jobs.windows.steps[5].run = workflow.jobs.windows.steps[5].run.replace("[IO.File]::WriteAllText((Join-Path $env:PREVIEW_DIR 'build.json'), ($manifest | ConvertTo-Json), [Text.UTF8Encoding]::new($false))", '')
     }), /build\.json/],
-    ['RuntimeBundle 缺少 build.json', () => mutate((workflow) => {
-      artifactUploads(workflow.jobs.windows)[2].with.path = '${{ env.PREVIEW_DIR }}/studio-local.exe'
-    }), /RuntimeBundle/],
-    ['RuntimeBundle 按取件跳过', () => mutate((workflow) => {
-      artifactUploads(workflow.jobs.windows)[2].if = "${{ inputs.release == true && inputs.deliver == true && success() && env.PREVIEW_OWNER != '' }}"
-    }), /RuntimeBundle/],
-    ['RuntimeBundle 用候选提交而非规则提交命名', () => mutate((workflow) => {
-      artifactUploads(workflow.jobs.windows)[2].with.name = 'RuntimeBundle-${{ inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}'
-    }), /RuntimeBundle/],
-    ['程序产物上传在主线发布模式也进入', () => mutate((workflow) => {
-      artifactUploads(workflow.jobs.windows)[1].if = "${{ inputs.deliver == true && success() }}"
-    }), /程序产物上传必须仅在 PR 模式/],
-    ['截图上传在主线发布模式也进入', () => mutate((workflow) => {
-      artifactUploads(workflow.jobs.windows)[0].if = "${{ inputs.release == false && inputs.deliver == true && !cancelled() && env.PREVIEW_OWNER != '' }}"
-    }), /截图上传必须显式取件/],
+    ['Runner 证据步骤删除', () => mutate((workflow) => {
+      workflow.jobs.windows.steps.splice(8, 1)
+    }), /步骤数量必须为 10|Runner 持久证据/],
+    ['Runner 证据步骤改用 actions/upload-artifact', () => mutate((workflow) => {
+      workflow.jobs.windows.steps[8].uses = `actions/upload-artifact@${'a'.repeat(40)}`
+      delete workflow.jobs.windows.steps[8].run
+    }), /Runner 证据不得调用|未登记动作/],
+    ['Runner 证据步骤缺少 always 守卫', () => mutate((workflow) => {
+      delete workflow.jobs.windows.steps[8].if
+    }), /Runner 证据必须在 always 执行/],
+    ['Runner 证据步骤按取件跳过', () => mutate((workflow) => {
+      workflow.jobs.windows.steps[8].if = "${{ inputs.deliver == true && env.PREVIEW_OWNER != '' }}"
+    }), /Runner 证据必须在 always 执行/],
+    ['Runner 证据步骤吞错', () => mutate((workflow) => {
+      workflow.jobs.windows.steps[8]['continue-on-error'] = true
+    }), /未识别步骤配置 continue-on-error/],
+    ['Runner 证据步骤缺少 outcomes 环境', () => mutate((workflow) => {
+      delete workflow.jobs.windows.steps[8].env.JOURNEYS_OUTCOME
+    }), /env 必须严格为/],
+    ['Runner 证据步骤绕过受控脚本', () => mutate((workflow) => {
+      workflow.jobs.windows.steps[8].run = 'echo bypass'
+    }), /run 必须为 \.\/ops\/verify\/runner-evidence\.ps1/],
+    ['重新引入截图 upload-artifact', () => mutate((workflow) => {
+      workflow.jobs.windows.steps.splice(8, 0, { uses: `actions/upload-artifact@${'b'.repeat(40)}`, with: { name: 'studio-screens-x', path: 'target/screens/*.png' } })
+    }), /步骤数量必须为 10|未登记动作/],
+    ['重新引入程序 upload-artifact', () => mutate((workflow) => {
+      workflow.jobs.windows.steps.splice(8, 0, { uses: `actions/upload-artifact@${'b'.repeat(40)}`, with: { name: 'studio-local-x', path: 'target/studio-local.exe' } })
+    }), /步骤数量必须为 10|未登记动作/],
+    ['重新引入 RuntimeBundle upload-artifact', () => mutate((workflow) => {
+      workflow.jobs.windows.steps.splice(8, 0, { uses: `actions/upload-artifact@${'b'.repeat(40)}`, with: { name: 'RuntimeBundle-x', path: 'target/studio-local.exe' } })
+    }), /步骤数量必须为 10|未登记动作/],
+    ['重新引入 WindowsInstaller upload-artifact', () => mutate((workflow) => {
+      workflow.jobs.windows.steps.splice(8, 0, { uses: `actions/upload-artifact@${'b'.repeat(40)}`, with: { name: 'WindowsInstaller-x', path: 'target/*-Setup.zip' } })
+    }), /步骤数量必须为 10|未登记动作/],
+    ['Runner 证据根改到检出工作区', () => mutate((workflow) => {
+      workflow.jobs.windows.env.EVIDENCE_ROOT = 'target/evidence'
+    }), /windows: env 必须严格固定/],
+    ['Runner 证据清理改到证据步骤之前', () => mutate((workflow) => {
+      const steps = workflow.jobs.windows.steps
+      const cleanup = steps.pop()
+      steps.splice(8, 0, cleanup)
+    }), /步骤 8 Runner 持久证据|步骤 9 清理/],
     ['执行前复核改用内联脚本', () => mutate((workflow) => { workflow.jobs.windows.steps[0].run = "Write-Output 'bypass'" }), /执行前复核|run 必须为/],
     ['取消在跑任务', () => mutate((workflow) => { workflow.concurrency['cancel-in-progress'] = true }), /cancel-in-progress/],
     ['缺 queue: max', () => mutate((workflow) => { delete workflow.concurrency.queue }), /queue: max/],
@@ -1003,32 +998,9 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     ['核准作业插入检出步骤', () => mutate((workflow) => {
       workflow.jobs.approve.steps.push({ uses: `actions/checkout@${'a'.repeat(40)}` })
     }), /核准作业只允许一个|核准前不得检出/],
-    ['产物用规则 SHA 而非候选', () => mutate((workflow) => {
-      const upload = artifactUploads(workflow.jobs.windows)[1]
-      upload.with.name = 'studio-local-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}'
-    }), /程序产物|已登记配置/],
-    ['截图产物缺少预览归属守卫', () => mutate((workflow) => {
-      const upload = artifactUploads(workflow.jobs.windows)[0]
-      upload.if = false
-    }), /截图上传必须显式取件/],
-    ['删除截图上传取件条件', () => mutate((workflow) => {
-      delete artifactUploads(workflow.jobs.windows)[0].if
-    }), /截图上传必须显式取件/],
-    ['删除程序上传取件条件', () => mutate((workflow) => {
-      delete artifactUploads(workflow.jobs.windows)[1].if
-    }), /程序产物上传必须仅在 PR 模式/],
-    ['截图上传取件条件反向', () => mutate((workflow) => {
-      artifactUploads(workflow.jobs.windows)[0].if = "${{ inputs.deliver != true && !cancelled() && env.PREVIEW_OWNER != '' }}"
-    }), /截图上传必须显式取件/],
-    ['程序上传取件条件反向', () => mutate((workflow) => {
-      artifactUploads(workflow.jobs.windows)[1].if = "${{ inputs.deliver != true && success() }}"
-    }), /程序产物上传必须仅在 PR 模式/],
-    ['显式取件缺截图放行', () => mutate((workflow) => {
-      artifactUploads(workflow.jobs.windows)[0].with['if-no-files-found'] = 'warn'
-    }), /显式取件缺截图必须报错/],
-    ['上传步骤吞错', () => mutate((workflow) => {
-      artifactUploads(workflow.jobs.windows)[0]['continue-on-error'] = true
-    }), /未识别步骤配置 continue-on-error/],
+    ['Runner 证据步骤被预览归属限制', () => mutate((workflow) => {
+      workflow.jobs.windows.steps[8].if = "${{ always() && env.PREVIEW_OWNER != '' }}"
+    }), /Runner 证据必须在 always 执行/],
     ['清理条件依赖取件', () => mutate((workflow) => {
       workflow.jobs.windows.steps.find((step) => step.name === '清理本次预览副本').if = "${{ inputs.deliver == true && always() && env.PREVIEW_OWNER != '' }}"
     }), /清理必须在本次预览归属后 always 执行/],
@@ -1113,8 +1085,7 @@ test('串行依赖前项失败不启动下游，必验步骤不能被跳过或�
   assert.equal(schedule(oldParallel, { approve: 'success', check: 'failure' }).get('windows'), 'success')
   for (const jobId of order) {
     for (const step of check.jobs[jobId].steps) {
-      const allowedGuard = isScreenshotUpload(step) || isProgramUpload(step)
-        || isRuntimeUpload(step) || isInstallerUpload(step)
+      const allowedGuard = step.name === '将本次必要证据写入自托管 Runner 持久目录并记录摘要'
         || step.name === '从 RuntimeBundle 构建正式 Windows 安装器'
         || step.name === '清理本次预览副本'
       if (allowedGuard) continue
@@ -1122,6 +1093,7 @@ test('串行依赖前项失败不启动下游，必验步骤不能被跳过或�
       assert.equal(hasOwn(step, 'continue-on-error'), false, `${jobId} required step must not ignore failure`)
     }
   }
+  assert.deepEqual(artifactUploads(check.jobs.windows), [], '受信工程门不得依赖 artifact 上传')
 })
 
 test('两个不同提交号分别标出规则与候选，检出、产物和消费端只用候选', () => {
@@ -1151,17 +1123,9 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
       assert.match(verify.run, /candidate=\$head rules=\$env:RULES_SHA run=\$env:GITHUB_RUN_ID\/\$env:GITHUB_RUN_ATTEMPT/)
     }
     assert.equal(resolveExpressions(workflow.jobs.windows.env.PREVIEW_DIR, context), `target/preview-${runId}-${attempt}`)
-    const uploads = artifactUploads(workflow.jobs.windows)
-    assert.deepEqual(uploads.map((step) => resolveExpressions(step.with.name, context)), [
-      `studio-screens-${candidate}-${runId}-${attempt}`,
-      `studio-local-${candidate}-${runId}-${attempt}`,
-      `RuntimeBundle-${rules}-${runId}-${attempt}`,
-      `WindowsInstaller-${rules}-${runId}-${attempt}`,
-    ])
-    assert.equal(uploads[0].if, SCREENSHOT_UPLOAD_IF)
-    assert.equal(uploads[1].if, PROGRAM_UPLOAD_IF)
-    assert.equal(uploads[2].if, RUNTIME_UPLOAD_IF)
-    assert.equal(uploads[3].if, INSTALLER_UPLOAD_IF)
+    assert.deepEqual(artifactUploads(workflow.jobs.windows), [])
+    assert.equal(resolveExpressions(workflow.jobs.windows.env.DELIVER_MODE, context), String(deliver))
+    assert.equal(resolveExpressions(workflow.jobs.windows.env.EVIDENCE_ROOT, context), EVIDENCE_ROOT_CONST)
     const digest = workflow.jobs.windows.steps.find((step) => typeof step.run === 'string' && step.run.includes('studio-local candidate='))
     assert.match(digest.run, /studio-local candidate=\$env:CANDIDATE_COMMIT rules=\$env:RULES_SHA run=\$env:GITHUB_RUN_ID\/\$env:GITHUB_RUN_ATTEMPT \$target sha256=\$digest/)
   }
@@ -1188,17 +1152,9 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
       assert.equal(resolveExpressions(preflight.env.EXPECTED_COMMIT, context), '')
     }
     assert.equal(resolveExpressions(workflow.jobs.windows.env.PREVIEW_DIR, context), `target/preview-${runId}-${attempt}`)
-    const uploads = artifactUploads(workflow.jobs.windows)
-    assert.deepEqual(uploads.map((step) => resolveExpressions(step.with.name, context)), [
-      `studio-screens-${rules}-${runId}-${attempt}`,
-      `studio-local-${rules}-${runId}-${attempt}`,
-      `RuntimeBundle-${rules}-${runId}-${attempt}`,
-      `WindowsInstaller-${rules}-${runId}-${attempt}`,
-    ])
-    assert.equal(uploads[0].if, SCREENSHOT_UPLOAD_IF)
-    assert.equal(uploads[1].if, PROGRAM_UPLOAD_IF)
-    assert.equal(uploads[2].if, RUNTIME_UPLOAD_IF)
-    assert.equal(uploads[3].if, INSTALLER_UPLOAD_IF)
+    assert.deepEqual(artifactUploads(workflow.jobs.windows), [])
+    assert.equal(resolveExpressions(workflow.jobs.windows.env.DELIVER_MODE, context), String(deliver))
+    assert.equal(resolveExpressions(workflow.jobs.windows.env.RELEASE_MODE, context), 'true')
     const digest = workflow.jobs.windows.steps.find((step) => typeof step.run === 'string' && step.run.includes('studio-local candidate='))
     assert.match(digest.run, /studio-local candidate=\$env:CANDIDATE_COMMIT rules=\$env:RULES_SHA run=\$env:GITHUB_RUN_ID\/\$env:GITHUB_RUN_ATTEMPT \$target sha256=\$digest/)
   }
@@ -1233,21 +1189,12 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
       assert.equal(resolveExpressions(verify.env.PR_NUMBER, context), '175')
     }
     assert.equal(resolveExpressions(workflow.jobs.windows.env.PREVIEW_DIR, context), `target/preview-${runId}-${attempt}`)
-    const uploads = artifactUploads(workflow.jobs.windows)
-    assert.deepEqual(uploads.map((step) => resolveExpressions(step.with.name, context)), [
-      `studio-screens-${candidate}-${runId}-${attempt}`,
-      `studio-local-${candidate}-${runId}-${attempt}`,
-      `RuntimeBundle-${rules}-${runId}-${attempt}`,
-      `WindowsInstaller-${rules}-${runId}-${attempt}`,
-    ])
-    assert.equal(uploads[0].if, SCREENSHOT_UPLOAD_IF)
-    assert.equal(uploads[1].if, PROGRAM_UPLOAD_IF)
-    assert.equal(uploads[2].if, RUNTIME_UPLOAD_IF)
-    assert.equal(uploads[3].if, INSTALLER_UPLOAD_IF)
+    assert.deepEqual(artifactUploads(workflow.jobs.windows), [])
+    assert.equal(resolveExpressions(workflow.jobs.windows.env.DELIVER_MODE, context), 'false')
   }
   const checklist = readFileSync(join(root, 'docs/检查表.md'), 'utf8')
-  assert.ok(checklist.includes('studio-local-候选完整提交号-运行编号-尝试编号'))
-  assert.ok(checklist.includes('studio-screens-候选完整提交号-运行编号-尝试编号'))
+  assert.ok(checklist.includes('runner-evidence.ps1'))
+  assert.ok(checklist.includes('C:/runner-evidence/1214juben'))
   assert.ok(checklist.includes('studio-local candidate=<候选提交号> rules=<规则提交号> run=<运行编号>/<尝试编号>'))
   assert.ok(checklist.includes('pull_request_target'))
   assert.ok(checklist.includes('protected=true'))
@@ -1666,6 +1613,130 @@ test('Windows 摘要步骤校验上下文并写出同目录 build.json，字段�
     const badRun = await run({ GITHUB_RUN_ID: 'abc' })
     assert.equal(badRun.ok, false)
     assert.match(badRun.stderr, /Unexpected run context/)
+  } finally {
+    removeTempDirectory(root, temp)
+  }
+})
+
+test('Runner 持久证据只落指定目录，manifest 记录 SHA、命令、结果、UTC 时间与保留期', { skip: process.platform !== 'win32' }, async () => {
+  const script = join(root, 'ops/verify/runner-evidence.ps1')
+  const temp = createTempDirectory(root, 'workflow-test-')
+  const owner = 'a'.repeat(32)
+  const candidate = 'c'.repeat(40)
+  const rules = 'd'.repeat(40)
+  const cleanEnv = { ...process.env }
+  delete cleanEnv.PSModulePath
+  const baseEnv = {
+    ...cleanEnv,
+    GITHUB_WORKSPACE: join(temp, 'workspace'),
+    EVIDENCE_ROOT: join(temp, 'evidence'),
+    GITHUB_RUN_ID: '9001',
+    GITHUB_RUN_ATTEMPT: '2',
+    CANDIDATE_COMMIT: candidate,
+    RULES_SHA: rules,
+    RELEASE_MODE: 'false',
+    DELIVER_MODE: 'false',
+    JOURNEY_SEASON_200: 'false',
+    EVIDENCE_RESULT: 'success',
+    WINDOWS_OUTCOME: 'success',
+    PORTABLE_OUTCOME: 'success',
+    INSTALLER_OUTCOME: 'skipped',
+    JOURNEYS_OUTCOME: 'success',
+    PR_NUMBER: '175',
+    PREVIEW_DIR: 'target/preview-9001-2',
+    PREVIEW_OWNER: owner,
+  }
+  const run = async (overrides = {}) => {
+    try {
+      const result = await execFileAsync('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
+      ], { env: { ...baseEnv, ...overrides }, encoding: 'utf8', windowsHide: true, timeout: 20000 })
+      return { ok: true, ...result }
+    } catch (error) {
+      return { ok: false, code: error.code, stdout: error.stdout || '', stderr: error.stderr || error.message }
+    }
+  }
+  const buildWorkspace = () => {
+    const workspace = join(temp, 'workspace')
+    const preview = join(workspace, 'target', 'preview-9001-2')
+    mkdirSync(join(preview, 'screens'), { recursive: true })
+    writeFileSync(join(preview, '.preview-owner'), owner)
+    writeFileSync(join(preview, 'studio-local.exe'), 'program-fixture')
+    writeFileSync(join(preview, 'build.json'), '{"commit":"' + candidate + '"}')
+    writeFileSync(join(preview, 'screens', 'home.png'), 'png-fixture')
+    return preview
+  }
+  const buildBarePreview = (runId, attempt) => {
+    const preview = join(temp, 'workspace', 'target', `preview-${runId}-${attempt}`)
+    mkdirSync(preview, { recursive: true })
+    writeFileSync(join(preview, '.preview-owner'), owner)
+    return preview
+  }
+  try {
+    buildWorkspace()
+    const success = await run()
+    assert.equal(success.ok, true, success.stderr)
+    const runDir = join(temp, 'evidence', 'run-9001-2')
+    const manifestRaw = readFileSync(join(runDir, 'manifest.json'))
+    assert.notDeepEqual([...manifestRaw.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'manifest 不得带 UTF-8 BOM')
+    const manifest = JSON.parse(manifestRaw.toString('utf8'))
+    assert.equal(manifest.candidate_commit, candidate)
+    assert.equal(manifest.rules_sha, rules)
+    assert.equal(manifest.run_id, '9001')
+    assert.equal(manifest.run_attempt, '2')
+    assert.equal(manifest.result, 'success')
+    assert.equal(manifest.release, false)
+    assert.equal(manifest.deliver, false)
+    assert.equal(manifest.retention_days, 3)
+    assert.match(manifest.recorded_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+    assert.match(manifest.expires_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+    assert.deepEqual(manifest.commands.map((command) => command.name), ['windows', 'portable', 'journeys'])
+    assert.ok(manifest.commands.every((command) => command.outcome === 'success' && command.command))
+    assert.deepEqual(manifest.missing, [])
+    const program = manifest.files.find((file) => file.source === 'studio-local.exe')
+    assert.match(program.sha256, /^[0-9a-f]{64}$/)
+    assert.equal(program.bytes, 'program-fixture'.length)
+    const sidecar = readFileSync(join(runDir, 'manifest.sha256'), 'utf8')
+    const manifestHash = createHash('sha256').update(manifestRaw).digest('hex')
+    assert.ok(sidecar.includes(manifestHash), sidecar)
+    assert.ok(success.stdout.includes(`sha256=${manifestHash}`), success.stdout)
+    assert.ok(success.stdout.includes('retention_days=3'), success.stdout)
+
+    const repeat = await run()
+    assert.equal(repeat.ok, false)
+    assert.match(repeat.stderr, /Runner evidence directory already exists/)
+
+    const insideWorkspace = await run({ EVIDENCE_ROOT: join(temp, 'workspace', 'evidence') })
+    assert.equal(insideWorkspace.ok, false)
+    assert.match(insideWorkspace.stderr, /Evidence root must be outside the checked-out workspace/)
+
+    buildBarePreview('9006', '1')
+    const wrongOwner = await run({ GITHUB_RUN_ID: '9006', GITHUB_RUN_ATTEMPT: '1', PREVIEW_DIR: 'target/preview-9006-1', PREVIEW_OWNER: 'b'.repeat(32), EVIDENCE_RESULT: 'failure' })
+    assert.equal(wrongOwner.ok, true, wrongOwner.stderr)
+    const rejected = JSON.parse(readFileSync(join(temp, 'evidence', 'run-9006-1', 'manifest.json'), 'utf8'))
+    assert.equal(rejected.preview_present, false)
+    assert.ok(rejected.notes.some((note) => note.includes('Unexpected preview owner')), JSON.stringify(rejected.notes))
+    assert.deepEqual(rejected.files, [])
+
+    buildBarePreview('9003', '1')
+    const missingProgram = await run({ GITHUB_RUN_ID: '9003', GITHUB_RUN_ATTEMPT: '1', PREVIEW_DIR: 'target/preview-9003-1' })
+    assert.equal(missingProgram.ok, false)
+    assert.match(missingProgram.stderr, /Missing required evidence/)
+
+    buildBarePreview('9004', '1')
+    const failed = await run({ GITHUB_RUN_ID: '9004', GITHUB_RUN_ATTEMPT: '1', PREVIEW_DIR: 'target/preview-9004-1', EVIDENCE_RESULT: 'failure' })
+    assert.equal(failed.ok, true, failed.stderr)
+    const failedManifest = JSON.parse(readFileSync(join(temp, 'evidence', 'run-9004-1', 'manifest.json'), 'utf8'))
+    assert.equal(failedManifest.result, 'failure')
+    assert.ok(failedManifest.missing.includes('studio-local.exe'))
+    assert.deepEqual(failedManifest.files, [])
+
+    const withoutOwner = await run({ GITHUB_RUN_ID: '9005', GITHUB_RUN_ATTEMPT: '1', PREVIEW_DIR: 'target/preview-9005-1', PREVIEW_OWNER: '', EVIDENCE_RESULT: 'failure' })
+    assert.equal(withoutOwner.ok, true, withoutOwner.stderr)
+    const ownerlessManifest = JSON.parse(readFileSync(join(temp, 'evidence', 'run-9005-1', 'manifest.json'), 'utf8'))
+    assert.equal(ownerlessManifest.preview_present, false)
+    assert.ok(ownerlessManifest.notes.some((note) => note.includes('not owned by this run')))
+    assert.ok(ownerlessManifest.missing.includes('build.json'))
   } finally {
     removeTempDirectory(root, temp)
   }

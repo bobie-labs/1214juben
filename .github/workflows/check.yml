@@ -25,7 +25,7 @@ on:
       deliver:
         type: boolean
         default: false
-        description: 显式勾选才上传截图与 PR 程序产物；主线发布始终上传 RuntimeBundle
+        description: 兼容保留；默认 false，不向 GitHub 上传 artifact，受信工程门不依赖上传；Runner 持久证据固定保存核心摘要
 permissions:
   contents: read
   issues: read
@@ -207,6 +207,9 @@ jobs:
       CANDIDATE_COMMIT: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}
       RULES_SHA: ${{ github.workflow_sha }}
       RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}
+      DELIVER_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && 'true' || 'false' }}
+      JOURNEY_SEASON_200: ${{ github.event_name == 'workflow_dispatch' && inputs.season200 == true && 'true' || 'false' }}
+      EVIDENCE_ROOT: C:/runner-evidence/1214juben
       PREVIEW_DIR: target/preview-${{ github.run_id }}-${{ github.run_attempt }}
       RELEASE_VERSION: v0.0.0-ci.${{ github.run_number }}
     defaults:
@@ -262,8 +265,10 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - name: 仓库、契约和 Windows 进程读回
+        id: windows_check
         run: ./ops/verify/windows.ps1
       - name: 验证离开工具链的作品库，记录摘要并写入 build.json
+        id: portable_check
         env:
           PR_NUMBER: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}
         run: |
@@ -285,44 +290,24 @@ jobs:
           }
           [IO.File]::WriteAllText((Join-Path $env:PREVIEW_DIR 'build.json'), ($manifest | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
       - name: 从 RuntimeBundle 构建正式 Windows 安装器
+        id: installer_build
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && success() }}
         run: |
           node ops/release/release.mjs build-installer --runtime-bundle "$env:PREVIEW_DIR" --version "$env:RELEASE_VERSION" --commit "$env:CANDIDATE_COMMIT" --output "$env:PREVIEW_DIR\1214juben-$env:RELEASE_VERSION-Setup.zip"
           if ($LASTEXITCODE) { throw 'Windows installer build failed' }
       - name: 独立浏览器从空作品库到跨季重开
-        env:
-          JOURNEY_SEASON_200: ${{ github.event_name == 'workflow_dispatch' && inputs.season200 == true && 'true' || 'false' }}
+        id: journeys_check
         run: ./ops/verify/journeys.ps1
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && !cancelled() && env.PREVIEW_OWNER != '' }}
-        with:
-          name: studio-screens-${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.PREVIEW_DIR }}/screens/*.png
-          if-no-files-found: error
-          retention-days: 3
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == false && inputs.deliver == true && success() }}
-        with:
-          name: studio-local-${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event_name == 'workflow_dispatch' && inputs.release == true && github.sha || inputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.PREVIEW_DIR }}/studio-local.exe
-          if-no-files-found: error
-          retention-days: 3
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && success() && env.PREVIEW_OWNER != '' }}
-        with:
-          name: RuntimeBundle-${{ github.workflow_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ env.PREVIEW_DIR }}/studio-local.exe
-            ${{ env.PREVIEW_DIR }}/build.json
-          if-no-files-found: error
-          retention-days: 3
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && success() && env.PREVIEW_OWNER != '' }}
-        with:
-          name: WindowsInstaller-${{ github.workflow_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.PREVIEW_DIR }}/*-Setup.zip
-          if-no-files-found: error
-          retention-days: 3
+      - name: 将本次必要证据写入自托管 Runner 持久目录并记录摘要
+        if: ${{ always() }}
+        env:
+          PR_NUMBER: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}
+          EVIDENCE_RESULT: ${{ job.status }}
+          WINDOWS_OUTCOME: ${{ steps.windows_check.outcome }}
+          PORTABLE_OUTCOME: ${{ steps.portable_check.outcome }}
+          INSTALLER_OUTCOME: ${{ steps.installer_build.outcome }}
+          JOURNEYS_OUTCOME: ${{ steps.journeys_check.outcome }}
+        run: ./ops/verify/runner-evidence.ps1
       - name: 清理本次预览副本
         if: ${{ always() && env.PREVIEW_OWNER != '' }}
         run: ./ops/verify/cleanup-preview.ps1

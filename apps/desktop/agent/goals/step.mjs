@@ -105,7 +105,7 @@ export async function step({plan,store,journal,agent,read,shelf,stream,signal,cr
       store.save(plan,{pending:token})
     }
     const prompt = plan.prompt
-    await agent.run({ ...key,operation:token.operation,kind:'compose',revision:0,after,prompt },
+    await agent.run({ ...key,operation:token.operation,kind:'compose',revision:page.revision.number,after:after ?? null,prompt },
       event=>{if (event.type==='TEXT_MESSAGE_CONTENT') stream(event.delta)},signal,
       {id:plan.id,title:'连续写作 · 第 '+part+' 集\n'+plan.prompt,
         range:{start:plan.start,end:plan.end},fragment:turn?.body})

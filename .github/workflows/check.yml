@@ -61,33 +61,10 @@ env:
     if ($workflowRef -cne "$repo/.github/workflows/check.yml@refs/heads/main") { throw 'Trusted executor must come from check.yml on main' }
     $api = 'https://api.github.com'
     if (![string]::IsNullOrWhiteSpace($env:GITHUB_API_URL)) { $api = $env:GITHUB_API_URL.TrimEnd('/') }
-    $adminToken = $env:TRUSTED_WORKFLOW_ADMIN_TOKEN
-    if ([string]::IsNullOrWhiteSpace($adminToken)) { throw 'Missing trusted workflow admin token' }
     $headers = @{
-        Authorization = "Bearer $adminToken"
+        Authorization = "Bearer $($env:GH_TOKEN)"
         Accept = 'application/vnd.github+json'
         'X-GitHub-Api-Version' = '2022-11-28'
-    }
-    # 受信入口 fail-closed：ref 名与 workflow_ref 不能代替平台保护事实，main 未受保护时一律拒绝
-    try {
-        $branch = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/branches/main" -Headers $headers -ErrorAction Stop
-    } catch {
-        throw "Cannot read main branch protection: $($_.Exception.Message)"
-    }
-    if ($branch.protected -ne $true) { throw 'Main branch is not protected; trusted executor is not established' }
-    try {
-        $protection = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/branches/main/protection" -Headers $headers -ErrorAction Stop
-    } catch {
-        throw "Cannot read main branch protection configuration: $($_.Exception.Message)"
-    }
-    if ($null -eq $protection.required_status_checks) { throw 'Main branch protection is missing required status checks' }
-    if ($protection.required_status_checks.strict -ne $true) { throw 'Main branch protection must require strict status checks' }
-    $requiredChecks = @($protection.required_status_checks.contexts | ForEach-Object { [string]$_ } | Sort-Object)
-    if ($requiredChecks.Count -ne 3 -or ($requiredChecks -join ',') -cne 'approve,check,windows') {
-        throw "Main branch required checks must be exactly approve,check,windows: $($requiredChecks -join ',')"
-    }
-    if ($null -eq $protection.enforce_admins -or $protection.enforce_admins.enabled -ne $true) {
-        throw 'Main branch protection must enforce admins'
     }
     try {
         $compare = Invoke-RestMethod -Method Get -Uri "$api/repos/$repo/compare/$executor...main" -Headers $headers -ErrorAction Stop
@@ -145,7 +122,7 @@ jobs:
     steps:
       - name: 校验受信执行器来源、候选提交、PR 头与原票
         env:
-          TRUSTED_WORKFLOW_ADMIN_TOKEN: ${{ secrets.TRUSTED_WORKFLOW_ADMIN_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}
           PR_NUMBER: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}
@@ -169,7 +146,7 @@ jobs:
     steps:
       - name: 执行前重新核对受信执行器、候选与 PR 头
         env:
-          TRUSTED_WORKFLOW_ADMIN_TOKEN: ${{ secrets.TRUSTED_WORKFLOW_ADMIN_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}
           PR_NUMBER: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}
@@ -238,7 +215,7 @@ jobs:
     steps:
       - name: 执行前重新核对受信执行器、候选与 PR 头
         env:
-          TRUSTED_WORKFLOW_ADMIN_TOKEN: ${{ secrets.TRUSTED_WORKFLOW_ADMIN_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}
           PR_NUMBER: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}

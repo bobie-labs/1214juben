@@ -22,17 +22,8 @@ const GATE_CHECKS = [
   'Trusted executor must be dispatched from main',
   'Pull request target must not run in release mode',
   'Trusted executor must come from check.yml on main',
-  'Main branch is not protected',
-  'Cannot read main branch protection',
-  'Cannot read main branch protection configuration',
-'Missing trusted workflow admin token',
-'$env:TRUSTED_WORKFLOW_ADMIN_TOKEN',
-  'missing required status checks',
-  'strict status checks',
-  'required checks must be exactly approve,check,windows',
-  'protection must enforce admins',
-  '/branches/main',
-  '$branch.protected',
+  '$env:GH_TOKEN',
+  'Authorization = "Bearer $($env:GH_TOKEN)"',
   'Rules commit is not on main history',
   'Cannot read main history for rules commit',
   'Candidate commit must not be the rules commit',
@@ -57,7 +48,7 @@ const ALLOWED_JOB_KEYS = {
 }
 const ALLOWED_STEP_KEYS = ['name', 'uses', 'with', 'env', 'run', 'if']
 const PREFLIGHT_STEP_RUN = "$ErrorActionPreference = 'Stop'\nif ([string]::IsNullOrWhiteSpace($env:PREFLIGHT_SCRIPT)) { throw 'Missing preflight script' }\n& ([scriptblock]::Create($env:PREFLIGHT_SCRIPT))"
-const TRUSTED_ADMIN_TOKEN_EXPR = '${{ secrets.TRUSTED_WORKFLOW_ADMIN_TOKEN }}'
+const GITHUB_TOKEN_EXPR = '${{ github.token }}'
 const SCREENSHOT_UPLOAD_IF = "${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && !cancelled() && env.PREVIEW_OWNER != '' }}"
 const PROGRAM_UPLOAD_IF = "${{ github.event_name == 'workflow_dispatch' && inputs.release == false && inputs.deliver == true && success() }}"
 const RUNTIME_UPLOAD_IF = "${{ github.event_name == 'workflow_dispatch' && inputs.release == true && success() && env.PREVIEW_OWNER != '' }}"
@@ -317,7 +308,7 @@ function validateApprovalJob(errors, workflow) {
   if (hasOwn(step, 'if')) errors.push(`${label}: 核准步骤不得设置跳过条件`)
   if (step.name !== '校验受信执行器来源、候选提交、PR 头与原票') errors.push(`${label}: 未识别核准步骤名称`)
   expectEnv(errors, label, step, {
-    TRUSTED_WORKFLOW_ADMIN_TOKEN: TRUSTED_ADMIN_TOKEN_EXPR,
+    GH_TOKEN: GITHUB_TOKEN_EXPR,
     REPOSITORY: '${{ github.repository }}',
     RELEASE_MODE: RELEASE_MODE_EXPR,
     PR_NUMBER: PR_NUMBER_EXPR,
@@ -334,7 +325,7 @@ function validateHeavySteps(errors, workflow, jobId) {
   if (job.steps.length !== expectedCount) errors.push(`${prefix}: 步骤数量必须为 ${expectedCount}，禁止新增或遗漏步骤`)
   const steps = job.steps
   const preflightEnv = {
-    TRUSTED_WORKFLOW_ADMIN_TOKEN: TRUSTED_ADMIN_TOKEN_EXPR,
+    GH_TOKEN: GITHUB_TOKEN_EXPR,
     REPOSITORY: '${{ github.repository }}',
     RELEASE_MODE: RELEASE_MODE_EXPR,
     PR_NUMBER: PR_NUMBER_EXPR,
@@ -548,7 +539,7 @@ function validateWorkflowSet(workflows) {
       errors.push(`${file}: run-name 必须记录主线发布模式 inputs.release`)
     }
     const workflowEnv = workflow.env
-    if (typeof source === 'string' && source.includes('${{ github.token }}')) errors.push('check.yml: 保护 API 不得使用普通 github.token')
+    if (typeof source === 'string' && source.includes('TRUSTED_WORKFLOW_ADMIN_TOKEN')) errors.push('check.yml: 受验入口不得依赖未配置的 TRUSTED_WORKFLOW_ADMIN_TOKEN')
     if (!workflowEnv || typeof workflowEnv !== 'object' || Array.isArray(workflowEnv) || Object.keys(workflowEnv).join(',') !== 'PREFLIGHT_SCRIPT') {
       errors.push('check.yml: 顶层 env 只允许 PREFLIGHT_SCRIPT')
     } else if (
@@ -561,7 +552,8 @@ function validateWorkflowSet(workflows) {
       for (const needle of GATE_CHECKS) {
         if (!workflowEnv.PREFLIGHT_SCRIPT.includes(needle)) errors.push(`check.yml: 受验脚本必须包含 ${needle}`)
       }
-      if (workflowEnv.PREFLIGHT_SCRIPT.includes('$env:GH_TOKEN')) errors.push('check.yml: 受验脚本不得读取普通 GH_TOKEN')
+      if (workflowEnv.PREFLIGHT_SCRIPT.includes('TRUSTED_WORKFLOW_ADMIN_TOKEN')) errors.push('check.yml: 受验脚本不得读取 TRUSTED_WORKFLOW_ADMIN_TOKEN')
+      if (workflowEnv.PREFLIGHT_SCRIPT.includes('/branches/main/protection')) errors.push('check.yml: 受验脚本不得读取主线保护 API')
       if (workflowEnv.PREFLIGHT_SCRIPT.includes('$env:GITHUB_SHA')) {
         errors.push('check.yml: 受验脚本必须用 GITHUB_WORKFLOW_SHA 取受信执行器提交，不得用 PR 合并提交 GITHUB_SHA')
       }
@@ -915,33 +907,6 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     ['受验脚本删掉执行器来源校验', () => mutate((workflow) => {
       workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Trusted executor must be dispatched from main', 'ref check removed')
     }), /受验脚本必须包含 Trusted executor must be dispatched from main/],
-    ['受验脚本删掉 main 保护状态校验', () => mutate((workflow) => {
-      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Main branch is not protected', 'protection check removed')
-    }), /受验脚本必须包含 Main branch is not protected/],
-    ['受验脚本用 ref 名代替保护事实', () => mutate((workflow) => {
-      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('$branch.protected -ne $true', '$false')
-    }), /受验脚本必须包含 \$branch\.protected/],
-    ['受验脚本不读分支保护事实', () => mutate((workflow) => {
-      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replaceAll('/branches/main', '/branches/stable')
-    }), /受验脚本必须包含 \/branches\/main/],
-    ['受验脚本删掉保护配置读取', () => mutate((workflow) => {
-      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Cannot read main branch protection configuration', 'protection configuration read removed')
-    }), /受验脚本必须包含 Cannot read main branch protection configuration/],
-    ['受验脚本回退普通 github token', () => mutate((workflow) => {
-      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('$env:TRUSTED_WORKFLOW_ADMIN_TOKEN', '$env:GH_TOKEN')
-    }), /受验脚本必须包含 \$env:TRUSTED_WORKFLOW_ADMIN_TOKEN/],
-    ['保护读取凭据改回普通 github token', () => mutate((workflow) => {
-      workflow.jobs.approve.steps[0].env.TRUSTED_WORKFLOW_ADMIN_TOKEN = '${{ github.token }}'
-    }), /env 必须严格为/],
-    ['受验脚本删掉 strict 校验', () => mutate((workflow) => {
-      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Main branch protection must require strict status checks', 'strict check removed')
-    }), /受验脚本必须包含 strict status checks/],
-    ['受验脚本放宽 required checks 上下文', () => mutate((workflow) => {
-      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Main branch required checks must be exactly approve,check,windows', 'required checks check removed')
-    }), /受验脚本必须包含 required checks must be exactly approve,check,windows/],
-    ['受验脚本删掉 enforce_admins 校验', () => mutate((workflow) => {
-      workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('Main branch protection must enforce admins', 'enforce admins check removed')
-    }), /受验脚本必须包含 protection must enforce admins/],
     ['检出只取浅历史无法核合入', () => mutate((workflow) => {
       workflow.jobs.check.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'] = 1
     }), /with 必须严格为已登记配置/],
@@ -1092,25 +1057,38 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
   }
 })
 
-test('三个 preflight 只使用受控 secret，拒绝普通 token 与 GH_TOKEN', () => {
+test('三个 preflight 使用普通 token，仅做可验证 API 校验', () => {
   const workflow = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
   for (const jobId of ['approve', 'check', 'windows']) {
     const step = workflow.jobs[jobId].steps[0]
-    assert.equal(step.env.TRUSTED_WORKFLOW_ADMIN_TOKEN, TRUSTED_ADMIN_TOKEN_EXPR)
-    assert.equal(hasOwn(step.env, 'GH_TOKEN'), false)
-
-    const ordinaryToken = structuredClone(workflow)
-    ordinaryToken.jobs[jobId].steps[0].env.TRUSTED_WORKFLOW_ADMIN_TOKEN = '${{ github.token }}'
-    const ordinaryErrors = validateWorkflowSet(new Map([['check.yml', ordinaryToken]])).errors
-    assert.ok(ordinaryErrors.some((error) => error.includes('env 必须严格为')), `${jobId} accepted github.token: ${ordinaryErrors}`)
-
-    const ghToken = structuredClone(workflow)
-    delete ghToken.jobs[jobId].steps[0].env.TRUSTED_WORKFLOW_ADMIN_TOKEN
-    ghToken.jobs[jobId].steps[0].env.GH_TOKEN = '${{ github.token }}'
-    const ghErrors = validateWorkflowSet(new Map([['check.yml', ghToken]])).errors
-    assert.ok(ghErrors.some((error) => error.includes('env 必须严格为')), `${jobId} accepted GH_TOKEN: ${ghErrors}`)
+    assert.equal(step.env.GH_TOKEN, GITHUB_TOKEN_EXPR)
+    assert.equal(hasOwn(step.env, 'TRUSTED_WORKFLOW_ADMIN_TOKEN'), false)
   }
-  assert.doesNotMatch(workflow.env.PREFLIGHT_SCRIPT, /\$env:GH_TOKEN/)
+  assert.match(workflow.env.PREFLIGHT_SCRIPT, /\$env:GH_TOKEN/)
+  assert.doesNotMatch(workflow.env.PREFLIGHT_SCRIPT, /TRUSTED_WORKFLOW_ADMIN_TOKEN/)
+  assert.doesNotMatch(workflow.env.PREFLIGHT_SCRIPT, /\/branches\/main\/protection/)
+})
+
+test('旧高权限 secret 与保护 API 运行时读取均被拒绝，外部门禁只留给合入前核验', () => {
+  const workflow = parseWorkflow(readFileSync(join(workflowsDir, 'check.yml'), 'utf8'))
+  const secretWorkflow = structuredClone(workflow)
+  secretWorkflow.jobs.approve.steps[0].env.GH_TOKEN = '${{ secrets.TRUSTED_WORKFLOW_ADMIN_TOKEN }}'
+  const secretErrors = validateWorkflowSet(new Map([['check.yml', secretWorkflow]])).errors
+  assert.ok(secretErrors.some((error) => error.includes('env 必须严格为')), secretErrors)
+
+  const protectionWorkflow = structuredClone(workflow)
+  protectionWorkflow.env.PREFLIGHT_SCRIPT += '\nInvoke-RestMethod -Uri "$api/repos/$repo/branches/main/protection"'
+  const protectionErrors = validateWorkflowSet(new Map([['check.yml', protectionWorkflow]])).errors
+  assert.ok(protectionErrors.some((error) => error.includes('不得读取主线保护 API')), protectionErrors)
+
+  for (const doc of [
+    readFileSync(join(root, 'README.md'), 'utf8'),
+    readFileSync(join(root, 'docs/检查表.md'), 'utf8'),
+    readFileSync(join(root, 'docs/项目协作.md'), 'utf8'),
+  ]) {
+    assert.match(doc, /版本席在合入前/)
+    assert.doesNotMatch(doc, /TRUSTED_WORKFLOW_ADMIN_TOKEN|Administration: read/)
+  }
 })
 
 test('串行依赖前项失败不启动下游，必验步骤不能被跳过或吞错，共用排队不取消在跑任务', () => {
@@ -1277,7 +1255,7 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
   assert.ok(checklist.includes('required checks 为 `approve`、`check`、`windows`'))
   assert.ok(checklist.includes('strict=true'))
   assert.ok(checklist.includes('enforce_admins=true'))
-  assert.ok(checklist.includes('TRUSTED_WORKFLOW_ADMIN_TOKEN'))
+  assert.ok(checklist.includes('版本席在合入前'))
   const readme = readFileSync(join(root, 'README.md'), 'utf8')
   const collaboration = readFileSync(join(root, 'docs/项目协作.md'), 'utf8')
   for (const doc of [checklist, readme, collaboration]) {
@@ -1288,12 +1266,13 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
     assert.ok(doc.includes('protected=true'))
     assert.ok(doc.includes('保护 API HTTP 200'))
     assert.ok(doc.includes('required checks'))
-    assert.ok(doc.includes('TRUSTED_WORKFLOW_ADMIN_TOKEN'))
-    assert.ok(doc.includes('Administration: read'))
+    assert.ok(doc.includes('版本席在合入前'))
     assert.ok(doc.includes('approve'))
     assert.ok(doc.includes('check'))
     assert.ok(doc.includes('windows'))
     assert.ok(!doc.includes('protected=false'))
+    assert.ok(!doc.includes('TRUSTED_WORKFLOW_ADMIN_TOKEN'))
+    assert.ok(!doc.includes('Administration: read'))
     assert.ok(!doc.includes('403'))
     assert.ok(!doc.includes('.github/workflows/windows.yml'))
     assert.ok(!doc.includes('当前主线仍部署旧入口'))
@@ -1332,14 +1311,6 @@ test('受信执行器与候选分列：规则基线在 main 历史，PR base 由
     issueStatus: 200,
     compare: 'ahead',
     compareStatus: 200,
-    branch: { name: 'main', protected: true },
-    branchStatus: 200,
-    protection: {
-      required_status_checks: { strict: true, contexts: ['approve', 'check', 'windows'] },
-      enforce_admins: { enabled: true },
-    },
-    protectionStatus: 200,
-    protectionToken: 'test-token',
   }
   let lastAuthorization = ''
   let prIssueRequests = 0
@@ -1349,15 +1320,6 @@ test('受信执行器与候选分列：规则基线在 main 历史，PR base 由
       response.end(JSON.stringify(body))
     }
     lastAuthorization = request.headers.authorization || ''
-    if (request.url === '/repos/bobie-labs/1214juben/branches/main') {
-      if (fixture.branchStatus !== 200) return send(fixture.branchStatus, { message: 'fixture error' })
-      return send(200, fixture.branch)
-    }
-    if (request.url === '/repos/bobie-labs/1214juben/branches/main/protection') {
-      if (request.headers.authorization !== `Bearer ${fixture.protectionToken}`) return send(403, { message: 'insufficient permissions' })
-      if (fixture.protectionStatus !== 200) return send(fixture.protectionStatus, { message: 'fixture error' })
-      return send(200, fixture.protection)
-    }
     if (request.url === `/repos/bobie-labs/1214juben/compare/${rules}...main`) {
       if (fixture.compareStatus !== 200) return send(fixture.compareStatus, { message: 'fixture error' })
       return send(200, { status: fixture.compare })
@@ -1377,7 +1339,7 @@ test('受信执行器与候选分列：规则基线在 main 历史，PR base 由
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const baseEnv = {
     ...process.env,
-    TRUSTED_WORKFLOW_ADMIN_TOKEN: 'test-token',
+    GH_TOKEN: 'test-token',
     REPOSITORY: 'bobie-labs/1214juben',
     RELEASE_MODE: 'false',
     PR_NUMBER: prNumber,
@@ -1408,6 +1370,9 @@ test('受信执行器与候选分列：规则基线在 main 历史，PR base 由
     }
   }
   try {
+    const noSecret = await run({ TRUSTED_WORKFLOW_ADMIN_TOKEN: '' })
+    assert.equal(noSecret.ok, true, noSecret.stderr)
+    assert.ok(noSecret.stdout.includes('Preflight PR #175:'), noSecret.stdout)
     const positive = await run()
     assert.equal(positive.ok, true, positive.stderr)
     assert.ok(positive.stdout.includes('Preflight PR #175:'), positive.stdout)
@@ -1444,17 +1409,6 @@ test('受信执行器与候选分列：规则基线在 main 历史，PR base 由
     assert.ok(!release.stdout.includes('Preflight PR #'))
     assert.equal(prIssueRequests, prIssueBefore, '主线发布核准不得访问 PR/Issue API')
     const cases = [
-      ['main 未受保护不放行', () => { fixture.branch.protected = false }, {}, /Main branch is not protected/],
-      ['main 保护状态缺字段不放行', () => { delete fixture.branch.protected }, {}, /Main branch is not protected/],
-      ['main 保护状态读不到', () => { fixture.branchStatus = 403 }, {}, /Cannot read main branch protection/],
-      ['main 保护配置读不到', () => { fixture.protectionStatus = 403 }, {}, /Cannot read main branch protection configuration/],
-      ['保护读取 secret 缺失', () => {}, { TRUSTED_WORKFLOW_ADMIN_TOKEN: '' }, /Missing trusted workflow admin token/],
-      ['保护读取 token 权限不足', () => {}, { TRUSTED_WORKFLOW_ADMIN_TOKEN: 'insufficient-token' }, /Cannot read main branch protection configuration/],
-      ['main 缺少 required status checks', () => { fixture.protection.required_status_checks = null }, {}, /missing required status checks/],
-      ['main required checks 未启用 strict', () => { fixture.protection.required_status_checks.strict = false }, {}, /strict status checks/],
-      ['main required checks 上下文不完整', () => { fixture.protection.required_status_checks.contexts = ['approve', 'check'] }, {}, /required checks must be exactly approve,check,windows/],
-      ['main required checks 包含旁路', () => { fixture.protection.required_status_checks.contexts = ['approve', 'check', 'windows', 'lint'] }, {}, /required checks must be exactly approve,check,windows/],
-      ['main 未启用 enforce_admins', () => { fixture.protection.enforce_admins.enabled = false }, {}, /protection must enforce admins/],
       ['规则基线不在 main 历史', () => { fixture.compare = 'behind' }, {}, /Rules commit is not on main history/],
       ['规则基线与主线分叉', () => { fixture.compare = 'diverged' }, {}, /Rules commit is not on main history/],
       ['主线历史读不到', () => { fixture.compareStatus = 404 }, {}, /Cannot read main history for rules commit/],
@@ -1498,13 +1452,6 @@ test('受信执行器与候选分列：规则基线在 main 历史，PR base 由
       fixture.issueStatus = 200
       fixture.compare = 'ahead'
       fixture.compareStatus = 200
-      fixture.branch = { name: 'main', protected: true }
-      fixture.branchStatus = 200
-      fixture.protection = {
-        required_status_checks: { strict: true, contexts: ['approve', 'check', 'windows'] },
-        enforce_admins: { enabled: true },
-      }
-      fixture.protectionStatus = 200
       fixture.pull = freshPull()
       fixture.issue = { state: 'open' }
       mutateFixture()

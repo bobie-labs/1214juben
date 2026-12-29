@@ -3,6 +3,7 @@ import { summarize } from './receipts.mjs'
 import { createAudit } from './audit.mjs'
 import { createVouchers } from '../activation/voucher.mjs'
 import { createActivation } from '../activation/activation.mjs'
+import { ensureLedgerSchema } from './schema.mjs'
 
 function accountKey(owner) {
   verify(typeof owner === 'string' && /^[a-f0-9]{64}$/.test(owner), '设备凭据无效')
@@ -11,106 +12,18 @@ function verify(condition, message) {
   if (!condition) throw new RangeError(message)
 }
 
-function columns(db, table) {
-  try {
-    return db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name)
-  } catch {
-    return []
-  }
-}
-
-// 旧开发预览账本只存单一余额与旧兑换码。升级后按原约定解释：
-// 旧余额拆成发放额度与已确认消费，旧码按旧额度记为历史档位，设备需重新激活绑定公钥。
-function migrate(db) {
-  db.exec('PRAGMA foreign_keys=OFF')
-  db.exec('PRAGMA legacy_alter_table=ON')
-  try {
-    const voucherColumns = columns(db, 'vouchers')
-    if (voucherColumns.length && !voucherColumns.includes('code_id')) {
-      db.exec(`CREATE TABLE vouchers_v2 (
-        code_id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, tier INTEGER, grant_tokens INTEGER NOT NULL,
-        state TEXT NOT NULL, issued_by TEXT, issued_at INTEGER, redeemed_by TEXT, redeemed_at INTEGER,
-        idempotency_key TEXT, receipt TEXT, reason TEXT, audit_event_id TEXT, test INTEGER NOT NULL DEFAULT 0);
-        INSERT INTO vouchers_v2(code_id,digest,tier,grant_tokens,state,issued_by,issued_at,redeemed_by,redeemed_at,test)
-          SELECT digest,digest,NULL,grant_size,
-            CASE WHEN redeemed IS NULL THEN 'unused' ELSE 'redeemed' END,
-            'legacy',0,owner,redeemed,0 FROM vouchers;
-        DROP TABLE vouchers;
-        ALTER TABLE vouchers_v2 RENAME TO vouchers;`)
-    }
-    const upgradedVoucherColumns = columns(db, 'vouchers')
-    if (upgradedVoucherColumns.length && upgradedVoucherColumns.includes('code_id') &&
-        !upgradedVoucherColumns.includes('test')) {
-      db.exec('ALTER TABLE vouchers ADD COLUMN test INTEGER NOT NULL DEFAULT 0')
-    }
-    const accountColumns = columns(db, 'accounts')
-    if (accountColumns.length && accountColumns.includes('balance')) {
-      db.exec(`CREATE TABLE accounts_v2 (
-        owner TEXT PRIMARY KEY,
-        activation_state TEXT NOT NULL DEFAULT 'unactivated',
-        device_public_key TEXT, device_key_digest TEXT, code_id TEXT,
-        first_activation_at INTEGER, activation_receipt_id TEXT,
-        revoked_at INTEGER, expired_at INTEGER, disabled_at INTEGER, disabled_reason TEXT,
-        anomaly_fails INTEGER NOT NULL DEFAULT 0,
-        grant_total_tokens INTEGER NOT NULL DEFAULT 0,
-        consumed_tokens INTEGER NOT NULL DEFAULT 0);
-        INSERT INTO accounts_v2(owner,activation_state,grant_total_tokens,consumed_tokens)
-          SELECT a.owner,'unactivated',
-            a.balance+COALESCE((SELECT SUM(paid) FROM charges WHERE owner=a.owner AND state='settled'),0),
-            COALESCE((SELECT SUM(paid) FROM charges WHERE owner=a.owner AND state='settled'),0)
-          FROM accounts a;
-        DROP TABLE accounts;
-        ALTER TABLE accounts_v2 RENAME TO accounts;`)
-    }
-    const chargeColumns = columns(db, 'charges')
-    if (chargeColumns.length && !chargeColumns.includes('cache')) {
-      db.exec('ALTER TABLE charges ADD COLUMN cache INTEGER')
-    }
-  } finally {
-    db.exec('PRAGMA legacy_alter_table=OFF')
-    db.exec('PRAGMA foreign_keys=ON')
-  }
-}
-
 export function openLedger(file, { testMode = false } = {}) {
   const db = new DatabaseSync(file)
-  migrate(db)
   db.exec(`PRAGMA busy_timeout=4000;
     PRAGMA journal_mode=WAL;
     PRAGMA synchronous=FULL;
-    CREATE TABLE IF NOT EXISTS accounts (
-      owner TEXT PRIMARY KEY,
-      activation_state TEXT NOT NULL DEFAULT 'unactivated',
-      device_public_key TEXT, device_key_digest TEXT, code_id TEXT,
-      first_activation_at INTEGER, activation_receipt_id TEXT,
-      revoked_at INTEGER, expired_at INTEGER, disabled_at INTEGER, disabled_reason TEXT,
-      anomaly_fails INTEGER NOT NULL DEFAULT 0,
-      grant_total_tokens INTEGER NOT NULL DEFAULT 0,
-      consumed_tokens INTEGER NOT NULL DEFAULT 0
-    );
-    CREATE TABLE IF NOT EXISTS vouchers (
-      code_id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, tier INTEGER, grant_tokens INTEGER NOT NULL,
-      state TEXT NOT NULL, issued_by TEXT, issued_at INTEGER, redeemed_by TEXT, redeemed_at INTEGER,
-      idempotency_key TEXT, receipt TEXT, reason TEXT, audit_event_id TEXT, test INTEGER NOT NULL DEFAULT 0
-    );
-    CREATE TABLE IF NOT EXISTS charges (
-      call TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES accounts,
-      started INTEGER NOT NULL, route TEXT NOT NULL, state TEXT NOT NULL,
-      rate INTEGER NOT NULL DEFAULT 1, model TEXT, task TEXT NOT NULL,
-      input INTEGER, output INTEGER, cache INTEGER, paid INTEGER, closed INTEGER, receipt TEXT
-    );
-    CREATE INDEX IF NOT EXISTS by_owner ON charges(owner,started DESC);
-    CREATE INDEX IF NOT EXISTS by_task ON charges(owner,task);
-    CREATE TABLE IF NOT EXISTS challenges (
-      id TEXT PRIMARY KEY, owner TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
-      issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER
-    );
-    CREATE TABLE IF NOT EXISTS audit (
-      audit_event_id TEXT PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT,
-      before TEXT, after TEXT, timestamp INTEGER NOT NULL, reason TEXT
-    );`)
-  if (!db.prepare('PRAGMA table_info(charges)').all().some(row => row.name === 'receipt'))
-    db.exec('ALTER TABLE charges ADD COLUMN receipt TEXT')
+    PRAGMA foreign_keys=ON;`)
+  try {
+    ensureLedgerSchema(db)
+  } catch (error) {
+    db.close()
+    throw error
+  }
   function atomic(update) {
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -122,15 +35,6 @@ export function openLedger(file, { testMode = false } = {}) {
       throw error
     }
   }
-  const activeIndex = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='one_active'").get()
-  if (!activeIndex?.sql)
-    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS one_active ON charges(owner) WHERE state NOT IN ('settled','rejected')")
-  else if (!activeIndex.sql.includes('rejected'))
-    atomic(()=>{
-      db.exec('DROP INDEX IF EXISTS one_active')
-      db.exec("CREATE UNIQUE INDEX one_active ON charges(owner) WHERE state NOT IN ('settled','rejected')")
-    })
-
   const audit = createAudit(db)
   const vouchers = createVouchers(db, audit, testMode === true)
 

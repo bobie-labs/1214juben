@@ -301,6 +301,72 @@ test('作者纠错只以作品库 facts 文档为准：换机无本地索引库�
   assert.equal(list[0].episode, 2)
 })
 
+test('作者纠错保存重入复用同一 operation：未知结果 lookup 恢复原回执，指纹冲突拒绝，edited 后才换 operation', async t=>{
+  const inner = createMemoryShelf()
+  const project = randomUUID()
+  const sourceKey = createHash('sha256').update('重入票号').digest('hex')
+  let factsSaves = 0
+  let failReadback = false
+  const shelf = async request => {
+    if (request.action === 'save' && request.target?.document === 'facts') {
+      factsSaves += 1
+      const saved = await inner(request)
+      if (factsSaves === 1) return { ok:false, value:{ code:'verify', message:'保存结果待核对' } }
+      if (factsSaves === 3) failReadback = true
+      return saved
+    }
+    if (request.action === 'read' && request.target?.document === 'facts' && failReadback) {
+      failReadback = false
+      return { ok:false, value:{ code:'verify', message:'读回结果待核对' } }
+    }
+    return inner(request)
+  }
+  const index = openIndex(':memory:', shelf)
+  t.after(() => { try { index.close() } catch {} })
+
+  await index.setCorrection(project, {
+    season:1, episode:1, sourceKey, decision:'confirmed', basis:'首次确认',
+  })
+  let facts = await inner({ action:'read', target:{ project, document:'facts' } })
+  assert.equal(facts.value.revision.number, 1)
+  assert.equal(factsSaves, 1, '响应未知后只允许一次正式 save')
+  const firstOperation = facts.value.receipt.operation
+  assert.equal(new Set(inner.log.filter(item => item.action === 'save').map(item => item.operation)).size, 1)
+  assert.ok(inner.log.some(item => item.action === 'lookup' && item.operation === firstOperation))
+
+  await index.setCorrection(project, {
+    season:1, episode:1, sourceKey, decision:'confirmed', basis:'读回重入',
+  })
+  facts = await inner({ action:'read', target:{ project, document:'facts' } })
+  assert.equal(facts.value.revision.number, 2)
+  const secondOperation = facts.value.receipt.operation
+  await index.setCorrection(project, {
+    season:1, episode:1, sourceKey, decision:'corrected',
+    fields:{ knowledge:'改后的票号'}, basis:'读回未知',
+  })
+  facts = await inner({ action:'read', target:{ project, document:'facts' } })
+  assert.equal(facts.value.revision.number, 3)
+  assert.equal(facts.value.text.includes('改后的票号'), true)
+  assert.ok(inner.log.some(item => item.action === 'lookup' &&
+    item.operation === facts.value.receipt.operation))
+
+  const conflict = await inner({
+    action:'save', target:{ project, document:'facts' }, operation:secondOperation,
+    base:{ project, season:'series', entry:'facts', number:2 },
+    text:JSON.stringify({ format:1, corrections:[] }), dependencies:[],
+  })
+  assert.equal(conflict.ok, false)
+  assert.equal(conflict.value.code, 'operation_conflict')
+
+  const edited = await inner({
+    action:'save', target:{ project, document:'facts' }, operation:randomUUID(),
+    base:{ project, season:'series', entry:'facts', number:1 },
+    text:JSON.stringify({ format:1, corrections:[] }), dependencies:[],
+  })
+  assert.equal(edited.ok, false)
+  assert.equal(edited.value.code, 'edited')
+})
+
 // 模拟升级前用户机器上已存在的旧 ledger 文件与表（现行 openIndex 不再负责建表）。
 function seedLegacyLedger(ledgerFile, project, sourceKey, basis = '老机器确认') {
   const legacyDb = new DatabaseSync(ledgerFile)

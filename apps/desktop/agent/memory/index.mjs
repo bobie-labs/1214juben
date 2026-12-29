@@ -155,19 +155,60 @@ export function openIndex(file, shelf) {
       })))
   }
 
-  async function saveFacts(project, page, corrections) {
-    const text = JSON.stringify({ format: 1, corrections: sortCorrections(corrections) })
-    const saved = await shelf({
-      action: 'save', target: factsTarget(project), operation: randomUUID(),
-      base: page.revision, text, dependencies: [],
+  function assertSavedFacts(page, request, corrections) {
+    if (page?.status !== 'saved' || page.text !== request.text ||
+        page.receipt?.operation !== request.operation ||
+        JSON.stringify(page.receipt?.target) !== JSON.stringify(request.target) ||
+        (page.receipt?.base !== undefined && page.receipt.base !== request.base.number) ||
+        (page.receipt?.sha256 !== undefined &&
+          page.receipt.sha256 !== createHash('sha256').update(request.text).digest('hex')) ||
+        (page.receipt?.restored_from !== undefined && page.receipt.restored_from !== null) ||
+        JSON.stringify(page.receipt?.references ?? []) !== JSON.stringify(request.references ?? []))
+      throw new Error('作者纠正保存回执与本次操作不一致，请核对作品库。')
+    return JSON.stringify(parseFactsText(page.text)) === JSON.stringify(sortCorrections(corrections))
+  }
+
+  async function lookupFacts(request) {
+    const result = await shelf({
+      action: 'lookup', target: request.target, operation: request.operation,
     })
+    if (!result.ok) {
+      if (result.value?.code === 'unknown') return null
+      throw new Error('作者纠正保存核对失败：' + (result.value?.message || result.value?.code || 'unknown'))
+    }
+    return result.value
+  }
+
+  async function saveFacts(project, page, corrections, operation) {
+    const text = JSON.stringify({ format: 1, corrections: sortCorrections(corrections) })
+    const request = {
+      action: 'save', target: factsTarget(project), operation,
+      base: page.revision, text, dependencies: [], references: [],
+    }
+    const saved = await shelf(request)
     if (!saved.ok) {
       if (saved.value?.code === 'edited') return false
+      if (saved.value?.code === 'verify' || saved.value?.code === 'unknown') {
+        const recovered = await lookupFacts(request)
+        if (!recovered) return false
+        if (!assertSavedFacts(recovered, request, corrections))
+          throw new Error('作者纠正保存后读回不一致，请核对作品库。')
+        return true
+      }
       throw new Error('作者纠正保存失败：' + (saved.value?.message || saved.value?.code || 'unknown'))
     }
     if (saved.value?.status !== 'saved') throw new Error('作者纠正保存未确认，请重试。')
-    const confirmed = await read({ action: 'read', target: factsTarget(project) })
-    if (JSON.stringify(parseFactsText(confirmed.text)) !== JSON.stringify(sortCorrections(corrections)))
+    let confirmed
+    try {
+      confirmed = await read({ action: 'read', target: factsTarget(project) })
+    } catch (error) {
+      const recovered = await lookupFacts(request)
+      if (!recovered) throw error
+      if (!assertSavedFacts(recovered, request, corrections))
+        throw new Error('作者纠正保存后读回不一致，请核对作品库。')
+      return true
+    }
+    if (!assertSavedFacts(confirmed, request, corrections))
       throw new Error('作者纠正保存后读回不一致，请核对作品库。')
     return true
   }
@@ -200,7 +241,8 @@ export function openIndex(file, shelf) {
       for (let attempt = 0; attempt < 5; attempt++) {
         const page = await read({ action: 'read', target: factsTarget(project) })
         const next = update(await currentFactList(project, page))
-        if (await saveFacts(project, page, next)) return
+        const operation = randomUUID()
+        if (await saveFacts(project, page, next, operation)) return
       }
       throw new Error('作者纠正同时被其他窗口修改，请重试。')
     })

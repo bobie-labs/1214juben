@@ -12,6 +12,8 @@ entrypoint/interface_contract:
   call_sites:
     - apps/desktop/src-tauri/src/adapters/files/mod.rs
     - apps/desktop/src-tauri/src/adapters/files/backup.rs
+    - apps/desktop/src-tauri/src/adapters/files/drafts.rs:97,145,167
+    - apps/desktop/src-tauri/src/adapters/files/batch.rs:86
   contract: The local files adapter computes lowercase SHA-256 digests from bytes and compares them with stored receipt or backup digests.
 data_boundary: Receives bytes already supplied by the local files adapter; returns a digest string and does not persist data itself.
 permission_boundary: No network, credential, or filesystem access; the caller controls the bytes and persistence.

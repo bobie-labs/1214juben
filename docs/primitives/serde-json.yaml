@@ -13,6 +13,8 @@ entrypoint/interface_contract:
     - apps/desktop/src-tauri/src/bin/studio-local.rs
     - apps/desktop/src-tauri/src/work/mod.rs
     - apps/desktop/src-tauri/src/adapters/files/mod.rs
+    - apps/desktop/src-tauri/src/adapters/files/backup.rs:5,46,97,102
+    - apps/desktop/src-tauri/src/work/history.rs:220
   contract: JSON requests are deserialized from stdin and responses are serialized to stdout; persisted manifests and backups are serialized/deserialized through serde_json.
 data_boundary: Accepts JSON values at the local Rust adapter boundary; does not read credentials, models, or the formal work database by itself.
 permission_boundary: No network or credential access; the caller owns filesystem and process permissions.

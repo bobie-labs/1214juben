@@ -28,7 +28,8 @@ function shelfBook() {
     const name = keyOf(target)
     const operation = randomUUID()
     const number = (pages.get(name)?.revision.number ?? 0) + 1
-    const receipt = { operation, target, sha256: createHash('sha256').update(text).digest('hex') }
+    const receipt = { operation, target, base: number - 1,
+      sha256: createHash('sha256').update(text).digest('hex'), restored_from: null, references: [] }
     const revision = { project: id, season: 's' + season, entry: 'ep' + episode, number }
     const page = { receipt, revision, text, status: 'saved' }
     pages.set(name, page)
@@ -49,7 +50,9 @@ function shelfBook() {
         return { ok: false, value: { code: 'edited', message: '原稿已经更新' } }
       const number = req.base.number + 1
       const page = {
-        receipt: { operation: req.operation, target: req.target, sha256: createHash('sha256').update(req.text).digest('hex') },
+        receipt: { operation: req.operation, target: req.target, base: req.base.number,
+          sha256: createHash('sha256').update(req.text).digest('hex'), restored_from: null,
+          references: req.references ?? [] },
         revision: revisionOf(req.target, number), text: req.text, status: 'saved',
       }
       pages.set(name, page)

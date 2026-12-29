@@ -31,7 +31,8 @@ function openBook(t) {
     const name = JSON.stringify(target)
     const operation = randomUUID()
     const number = (pages.get(name)?.revision.number ?? 0) + 1
-    const receipt = { operation, target, sha256: digest(text) }
+    const receipt = { operation, target, base: number - 1, sha256: digest(text),
+      restored_from: null, references: [] }
     const revision = { project: id, season: 's' + season, entry: 'ep' + episode, number }
     const page = { receipt, revision, text, status: 'saved' }
     pages.set(name, page)
@@ -44,7 +45,8 @@ function openBook(t) {
     const operation = randomUUID()
     const number = (pages.get(key)?.revision.number ?? 0) + 1
     const revision = { project, season:'series', entry:'map', number }
-    const page = { receipt:{ operation, target, sha256:digest(text) }, revision, text, status:'saved' }
+    const page = { receipt:{ operation, target, base: revision - 1, sha256:digest(text),
+      restored_from: null, references: [] }, revision, text, status:'saved' }
     pages.set(key, page)
     versions.set(operation, page)
     return operation
@@ -76,7 +78,8 @@ function openBook(t) {
           return { ok: false, value: { code: 'stale_inputs' } }
       }
       const number = base.number + 1
-      const receipt = { operation, target, sha256: digest(text), references:request.references ?? [] }
+      const receipt = { operation, target, base: base.number, sha256: digest(text),
+        restored_from: null, references: request.references ?? [] }
       const revision = { project: target.project,
         season: target.season !== undefined ? 's' + target.season : 'series',
         entry: target.episode !== undefined ? 'ep' + target.episode : target.document, number }
@@ -129,7 +132,8 @@ function parseContext(messages) {
 function savePage(book, season, episode, text, { revision = 1, operation = randomUUID() } = {}) {
   book.pages.set(season === 1 ? episode : season + ':' + episode, {
     text, status: 'saved', revision: { number: revision },
-    receipt: { operation, target: { project: book.request.project, season, episode } },
+    receipt: { operation, target: { project: book.request.project, season, episode },
+      base: revision - 1, sha256: digest(text), restored_from: null, references: [] },
   })
   return operation
 }

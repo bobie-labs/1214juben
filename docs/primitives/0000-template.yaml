@@ -1,0 +1,14 @@
+upstream:
+source:
+version:
+license_or_limitations:
+entrypoint/interface_contract:
+data_boundary:
+permission_boundary:
+dependency_direction:
+failure_propagation:
+upgrade_and_adaptation:
+rollback:
+risk_level:
+validation:
+legacy_exit:

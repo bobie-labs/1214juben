@@ -1,0 +1,29 @@
+upstream: serde_json
+source:
+  official_crate: https://crates.io/crates/serde_json/1.0.154
+  upstream_repository: https://github.com/serde-rs/json
+  repository_evidence: apps/desktop/src-tauri/Cargo.lock
+version: 1.0.154
+license_or_limitations:
+  declared: MIT OR Apache-2.0
+  evidence: https://crates.io/api/v1/crates/serde_json/1.0.154
+entrypoint/interface_contract:
+  dependency: apps/desktop/src-tauri/Cargo.toml
+  call_sites:
+    - apps/desktop/src-tauri/src/bin/studio-local.rs
+    - apps/desktop/src-tauri/src/work/mod.rs
+    - apps/desktop/src-tauri/src/adapters/files/mod.rs
+  contract: JSON requests are deserialized from stdin and responses are serialized to stdout; persisted manifests and backups are serialized/deserialized through serde_json.
+data_boundary: Accepts JSON values at the local Rust adapter boundary; does not read credentials, models, or the formal work database by itself.
+permission_boundary: No network or credential access; the caller owns filesystem and process permissions.
+dependency_direction: Rust local adapters depend on serde_json; UI and gateway do not import this crate directly.
+failure_propagation: Parse and serialization errors remain Result errors and are surfaced by the local adapter as a non-success response; no fallback or retry is introduced here.
+upgrade_and_adaptation: Pin and verify the lockfile version; recheck the listed call sites, JSON shapes, and offline tests before upgrading.
+rollback: Restore the prior Cargo.lock and Cargo.toml versions in one PR; no persisted format migration is introduced by this card.
+risk_level: low
+validation:
+  - apps/desktop/src-tauri/Cargo.lock
+  - apps/desktop/src-tauri/src/bin/studio-local.rs
+  - apps/desktop/src-tauri/src/adapters/files/mod.rs
+  - ops/verify/repository.mjs
+legacy_exit: There is no parallel project JSON codec; keep these call sites as the single local JSON boundary and remove any future duplicate codec before adoption.

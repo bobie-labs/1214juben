@@ -1,0 +1,28 @@
+upstream: sha2
+source:
+  official_crate: https://crates.io/crates/sha2/0.10.9
+  upstream_repository: https://github.com/RustCrypto/hashes
+  repository_evidence: apps/desktop/src-tauri/Cargo.lock
+version: 0.10.9
+license_or_limitations:
+  declared: MIT OR Apache-2.0
+  evidence: https://crates.io/api/v1/crates/sha2/0.10.9
+entrypoint/interface_contract:
+  dependency: apps/desktop/src-tauri/Cargo.toml
+  call_sites:
+    - apps/desktop/src-tauri/src/adapters/files/mod.rs
+    - apps/desktop/src-tauri/src/adapters/files/backup.rs
+  contract: The local files adapter computes lowercase SHA-256 digests from bytes and compares them with stored receipt or backup digests.
+data_boundary: Receives bytes already supplied by the local files adapter; returns a digest string and does not persist data itself.
+permission_boundary: No network, credential, or filesystem access; the caller controls the bytes and persistence.
+dependency_direction: The local files adapter depends on sha2 for integrity checking; higher layers consume the adapter result rather than importing sha2.
+failure_propagation: Digest comparison failures are reported by the owning adapter as integrity or backup errors; this primitive does not convert mismatches into success.
+upgrade_and_adaptation: Pin and verify the lockfile version; recheck digest formatting, stored receipt compatibility, and offline integrity tests before upgrading.
+rollback: Restore the prior Cargo.lock and Cargo.toml versions in one PR; do not rewrite existing digests without an explicit migration decision.
+risk_level: medium
+validation:
+  - apps/desktop/src-tauri/Cargo.lock
+  - apps/desktop/src-tauri/src/adapters/files/mod.rs
+  - apps/desktop/src-tauri/src/adapters/files/backup.rs
+  - ops/verify/repository.mjs
+legacy_exit: There is no second digest implementation in the local files adapter; any replacement must preserve the stored SHA-256 contract before removing this dependency.

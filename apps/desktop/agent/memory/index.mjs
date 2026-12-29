@@ -155,16 +155,44 @@ export function openIndex(file, shelf) {
       })))
   }
 
-  function assertSavedFacts(page, request, corrections) {
-    if (page?.status !== 'saved' || page.text !== request.text ||
-        page.receipt?.operation !== request.operation ||
-        JSON.stringify(page.receipt?.target) !== JSON.stringify(request.target) ||
-        (page.receipt?.base !== undefined && page.receipt.base !== request.base.number) ||
-        (page.receipt?.sha256 !== undefined &&
-          page.receipt.sha256 !== createHash('sha256').update(request.text).digest('hex')) ||
-        (page.receipt?.restored_from !== undefined && page.receipt.restored_from !== null) ||
-        JSON.stringify(page.receipt?.references ?? []) !== JSON.stringify(request.references ?? []))
+  function factsFingerprint({ target, base, sha256, restored_from, references }) {
+    if (!target || typeof target !== 'object' || Array.isArray(target) ||
+        typeof target.project !== 'string' || target.document !== 'facts' ||
+        Object.hasOwn(target, 'season') || Object.hasOwn(target, 'episode'))
+      throw new Error('作者纠正保存 target 不完整')
+    if (!base || typeof base !== 'object' || Array.isArray(base) ||
+        typeof base.project !== 'string' || typeof base.season !== 'string' ||
+        typeof base.entry !== 'string' || !Number.isSafeInteger(base.number) || base.number < 0)
+      throw new Error('作者纠正保存 base 不完整')
+    if (typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256))
+      throw new Error('作者纠正保存 sha256 不完整')
+    if (restored_from !== null)
+      throw new Error('作者纠正保存 restored_from 不一致')
+    if (!Array.isArray(references))
+      throw new Error('作者纠正保存 references 不完整')
+    return { target, base, sha256, restored_from, references }
+  }
+
+  function assertSavedFacts(page, request, fingerprint, corrections) {
+    const receipt = page && page.receipt
+    if (!page || page.status !== 'saved' || page.text !== request.text ||
+        !receipt || typeof receipt !== 'object' || Array.isArray(receipt) ||
+        !Object.hasOwn(receipt, 'operation') || !Object.hasOwn(receipt, 'target') ||
+        !Object.hasOwn(receipt, 'base') || !Object.hasOwn(receipt, 'sha256') ||
+        !Object.hasOwn(receipt, 'restored_from') ||
+        receipt.operation !== request.operation ||
+        JSON.stringify(receipt.target) !== JSON.stringify(fingerprint.target) ||
+        receipt.base !== fingerprint.base.number ||
+        receipt.sha256 !== fingerprint.sha256 ||
+        receipt.restored_from !== fingerprint.restored_from)
       throw new Error('作者纠正保存回执与本次操作不一致，请核对作品库。')
+    if (Object.hasOwn(receipt, 'references')) {
+      if (!Array.isArray(receipt.references) ||
+          JSON.stringify(receipt.references) !== JSON.stringify(fingerprint.references))
+        throw new Error('作者纠正保存回执与本次引用不一致，请核对作品库。')
+    } else if (fingerprint.references.length !== 0) {
+      throw new Error('作者纠正保存回执缺少 references，请核对作品库。')
+    }
     return JSON.stringify(parseFactsText(page.text)) === JSON.stringify(sortCorrections(corrections))
   }
 
@@ -181,9 +209,14 @@ export function openIndex(file, shelf) {
 
   async function saveFacts(project, page, corrections, operation) {
     const text = JSON.stringify({ format: 1, corrections: sortCorrections(corrections) })
+    const fingerprint = factsFingerprint({
+      target: factsTarget(project), base: page.revision,
+      sha256: createHash('sha256').update(text).digest('hex'),
+      restored_from: null, references: [],
+    })
     const request = {
-      action: 'save', target: factsTarget(project), operation,
-      base: page.revision, text, dependencies: [], references: [],
+      action: 'save', target: fingerprint.target, operation, base: fingerprint.base,
+      text, dependencies: [], references: fingerprint.references,
     }
     const saved = await shelf(request)
     if (!saved.ok) {
@@ -191,7 +224,7 @@ export function openIndex(file, shelf) {
       if (saved.value?.code === 'verify' || saved.value?.code === 'unknown') {
         const recovered = await lookupFacts(request)
         if (!recovered) return false
-        if (!assertSavedFacts(recovered, request, corrections))
+        if (!assertSavedFacts(recovered, request, fingerprint, corrections))
           throw new Error('作者纠正保存后读回不一致，请核对作品库。')
         return true
       }
@@ -204,11 +237,11 @@ export function openIndex(file, shelf) {
     } catch (error) {
       const recovered = await lookupFacts(request)
       if (!recovered) throw error
-      if (!assertSavedFacts(recovered, request, corrections))
+      if (!assertSavedFacts(recovered, request, fingerprint, corrections))
         throw new Error('作者纠正保存后读回不一致，请核对作品库。')
       return true
     }
-    if (!assertSavedFacts(confirmed, request, corrections))
+    if (!assertSavedFacts(confirmed, request, fingerprint, corrections))
       throw new Error('作者纠正保存后读回不一致，请核对作品库。')
     return true
   }

@@ -367,6 +367,40 @@ test('作者纠错保存重入复用同一 operation：未知结果 lookup 恢�
   assert.equal(edited.value.code, 'edited')
 })
 
+test('作者纠错保存回执五字段缺失、类型错误或不一致都失败传播', async t=>{
+  const cases = [
+    ['target', receipt => { delete receipt.target }],
+    ['base', receipt => { receipt.base = '1' }],
+    ['sha256', receipt => { receipt.sha256 = '0'.repeat(64) }],
+    ['restored_from', receipt => { delete receipt.restored_from }],
+    ['references', receipt => { receipt.references = 'not-an-array' }],
+  ]
+  for (const [field, corrupt] of cases) {
+    const inner = createMemoryShelf()
+    const project = randomUUID()
+    const sourceKey = createHash('sha256').update('字段-' + field).digest('hex')
+    const shelf = async request => {
+      const result = await inner(request)
+      if (request.action === 'read' && request.target?.document === 'facts' &&
+          result.ok && result.value.status === 'saved') {
+        const page = structuredClone(result.value)
+        corrupt(page.receipt)
+        return { ok:true, value:page }
+      }
+      return result
+    }
+    const index = openIndex(':memory:', shelf)
+    await assert.rejects(
+      index.setCorrection(project, {
+        season:1, episode:1, sourceKey, decision:'confirmed', basis:'字段反例',
+      }),
+      /作者纠正保存回执/,
+      field,
+    )
+    index.close()
+  }
+})
+
 // 模拟升级前用户机器上已存在的旧 ledger 文件与表（现行 openIndex 不再负责建表）。
 function seedLegacyLedger(ledgerFile, project, sourceKey, basis = '老机器确认') {
   const legacyDb = new DatabaseSync(ledgerFile)

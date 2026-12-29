@@ -1,4 +1,5 @@
 import { shelfFailure } from '../../ops/preview/shelf.mjs'
+import { createHash } from 'node:crypto'
 
 // In-memory implementation of the shelf wire contract used by author-flow tests.
 // It mirrors the published page, operation replay, conflict, dependency and restore rules
@@ -22,6 +23,10 @@ function targetRevision(target, number) {
 
 function blank(target) {
   return { status:'empty', revision:targetRevision(target, 0), text:'', receipt:null }
+}
+
+function sha256(text) {
+  return createHash('sha256').update(text).digest('hex')
 }
 
 function fingerprint(request) {
@@ -112,8 +117,9 @@ export function createMemoryShelf() {
         status:'candidate',
         revision:targetRevision(target, base.number),
         text,
-        receipt:{ operation, target:clone(target), base:base.number, project_version:null, references:clone(references),
-          ...(restoredFrom !== undefined ? { restored_from:restoredFrom } : {}) },
+        receipt:{ operation, target:clone(target), base:base.number, sha256:sha256(text),
+          project_version:null, restored_from:restoredFrom === undefined ? null : restoredFrom,
+          references:clone(references) },
       }
       operations.set(operation, { target:clone(target), fingerprint:fingerprint(request), page:candidate, published:false })
       return fail('edited', '原稿已经更新')
@@ -123,9 +129,9 @@ export function createMemoryShelf() {
       status:'saved',
       revision:targetRevision(target, base.number + 1),
       text,
-      receipt:{ operation, target:clone(target), base:base.number, project_version:projectVersion,
-        ...(restoredFrom !== undefined ? { restored_from:restoredFrom } : {}),
-        ...(references.length ? { references:clone(references) } : {}) },
+      receipt:{ operation, target:clone(target), base:base.number, sha256:sha256(text),
+        project_version:projectVersion, restored_from:restoredFrom === undefined ? null : restoredFrom,
+        references:clone(references) },
     }
     pages.set(targetKey(target), page)
     const versions = history.get(targetKey(target)) ?? []

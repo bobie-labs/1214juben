@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { createWindowsInstaller, sha256Bytes } from '../../ops/release/installer.mjs'
+import { createWindowsInstaller, requiredInstallerFiles, sha256Bytes } from '../../ops/release/installer.mjs'
 import { extractZip } from '../../ops/release/zip.mjs'
 import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 
@@ -47,6 +48,22 @@ function readInstallState(installRoot) {
   return JSON.parse(readFileSync(join(installRoot, 'state.json'), 'utf8').replace(/^\uFEFF/, ''))
 }
 
+// 已安装版本目录必须与发布安装器 ZIP 同一份唯一文件清单，且逐文件摘要由 installer.json 约束。
+// 清单只取 installer.mjs 的 requiredInstallerFiles，不在这里另写一套文件名，避免两边漂移。
+function assertInstalledVersionFiles(installRoot, version, exeSha) {
+  const versionDir = join(installRoot, 'versions', version)
+  const landed = readdirSync(versionDir).sort()
+  assert.deepEqual(landed, [...requiredInstallerFiles].sort(),
+    `已安装版本目录必须落地同一份文件清单：${versionDir}`)
+  const metadata = JSON.parse(readFileSync(join(versionDir, 'installer.json'), 'utf8').replace(/^\uFEFF/, ''))
+  assert.equal(metadata.files['studio-local.exe'], exeSha)
+  for (const name of requiredInstallerFiles) {
+    if (name === 'installer.json') continue
+    const digest = createHash('sha256').update(readFileSync(join(versionDir, name))).digest('hex')
+    assert.equal(digest, metadata.files[name], `已安装版本内 ${name} 的摘要必须与 installer.json 一致`)
+  }
+}
+
 export function verifyInstallerSelfCheck(binPath, { root = workspaceRoot } = {}) {
   const binary = resolve(binPath)
   if (!existsSync(binary) || !statSync(binary).isFile() || !binary.toLowerCase().endsWith('.exe')) {
@@ -82,11 +99,13 @@ export function verifyInstallerSelfCheck(binPath, { root = workspaceRoot } = {})
     assert.equal(state51.artifact_sha256, exeSha)
     assert.equal(state51.data_preservation.unchanged, true)
     assert.equal(readFileSync(join(data51, 'marker.txt'), 'utf8'), '原有作品数据不动')
+    assertInstalledVersionFiles(root51, version, exeSha)
 
     const root7 = join(runDir, 'install-ps7')
     const ps7 = runInstaller(pkg7, root7, join(runDir, 'data-ps7'), 'pwsh.exe')
     assert.equal(ps7.status, 0, `pwsh.exe（PowerShell 7）自检必须 exit 0：${ps7.stderr || ps7.stdout}`)
     assert.equal(readInstallState(root7).self_check, 'passed')
+    assertInstalledVersionFiles(root7, version, exeSha)
 
     const corruptBundleDir = join(runDir, 'bundle-tampered')
     mkdirSync(corruptBundleDir)

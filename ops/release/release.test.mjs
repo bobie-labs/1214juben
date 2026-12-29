@@ -2,11 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash, createSign, generateKeyPairSync } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { installVersion, rollbackVersion } from './install.mjs'
 import { buildServerManifest, canonicalJson, digest, signingPayload, versionManifestDigest } from './manifest.mjs'
-import { createWindowsInstaller, readInstallerTemplates, readInstallerZip } from './installer.mjs'
+import { createWindowsInstaller, readInstallerTemplates, readInstallerZip, requiredInstallerFiles } from './installer.mjs'
 import { publishVersion } from './publish.mjs'
 import { runCommand } from './release.mjs'
 import { extractZip, writeZip } from './zip.mjs'
@@ -775,11 +775,13 @@ test('安装器 ZIP 内的 PowerShell 模板以 UTF-8 BOM 开头，能被 Window
       templateDir: installerTemplatesDir(),
     })
     const files = new Map(extractZip(built.bytes).map(file => [file.path, file.bytes]))
+    assert.deepEqual([...files.keys()].sort(), [...requiredInstallerFiles].sort())
     for (const name of ['Install.ps1', 'Rollback.ps1']) {
       assert.deepEqual([...files.get(name).subarray(0, 3)], [0xef, 0xbb, 0xbf], `${name} 入包后必须保留 BOM`)
       assert.equal(sha256Of(files.get(name)).length, 64)
     }
     const plain = new Map([...files].map(([name, bytes]) => [name, bytes.subarray(name.endsWith('.ps1') ? 3 : 0).toString('utf8')]))
+    assert.ok(plain.get('Install.ps1').includes(`$expectedFiles = @(${requiredInstallerFiles.map(name => `'${name}'`).join(',')})`))
     assert.match(plain.get('Install.ps1'), /安装包缺少 installer\.json/)
     assert.match(plain.get('Rollback.ps1'), /没有可回滚的上一版本/)
     if (process.platform === 'win32') {
@@ -902,6 +904,40 @@ test('同提交换入另一份安装器并改写 entry.artifact_sha256 时拒绝
     assert.equal(installed.signature, 'signature_valid')
     assert.equal(readPointer(server, 'current').version, 'v0.1.0-preview.26')
     assert.deepEqual(readFileSync(join(server, 'versions', 'v0.1.0-preview.26', 'payload', 'studio-local.exe')), Buffer.from('版本内容'))
+  } finally {
+    removeTempDirectory(workspaceRoot, root)
+  }
+})
+
+test('服务端 payload 仅提取程序和构建清单，安装和回滚脚本留在客户端 ZIP', () => {
+  const { root, server, protectedPaths } = fixture()
+  try {
+    const built = createWindowsInstaller({
+      runtimeBundleDir: runtimeBundle(server, commitA),
+      version: 'v0.1.0-preview.26',
+      commitSha: commitA,
+      templateDir: installerTemplatesDir(),
+    })
+    const artifactPath = join(root, 'candidate-setup.zip')
+    writeFileSync(artifactPath, built.bytes)
+    publish(server, 'v0.1.0-preview.26', commitA, {
+      artifactPath,
+      startupCheck: { command: process.execPath, args: ['-e', ''] },
+    })
+    installVersion({
+      serverRoot: server,
+      version: 'v0.1.0-preview.26',
+      clientVersion: 'v0.1.0-preview.26',
+      protectedPaths,
+    })
+
+    const packageFiles = new Map(extractZip(readFileSync(artifactPath)).map(file => [file.path, file.bytes]))
+    const payloadDir = join(server, 'versions', 'v0.1.0-preview.26', 'payload')
+    const runtimeFiles = ['build.json', 'studio-local.exe']
+    assert.deepEqual(readdirSync(payloadDir).sort(), runtimeFiles)
+    for (const name of runtimeFiles) {
+      assert.deepEqual(readFileSync(join(payloadDir, name)), packageFiles.get(name))
+    }
   } finally {
     removeTempDirectory(workspaceRoot, root)
   }

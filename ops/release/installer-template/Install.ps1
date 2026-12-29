@@ -24,6 +24,20 @@ function Sha256([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+# Windows 路径比较口径：文件系统不区分大小写，末尾分隔符也不影响指向同一个目录。
+# 作品库目录的比较必须用同一口径，否则同一个目录换个写法就会被当成换目录。
+function CanonicalPath([string]$Path) {
+    $full = [IO.Path]::GetFullPath($Path)
+    $trimmed = $full.TrimEnd([char[]]@('\', '/'))
+    if ($trimmed.Length -lt 3) { return $full }
+    return $trimmed
+}
+
+function SamePath([string]$Left, [string]$Right) {
+    if ([string]::IsNullOrWhiteSpace($Left) -or [string]::IsNullOrWhiteSpace($Right)) { return $false }
+    return [StringComparer]::OrdinalIgnoreCase.Equals((CanonicalPath $Left), (CanonicalPath $Right))
+}
+
 function Snapshot([string[]]$Paths) {
     $items = @()
     foreach ($path in $Paths) {
@@ -58,7 +72,7 @@ if ($meta.kind -cne '1214juben-windows-installer' -or $meta.platform -cne 'windo
     $meta.files.'studio-local.exe' -cne $meta.build_sha256) {
     Fail 'installer_metadata' 'installer.json 与 build.json 的版本、提交或 SHA256 绑定无效。'
 }
-$expectedFiles = @('Install.cmd','Install.ps1','Rollback.cmd','Rollback.ps1','studio-local.exe','build.json','installer.json')
+$expectedFiles = @(__REQUIRED_INSTALLER_FILES__)
 foreach ($name in $expectedFiles) {
     if ($name -eq 'installer.json') { continue }
     if ($meta.files.$name -cnotmatch '^[0-9a-f]{64}$') { Fail 'installer_metadata' "缺少逐文件 SHA256：$name" }
@@ -72,14 +86,36 @@ $statePath = Join-Path $InstallRoot 'state.json'
 $currentPath = Join-Path $InstallRoot 'current.txt'
 $previousPath = Join-Path $InstallRoot 'previous.txt'
 $versionsRoot = Join-Path $InstallRoot 'versions'
-if ([string]::IsNullOrWhiteSpace($DataRoot)) {
-    if ($env:STUDIO_INSTALL_DATA) { $DataRoot = $env:STUDIO_INSTALL_DATA }
-    elseif ($env:STUDIO_DATA_ROOT) { $DataRoot = $env:STUDIO_DATA_ROOT }
-    else { $DataRoot = Join-Path $InstallRoot 'data' }
-}
-$DataRoot = [IO.Path]::GetFullPath($DataRoot)
-$before = Snapshot @($DataRoot)
 $hadCurrent = Test-Path -LiteralPath $currentPath -PathType Leaf
+# 作品库目录只有一处真源：既有安装写下的 state.json.data_root。
+# 升级若按本次参数、环境变量或默认目录重算，用户的作品就会从旧目录"消失"。
+$existingState = $null
+if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+    try { $existingState = [IO.File]::ReadAllText($statePath, [Text.Encoding]::UTF8) | ConvertFrom-Json } catch { $existingState = $null }
+}
+$recordedDataRoot = ''
+if ($existingState -and $existingState.data_root -is [string] -and -not [string]::IsNullOrWhiteSpace($existingState.data_root)) {
+    $recordedDataRoot = CanonicalPath ([string]$existingState.data_root)
+}
+$requestedDataRoot = $DataRoot
+$requestedExplicit = -not [string]::IsNullOrWhiteSpace($DataRoot)
+if ([string]::IsNullOrWhiteSpace($requestedDataRoot)) {
+    if ($env:STUDIO_INSTALL_DATA) { $requestedDataRoot = $env:STUDIO_INSTALL_DATA }
+    elseif ($env:STUDIO_DATA_ROOT) { $requestedDataRoot = $env:STUDIO_DATA_ROOT }
+    else { $requestedDataRoot = Join-Path $InstallRoot 'data' }
+}
+$requestedDataRoot = CanonicalPath $requestedDataRoot
+if ($recordedDataRoot) {
+    if ($requestedExplicit -and -not (SamePath $requestedDataRoot $recordedDataRoot)) {
+        Fail 'data_root_change_unsupported' "既有安装的作品库目录是 $recordedDataRoot；本次指定的作品库目录不同，暂不支持更换作品库目录，已停止。"
+    }
+    $DataRoot = $recordedDataRoot
+} elseif ($hadCurrent) {
+    Fail 'install_state_incomplete' "既有安装没有记录作品库目录（$statePath），无法确认作品位置，已停止。"
+} else {
+    $DataRoot = $requestedDataRoot
+}
+$before = Snapshot @($DataRoot)
 $oldVersion = if ($hadCurrent) { ([IO.File]::ReadAllText($currentPath, [Text.Encoding]::UTF8)).Trim() } else { '' }
 [void][IO.Directory]::CreateDirectory($versionsRoot)
 $versionDir = Join-Path $versionsRoot $meta.version
@@ -89,7 +125,7 @@ $movedOld = $false
 $installed = $false
 [void][IO.Directory]::CreateDirectory($stage)
 try {
-    foreach ($name in @('studio-local.exe','build.json','installer.json','Install.ps1','Rollback.ps1','Install.cmd','Rollback.cmd')) {
+    foreach ($name in $expectedFiles) {
         Copy-Item -LiteralPath (Join-Path $package $name) -Destination (Join-Path $stage $name)
     }
     if ((Sha256 (Join-Path $stage 'studio-local.exe')) -cne $meta.build_sha256) {
@@ -160,16 +196,18 @@ try {
         }
     }
     $message = if ($_.Exception) { $_.Exception.Message } else { [string]$_ }
-    $after = Snapshot @($DataRoot)
-    $state = [ordered]@{
-        version = $(if ($hadCurrent) { $oldVersion } else { $null })
-        rollback_reason = 'install_failed'
-        rollback_result = $(if ($hadCurrent) { 'kept_current' } else { 'no_current_version' })
-        failed_version = $meta.version
-        updated_at = [DateTime]::UtcNow.ToString('o')
-        data_preservation = [ordered]@{ checked = $before.Count; unchanged = (SameSnapshot $before $after) }
+    if (!$hadCurrent -and !(Test-Path -LiteralPath $statePath)) {
+        $after = Snapshot @($DataRoot)
+        $state = [ordered]@{
+            version = $null
+            rollback_reason = 'install_failed'
+            rollback_result = 'no_current_version'
+            failed_version = $meta.version
+            updated_at = [DateTime]::UtcNow.ToString('o')
+            data_preservation = [ordered]@{ checked = $before.Count; unchanged = (SameSnapshot $before $after) }
+        }
+        [IO.File]::WriteAllText($statePath, ($state | ConvertTo-Json -Depth 8), [Text.Encoding]::UTF8)
     }
-    try { [IO.File]::WriteAllText($statePath, ($state | ConvertTo-Json -Depth 8), [Text.Encoding]::UTF8) } catch {}
     Write-Error ("Install failed: " + $message)
     exit 1
 }

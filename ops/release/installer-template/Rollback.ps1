@@ -26,21 +26,24 @@ if (!(Test-Path -LiteralPath (Join-Path $previousDir 'studio-local.exe') -PathTy
 $meta = [IO.File]::ReadAllText((Join-Path $previousDir 'installer.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
 $actual = (Get-FileHash -LiteralPath (Join-Path $previousDir 'studio-local.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($actual -cne $meta.build_sha256) { Fail 'previous_digest_mismatch' '上一版本程序摘要与元数据不符。' }
+if (!(Test-Path -LiteralPath $statePath -PathType Leaf)) {
+    Fail 'rollback_state_invalid' '当前安装状态文件缺失，不能确认作品库目录。'
+}
+$oldState = [IO.File]::ReadAllText($statePath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+if ($oldState.version -cne $current -or $oldState.data_root -isnot [string] -or
+    [string]::IsNullOrWhiteSpace($oldState.data_root)) {
+    Fail 'rollback_state_invalid' '当前安装状态与版本指针不一致，或未记录作品库目录。'
+}
 $oldCurrent = $current
 [IO.File]::WriteAllText($currentPath, $previous, [Text.Encoding]::UTF8)
 if ([string]::IsNullOrWhiteSpace($oldCurrent)) { Remove-Item -LiteralPath $previousPath -Force -ErrorAction SilentlyContinue }
 else { [IO.File]::WriteAllText($previousPath, $oldCurrent, [Text.Encoding]::UTF8) }
-$oldState = $null
-if (Test-Path -LiteralPath $statePath -PathType Leaf) {
-    try { $oldState = [IO.File]::ReadAllText($statePath, [Text.Encoding]::UTF8) | ConvertFrom-Json } catch {}
-}
-$dataRoot = if ($oldState -and $oldState.data_root) { [string]$oldState.data_root } else { Join-Path $InstallRoot 'data' }
 $newState = [ordered]@{
     version = $previous
     commit_sha = $meta.commit_sha
     artifact_sha256 = $meta.build_sha256
     install_root = $InstallRoot
-    data_root = $dataRoot
+    data_root = $oldState.data_root
     self_check = 'rollback'
     updated_at = [DateTime]::UtcNow.ToString('o')
     rollback_reason = 'manual_rollback'

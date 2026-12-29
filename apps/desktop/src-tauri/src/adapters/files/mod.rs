@@ -8,7 +8,7 @@ pub use drafts::{EpisodeDraft, ExactEpisode};
 
 use crate::work::history::{Change, History, Market, Project};
 use crate::work::{Conflict, Draft, Reference, Revision, Target};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io;
@@ -152,7 +152,22 @@ pub struct Page {
     pub status: &'static str,
     pub revision: Revision,
     pub text: String,
+    #[serde(serialize_with = "serialize_page_receipt")]
     pub receipt: Option<Change>,
+}
+
+fn serialize_page_receipt<S: Serializer>(
+    receipt: &Option<Change>,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    match receipt {
+        Some(change) if change.references.is_empty() => {
+            let mut value = serde_json::to_value(change).map_err(serde::ser::Error::custom)?;
+            value["references"] = serde_json::json!([]);
+            value.serialize(serializer)
+        }
+        _ => receipt.serialize(serializer),
+    }
 }
 
 fn page(dir: &Path, change: &Change) -> Result<Page> {

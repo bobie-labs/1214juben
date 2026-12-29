@@ -367,6 +367,23 @@ test('作者纠错保存重入复用同一 operation：未知结果 lookup 恢�
   assert.equal(edited.value.code, 'edited')
 })
 
+test('作者纠错读回按 target 字段和值核对，不依赖 Rust JSON 的键顺序', async t=>{
+  const inner = createMemoryShelf()
+  const project = randomUUID()
+  const index = openIndex(':memory:', async request => {
+    const result = await inner(request)
+    if (request.action === 'read' && result.ok && result.value.status === 'saved') {
+      const { document, project } = result.value.receipt.target
+      result.value.receipt.target = { document, project }
+    }
+    return result
+  })
+  t.after(index.close)
+  const correction = { season:1, episode:1, sourceKey:'0'.repeat(64), decision:'confirmed', basis:'键顺序' }
+  await index.setCorrection(project, correction)
+  assert.deepEqual(await index.corrections(project), [correction])
+})
+
 test('作者纠错保存回执五字段缺失、类型错误或不一致都失败传播', async t=>{
   const cases = [
     ['target', receipt => { delete receipt.target }],

@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 
 function validate(page, project, operation) {
   const r = page?.receipt
@@ -181,7 +182,7 @@ export function openIndex(file, shelf) {
         !Object.hasOwn(receipt, 'base') || !Object.hasOwn(receipt, 'sha256') ||
         !Object.hasOwn(receipt, 'restored_from') ||
         receipt.operation !== request.operation ||
-        JSON.stringify(receipt.target) !== JSON.stringify(fingerprint.target) ||
+        !isDeepStrictEqual(receipt.target, fingerprint.target) ||
         receipt.base !== fingerprint.base.number ||
         receipt.sha256 !== fingerprint.sha256 ||
         receipt.restored_from !== fingerprint.restored_from)

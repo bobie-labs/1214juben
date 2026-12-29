@@ -348,7 +348,15 @@ fn facts_and_identity_rebind_stay_consistent_across_backup_and_restore() {
     let ep_saved = shelf.run(shelf.edit(&ep, "第1集正文：蓝漆票号17。"));
     let ep_op = ep_saved["receipt"]["operation"].as_str().unwrap().to_string();
     let facts_text = "{\"format\":1,\"corrections\":[{\"season\":1,\"episode\":1,\"sourceKey\":\"abc\",\"decision\":\"corrected\",\"basis\":\"票号不是71\"}]}";
-    shelf.run(shelf.edit(&facts, facts_text));
+    let save_facts = shelf.edit(&facts, facts_text);
+    let saved_facts = shelf.run(save_facts.clone());
+    assert_eq!(saved_facts["receipt"]["references"], json!([]));
+    assert_eq!(shelf.read(&facts), saved_facts);
+    assert_eq!(
+        shelf.run(json!({"action":"lookup","target":facts,"operation":save_facts["operation"]})),
+        saved_facts
+    );
+    assert_eq!(shelf.run(save_facts), saved_facts);
 
     // body 里的作者文字含引号和旧编号，绝不能被身份重绑误改；只有 source.operation 与 project 字段重绑。
     let map_text = json!({
@@ -377,12 +385,21 @@ fn facts_and_identity_rebind_stay_consistent_across_backup_and_restore() {
     );
 
     let backup = shelf.run(json!({"action":"backup","project":id}));
+    let backed_up_facts = backup["data"]["history"]["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|change| change["operation"] == saved_facts["receipt"]["operation"])
+        .unwrap();
+    assert!(backed_up_facts.get("references").is_none());
     let copy = shelf.run(json!({"action":"import_copy","backup":backup,"title":"换机副本"}));
     let cid = copy["id"].as_str().unwrap();
     let copy_facts = json!({"project":cid,"document":"facts"});
-    assert_eq!(shelf.read(&copy_facts)["text"], json!(facts_text));
-    assert_eq!(shelf.read(&copy_facts)["revision"]["entry"], "facts");
-    assert_eq!(shelf.read(&copy_facts)["revision"]["season"], "series");
+    let restored_facts = shelf.read(&copy_facts);
+    assert_eq!(restored_facts["text"], json!(facts_text));
+    assert_eq!(restored_facts["revision"]["entry"], "facts");
+    assert_eq!(restored_facts["revision"]["season"], "series");
+    assert_eq!(restored_facts["receipt"]["references"], json!([]));
 
     let copy_map_text = shelf.read(&json!({"project":cid,"document":"map"}))["text"]
         .as_str()
@@ -488,8 +505,9 @@ fn map_page_dependencies_lock_inside_shelf_and_references_roundtrip() {
     save_ep["references"] = json!([entry_ref]);
     let saved_ep = shelf.run(save_ep);
     let looked_up = shelf.run(json!({"action":"lookup","target":first,"operation":saved_ep["receipt"]["operation"]}));
-    assert_eq!(looked_up["receipt"]["references"][0]["target"]["entry"], "ep9-entry");
-    assert_eq!(looked_up["receipt"]["references"][0]["revision"]["number"], 1);
+    assert_eq!(saved_ep["receipt"]["references"], json!([entry_ref]));
+    assert_eq!(looked_up, saved_ep);
+    assert_eq!(shelf.read(&first), saved_ep);
 
     // Page-level lock: any map change (even an unrelated entry) advances map revision.
     let map2 = shelf.run(shelf.edit(&map, "{\"format\":1,\"entries\":[{\"id\":\"other\"}]}"));

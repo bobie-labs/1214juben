@@ -1093,7 +1093,7 @@ test('旧高权限 secret 与保护 API 运行时读取均被拒绝，外部门�
     readFileSync(join(root, 'docs/检查表.md'), 'utf8'),
     readFileSync(join(root, 'docs/项目协作.md'), 'utf8'),
   ]) {
-    assert.match(doc, /版本席在合入前/)
+    assert.match(doc, /总管在合入前/)
     assert.doesNotMatch(doc, /TRUSTED_WORKFLOW_ADMIN_TOKEN|Administration: read/)
   }
 })
@@ -1259,10 +1259,10 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
   assert.ok(checklist.includes('required checks 为 `approve`、`check`、`windows`'))
   assert.ok(checklist.includes('strict=true'))
   assert.ok(checklist.includes('enforce_admins=true'))
-  assert.ok(checklist.includes('版本席在合入前'))
+  assert.ok(checklist.includes('总管在合入前'))
   const readme = readFileSync(join(root, 'README.md'), 'utf8')
   const collaboration = readFileSync(join(root, 'docs/项目协作.md'), 'utf8')
-  for (const doc of [checklist, readme, collaboration]) {
+  for (const doc of [checklist, readme]) {
     assert.ok(doc.includes('受信'))
     assert.ok(doc.includes('pull_request_target'))
     assert.ok(doc.includes('两种入口'))
@@ -1270,7 +1270,7 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
     assert.ok(doc.includes('protected=true'))
     assert.ok(doc.includes('保护 API HTTP 200'))
     assert.ok(doc.includes('required checks'))
-    assert.ok(doc.includes('版本席在合入前'))
+    assert.ok(doc.includes('总管在合入前'))
     assert.ok(doc.includes('approve'))
     assert.ok(doc.includes('check'))
     assert.ok(doc.includes('windows'))
@@ -1281,6 +1281,9 @@ test('两个不同提交号分别标出规则与候选，检出、产物和消�
     assert.ok(!doc.includes('.github/workflows/windows.yml'))
     assert.ok(!doc.includes('当前主线仍部署旧入口'))
   }
+  assert.ok(collaboration.includes('受信'))
+  assert.ok(collaboration.includes('总管在合入前'))
+  assert.ok(!collaboration.includes('TRUSTED_WORKFLOW_ADMIN_TOKEN'))
 })
 
 test('受信执行器与候选分列：规则基线在 main 历史，PR base 由 API 复核，手工派发只允许 main', { skip: process.platform !== 'win32' }, async () => {

@@ -1068,8 +1068,14 @@ fn memory_reads_only_current_published_episodes_in_the_same_project() {
     shelf.call(stale.clone(), false);
     let latest = shelf.run(shelf.edit(&a, "票号 71。"));
     let foreign = shelf.run(shelf.edit(&b, "另一个项目。"));
+    let episode_head = |page: &Value| {
+        let mut head = page["receipt"].clone();
+        assert_eq!(head["references"], json!([]));
+        head.as_object_mut().unwrap().remove("references");
+        head
+    };
     let heads = shelf.run(json!({"action":"episodes","project":a["project"]}));
-    assert_eq!(heads, json!([latest["receipt"]]));
+    assert_eq!(heads, json!([episode_head(&latest)]));
     let read = |id: &Value| json!({"action":"sources","project":a["project"],"operations":[id]});
     for id in [
         &old["receipt"]["operation"],
@@ -1088,8 +1094,8 @@ fn memory_reads_only_current_published_episodes_in_the_same_project() {
     assert_eq!(restored["revision"]["number"], 3);
     let heads = shelf.run(json!({"action":"episodes","project":a["project"]}));
     assert_eq!(heads.as_array().unwrap().len(), 2);
-    assert!(heads.as_array().unwrap().contains(&restored["receipt"]));
-    assert!(heads.as_array().unwrap().contains(&season_two["receipt"]));
+    assert!(heads.as_array().unwrap().contains(&episode_head(&restored)));
+    assert!(heads.as_array().unwrap().contains(&episode_head(&season_two)));
     assert_eq!(shelf.call(read(&latest["receipt"]["operation"]), false)["code"], "stale_inputs");
     let restored_page = shelf.run(read(&restored["receipt"]["operation"]));
     assert_eq!(restored_page[0], restored);

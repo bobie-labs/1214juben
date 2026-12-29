@@ -373,6 +373,7 @@ test('作者纠错保存回执五字段缺失、类型错误或不一致都失�
     ['base', receipt => { receipt.base = '1' }],
     ['sha256', receipt => { receipt.sha256 = '0'.repeat(64) }],
     ['restored_from', receipt => { delete receipt.restored_from }],
+    ['references-missing', receipt => { delete receipt.references }],
     ['references', receipt => { receipt.references = 'not-an-array' }],
   ]
   for (const [field, corrupt] of cases) {

@@ -186,13 +186,9 @@ export function openIndex(file, shelf) {
         receipt.sha256 !== fingerprint.sha256 ||
         receipt.restored_from !== fingerprint.restored_from)
       throw new Error('作者纠正保存回执与本次操作不一致，请核对作品库。')
-    if (Object.hasOwn(receipt, 'references')) {
-      if (!Array.isArray(receipt.references) ||
-          JSON.stringify(receipt.references) !== JSON.stringify(fingerprint.references))
-        throw new Error('作者纠正保存回执与本次引用不一致，请核对作品库。')
-    } else if (fingerprint.references.length !== 0) {
-      throw new Error('作者纠正保存回执缺少 references，请核对作品库。')
-    }
+    if (!Object.hasOwn(receipt, 'references') || !Array.isArray(receipt.references) ||
+        JSON.stringify(receipt.references) !== JSON.stringify(fingerprint.references))
+      throw new Error('作者纠正保存回执与本次引用不一致，请核对作品库。')
     return JSON.stringify(parseFactsText(page.text)) === JSON.stringify(sortCorrections(corrections))
   }
 

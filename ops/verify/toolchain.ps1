@@ -12,8 +12,8 @@ function Initialize-IsolatedRust([string]$Work) {
         $name = "$pkg-1.93.1-$triple"
         $file = Join-Path $Work "$pkg.tar.gz"
         Write-Output "Fetching $name"
-        $url = "https://static.rust-lang.org/dist/2026-02-12/$name.tar.gz"
-        $opts = @('--fail','--silent','--show-error','--max-time','240','--output',$file)
+        $url = "https://rsproxy.cn/dist/2026-02-12/$name.tar.gz"
+        $opts = @('--fail','--silent','--show-error','--location','--retry','2','--retry-delay','2','--max-time','240','--output',$file)
         curl.exe @opts $url
         $transfer = $LASTEXITCODE
         if ($transfer -in 18,56 -and (Test-Path -LiteralPath $file -PathType Leaf) -and

@@ -112,7 +112,7 @@ export function marketDesk(region='CN',draft) {
       ${guidance?`<button data-chart="-1" aria-pressed="${index===-1}">投稿提醒</button>`:''}</div>`
     if (index===-1 && guidance) {
       const at=guidance.watch?.checked
-      progress.textContent=data.updating?'正在检查更新…':(at?'上次检查 '+date(at):'人工核读记录')+'　·　查看不扣积分'
+      progress.textContent=data.updating?'正在检查更新…':(at?'上次检查 '+date(at):'人工核读记录')+'　·　查看不发模型请求'
       panel.innerHTML=nav+submissionView(guidance,card,!!draft && selected===regionIndex)
       const discuss=panel.querySelector('[data-discuss]')
       if (discuss) discuss.onclick=()=>{
@@ -125,7 +125,7 @@ export function marketDesk(region='CN',draft) {
     const board=sample.boards[index]
     const {items,active}=list(sample,board,chosen)
     const last=board.checked?'上次检查 '+date(board.checked):'还没核过'
-    progress.textContent=data.problem ?? (data.updating?'正在更新，先看本机已有资料…':last+'　·　只查看公开资料，不扣积分')
+    progress.textContent=data.problem ?? (data.updating?'正在更新，先看本机已有资料…':last+'　·　只查看公开资料，不发模型请求')
     panel.innerHTML=`${nav}
       <div class="chart-meta"><span>${esc(board.scope)}${board.day?'　·　'+esc(board.day):''}</span>${source(board.url,'看原榜')}</div>
       <div class="chart-columns">${items?`<div class="chart-list">${items}</div>`:''}

@@ -126,7 +126,7 @@ export function structureView({ host, book, season, page, dirty, getDoc, setDoc,
       <div id="str-lookup-result"></div>
     </section>
     <section class="map-ai str-ai">
-      <header><h3>请编剧构思阶段候选</h3><small>另计积分 · 只读本季已保存的总结和地图里的前提、终点、已有阶段</small></header>
+      <header><h3>请编剧构思阶段候选</h3><small>记录实际模型用量 · 只读本季已保存的总结和地图里的前提、终点、已有阶段</small></header>
       <p id="str-basis" class="map-basis">正在核对依据…</p>
       <form id="str-ask">
         <textarea id="str-prompt" rows="3" placeholder="可选，例如：第一阶段到第 200 集结束，重点写失去住处。"></textarea>

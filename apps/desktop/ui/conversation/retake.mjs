@@ -9,7 +9,7 @@ export function anotherTake(page,{start,end},submit) {
     <label>这次想让谁做什么？
       <textarea required rows="3" maxlength="1600" placeholder="比如，只拍等在门外的阿陶。他看不见屋里发生的事。"></textarea>
     </label>
-    <p class="muted">编剧会读已有设定和前后文，不看这里选中的原句。试写会用积分，采用后才改原稿。</p>
+    <p class="muted">编剧会读已有设定和前后文，不看这里选中的原句。试写会调用模型，采用后才改原稿。</p>
     <button class="button" disabled>另写这段</button>
   </form>`)
   const form=dialog.querySelector('.retake')

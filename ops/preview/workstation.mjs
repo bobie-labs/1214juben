@@ -37,7 +37,6 @@ export async function workstation({folder, bin, research, show}) {
   const base=await realpath(folder)
   const screen=join(base,'窗口')
   const books=join(base,'作品')
-  const identity=join(base,'设备')
   let preview, assistant, lock
   let open=0, closed=false
   const exit=Promise.withResolvers()
@@ -72,10 +71,10 @@ export async function workstation({folder, bin, research, show}) {
   lock=await claim(base,display)
   if (!lock) return {existing:true}
   try {
-    for(const path of [screen,books,identity]) await mkdir(path,{recursive:true})
+    for(const path of [screen,books]) await mkdir(path,{recursive:true})
     const shelf=await openShelf(bin,books)
-    assistant=await openAssistant(shelf,books,research,identity)
-    preview=await startPreview({shelf,agent:assistant.agent,credits:assistant.credits})
+    assistant=await openAssistant(shelf,books,research)
+    preview=await startPreview({shelf,agent:assistant.agent})
     display()
     return {existing:false,finished:exit.promise,stop}
   } catch (e) {

@@ -142,7 +142,7 @@ export async function storyMap({ root, book, season, page, draft, dirty, locked,
     <div id="map-draft" class="map-draft" hidden></div>
     <form id="map-form" class="map-form">${FIELD_DEFS.map(def => fieldHtml(def, draft.doc, false)).join('')}</form>
     <section class="map-ai">
-      <header><h3>请编剧一起想</h3><small>另计积分 · 只读本季已保存的总结和你的补充</small></header>
+      <header><h3>请编剧一起想</h3><small>记录实际模型用量 · 只读本季已保存的总结和你的补充</small></header>
       <p id="map-basis" class="map-basis">正在核对依据…</p>
       <form id="map-ask">
         <textarea id="map-prompt" rows="3" placeholder="只写一句灵感也行，例如：借条决定一家人的住处。"></textarea>

@@ -149,7 +149,7 @@ export function verifySource({
     log('空库核验：ops/verify/portable.mjs 通过，隔离目录已回收。')
     log('手写预览（在解压目录根运行，打开它打印的 http://127.0.0.1:端口；Ctrl+C 结束）：')
     log(`  ${command}`)
-    log('预览只使用这个新建空目录，清除模型与积分变量后调用现有预览服务，不读取已有作品或研究资料。')
+    log('预览只使用这个新建空目录，清除模型与 provider 变量后调用现有预览服务，不读取已有作品或研究资料。')
     return { binary: delivered, workshop, provenance, command }
   } finally {
     try {

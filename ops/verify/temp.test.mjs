@@ -246,28 +246,21 @@ test('writing 入口在加载外部目录依赖和写入前拒绝非受控目录
   }
 })
 
-test('独立长篇样本只用 temp.mjs 的仓内 tmp 目录并拒绝外部临时目录参数', () => {
+test('窗口写作旅程拒绝外部预览目录参数', () => {
   const cwd = fixture()
-  const script = join(root, 'tests/journeys/long-story.mjs')
+  const script = join(root, 'tests/journeys/writing.mjs')
   try {
     const rejected = join(cwd, 'scratch')
     const extra = spawnSync(process.execPath, [script, join(cwd, 'missing-bin'), rejected], {
-      cwd, encoding: 'utf8', windowsHide: true, timeout: 10000,
+      cwd, env: { ...process.env, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1' },
+      encoding: 'utf8', windowsHide: true, timeout: 10000,
     })
     assert.notEqual(extra.status, 0)
-    assert.match(extra.stderr, /只接受作品库程序/)
+    assert.match(extra.stderr, /预览目录必须是/)
     assert.doesNotMatch(extra.stderr, /MODULE_NOT_FOUND|Cannot find module/)
     assert.equal(existsSync(rejected), false)
     assert.deepEqual(readdirSync(cwd), [])
 
-    const standalone = spawnSync(process.execPath, [script, join(cwd, 'missing-bin')], {
-      cwd, encoding: 'utf8', windowsHide: true, timeout: 10000,
-    })
-    assert.notEqual(standalone.status, 0)
-    assert.match(standalone.stderr, /ENOENT/)
-    assert.match(standalone.stderr, /missing-bin/)
-    assert.doesNotMatch(standalone.stderr, /MODULE_NOT_FOUND|Cannot find module/)
-    assert.equal(existsSync(join(cwd, 'tmp')), false)
     assert.deepEqual(readdirSync(cwd), [])
   } finally {
     removeTempDirectory(root, cwd)

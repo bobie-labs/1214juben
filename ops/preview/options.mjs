@@ -1,6 +1,5 @@
 import { lstatSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { loopbackPort } from './gateway-client.mjs'
 
 function contains(parent, child) {
   const path = relative(resolve(parent), resolve(child))
@@ -48,24 +47,11 @@ export function assertIndependentDirectories(device, root) {
   }
 }
 
-// Only the operator's trusted command line selects the independent gateway.
 export function parsePreviewArgs(argv, env = process.env) {
   const positional = []
-  let gateway, device
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]
-    if (arg === '--gateway' || arg === '--device') {
-      if (gateway !== undefined && arg === '--gateway') throw new RangeError('网关地址只能指定一次。')
-      if (device !== undefined && arg === '--device') throw new RangeError('凭据目录只能指定一次。')
-      const value = argv[++index]
-      if (typeof value !== 'string' || !value || value.startsWith('--')) {
-        throw new RangeError(arg === '--gateway'
-          ? '请在 --gateway 后指定本机回环网关地址。'
-          : '请在 --device 后指定专用的本机凭据目录。')
-      }
-      if (arg === '--gateway') gateway = value
-      else device = value
-    } else if (arg.startsWith('--')) {
+    if (arg.startsWith('--')) {
       throw new RangeError('无法识别的启动参数。')
     } else {
       positional.push(arg)
@@ -75,14 +61,5 @@ export function parsePreviewArgs(argv, env = process.env) {
     throw new RangeError('请指定受验作品库程序和已有的本机作品目录。')
   }
   const [bin, root, researchDir] = positional
-  if (gateway === undefined && device === undefined) return { bin, root, researchDir }
-  if (gateway === undefined || device === undefined) {
-    throw new RangeError('--gateway 和 --device 必须同时指定。')
-  }
-  if (env.STUDIO_MODELS_FILE || env.STUDIO_CREDITS_DIR) {
-    throw new RangeError('独立网关不能与进程内模型或积分目录同时配置。')
-  }
-  assertIndependentDirectories(device, root)
-  loopbackPort(gateway)
-  return { bin, root, researchDir, gateway, device }
+  return { bin, root, researchDir }
 }

@@ -1,5 +1,4 @@
 import { join } from 'node:path'
-import { mkdir } from 'node:fs/promises'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
@@ -10,35 +9,24 @@ import { testModeFromEnvironment } from '../../apps/gateway/src/usage/test-mode.
 import { openArchive } from '../../apps/research/adapters/archive.mjs'
 import { dailyDesk } from '../../apps/research/analysis/desk.mjs'
 import { selectMethods } from '../../apps/research/knowledge/select.mjs'
-import { connectCredits, connectGateway } from './credits.mjs'
-import { assertIndependentDirectories } from './options.mjs'
+import { connectProvider } from './provider.mjs'
 import { openIndex } from '../../apps/desktop/agent/memory/index.mjs'
 import { storyMemory } from '../../apps/desktop/agent/memory/service.mjs'
 
 // Development only. The browser receives neither key material nor the operator's paths.
-export async function openAssistant(shelf, root, researchDir, creditDir, gateway) {
+export async function openAssistant(shelf, root, researchDir) {
   let provider, offline, credits
-  if (gateway) {
-    if (creditDir || process.env.STUDIO_MODELS_FILE || process.env.STUDIO_CREDITS_DIR) {
-      throw new Error('独立网关不能与进程内模型或积分目录同时配置。')
+  const testMode = testModeFromEnvironment()
+  if (testMode && process.env.STUDIO_MODELS_FILE) throw new Error('测试模式不读取真实模型配置。')
+  if (process.env.STUDIO_MODELS_FILE) {
+    try { provider = await openModels() }
+    catch (error) {
+      if (!(error instanceof RouteConfigError)) throw error
+      offline = '模型配置不可用。你可以先手写，核对配置后重开工坊。'
+      console.warn(offline)
     }
-    assertIndependentDirectories(gateway.device, root)
-    await mkdir(gateway.device, { recursive: true })
-    credits = connectGateway(gateway)
-  } else {
-    if (creditDir === undefined) creditDir = process.env.STUDIO_CREDITS_DIR
-    const testMode = testModeFromEnvironment()
-    if (testMode && process.env.STUDIO_MODELS_FILE) throw new Error('测试模式不读取真实模型配置。')
-    if (process.env.STUDIO_MODELS_FILE) {
-      try { provider = await openModels() }
-      catch (error) {
-        if (!(error instanceof RouteConfigError)) throw error
-        offline = '模型配置不可用。你可以先手写，核对配置后重开工坊。'
-        console.warn(offline)
-      }
-    }
-    credits = connectCredits(creditDir, provider)
   }
+  credits = connectProvider(provider)
   let archive
   if (researchDir) {
     try { archive=openArchive(researchDir) }

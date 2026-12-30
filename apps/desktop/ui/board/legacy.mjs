@@ -60,7 +60,7 @@ export async function legacyView({ host, book, season, getDoc, setDoc, isActive,
   const ownsView = () => host.isConnected && (!isActive || Boolean(isActive()))
   const flow = createLegacyTransferFlow({ getDoc, setDoc, isActive:ownsView })
 
-  area.innerHTML = `<p class="map-lead">旧稿、已保存大纲、总结和手记都保持原样。这里不自动迁移、不叫模型、不扣积分；只有你选一段、看过来源和目标并采用，才进入故事地图草稿，保存后才写入作品。旧稿自己的历史版本仍可独立恢复。</p>
+  area.innerHTML = `<p class="map-lead">旧稿、已保存大纲、总结和手记都保持原样。这里不自动迁移、不叫模型、不记录模型用量；只有你选一段、看过来源和目标并采用，才进入故事地图草稿，保存后才写入作品。旧稿自己的历史版本仍可独立恢复。</p>
     <div class="legacy-sources"></div>
     <div class="legacy-editor" hidden>
       <section class="legacy-source">

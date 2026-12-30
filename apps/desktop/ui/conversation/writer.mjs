@@ -10,7 +10,7 @@ import { highlight } from '../board/difference.mjs'
 import { EPISODE_FIELDS, BEAT_FIELDS, episodeWritingPlan } from '../../planning/episode-plan-core.mjs'
 import { parseMap } from '../../planning/story-map-core.mjs'
 import { candidateView } from './paper-state.mjs'
-import { creditNotice, notSent } from '../settings/credits.mjs'
+import { usageNotice, notSent } from '../settings/usage.mjs'
 
 function summaryLinks(book, season) {
   const last = book.entries.reduce((n,t) => t.season === season ? Math.max(n,t.episode ?? 0) : n,0)
@@ -39,7 +39,7 @@ function composer(label, saved, episode, methods) {
         ${episode?'<button data-move="goal">连写多集</button>':''}</div>
       ${saved && episode ? `<div class="check-scene"><select aria-label="审稿线路">
         <option value="primary">主力复核</option><option value="backup">备用复核</option></select>
-        <button data-review>查本集穿帮 · 另计积分</button></div>` : ''}
+        <button data-review>查本集穿帮 · 记录实际模型用量</button></div>` : ''}
       <small>${saved?'保留原稿，确认采用后才更新':'直接写会保存到空白页，预览不改稿'}</small>
     </div>`
 }
@@ -103,7 +103,7 @@ function turnView(t, page, current, enabled, open) {
     t.body ? `<details><summary>回看这次的文字</summary><p>${esc(t.body)}</p></details>` : ''
   return `<section class="exchange">
     <div class="instruction">${esc(t.prompt)}</div>${planBasis(t)}${evidence(t,current,enabled,open)}${body}${howWritten(t)}
-    <small>${t.kind==='review' && t.meta?.route ? (t.meta.route==='backup'?'备用复核 · ':'主力复核 · '):''}${creditNotice(t) ?? tail+timing+charge}</small></section>`
+    <small>${t.kind==='review' && t.meta?.route ? (t.meta.route==='backup'?'备用复核 · ':'主力复核 · '):''}${usageNotice(t) ?? tail+timing+charge}</small></section>`
 }
 
 export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update, handoff }) {

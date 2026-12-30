@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { applyBatch } from '../author-flow.mjs'
 import { splitPages, linkRequest, readLinks, pagePlace } from './linked-pages.mjs'
-import { balanceOf } from './section.mjs'
 
 function check(condition,message='请重新打开联动改稿，核对这次决定。') {
   if (!condition) throw new RangeError(message)
@@ -80,12 +79,9 @@ export function linkDesk({shelf,journal,credits}) {
     const {operation,basis,prompt,query=''}=input
     check(typeof prompt==='string' && prompt.trim() && prompt.length<=8000)
     check(!running.has(project),'这部剧正在准备修改建议。')
-    check(credits?.write,'请先连接编剧。')
+      check(credits?.write,'请先连接模型。')
     running.add(project)
     try {
-      const first=await balanceOf(credits,signal)
-      if (signal?.aborted) return {state:'stopped'}
-      check(first?.activated,'请先连接编剧。')
       const {scope,groups}=await collect(project,query,source)
       check(scope.requests && basis===scope.basis,'稿件已变化，请重新查看范围。')
       if (signal?.aborted) return {state:'stopped'}
@@ -97,14 +93,11 @@ export function linkDesk({shelf,journal,credits}) {
       try {
         for (const group of groups) {
           check(!signal?.aborted,'已停止，原稿不变。')
-          const balance=await balanceOf(credits,signal)
-          check(!signal?.aborted,'已停止，原稿不变。')
-          check(balance.activated && balance.balance>0 && !balance.pending,'请核对积分和最近用量，原稿不变。')
           let reply=''
           const result=await credits.write({operation:randomUUID(),task:operation,slot:'primary',direct:true,
             messages:linkRequest(group,prompt,scope.citation),maxTokens:5000},chunk=>{reply+=chunk})
           check(!signal?.aborted,'已停止，原稿不变。')
-          check(result.status==='written','这次没有收到完整提议。请查看积分和最近用量。')
+          check(result.status==='written','这次没有收到完整提议。请查看最近用量。')
           for (const change of readLinks(group,reply)) changes.push({...change,operation:randomUUID(),undo:randomUUID()})
         }
         state=changes.length?'proposed':'unchanged'

@@ -1,9 +1,5 @@
 import assert from 'node:assert/strict'
 import { randomUUID, createHash } from 'node:crypto'
-import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
-import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
-import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
-import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
@@ -127,19 +123,20 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
     emit(text ?? '场景'+calls.length)
     return {status:'written',usage:{input:20,output:10}}
   }
-  const ledger = openLedger(':memory:')
-  const credential = 'b'.repeat(64)
-  const owner = createHash('sha256').update(Buffer.from(credential,'hex')).digest('hex')
-  const session = bindDevice(ledger,owner,write)
-  const credits = openDeviceClient(session,deviceKeyFromCredential(credential),credential)
-  credits.redeem(ledger.issue(1,'test'))
+  const credits = {
+    write,
+    taskUsage: task => {
+      const count = task ? calls.filter(call => call.task === task).length : calls.length
+      return { tokens: count * 30, paid: count * 30, pending: 0 }
+    },
+  }
   const memory={context:key=>options.recall?.(key)}
   const create = journal=>{
     const agent = studioAgent({journal,write:credits.write,shelf})
     return openGoals({file,journal,agent,shelf,credits,memory})
   }
   const goals = create(journal)
-  t.after(async()=>{await goals.close();try{journal.close()}catch{}ledger.close()})
+  t.after(async()=>{await goals.close();try{journal.close()}catch{}})
   const status = () => goals.execute({...request,action:'status'})
-  return {goals,journal,request,pages,calls,status,create,credits,ledger,owner,options,memory,shelf}
+  return {goals,journal,request,pages,calls,status,create,credits,options,memory,shelf}
 }

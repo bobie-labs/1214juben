@@ -56,7 +56,6 @@ const CANDIDATE_EXPR = "${{ github.event_name == 'pull_request_target' && github
 const PR_NUMBER_EXPR = "${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.pr }}"
 const RELEASE_MODE_EXPR = "${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}"
 const DELIVER_MODE_EXPR = "${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && 'true' || 'false' }}"
-const SEASON200_EXPR = "${{ github.event_name == 'workflow_dispatch' && inputs.season200 == true && 'true' || 'false' }}"
 const RULES_SHA_EXPR = '${{ github.workflow_sha }}'
 const DELIVER_FLAG_EXPR = DELIVER_MODE_EXPR
 const EVIDENCE_ROOT_CONST = 'C:/runner-evidence/1214juben'
@@ -562,8 +561,8 @@ function validateWorkflowSet(workflows) {
       }
     }
     const inputs = workflow.on?.workflow_dispatch?.inputs
-    if (!inputs || typeof inputs !== 'object' || Object.keys(inputs).sort().join(',') !== 'commit,deliver,pr,release,season200') {
-      errors.push('check.yml: workflow_dispatch 只允许 release/pr/commit/season200/deliver 输入')
+    if (!inputs || typeof inputs !== 'object' || Object.keys(inputs).sort().join(',') !== 'commit,deliver,pr,release') {
+      errors.push('check.yml: workflow_dispatch 只允许 release/pr/commit/deliver 输入')
     } else {
       if (inputs.release?.type !== 'boolean' || inputs.release?.default !== false) errors.push('check.yml: release 必须为默认 false 的布尔输入')
       if (inputs.release?.required !== undefined && inputs.release.required !== false) {
@@ -572,7 +571,6 @@ function validateWorkflowSet(workflows) {
       if (inputs.pr?.type !== 'string' || inputs.commit?.type !== 'string') errors.push('check.yml: pr 和 commit 必须为字符串输入')
       if (inputs.pr?.required === true || inputs.commit?.required === true) errors.push('check.yml: pr/commit 必须可选，由各模式脚本校验')
       if (hasOwn(inputs.pr, 'default') || hasOwn(inputs.commit, 'default')) errors.push('check.yml: pr/commit 不得设置默认值')
-      if (inputs.season200?.type !== 'boolean' || inputs.season200?.default !== false) errors.push('check.yml: season200 必须为默认 false 的布尔输入')
       if (inputs.deliver?.type !== 'boolean' || inputs.deliver?.default !== false) errors.push('check.yml: deliver 必须为默认 false 的布尔输入')
       if (inputs.deliver?.required !== undefined && inputs.deliver.required !== false) {
         errors.push('check.yml: deliver 必须为可选输入，required 只能省略或为 false')
@@ -687,12 +685,11 @@ function validateWorkflowSet(workflows) {
     if (!sameFlatMap(windowsEnv, {
       ...expectedCheckEnv,
       DELIVER_MODE: DELIVER_MODE_EXPR,
-      JOURNEY_SEASON_200: SEASON200_EXPR,
       EVIDENCE_ROOT: EVIDENCE_ROOT_CONST,
       PREVIEW_DIR: 'target/preview-${{ github.run_id }}-${{ github.run_attempt }}',
       RELEASE_VERSION: 'v0.0.0-ci.${{ github.run_number }}',
     })) {
-      errors.push('check.yml:windows: env 必须严格固定 CANDIDATE_COMMIT、RULES_SHA、RELEASE_MODE、DELIVER_MODE、JOURNEY_SEASON_200、EVIDENCE_ROOT、PREVIEW_DIR 与 RELEASE_VERSION')
+      errors.push('check.yml:windows: env 必须严格固定 CANDIDATE_COMMIT、RULES_SHA、RELEASE_MODE、DELIVER_MODE、EVIDENCE_ROOT、PREVIEW_DIR 与 RELEASE_VERSION')
     }
     const checkPreflight = workflow.jobs?.check?.steps?.[0]?.run
     const windowsPreflight = workflow.jobs?.windows?.steps?.[0]?.run
@@ -794,7 +791,7 @@ function resolveExpressions(value, context) {
 
 function resolvedRunContext(rules, candidate, runId, attempt, deliver = false, release = false) {
   return {
-    inputs: { release, pr: release ? '' : '175', commit: release ? '' : candidate, season200: false, deliver },
+    inputs: { release, pr: release ? '' : '175', commit: release ? '' : candidate, deliver },
     github: {
       sha: rules,
       workflow_sha: rules,
@@ -815,7 +812,7 @@ function resolvedRunContext(rules, candidate, runId, attempt, deliver = false, r
 
 function resolvedPullRequestContext(rules, candidate, runId, attempt, prNumber = '175') {
   return {
-    inputs: { release: false, pr: '', commit: '', season200: false, deliver: false },
+    inputs: { release: false, pr: '', commit: '', deliver: false },
     github: {
       sha: 'f'.repeat(40),
       workflow_sha: rules,
@@ -927,7 +924,6 @@ test('全部工作流只允许唯一受信入口，结构、条件、步骤与�
     ['缺少 PREFLIGHT_SCRIPT', () => mutate((workflow) => { delete workflow.env.PREFLIGHT_SCRIPT }), /顶层 env 只允许/],
     ['PREFLIGHT_SCRIPT 缺结束标记', () => mutate((workflow) => { workflow.env.PREFLIGHT_SCRIPT = workflow.env.PREFLIGHT_SCRIPT.replace('# END PREFLIGHT', '') }), /PREFLIGHT_SCRIPT/],
     ['defaults 修改工作目录', () => mutate((workflow) => { workflow.jobs.check.defaults.run['working-directory'] = 'tmp' }), /defaults 只允许/],
-    ['season200 默认改为 true', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.season200.default = true }), /season200/],
     ['deliver 默认改为 true', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.deliver.default = true }), /deliver 必须为默认 false/],
     ['deliver 改为必填', () => mutate((workflow) => { workflow.on.workflow_dispatch.inputs.deliver.required = true }), /deliver 必须为可选/],
     ['缺少 deliver 输入', () => mutate((workflow) => { delete workflow.on.workflow_dispatch.inputs.deliver }), /workflow_dispatch 只允许/],
@@ -1696,7 +1692,6 @@ test('Runner 持久证据只落指定目录，manifest 记录 SHA、命令、结
     RULES_SHA: rules,
     RELEASE_MODE: 'false',
     DELIVER_MODE: 'false',
-    JOURNEY_SEASON_200: 'false',
     EVIDENCE_RESULT: 'success',
     WINDOWS_OUTCOME: 'success',
     PORTABLE_OUTCOME: 'success',

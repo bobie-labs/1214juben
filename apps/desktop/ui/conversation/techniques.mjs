@@ -25,7 +25,7 @@ export function tryTechnique(techniques,hasPrompt,draft,compare) {
       <footer><button class="button" data-card="${i}">试写一版 ${icon('arrow')}</button>
         <button data-compare="${i}">同题两版</button></footer>
     </article>`).join('')}</div>
-    <small>${hasPrompt?'会带上你刚输入的要求，':'按这部作品的设定试写，'}按实际用量扣积分。示例仅供你阅读，不会送给编剧照写。</small>
+    <small>${hasPrompt?'会带上你刚输入的要求，':'按这部作品的设定试写，'}记录实际模型用量。示例仅供你阅读，不会送给编剧照写。</small>
     <button data-replay>回看历次试写与反馈</button></section>`)
   dialog.querySelector('[data-replay]').onclick=()=>compare()
   for (const b of dialog.querySelectorAll('[data-compare]')) b.onclick=()=>compare(techniques[Number(b.dataset.compare)])

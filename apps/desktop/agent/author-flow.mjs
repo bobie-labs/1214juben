@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   adoptionPlan, adoptionTarget, adoptionText, batchReceiptCheck, batchReviseIntent, beforeSaveCheck,
   candidateReference, isAuthorWritingKind, manualSaveIntent, readbackCheck, conversationBasis, sameTarget,
@@ -395,16 +395,28 @@ const metadataTarget = (key, document) => ({
   document,
 })
 
+function sessionProgressOperation(operation, target) {
+  const hex = createHash('sha256')
+    .update(`writing-session-progress:${operation}:${target.project}:${target.season}:${target.episode}`)
+    .digest('hex')
+    .slice(0, 32)
+  const bytes = Buffer.from(hex, 'hex')
+  bytes[6] = (bytes[6] & 0x0f) | 0x50
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const value = bytes.toString('hex')
+  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`
+}
+
 async function advanceSessionProgress(shelf, key, target, result, operation) {
   if (!key?.writingSessionId || !Number.isSafeInteger(target?.episode)) return { ok:true }
-  const current = await readMetadata(shelf, key, 'writing_session')
-  if (!current || current.sessionId !== key.writingSessionId || current.status !== 'open')
-    return refusal('stale_inputs', '篇章 Session 已关闭或不存在，正文已保存，进度待核。', { progressPending:true })
-  const progressRef = { target:{ ...target }, revision:{ ...result.current.revision } }
   try {
+    const current = await readMetadata(shelf, key, 'writing_session')
+    if (!current || current.sessionId !== key.writingSessionId || current.status !== 'open')
+      return refusal('stale_inputs', '篇章 Session 已关闭或不存在，正文已保存，进度待核。', { progressPending:true })
+    const progressRef = { target:{ ...target }, revision:{ ...result.current.revision } }
     const saved = await saveMetadata(shelf, metadataTarget(key, 'writing_session'), {
       ...current, progressRef, lastConfirmedRevision:progressRef.revision,
-    }, operation)
+    }, sessionProgressOperation(operation, target))
     return { ok:true, value:saved }
   } catch (error) {
     return refusal('verify', `正文已保存，但篇章 Session 进度待核：${error?.message ?? '作品库写入失败'}`, {
@@ -532,6 +544,21 @@ export function openWritingFlow({ shelf }) {
   async function confirmAuthorHandoff({ key, handoff }) {
     requireThat(handoff && typeof handoff === 'object' &&
       typeof handoff.toArcId === 'string' && handoff.toArcId)
+    requireThat(Object.keys(handoff).every(key => [
+      'toArcId', 'confirmedFacts', 'unresolvedItems', 'downstreamConstraints', 'commitments', 'exclusions',
+    ].includes(key)))
+    for (const field of ['confirmedFacts', 'unresolvedItems', 'downstreamConstraints', 'commitments']) {
+      if (handoff[field] !== undefined) {
+        requireThat(Array.isArray(handoff[field]) && handoff[field].every(item => typeof item === 'string'))
+      }
+    }
+    if (handoff.exclusions !== undefined) {
+      requireThat(Array.isArray(handoff.exclusions))
+      for (const item of handoff.exclusions) {
+        requireThat(item && typeof item === 'object' && Object.keys(item).every(key => key === 'candidateId' || key === 'reason') &&
+          typeof item.candidateId === 'string' && typeof item.reason === 'string')
+      }
+    }
     const session = key.writingSessionId
       ? await readSession({ key, sessionId:key.writingSessionId })
       : null
@@ -591,12 +618,22 @@ export function openWritingFlow({ shelf }) {
     const value = await readMetadata(shelf, key, 'author_handoff')
     if (!value) return null
     requireThat(value.toArcId === arcId && value.authorConfirmation?.operation)
+    const mapPage = await shelf({ action:'read', target:{ project:key.project, document:'map' } })
+    requireThat(mapPage?.ok && mapPage.value.status === 'saved' && mapPage.value.text)
+    const map = parseMap(mapPage.value.text, key.project)
+    const fromArc = map.entries.find(entry => entry.id === value.fromArcId)
+    requireThat(fromArc?.range?.end && Number.isSafeInteger(fromArc.range.end.season) &&
+      Number.isSafeInteger(fromArc.range.end.episode))
     const checkedSourceRefs = []
     for (const reference of value.sourceRefs ?? [])
       checkedSourceRefs.push(await readFormalReference(shelf, key.project, reference))
+    const structureRefs = checkedSourceRefs.filter(reference =>
+      reference.target?.document === 'map' && reference.target.entry === value.fromArcId)
     const last = checkedSourceRefs.at(-1)
-    requireThat(last?.target?.episode !== undefined &&
-      value.authorConfirmation.confirmedFormalRevision?.number === last.revision.number)
+    requireThat(structureRefs.length > 0 && last?.target?.episode !== undefined &&
+      last.target.season === fromArc.range.end.season && last.target.episode === fromArc.range.end.episode &&
+      value.authorConfirmation.confirmedFormalRevision?.number === last.revision.number &&
+      JSON.stringify(value.authorConfirmation.confirmedFormalRevision) === JSON.stringify(last.revision))
     const content = {
       fromArcId:value.fromArcId, toArcId:value.toArcId, sourceRefs:checkedSourceRefs,
       confirmedFacts:value.confirmedFacts ?? [], unresolvedItems:value.unresolvedItems ?? [],

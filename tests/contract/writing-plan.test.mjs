@@ -112,7 +112,13 @@ const episode = (project, part) => ({ project, season:1, episode:part })
 test('新篇章请求读取已确认 author_handoff 并保留未采用内容隔离', async t => {
   const s = await setup(t)
   const p = s.project
-  s.put(mapOf(p), serializeMap(emptyMap(p), p))
+  const arc1 = { id:'arc-1', project:p, layer:'arc', kind:'arc', body:'第一篇', parent:null, position:null,
+    range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:50 } }, status:'adopted',
+    source:{ kind:'author' }, revision:1, dependencies:[] }
+  const arc2 = { id:'arc-2', project:p, layer:'arc', kind:'arc', body:'第二篇', parent:null, position:null,
+    range:{ start:{ season:1, episode:51 }, end:{ season:1, episode:100 } }, status:'planned',
+    source:{ kind:'author' }, revision:1, dependencies:[] }
+  s.put(mapOf(p), serializeMap({ format:1, project:p, entries:[arc1, arc2] }, p))
   s.put(episode(p, 50), '篇末正式稿。')
   const sessionId = randomUUID()
   s.put({ project:p, season:1, document:'writing_session' }, JSON.stringify({
@@ -123,7 +129,13 @@ test('新篇章请求读取已确认 author_handoff 并保留未采用内容隔�
   }))
   const handoffContent = {
     fromArcId:'arc-1', toArcId:'arc-2',
-    sourceRefs:[{ target:episode(p, 50), revision:s.pageOf(episode(p, 50)).revision }],
+    sourceRefs:[
+      { target:{ project:p, season:1, document:'map', entry:'arc-1' }, revision:{ number:1 },
+        entry:{ id:arc1.id, project:arc1.project, layer:arc1.layer, kind:arc1.kind, body:arc1.body,
+          parent:null, range:arc1.range, position:null, status:arc1.status, source:arc1.source,
+          revision:arc1.revision, dependencies:[] } },
+      { target:episode(p, 50), revision:s.pageOf(episode(p, 50)).revision },
+    ],
     confirmedFacts:['门已锁'], unresolvedItems:['钥匙去向未决'],
     downstreamConstraints:['本篇先查钥匙'], commitments:['守住门'],
     exclusions:[{ candidateId:'candidate-unused', reason:'未采用' }],
@@ -133,7 +145,8 @@ test('新篇章请求读取已确认 author_handoff 并保留未采用内容隔�
     sourceSessionId:randomUUID(), fromArcId:'arc-1', toArcId:'arc-2',
     ...handoffContent,
     authorConfirmation:{ operation:randomUUID(), sourceOperation:null, confirmedAt:'2026-12-31T00:00:00.000Z',
-      confirmedFormalRevision:{ number:1 }, contentSha256:createHash('sha256').update(JSON.stringify(handoffContent)).digest('hex') },
+      confirmedFormalRevision:s.pageOf(episode(p, 50)).revision,
+      contentSha256:createHash('sha256').update(JSON.stringify(handoffContent)).digest('hex') },
   }))
   s.setReply(async input => {
     const data = payloadOf(input)

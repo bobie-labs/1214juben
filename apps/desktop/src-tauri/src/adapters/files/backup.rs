@@ -107,6 +107,7 @@ fn is_new_metadata(target: Target) -> bool {
 
 fn rebind_json_text(
     text: &str,
+    target: Target,
     project_map: &HashMap<String, String>,
     operation_map: &HashMap<String, String>,
     identity_map: &mut HashMap<String, String>,
@@ -115,17 +116,19 @@ fn rebind_json_text(
     if !value.is_object() {
         return Err(damaged());
     }
-    validate_metadata_shape(&value)?;
+    let expected_kind = match target {
+        Target::Season { document: SeasonDocument::WritingSession, .. } => Some("writing_session"),
+        Target::Season { document: SeasonDocument::AuthorHandoff, .. } => Some("author_handoff"),
+        _ => None,
+    };
+    validate_metadata_shape(&value, expected_kind)?;
     let original_author_operation = value
         .get("authorConfirmation")
         .and_then(Value::as_object)
         .and_then(|confirmation| confirmation.get("operation"))
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let strict_metadata = matches!(
-        value.get("kind").and_then(Value::as_str),
-        Some("writing_session") | Some("author_handoff")
-    );
+    let strict_metadata = expected_kind.is_some();
     if rebind_json_value(&mut value, project_map, operation_map, identity_map, strict_metadata)? {
         if value.get("kind").and_then(Value::as_str) == Some("author_handoff") {
             let original_operation = original_author_operation.ok_or_else(damaged)?;
@@ -145,9 +148,13 @@ fn rebind_json_text(
     }
 }
 
-fn validate_metadata_shape(value: &Value) -> Result<()> {
+fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result<()> {
     let object = value.as_object().ok_or_else(damaged)?;
-    let Some(kind) = object.get("kind").and_then(Value::as_str) else { return Ok(()) };
+    let Some(kind) = object.get("kind").and_then(Value::as_str) else {
+        if expected_kind.is_some() { return Err(damaged()); }
+        return Ok(())
+    };
+    if expected_kind.is_some_and(|expected| expected != kind) { return Err(damaged()); }
     let required = |keys: &[&str]| -> Result<()> {
         if object.keys().any(|key| !keys.contains(&key.as_str())) ||
             keys.iter().any(|key| !object.contains_key(*key)) { Err(damaged()) } else { Ok(()) }
@@ -363,7 +370,7 @@ impl Shelf {
             if !embeds_identity(change.target) {
                 continue;
             }
-            if let Some(next) = rebind_json_text(text, &project_map, &operation_map, &mut identity_map)? {
+            if let Some(next) = rebind_json_text(text, change.target, &project_map, &operation_map, &mut identity_map)? {
                 if next != *text {
                     change.sha256 = digest(next.as_bytes());
                     *text = next;

@@ -147,12 +147,19 @@ test('真实 HTTP 入口：篇章 Session 与作者交接走正式作品库', as
   const duplicate = await post('/api/writing-session', { action:'open', ...key, arcId:'arc-1' })
   assert.equal(duplicate.status, 409)
 
-  const handoff = await post('/api/author-handoff', {
+  const forged = await post('/api/author-handoff', {
     ...sessionKey, handoff:{ handoffId:randomUUID(), fromArcId:'伪造来源', toArcId:'arc-2',
     confirmedFacts:['门已锁'], unresolvedItems:['谁拿走钥匙'], downstreamConstraints:['下一篇先查钥匙'],
       commitments:['守住门'], exclusions:[] },
     confirmedFormalRevision:{ number:1 },
     sourceRefs:[{ target:{ project, season:1, episode:99 }, revision:{ number:1 } }],
+  })
+  assert.equal(forged.status, 409)
+
+  const handoff = await post('/api/author-handoff', {
+    ...sessionKey, handoff:{ toArcId:'arc-2',
+      confirmedFacts:['门已锁'], unresolvedItems:['谁拿走钥匙'], downstreamConstraints:['下一篇先查钥匙'],
+      commitments:['守住门'], exclusions:[] },
   })
   assert.equal(handoff.status, 200, JSON.stringify(handoff.body))
   const handoffText = JSON.parse(handoff.body.text)

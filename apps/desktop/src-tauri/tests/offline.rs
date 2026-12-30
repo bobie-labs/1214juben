@@ -413,6 +413,22 @@ fn backup_copy_rebinds_writing_session_and_author_handoff_contract() {
 }
 
 #[test]
+fn backup_rejects_metadata_by_target_when_kind_is_missing_or_wrong() {
+    for body in [r#"{"foo":"bar"}"#, r#"{"kind":"author_handoff"}"#] {
+        let shelf = Shelf::new();
+        let project = shelf.create()["project"].clone();
+        let target = json!({"project":project,"season":1,"document":"writing_session"});
+        shelf.run(json!({"action":"save","target":target,"operation":Uuid::new_v4(),
+            "base":shelf.read(&target)["revision"],"text":body}));
+        let backup = shelf.run(json!({"action":"backup","project":project}));
+        let index = embedded_identity_index(&backup, "writing_session");
+        let tampered = rehashed_backup(&backup, index, body);
+        assert_eq!(shelf.call(json!({"action":"import_copy","backup":tampered,"title":"非法副本"}), false)["code"], "backup");
+        assert_eq!(shelf.run(json!({"action":"catalog"})).as_array().unwrap().len(), 1);
+    }
+}
+
+#[test]
 fn facts_and_identity_rebind_stay_consistent_across_backup_and_restore() {
     let shelf = Shelf::new();
     let created = shelf.create();

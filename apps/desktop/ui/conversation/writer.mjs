@@ -257,7 +257,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
           toArcId, confirmedFacts:lines('[data-handoff-facts]'),
           unresolvedItems:lines('[data-handoff-unresolved]'), downstreamConstraints:lines('[data-handoff-constraints]'),
           commitments:[], exclusions:[],
-        } })
+        }, writingSessionId:session.sessionId })
         handoffButton.textContent = '交接已确认并保存'
       } catch (error) { notice(error.message); handoffButton.disabled = false }
     }

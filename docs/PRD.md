@@ -26,9 +26,9 @@
 
 **《潮汐档案》1–100 集 P0 采用完整创作顺序。** 在 P0 主链中，作者必须先完成可核对的灵感总结、故事前提与终点、主要人物和世界规则、全剧结构、篇章及其承接，再建立分集集纲，之后才进入连续正文。探索模式仍可手写局部内容或试写单集，但这类结果不能计入 P0，也不能绕过作者确认的结构直接开始 100 集生产。
 
-**篇章连续写作使用一个逻辑 Session。** Session 元数据正式保存为作品库版本化 `SeasonDocument`，由作品库按 `project`、`season`、`arcId` 唯一定位，首次正式建立时生成稳定 `sessionId`，并保存季集范围、创建时的正式 revision、当前状态、关闭时间和最后确认 revision。一个 `arcId` 只能有一个当前 Session，篇章范围或基准 revision 改变时必须产生新的版本记录并使旧候选失效，不能静默改绑。运行 journal 只保存对话、追问、诊断、作者决定和操作记录，不能决定当前 Session。关闭重开从作品库读取该正式文档、当前篇章和最后确认 revision，备份与恢复必须带上这些正式元数据。浏览器缓存、内存或运行日志不能决定唯一 Session。篇末作者确认交接卡后关闭旧 Session，新篇章创建新的 Session，只接收已确认事实、未决事项、后篇约束、承诺与代价以及最后正式 revision。未采用候选和未确认诊断不得进入新篇章。
+**篇章连续写作使用一个逻辑 Session。** 现有 `SeasonDocument` 枚举没有 Session 文档，本合同明确新增正式文档类型 `writing_session`，复用现有作品库的 Season target、版本、CAS、写后读和备份机制，不把它伪称为已经存在的能力。该文档按 `project`、`season` 唯一定位，文档内容以 `arcId` 为键保存记录。每条记录包含稳定 `sessionId`、季集范围、创建时绑定的正式 revision、`status`、关闭时间、最后确认 revision、创建和关闭记录。正式 author-flow 入口负责创建、读取、关闭和按 CAS 更新，创建时生成一次 `sessionId`；同一作品副本内一个 `arcId` 只能有一个当前 Session。篇章范围或基准 revision 改变时关闭旧记录并创建新记录，使旧候选失效，不能静默改绑。运行 journal 只保存对话、追问、诊断、作者决定和操作记录，不能决定当前 Session。关闭重开从 `writing_session` 文档和正式正文/计划 revision 读取恢复依据。备份携带该文档，恢复到新作品副本时重绑 `project` 并生成新的副本内 `sessionId`，保留 `sourceSessionId` 作为来源记录，不能让两个副本共享当前 Session 身份。篇末作者确认交接卡后关闭旧 Session，新篇章创建新的 Session，只接收已确认事实、未决事项、后篇约束、承诺与代价以及最后正式 revision。未采用候选和未确认诊断不得进入新篇章。
 
-篇末交接复用作品库既有正式 `SeasonDocument 'handoff'` 和作者入口，沿用 `handoffId`、`handoffRevision`、卡片引用、固定版本和作者确认记录。新篇章只读取版本仍有效的已确认 handoff，handoff 升版或引用 revision 改变时旧候选失效并保留历史，不另造交接账本。
+篇末交接不改造现有 `SeasonDocument 'handoff'`。该对象是 `j192-handoff-ledger` 的内部委派账本，继续只服务既有委派角色和入口。作者跨篇交接新增正式文档类型 `author_handoff`，复用作品库 Season target、版本、CAS、写后读和备份机制，由 author-flow 提供受控作者入口。每条交接记录包含 `handoffId`、`handoffRevision`、`fromArcId`、`toArcId`、来源 `sessionId`、最后正式 revision、作者确认记录、已确认事实、未决事项、后篇约束、承诺与代价，以及排除的未采用候选和未确认诊断。新篇 Session 只能读取已确认且版本仍有效的 `author_handoff`。交接升级或引用的正式 revision 改变时保留历史并使旧候选失效，不能静默换版。这里复用的是现有正式作品库存储和作者保存边界，不复用内部 handoff 的角色、格式或路由，也不另造运行时交接账本。
 
 **P0 的真实验收不是单集接口探针。** 必须从真实软件开始，按上述顺序完成结构确认、篇章 Session、跨篇交接、连续 1–100 集写作、保存、关闭、重开和逐字读回。单集、1–10 集、离线输入包、契约测试和 CI 只能证明局部能力，不能证明 P0。100 集工作台验收与 #201/#377/#404 的两轮四层改稿和独立 Judge 分开记账。
 

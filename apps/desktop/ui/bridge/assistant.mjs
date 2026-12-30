@@ -21,7 +21,6 @@ export const room = async (data, signal) => (await request('room',data,signal)).
 export const goal = async data => (await request('goal',data)).json()
 export const linked = async (data,signal) => (await request('linked',data,signal)).json()
 export const remember = async data => (await request('memory',data)).json()
-export const credits = async voucher => (await request('credits',{voucher})).json()
 export const accept = async data => (await request('accept',data)).json()
 
 export async function streamPlanning(input, onText, signal) {

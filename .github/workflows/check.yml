@@ -18,10 +18,6 @@ on:
         type: string
         required: false
         description: workflow_dispatch 手工复验必填：已核准的 PR 头完整 40 位小写提交号（候选提交）；pull_request_target 触发忽略；主线发布留空
-      season200:
-        type: boolean
-        default: false
-        description: 显式勾选才在同一产物上加跑从空库连续写到第 200 集与已有 1,000 集散稿续季的长篇复验
       deliver:
         type: boolean
         default: false
@@ -208,7 +204,6 @@ jobs:
       RULES_SHA: ${{ github.workflow_sha }}
       RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true && 'true' || 'false' }}
       DELIVER_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.deliver == true && 'true' || 'false' }}
-      JOURNEY_SEASON_200: ${{ github.event_name == 'workflow_dispatch' && inputs.season200 == true && 'true' || 'false' }}
       EVIDENCE_ROOT: C:/runner-evidence/1214juben
       PREVIEW_DIR: target/preview-${{ github.run_id }}-${{ github.run_attempt }}
       RELEASE_VERSION: v0.0.0-ci.${{ github.run_number }}

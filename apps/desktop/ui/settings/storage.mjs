@@ -29,7 +29,7 @@ export async function storage(reload) {
     <div class="store-card">
       <span>${icon('books')} 作品备份</span>
       <h3>连同旧稿一起带走</h3>
-      <p>含这部作品已保存的灵感、设定、各季正文与历史版本。不含聊天、候选稿、运行任务和积分。</p>
+      <p>含这部作品已保存的灵感、设定、各季正文与历史版本。不含聊天、候选稿、运行任务和模型用量。</p>
     </div>
     <div class="store-choice"></div>
     <small>文件未加密，请妥善保管。只想给别人看正文，请在稿纸上点「导出剧本」。</small>

@@ -3,7 +3,7 @@ import { icon, motif } from '../shell/graphics.mjs'
 import { marketDesk } from '../shell/market.mjs'
 import { room, stream, accept } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
-import { creditNotice, notSent } from '../settings/credits.mjs'
+import { usageNotice, notSent } from '../settings/usage.mjs'
 
 const requests = {
   ideas:'我还没想好，帮我推荐三个方向。',
@@ -38,7 +38,7 @@ function turnHtml(turn) {
     <div class="author">${icon('pencil')} 编剧</div>${note}
     ${turn.kind === 'summary' && turn.state === 'written' ? '<details class="brief-origin"><summary>对照当时确认的简报</summary><p role="status"></p></details>' : ''}
     <div class="reply">${esc(turn.body)}</div>
-    <small>${creditNotice(turn) ?? stopped}</small>${source}${sources}</article>`
+    <small>${usageNotice(turn) ?? stopped}</small>${source}${sources}</article>`
 }
 
 function bindBrief(details, turn, key) {

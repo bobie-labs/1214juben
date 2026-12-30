@@ -163,12 +163,12 @@ export function arcView({ host, book, season, page, dirty, getDoc, setDoc, perfo
         <div class="arc-lens-tabs" role="tablist">
           ${ARC_LENSES.map(item => `<button type="button" class="arc-lens-tab" data-arc-lens="${item.key}" role="tab">${item.label}</button>`).join('')}
         </div>
-        <small>只是查看同一份安排的不同角度，不发请求、不另计积分。</small>
+        <small>只是查看同一份安排的不同角度，不发请求、不记录实际模型用量。</small>
       </header>
       <div id="arc-lens-result"></div>
     </section>
     <section class="map-ai arc-ai">
-      <header><h3>请编剧只展开选中阶段</h3><small>另计积分 · 只读本季已保存总结、作品前提、指定终点和选中阶段</small></header>
+      <header><h3>请编剧只展开选中阶段</h3><small>记录实际模型用量 · 只读本季已保存总结、作品前提、指定终点和选中阶段</small></header>
       <p id="arc-basis" class="map-basis">正在核对依据…</p>
       <form id="arc-ask">
         <textarea id="arc-prompt" rows="3" placeholder="可选，例如：第一篇先解决住处问题，第二篇承接债务。"></textarea>

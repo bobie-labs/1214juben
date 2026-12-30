@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
 import { CredentialError } from '../../apps/gateway/src/providers/credential.mjs'
 import { DEFAULT_MODEL, MODEL_CATALOG, RouteConfigError, loadRoutes } from '../../apps/gateway/src/providers/routes.mjs'
-import { summarize } from '../../apps/gateway/src/usage/receipts.mjs'
 import { createTempDirectory, removeTempDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
 
 const task = { messages: [{ role: 'user', content: '末班车' }], maxTokens: 512 }
@@ -103,8 +102,7 @@ test('主力逐字送达，推理内容和密钥不进入稿纸，最终用量�
   assert.deepEqual(messages, ['票号', '71'])
   assert.deepEqual(result, { status: 'written', slot: 'primary', requested: DEFAULT_MODEL,
     reported: 'writer-v2', usage: { input: 41, output: 16, cache: 39 } })
-  const receipt = { ...result.usage, id: 'operation-71' }
-  assert.equal(summarize([receipt, receipt]).tokens, 18)
+  assert.deepEqual(result.usage, { input: 41, output: 16, cache: 39 })
 })
 
 test('provider 保留运行时 authority 与边界元数据并随模型请求返回', async () => {

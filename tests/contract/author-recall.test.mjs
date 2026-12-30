@@ -8,10 +8,6 @@ import { prepareWriting } from '../../apps/desktop/agent/writing.mjs'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
-import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
-import { bindDevice } from '../../apps/gateway/src/activation/device.mjs'
-import { deviceKeyFromCredential } from '../../apps/gateway/src/activation/device-key.mjs'
-import { openDeviceClient } from '../../apps/gateway/src/activation/device-client.mjs'
 import { fixture } from './goal-book.mjs'
 import { emptyMap, setField, serializeMap } from '../../apps/desktop/planning/story-map-core.mjs'
 import { resolveEpisodeDependencies, setEpisodePlan } from '../../apps/desktop/planning/episode-plan-core.mjs'
@@ -162,7 +158,6 @@ const card = (query, expected = author) => [{
 }]
 
 function openWriting(t, book, { provider, expected = author } = {}) {
-  const ledger = openLedger(':memory:')
   const calls = []
   const queries = []
   const contextQueries = []
@@ -172,11 +167,10 @@ function openWriting(t, book, { provider, expected = author } = {}) {
     emit(body)
     return { status: 'written', usage: { input: 20, output: 10 } }
   }
-  const owner = 'c'.repeat(64)
-  const credential = createHash('sha256').update(owner).digest('hex')
-  const session = bindDevice(ledger, owner, write)
-  const credits = openDeviceClient(session, deviceKeyFromCredential(credential), credential)
-  credits.redeem(ledger.issue(1, 'test'))
+  const credits = {
+    write,
+    taskUsage: () => ({ tokens: calls.length * 30, paid: calls.length * 30, pending: 0 }),
+  }
   const journal = openJournal(':memory:')
   const memory = storyMemory(book.index, credits.write)
   const recall = memory.context
@@ -190,7 +184,6 @@ function openWriting(t, book, { provider, expected = author } = {}) {
   t.after(async () => {
     await goals.close()
     journal.close()
-    ledger.close()
   })
   return { agent, goals, credits, journal, memory, calls, queries, contextQueries }
 }
@@ -231,7 +224,7 @@ test('P05 连续写作短委托按作者原话取回第30集，起止集另在�
   assert.equal(JSON.parse(journal.find(turn.operation).input).prompt, author)
   assert.ok(turn.dependencies.some(dep => dep.target?.season === 1 && dep.target.episode === 30 && dep.revision.number === 1))
   assert.equal((await book.shelf({ action: 'read', target: { project: book.project, season: 1, episode: 150 } })).value.text, '第150集，她念出那两个字。')
-  assert.equal(credits.balance().balance, 99_999_970)
+  assert.equal(status.usage.paid, 30)
 })
 
 test('P05 中英混写委托正确切开交界，实际请求带回第30集票号 71', async t => {
@@ -360,7 +353,7 @@ test('J45-AA15 连写三集交给编剧的作者原话逐字一致，起止集�
   const replay = goals.execute(request)
   assert.equal(replay.state, 'done')
   assert.equal(calls.length, 3)
-  assert.equal(credits.balance().balance, 100_000_000 - 3 * 30)
+  assert.equal(status.usage.paid, 3 * 30)
 })
 
 test('J45-AA15 中断续写只把未采用片段按参考交给写作入口，不改写作者原话也不混进检索', async t => {
@@ -438,7 +431,7 @@ test('J45-AA15 中断续写只把未采用片段按参考交给写作入口，�
   }
   assert.equal((await book.shelf({ action: 'read', target: { project: book.project, season: 1, episode: 150 } })).value.text,
     '第150集，她把录音笔放进抽屉。')
-  assert.equal(credits.balance().balance, 99_999_940)
+  assert.equal(status.usage.paid, 60)
 })
 
 test('P05 正常非 Goal 写作仍由作者原话驱动检索与方法，不额外发请求', async t => {
@@ -929,7 +922,7 @@ test('J61 续季只说接着写，Goal 实际写稿也查回早先约定并保�
       const replay = goals.execute(request)
       assert.equal(replay.state, 'done')
       assert.equal(calls.length, 1)
-      assert.equal(credits.balance().balance, 99_999_970)
+      assert.equal(calls.length, 1)
     })
   }
 })
@@ -997,16 +990,16 @@ test('J45-AB15 有效讨论随续写保留保存依赖，未再命中的远集�
   const stale = await agent.accept({ ...bid, text: turn.body })
   assert.equal(stale.ok, false)
   assert.equal(stale.value.code, 'stale_inputs')
-  const paid = credits.balance().balance
-  assert.equal(paid, 100_000_000 - 60)
+  const paid = calls.length * 30
+  assert.equal(paid, 60)
   await agent.run(bid, () => {})
   assert.equal(calls.length, 2)
-  assert.equal(credits.balance().balance, paid)
+  assert.equal(calls.length * 30, paid)
   const again = { ...bid, operation:randomUUID(), after:bid.operation }
   await agent.run(again, () => {})
   assert.equal(calls.length, 3)
   assert.equal(calls[2].messages.some(row => row.role === 'assistant' && row.content === answer), false)
-  assert.equal(credits.balance().balance, 100_000_000 - 90)
+  assert.equal(calls.length * 30, 90)
 })
 
 test('J45-AB15 最近三次同页讨论先取后核，失效不向更早补位且审稿不带入讨论', async t => {

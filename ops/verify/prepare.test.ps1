@@ -8,7 +8,7 @@ try {
     git -C $fixture init -q -b main
     if ($LASTEXITCODE) { throw 'fixture init' }
     git -C $fixture config --local core.autocrlf false
-    foreach ($folder in 'apps/desktop/ui','apps/desktop/planning','apps/desktop/agent','apps/desktop/local','apps/gateway/src','apps/research') {
+    foreach ($folder in 'apps/desktop/ui','apps/desktop/planning','apps/desktop/agent','apps/gateway/src','apps/research') {
         $path = Join-Path $fixture $folder
         [void][IO.Directory]::CreateDirectory($path)
         Set-Content -LiteralPath (Join-Path $path 'empty.mjs') -Value 'export {}'

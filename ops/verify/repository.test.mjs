@@ -7,7 +7,7 @@ import './boundaries.mjs'
 test('G05 允许同一应用内引用，拒绝从桌面直接加载网关源码', () => {
   const local = createRequire(new URL('../../apps/desktop/ui/entry.mjs', import.meta.url))
   assert.ok(local.resolve('./board/preview.mjs'))
-  assert.throws(() => local.resolve('../../gateway/src/usage/receipts.mjs'), /G05/)
+  assert.throws(() => local.resolve('../../gateway/src/providers/chat.mjs'), /G05/)
 })
 
 test('G05 页面与 Agent 共用规划规则，规划不依赖页面、本机服务或 Node', () => {

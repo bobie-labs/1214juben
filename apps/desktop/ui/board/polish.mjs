@@ -3,7 +3,7 @@ import { progressTitle } from '../shell/catalog.mjs'
 import { goal } from '../bridge/assistant.mjs'
 import { shelf } from '../bridge/api.mjs'
 import { highlight } from './difference.mjs'
-import { amount } from '../settings/credits.mjs'
+import { amount } from '../settings/usage.mjs'
 
 export const tiers=[
   ['light','稍微打磨','侧重台词和动作','4'],
@@ -13,7 +13,7 @@ export const tiers=[
 
 export function tierButtons() {
   return `<section class="next-pass"><strong>想再磨一磨吗？</strong>
-    <p>整部原稿会保留。打磨单独确认范围和三档，原稿和新版都能打开，可恢复一集或整部。按实际用量扣积分。</p>
+    <p>整部原稿会保留。打磨单独确认范围和三档，原稿和新版都能打开，可恢复一集或整部。记录实际模型用量。</p>
     <div>${tiers.map(([id,title,note,shade])=>
       `<button data-polish="${id}" class="tint-${shade}">${title}<small>${note}</small></button>`).join('')}</div>
     </section>`
@@ -28,7 +28,7 @@ const progressBlock = plan => {
   return `<div class="goal-progress">
     <div><strong>${esc(progressTitle(plan))}</strong><span>${count} / ${total} 集</span></div>
     <progress max="${total}" value="${count}"></progress>
-    <p>处理已有原稿　${usage?'已扣 '+amount(usage.paid)+' 积分'+(usage.pending?' · 本次待核':''):'用量待核'}</p>
+    <p>处理已有原稿　${usage?'已记录 '+amount(usage.paid)+' 模型用量'+(usage.pending?' · 本次待核':''):'用量待核'}</p>
   </div>
   <p class="finish-caption">${esc(levelName(plan.level))} · ${esc({
     prepare:'读取原稿',outline:'列本段清单',edit:'按清单修改',audit:'另开一次审读',
@@ -170,7 +170,7 @@ export function polishPanel(key,{open,deliver,blocked,initialLevel=null}) {
       <label>这次打磨的要求<textarea name="prompt" rows="4" maxlength="8000" required
         placeholder="比如，把妹妹作证那场写得更紧；保留有意的留白。"></textarea></label>
       <label class="existing"><input type="checkbox" name="confirm">我确认以上原稿范围和版本，开始这一遍打磨</label>
-      <p>只执行这一遍，另存新版；原稿和旧精修版本都能打开，可恢复一集或整部。按实际用量扣积分，提交前退出不收费。</p>
+      <p>只执行这一遍，另存新版；原稿和旧精修版本都能打开，可恢复一集或整部。记录实际模型用量，提交前退出不收费。</p>
       <button class="button">开始打磨</button></form>`
     const form=area.querySelector('form')
     const read=form.querySelector('#polish-open')

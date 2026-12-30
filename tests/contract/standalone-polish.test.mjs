@@ -133,7 +133,7 @@ test('写作写完一集交卷不自动发起打磨，写作和打磨账目可�
   assert.equal(written.usage.paid,60)
   assert.deepEqual(b.goals.execute({project,season:1,action:'polishStatus'}),{state:'idle'})
   assert.equal(b.calls.length,2)
-  assert.equal(b.credits.balance().balance,100_000_000-60)
+  assert.equal(written.usage.paid,60)
 
   mode='polish'
   const confirmed=await confirmedOf(b)
@@ -151,7 +151,6 @@ test('写作写完一集交卷不自动发起打磨，写作和打磨账目可�
   assert.equal(new Set(b.calls.map(call=>call.operation)).size,5)
   assert.equal(b.credits.taskUsage(writingId).paid,60)
   assert.equal(b.credits.taskUsage(polishId).paid,90)
-  assert.equal(b.credits.balance().balance,100_000_000-150)
   assert.equal(b.goals.execute({project,season:1,action:'writingStatus'}).id,writingId)
   assert.equal(b.goals.execute({project,season:1,action:'polishStatus'}).id,polishId)
 })

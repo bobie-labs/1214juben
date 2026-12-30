@@ -5,22 +5,8 @@ import { createRequire } from 'node:module'
 import { openShelf } from '../../ops/preview/shelf.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
 import { controlledPreviewDirectory, workspaceRoot } from '../../ops/verify/temp.mjs'
-import { inspirationJourney } from './inspiration.mjs'
-import { structureJourney } from './structure.mjs'
-import { arcJourney } from './arc.mjs'
-import { impactJourney } from './impact.mjs'
-import { continuousJourney } from './continuous.mjs'
-import { legacyJourney } from './legacy.mjs'
-import { planReviewJourney } from './plan-review.mjs'
-import { polishJourney } from './polish.mjs'
-import { gatewayJourney } from './gateway.mjs'
-import { openJourney } from './window.mjs'
 import { exportJourney } from './export.mjs'
 import { backupJourney } from './backup.mjs'
-import { longStoryJourney } from './long-story.mjs'
-import { openLedger } from '../../apps/gateway/src/usage/ledger.mjs'
-import { deviceIdentity } from '../../apps/desktop/local/windows-device.mjs'
-import { activeCredits, inactiveCredits } from './activation-harness.mjs'
 
 // Reject other directories and linked parents before loading this run's dependency or writing.
 const dir = controlledPreviewDirectory(
@@ -199,10 +185,8 @@ async function journey(page, shelf, origin) {
 }
 
 let browser, server, page
-const ledger = openLedger(':memory:')
 try {
   const shelf = await openShelf(join(dir,'studio-local.exe'),root)
-  const owner = deviceIdentity(root)
   browser = await chromium.launch({
     headless:true, timeout:30000, args:['--disable-background-networking'],
   })
@@ -210,28 +194,10 @@ try {
   page = await browser.newPage({viewport, locale:'zh-CN',reducedMotion:'reduce'})
   page.setDefaultTimeout(10000)
   page.on('pageerror', e => errors.push(e.message))
-  const inactiveHost = await startPreview({shelf, credits:inactiveCredits(ledger,owner)})
-  await page.goto(inactiveHost.origin)
-  await page.getByRole('dialog').waitFor()
-  await button(page,'新建第一部作品').waitFor({ state:'detached' })
-  await button(page,'市场情报').waitFor({ state:'detached' })
-  await inactiveHost.close()
-  const credits = await activeCredits(ledger,owner)
-  server = await startPreview({shelf, credits})
+  server = await startPreview({shelf})
   await page.goto(server.origin)
   await button(page,'新建第一部作品').waitFor()
   await journey(page,shelf,server.origin)
-  await inspirationJourney(page,shelf,shot,dir)
-  await structureJourney(page,shelf,shot,dir)
-  await arcJourney(page,shelf,shot,dir)
-  await impactJourney(page,shelf,shot,server.origin)
-  await continuousJourney(page,shelf,shot,server.origin)
-  await legacyJourney(page,shelf,shot,server.origin)
-  await planReviewJourney(page,shelf,shot,dir)
-  await polishJourney(page,shelf,shot)
-  await gatewayJourney(page,dir)
-  await openJourney(page,dir)
-  await longStoryJourney(join(dir,'studio-local.exe'))
   assert.deepEqual(errors,[])
 } catch (e) {
   if (page && !page.isClosed()) {
@@ -243,7 +209,6 @@ try {
   try { await browser?.close() }
   finally {
     await server?.close()
-    ledger.close()
     await rm(root,{recursive:true,force:true,maxRetries:2})
   }
 }

@@ -1,6 +1,6 @@
 import { modal, dialog, targetLabel, esc } from '../shell/common.mjs'
 import { linked } from '../bridge/assistant.mjs'
-import { amount } from '../settings/credits.mjs'
+import { amount } from '../settings/usage.mjs'
 import { highlight } from './difference.mjs'
 
 const states={
@@ -77,7 +77,7 @@ export function linkedEdit(project,draft,onSaved,selection) {
           ? `${keyword?'只送含这个词的整页。':''}本次只改这 ${scope.selected} 页，选作依据的「${esc(where)}」不改这一页。${keyword&&left?'另有 '+left+' 页不送修改。':''}`
           : (keyword?'只送含这个词的整页。另有 '+(scope.total-scope.selected)+' 页未送审。':'')
         info.innerHTML=`<div class="link-total"><strong>${scope.citation?'改动范围 ':''}${scope.selected} / ${scope.total} 页</strong>
-          <p>${note}共 ${scope.requests} 次模型请求，按实际用量扣积分。</p>
+          <p>${note}共 ${scope.requests} 次模型请求，记录实际模型用量。</p>
           <button class="button">请编剧先给提议</button></div>`
         $('form .button').hidden=true
         const operation=crypto.randomUUID()
@@ -99,7 +99,7 @@ export function linkedEdit(project,draft,onSaved,selection) {
     const citation=scope?.citation
     mount(`<div class="link-total"><strong>${states[state]}</strong>
       <p>${esc(view.prompt)}</p><small>${scope?`${citation?'改动范围':'核对范围'} ${scope.selected} / ${scope.total} 页　`:''}
-      ${usage?'已扣 '+amount(usage.paid)+' 积分'+(usage.pending?' · 用量待核':''):'用量待核'}</small></div>
+      ${usage?'已记录 '+amount(usage.paid)+' 模型用量'+(usage.pending?' · 用量待核':''):'用量待核'}</small></div>
       ${citation?basisCard(citation.原文,whereOf(citation),false):''}
       ${message?'<p>'+esc(message)+'</p>':''}
       <div class="link-diffs"></div>

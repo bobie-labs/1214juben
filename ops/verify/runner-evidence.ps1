@@ -82,7 +82,6 @@ if ($candidate -cnotmatch '^[0-9a-f]{40}$' -or $rules -cnotmatch '^[0-9a-f]{40}$
 }
 $release = Get-Flag 'RELEASE_MODE'
 $deliver = Get-Flag 'DELIVER_MODE'
-$season200 = Get-Flag 'JOURNEY_SEASON_200'
 $result = Get-RequiredEnv 'EVIDENCE_RESULT'
 if ($result -cnotin @('success', 'failure', 'cancelled')) { throw 'Unexpected evidence result' }
 
@@ -285,7 +284,6 @@ $manifest = [ordered]@{
     run_attempt = $runAttempt
     release = $release
     deliver = $deliver
-    season200 = $season200
     pr_number = $prNumber
     result = $result
     recorded_at = $recordedAt

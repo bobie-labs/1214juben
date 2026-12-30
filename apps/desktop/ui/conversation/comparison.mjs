@@ -1,5 +1,5 @@
 import { dialog, esc } from '../shell/common.mjs'
-import { amount } from '../settings/credits.mjs'
+import { amount } from '../settings/usage.mjs'
 import { comparison, stream } from '../bridge/assistant.mjs'
 import { audience, reportForm, reportData } from './audience.mjs'
 
@@ -26,7 +26,7 @@ function chargeSummary(view) {
   if (!versions.length || versions.every(version=>version?.notSent)) return '两版都没有发出请求'
   const charge=view.charge
   if (!charge || charge.pending || !(charge.paid>0)) return '本次实际扣分待核'
-  return '本次实际扣 '+amount(charge.paid)+' 积分'+(charge.paid<charge.tokens?' · 本次扣至零':'')
+  return '本次模型用量 '+amount(charge.paid)+' 模型用量'+(charge.paid<charge.tokens?'':'')
 }
 
 function sheets(view) {
@@ -152,7 +152,7 @@ export function compareDrafts({key,prompt,after,revision,save},method) {
   }
   paint(`<p class="pair-intro">两次都用本集原稿和你这句话。一版试试「${esc(method.title)}」，另一版不加这条写法。先不告诉你哪版用了。</p>
     <label>给两版同一个要求<textarea rows="4" maxlength="8000"></textarea></label>
-    <small>按两次实际用量扣积分。关闭窗口会停止后续请求。可以回看历次试写，只有最近一组能直接采用。</small>
+    <small>按两次实际用量记录模型用量。关闭窗口会停止后续请求。可以回看历次试写，只有最近一组能直接采用。</small>
     <div class="choices"><button class="button" data-start>开始试写 · 两次调用</button></div>`)
   $('textarea').value=prompt
   $('[data-start]').onclick=()=>run(async()=>{

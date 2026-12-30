@@ -5,7 +5,7 @@ import { shelf } from '../bridge/api.mjs'
 import { parseMap } from '../../planning/story-map-core.mjs'
 import { mapRangeHint, reviewRequired, seasonUsesPlan } from '../../planning/continuous-core.mjs'
 import { tierButtons } from './polish.mjs'
-import { amount } from '../settings/credits.mjs'
+import { amount } from '../settings/usage.mjs'
 
 const number = n=>n.toLocaleString('zh-CN')
 const reviewBody = review => {
@@ -21,7 +21,7 @@ const progress = plan => {
   return `<div class="goal-progress">
     <div><strong>${title}</strong><span>${number(count)} / ${number(end-start+1)} 集</span></div>
     <progress max="${end-start+1}" value="${count}"></progress>
-    <p>新写 ${saved} 集${skipped?' · 保留原稿 '+skipped+' 集':''}　${usage?'已扣 '+amount(usage.paid)+' 积分'+(usage.pending?' · 本次待核':''):'用量待核'}</p>
+    <p>新写 ${saved} 集${skipped?' · 保留原稿 '+skipped+' 集':''}　${usage?'已记录 '+amount(usage.paid)+' 模型用量'+(usage.pending?' · 本次待核':''):'用量待核'}</p>
     </div>
     <p>${esc(message ?? (state==='running'?'关掉此面板仍会继续。请保持电脑和本机服务运行。':
       state==='stopping'?'不再写入新内容，正在等这次的用量回执。':
@@ -73,7 +73,7 @@ export function goalPanel(key,next,idea,{open,openPolish,start:onStart,blocked,e
       <p class="map-hint" data-goal-map-hint>正在读取本季已采用集纲…</p>
       <label>告诉编剧你的打算<textarea name="prompt" rows="4" maxlength="8000" required
         placeholder="比如，写到这季结束。让姐妹逐渐发现父亲留下的秘密。">${esc(idea)}</textarea></label>
-      <p>已写的集数会保留。新稿逐集保存，按用量扣积分。可随时暂停，已发出的这一次仍会计费。</p>
+      <p>已写的集数会保留。新稿逐集保存，按用量记录模型用量。可随时暂停，已发出的这一次仍会保留真实用量。</p>
       <button class="button">开始连续写作</button></form>`
     const form = area.querySelector('form')
     const hint = form.querySelector('[data-goal-map-hint]')

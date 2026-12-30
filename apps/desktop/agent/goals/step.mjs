@@ -1,20 +1,15 @@
 import { attempt } from './store.mjs'
-import { balanceOf } from './section.mjs'
 import { parseMap } from '../../planning/story-map-core.mjs'
 import { episodePlanGap, reviewRequired, seasonUsesPlan } from '../../planning/continuous-core.mjs'
 
 const blocked = {
-  exhausted:'积分已用完。兑换后可以继续。',
-  inactive:'请先在作品首页兑换积分。',
-  locked:'上次调用仍待核对，请先看「积分与兑换」。',
   stopped:'已经停下，保留了这一集写到的地方。',
   truncated:'回复被截断，已保留片段，请核对这一集。',
 }
 const pendingUnclear = '上次操作的结果待核对，已保留这一集进度。请先查看本集原稿和用量，再决定是否继续。'
 const pendingCandidate = '上次操作只查到未正式入库的候选，正式稿待核对；已保留这一集进度，请先查看本集原稿再继续。'
 const newerTalk = '这一集有了新的对话。请先看本集，再决定是否继续。'
-const notSentStates = new Set(['inactive','exhausted','locked'])
-const verifiedNotSent = turn => notSentStates.has(turn?.state) && turn?.meta?.notSent===true
+const verifiedNotSent = turn => turn?.meta?.notSent===true
 
 export function afterWriting(plan) {
   if (plan.cursor<=plan.end) return {phase:'write'}
@@ -70,7 +65,7 @@ export async function step({plan,store,journal,agent,read,shelf,stream,signal,cr
     const stored = journal.find(token.operation)?.turn
     if (!current || !stored) return pause(pendingUnclear)
     if (after!==token.operation) return pause(newerTalk)
-    // Only a turn the gateway confirmed it did not send may continue with a fresh operation.
+    // Only a turn the provider confirmed it did not send may continue with a fresh operation.
     // Any other unfinished state still has an unknown outcome and keeps waiting for review.
     if (current.state!=='written' && current.state!=='stopped' &&
         !(verifiedNotSent(current) && verifiedNotSent(stored))) return pause(pendingUnclear)
@@ -93,13 +88,7 @@ export async function step({plan,store,journal,agent,read,shelf,stream,signal,cr
     const room = agent.room(key)
     const after = room.turns.at(-1)?.operation
     if (turn && after!==turn.operation) return pause(newerTalk)
-    if (!room.enabled) return pause('还没连接编剧，接通后可以继续。')
-    const balance = await balanceOf(credits,signal)
-    if (signal.aborted) return
-    if (balance) {
-      if (balance.pending) return pause(blocked.locked)
-      if (!balance.activated || !balance.balance) return pause(balance.activated ? blocked.exhausted : blocked.inactive)
-    }
+    if (!room.enabled) return pause('模型未连接，接通后可以继续。')
     if (!token || turn || token.after!==after) {
       token = attempt(plan,after)
       store.save(plan,{pending:token})

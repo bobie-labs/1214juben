@@ -165,7 +165,7 @@ export function findScenes(project, season, open, currentEpisode = null) {
           const usage = answer.usage
             ? `本次用量：输入 ${answer.usage.input ?? '—'} / 输出 ${answer.usage.output ?? '—'}。`
             : ''
-          warning.textContent = (answer.message || '本次没有更新场记。原稿未改动，请核对积分与最新稿件。') + usage
+          warning.textContent = (answer.message || '本次没有更新场记。原稿未改动，请核对模型请求与最新稿件。') + usage
         }
       }
       const data = await remember({
@@ -186,7 +186,7 @@ export function findScenes(project, season, open, currentEpisode = null) {
       if (batch.length) {
         area.innerHTML = `<p>场记会标出谁对谁、发生了什么，以及观众与角色各自的知情范围和伏笔，供续写参考。可以对照原句检查。</p>
           <small>${batch.map(place).join('、')}</small>
-          <button class="button">整理这 ${batch.length} 集 · 消耗积分</button>`
+          <button class="button">整理这 ${batch.length} 集 · 记录模型用量</button>`
         area.querySelector('button').onclick = () => show(batch)
       }
     } catch (e) {

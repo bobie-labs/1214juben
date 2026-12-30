@@ -371,7 +371,7 @@ test('真实 HTTP 入口 /api/accept 接收采用意图并按同一操作回放'
   assert.equal(store.saveCount(), 1)
 })
 
-test('会话记录：未绑定设备的 inactive 正常保存，保留 notSent 供现有提示投影', async t => {
+test('会话记录：未连接模型的 inactive 正常保存，保留 notSent 供现有提示投影', async t => {
   const project = randomUUID()
   const operation = randomUUID()
   const key = keyOf(project)
@@ -398,12 +398,9 @@ test('会话记录：未绑定设备的 inactive 正常保存，保留 notSent �
   const previous = globalThis.document
   globalThis.document = { querySelector: () => ({}) }
   try {
-    const { creditNotice, notSent } = await import('../../apps/desktop/ui/settings/credits.mjs')
+    const { usageNotice, notSent } = await import('../../apps/desktop/ui/settings/usage.mjs')
     assert.equal(notSent(turn), true)
-    assert.match(creditNotice(turn), /请先绑定这台电脑。/)
-    assert.match(creditNotice(turn), /未发出新请求/)
-    assert.match(creditNotice({ ...turn, state: 'exhausted' }), /积分已用完，可继续手写。/)
-    assert.match(creditNotice({ ...turn, state: 'locked' }), /上一次用量还在核对。/)
+    assert.match(usageNotice(turn), /上一次模型请求未发出/)
   } finally {
     if (hadDocument) globalThis.document = previous
     else delete globalThis.document

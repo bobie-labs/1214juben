@@ -116,10 +116,12 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       const value = JSON.parse(formal.text)
       const mapPage = await shelf('read', { target:{ project:target.project, document:'map' } })
       const arc = boundArcAt(parseMap(mapPage.text, target.project), season, Number(target.episode))
-      if (value.status === 'open' && arc?.entry.id === value.arcId) writingSessionId = value.sessionId
+      const structure = value.structureRefs?.find(reference => reference.target?.entry === arc?.entry.id)
+      if (value.status === 'open' && arc?.entry.id === value.arcId &&
+        structure?.revision?.number === arc.entry.revision) writingSessionId = value.sessionId
     }
   }
-  const key = { project:target.project,season,part, ...(writingSessionId ? { writingSessionId } : {}) }
+  let key = { project:target.project,season,part, ...(writingSessionId ? { writingSessionId } : {}) }
   const session = await room({...key,market:book.project.market})
   if (root.isConnected && session.offline) notice(session.offline)
   if (!root.isConnected || (!session.enabled && !session.turns.length && !session.archiveOnly)) return
@@ -156,7 +158,9 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     const page = await shelf('read', { target:{ project:target.project, season, document:'writing_session' } })
     if (page.status !== 'saved' || !page.text) return null
     const value = JSON.parse(page.text)
-    return value.arcId === currentArc?.arcId ? value : null
+    if (value.arcId !== currentArc?.arcId) return null
+    const structure = value.structureRefs?.find(reference => reference.target?.entry === currentArc.arcId)
+    return structure?.revision?.number === currentArc.entryRevision ? value : { ...value, structureStale:true }
   }
   async function toggleSession(button) {
     button.disabled = true
@@ -166,11 +170,14 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
         await writingSession('close', { project:target.project, season, sessionId:sessionState.sessionId,
           progressRef:{ target, revision:page.revision } })
         sessionState = null
+        const { writingSessionId: _closed, ...withoutSession } = key
+        key = withoutSession
       } else {
         const result = await writingSession('open', { project:target.project, season, arcId:currentArc.arcId,
           seasonStart:currentArc.boundary.start, seasonEnd:currentArc.boundary.end,
           structureRefs:[{ target:{ project:target.project, document:'map', entry:currentArc.arcId }, revision:{ number:currentArc.entryRevision } }] })
         sessionState = JSON.parse(result.text)
+        key = { ...key, writingSessionId:sessionState.sessionId }
       }
       button.textContent = sessionState?.status === 'open' ? '关闭本篇 Session' : '开启本篇 Session'
     } catch (error) { notice(error.message) }

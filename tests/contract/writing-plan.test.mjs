@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -80,6 +80,8 @@ async function setup(t) {
       pages.set(keyOf(target), page)
       return { ok:true, value:page }
     }
+    if (action === 'canonical_sha256')
+      return { ok:true, value:createHash('sha256').update(JSON.stringify(request.value)).digest('hex') }
     throw new Error('unexpected shelf action ' + action)
   }
   const write = async (input, output) => {
@@ -111,6 +113,7 @@ test('新篇章请求读取已确认 author_handoff 并保留未采用内容隔�
   const s = await setup(t)
   const p = s.project
   s.put(mapOf(p), serializeMap(emptyMap(p), p))
+  s.put(episode(p, 50), '篇末正式稿。')
   const sessionId = randomUUID()
   s.put({ project:p, season:1, document:'writing_session' }, JSON.stringify({
     format:1, kind:'writing_session', sessionId, sourceSessionId:null, arcId:'arc-2',
@@ -118,15 +121,19 @@ test('新篇章请求读取已确认 author_handoff 并保留未采用内容隔�
     createdFormalRevision:null, createdAt:'2026-12-31T00:00:00.000Z', creationOperation:randomUUID(),
     status:'open', closedAt:null, closeReason:null, closingOperation:null, lastConfirmedRevision:null,
   }))
-  s.put({ project:p, season:1, document:'author_handoff' }, JSON.stringify({
-    format:1, kind:'author_handoff', handoffId:randomUUID(), handoffRevision:1,
-    sourceSessionId:randomUUID(), fromArcId:'arc-1', toArcId:'arc-2',
-    sourceRefs:[{ target:episode(p, 50), revision:{ number:1 } }],
+  const handoffContent = {
+    fromArcId:'arc-1', toArcId:'arc-2',
+    sourceRefs:[{ target:episode(p, 50), revision:s.pageOf(episode(p, 50)).revision }],
     confirmedFacts:['门已锁'], unresolvedItems:['钥匙去向未决'],
     downstreamConstraints:['本篇先查钥匙'], commitments:['守住门'],
     exclusions:[{ candidateId:'candidate-unused', reason:'未采用' }],
+  }
+  s.put({ project:p, season:1, document:'author_handoff' }, JSON.stringify({
+    format:1, kind:'author_handoff', handoffId:randomUUID(), handoffRevision:1,
+    sourceSessionId:randomUUID(), fromArcId:'arc-1', toArcId:'arc-2',
+    ...handoffContent,
     authorConfirmation:{ operation:randomUUID(), sourceOperation:null, confirmedAt:'2026-12-31T00:00:00.000Z',
-      confirmedFormalRevision:{ number:1 }, contentSha256:'digest' },
+      confirmedFormalRevision:{ number:1 }, contentSha256:createHash('sha256').update(JSON.stringify(handoffContent)).digest('hex') },
   }))
   s.setReply(async input => {
     const data = payloadOf(input)
@@ -137,6 +144,11 @@ test('新篇章请求读取已确认 author_handoff 并保留未采用内容隔�
   })
   await s.agent.run({ project:p, season:1, part:1, kind:'compose', revision:0,
     writingSessionId:sessionId, operation:randomUUID(), after:null, prompt:'写新篇第1集。' }, () => {})
+  s.put(episode(p, 50), '篇末正式稿的新版。')
+  await assert.rejects(
+    s.agent.run({ project:p, season:1, part:2, kind:'compose', revision:0,
+      writingSessionId:sessionId, operation:randomUUID(), after:null, prompt:'继续写新篇第2集。' }, () => {}),
+    /操作与当前作品不一致/)
 })
 
 test('同一份第5集集纲从对话、稿纸和预览进入请求，只带本集与已采用的前提终点', async t => {

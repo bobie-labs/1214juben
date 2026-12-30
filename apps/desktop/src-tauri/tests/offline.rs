@@ -398,6 +398,18 @@ fn backup_copy_rebinds_writing_session_and_author_handoff_contract() {
     });
     let digest = format!("{:x}", Sha256::digest(serde_jcs::to_vec(&digest_input).unwrap()));
     assert_eq!(copied_handoff["authorConfirmation"]["contentSha256"], json!(digest));
+
+    let second_backup = shelf.run(json!({"action":"backup","project":copy_project}));
+    let second_copy = shelf.run(json!({"action":"import_copy","backup":second_backup,"title":"篇章交接二次副本"}));
+    let second_project = second_copy["id"].as_str().unwrap();
+    let mut second_handoff_target = handoff_target.clone();
+    second_handoff_target["project"] = json!(second_project);
+    let copied_twice: Value = serde_json::from_str(
+        shelf.read(&second_handoff_target)["text"].as_str().unwrap()).unwrap();
+    assert_ne!(copied_twice["authorConfirmation"]["operation"],
+        copied_handoff["authorConfirmation"]["operation"]);
+    assert_eq!(copied_twice["authorConfirmation"]["sourceOperation"],
+        copied_handoff["authorConfirmation"]["operation"]);
 }
 
 #[test]

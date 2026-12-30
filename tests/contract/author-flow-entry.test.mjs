@@ -135,6 +135,7 @@ test('真实 HTTP 入口：篇章 Session 与作者交接走正式作品库', as
   assert.equal(opened.status, 200, JSON.stringify(opened.body))
   assert.equal(opened.body.status, 'saved')
   assert.equal(opened.body.text.includes('writing_session'), true)
+  assert.equal(JSON.parse(opened.body.text).creationOperation, opened.body.receipt.operation)
 
   const duplicate = await post('/api/writing-session', { action:'open', ...key, arcId:'arc-1' })
   assert.equal(duplicate.status, 409)

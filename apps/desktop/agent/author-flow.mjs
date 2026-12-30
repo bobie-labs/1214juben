@@ -478,14 +478,15 @@ export function openWritingFlow({ shelf }) {
     const pages = await metadataHistory(shelf, target)
     if (pages.some(({ value }) => value.status === 'open' && value.arcId === arcId))
       throw new RangeError('同一篇章已有打开的 writing_session')
+    const creationOperation = randomUUID()
     const value = {
       format: 1, kind: 'writing_session', sessionId: randomUUID(), sourceSessionId: null,
       arcId, seasonRange:{ start:seasonStart, end:seasonEnd }, structureRefs:checkedStructureRefs, progressRef: null,
       createdFormalRevision: checkedStructureRefs.at(-1)?.revision ?? null,
-      createdAt:new Date().toISOString(), creationOperation:randomUUID(),
+      createdAt:new Date().toISOString(), creationOperation,
       status: 'open', closedAt: null, closeReason:null, closingOperation:null, lastConfirmedRevision: null,
     }
-    return saveMetadata(shelf, target, value)
+    return saveMetadata(shelf, target, value, creationOperation)
   }
 
   async function closeSession({ key, sessionId, progressRef = null }) {
@@ -539,12 +540,28 @@ export function openWritingFlow({ shelf }) {
     const value = await readMetadata(shelf, key, 'author_handoff')
     if (!value) return null
     requireThat(value.toArcId === arcId && value.authorConfirmation?.operation)
+    const checkedSourceRefs = []
+    for (const reference of value.sourceRefs ?? [])
+      checkedSourceRefs.push(await readFormalReference(shelf, key.project, reference))
+    const last = checkedSourceRefs.at(-1)
+    requireThat(last?.target?.episode !== undefined &&
+      value.authorConfirmation.confirmedFormalRevision?.number === last.revision.number)
+    const content = {
+      fromArcId:value.fromArcId, toArcId:value.toArcId, sourceRefs:checkedSourceRefs,
+      confirmedFacts:value.confirmedFacts ?? [], unresolvedItems:value.unresolvedItems ?? [],
+      downstreamConstraints:value.downstreamConstraints ?? [], commitments:value.commitments ?? [],
+      exclusions:value.exclusions ?? [],
+    }
+    const digest = await canonicalSha256(shelf, content)
+    requireThat(digest === value.authorConfirmation.contentSha256)
     return value
   }
 
   async function readSession({ key, sessionId }) {
     const value = await readMetadata(shelf, key, 'writing_session')
     requireThat(value?.sessionId === sessionId && value.status === 'open')
+    for (const reference of value.structureRefs ?? [])
+      await readFormalReference(shelf, key.project, reference)
     return value
   }
 

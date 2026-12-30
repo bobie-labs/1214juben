@@ -200,7 +200,7 @@ fn rebind_json_value(
                             if strict_metadata { Some(project_map.get(old).ok_or_else(damaged)?) }
                             else { project_map.get(old) }
                         }
-                        "receiptOperation" | "operation" | "creationOperation" | "closingOperation" | "sourceOperation" => {
+                        "receiptOperation" | "operation" | "creationOperation" | "closingOperation" => {
                             if strict_metadata { Some(operation_map.get(old).ok_or_else(damaged)?) }
                             else { operation_map.get(old) }
                         }

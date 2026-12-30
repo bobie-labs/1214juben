@@ -3,6 +3,7 @@ use crate::work::history::{History, Market, Project};
 use crate::work::{SeasonDocument, SeriesDocument, Target};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::Digest as Sha256Digest;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -40,7 +41,7 @@ impl Backup {
             history,
             texts,
         } = &self.data;
-        if *format != 1 {
+        if !matches!(*format, 1 | 2) {
             return Err(Error::new("format", "无法识别的备份格式"));
         }
         if self.sha256 != digest(&serde_json::to_vec(&self.data)?)
@@ -51,6 +52,9 @@ impl Backup {
         history.validate(history.project.id)?;
         let mut hashes: HashMap<(Target, u64), &str> = HashMap::new();
         for (change, text) in history.records().iter().zip(texts) {
+            if *format == 1 && is_new_metadata(change.target) {
+                return Err(Error::new("format", "旧备份包含新元数据，不能静默迁移"));
+            }
             if change.project_version.is_none()
                 || text.trim().is_empty()
                 || digest(text.as_bytes()) != change.sha256
@@ -83,7 +87,19 @@ fn embeds_identity(target: Target) -> bool {
             document: SeriesDocument::Map,
             ..
         } | Target::Season {
-            document: SeasonDocument::Handoff,
+            document: SeasonDocument::Handoff
+                | SeasonDocument::WritingSession
+                | SeasonDocument::AuthorHandoff,
+            ..
+        }
+    )
+}
+
+fn is_new_metadata(target: Target) -> bool {
+    matches!(
+        target,
+        Target::Season {
+            document: SeasonDocument::WritingSession | SeasonDocument::AuthorHandoff,
             ..
         }
     )
@@ -93,28 +109,54 @@ fn rebind_json_text(
     text: &str,
     project_map: &HashMap<String, String>,
     operation_map: &HashMap<String, String>,
+    identity_map: &mut HashMap<String, String>,
 ) -> Result<Option<String>> {
     let mut value: Value = serde_json::from_str(text).map_err(|_| damaged())?;
     if !value.is_object() {
         return Err(damaged());
     }
-    if rebind_json_value(&mut value, project_map, operation_map) {
+    if rebind_json_value(&mut value, project_map, operation_map, identity_map) {
+        refresh_author_handoff_digest(&mut value)?;
         Ok(Some(serde_json::to_string(&value).map_err(|_| damaged())?))
     } else {
         Ok(None)
     }
 }
 
+fn refresh_author_handoff_digest(value: &mut Value) -> Result<()> {
+    let Some(object) = value.as_object() else { return Ok(()) };
+    if !object.get("kind").and_then(Value::as_str).is_some_and(|kind| kind == "author_handoff") {
+        return Ok(())
+    }
+    if !object.get("authorConfirmation").and_then(Value::as_object).is_some() {
+        return Ok(())
+    }
+    let mut content = value.clone();
+    content.as_object_mut().expect("object checked above").remove("authorConfirmation");
+    let bytes = serde_jcs::to_vec(&content).map_err(|_| damaged())?;
+    let confirmation = value
+        .as_object_mut()
+        .and_then(|object| object.get_mut("authorConfirmation"))
+        .and_then(Value::as_object_mut)
+        .ok_or_else(damaged)?;
+    confirmation.insert(
+        "contentSha256".to_owned(),
+        Value::String(format!("{:x}", sha2::Sha256::digest(bytes))),
+    );
+    Ok(())
+}
+
 fn rebind_json_value(
     value: &mut Value,
     project_map: &HashMap<String, String>,
     operation_map: &HashMap<String, String>,
+    identity_map: &mut HashMap<String, String>,
 ) -> bool {
     let mut changed = false;
     match value {
         Value::Array(items) => {
             for item in items {
-                changed |= rebind_json_value(item, project_map, operation_map);
+                changed |= rebind_json_value(item, project_map, operation_map, identity_map);
             }
         }
         Value::Object(map) => {
@@ -122,17 +164,22 @@ fn rebind_json_value(
                 if let Some(old) = item.as_str() {
                     let mapped = match key.as_str() {
                         "project" => project_map.get(old),
-                        "receiptOperation" | "operation" => operation_map.get(old),
+                        "receiptOperation" | "operation" | "sourceOperation" => operation_map.get(old),
+                        "sessionId" | "sourceSessionId" | "handoffId" | "sourceHandoffId" => {
+                            if uuid::Uuid::parse_str(old).is_ok() {
+                                Some(&*identity_map.entry(old.to_owned()).or_insert_with(|| uuid::Uuid::new_v4().to_string()))
+                            } else { None }
+                        }
                         _ => None,
                     };
                     if let Some(next) = mapped {
                         *item = Value::String(next.clone());
                         changed = true;
                     } else {
-                        changed |= rebind_json_value(item, project_map, operation_map);
+                        changed |= rebind_json_value(item, project_map, operation_map, identity_map);
                     }
                 } else {
-                    changed |= rebind_json_value(item, project_map, operation_map);
+                    changed |= rebind_json_value(item, project_map, operation_map, identity_map);
                 }
             }
         }
@@ -152,7 +199,7 @@ impl Shelf {
             .map(|c| Ok(page(&dir, c)?.text))
             .collect::<Result<Vec<_>>>()?;
         let data = Manuscripts {
-            format: 1,
+            format: 2,
             history,
             texts,
         };
@@ -179,6 +226,7 @@ impl Shelf {
         for (before, after) in renamed {
             operation_map.insert(before.to_string(), after.to_string());
         }
+        let mut identity_map = HashMap::new();
         for (change, text) in history
             .records_mut()
             .iter_mut()
@@ -187,7 +235,7 @@ impl Shelf {
             if !embeds_identity(change.target) {
                 continue;
             }
-            if let Some(next) = rebind_json_text(text, &project_map, &operation_map)? {
+            if let Some(next) = rebind_json_text(text, &project_map, &operation_map, &mut identity_map)? {
                 if next != *text {
                     change.sha256 = digest(next.as_bytes());
                     *text = next;

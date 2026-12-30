@@ -2,6 +2,7 @@
 //! A single request on stdin avoids putting manuscript text in process arguments.
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::Digest;
 use std::{env, io, path::PathBuf, process::ExitCode};
 use studio_work::adapters::files::{Backup, Dependency, Edit, EpisodeDraft, Error, ExactEpisode, Shelf};
 use studio_work::work::history::Market;
@@ -87,6 +88,9 @@ enum Request {
         base: Revision,
         from: u64,
     },
+    CanonicalSha256 {
+        value: Value,
+    },
 }
 
 fn run() -> Result<Value, Error> {
@@ -155,6 +159,10 @@ fn run() -> Result<Value, Error> {
             base,
             from,
         } => json!(shelf.restore(target, operation, base, from)?),
+        Request::CanonicalSha256 { value } => {
+            let bytes = serde_jcs::to_vec(&value).map_err(|error| Error { code: "format", message: error.to_string() })?;
+            json!(format!("{:x}", sha2::Sha256::digest(bytes)))
+        }
     };
     Ok(response)
 }

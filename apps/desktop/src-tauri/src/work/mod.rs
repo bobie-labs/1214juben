@@ -31,6 +31,8 @@ pub enum SeasonDocument {
     Summary,
     Outline,
     Handoff,
+    WritingSession,
+    AuthorHandoff,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
@@ -58,7 +60,9 @@ impl Target {
                 document:
                     SeasonDocument::Inspiration
                     | SeasonDocument::Brief
-                    | SeasonDocument::Handoff,
+                    | SeasonDocument::Handoff
+                    | SeasonDocument::WritingSession
+                    | SeasonDocument::AuthorHandoff,
                 ..
             } | Self::Series {
                 document: SeriesDocument::Map | SeriesDocument::Facts,
@@ -81,6 +85,8 @@ impl Target {
                     SeasonDocument::Summary => "summary",
                     SeasonDocument::Outline => "outline",
                     SeasonDocument::Handoff => "handoff",
+                    SeasonDocument::WritingSession => "writing_session",
+                    SeasonDocument::AuthorHandoff => "author_handoff",
                 };
                 (format!("s{season}"), name.to_owned())
             }

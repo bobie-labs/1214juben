@@ -69,6 +69,19 @@ export async function serveAssistant(path, request, agent, res, reply, offlineSa
       const result = await agent.registerHandoff(request)
       return reply(res,result.ok ? 200 : 409,result.ok ? result.value : result)
     }
+    if (path === '/api/writing-session') {
+      if (typeof agent?.openWritingSession !== 'function') return reply(res,409,{message:'当前没有连接篇章 Session 入口。'})
+      const input = { ...request, key:{ project:request.project, season:request.season } }
+      const result = request?.action === 'close'
+        ? await agent.closeWritingSession(input)
+        : await agent.openWritingSession(input)
+      return reply(res,200,result)
+    }
+    if (path === '/api/author-handoff') {
+      if (typeof agent?.confirmAuthorHandoff !== 'function') return reply(res,409,{message:'当前没有连接作者交接入口。'})
+      return reply(res,200,await agent.confirmAuthorHandoff({ ...request,
+        key:{ project:request.project, season:request.season } }))
+    }
     // Home progress is read-only; an offline preview has no plans and must not enable goal commands.
     if (path === '/api/goal' && request?.action === 'progress' && !agent?.goals) return reply(res,200,[])
     if (!agent) return reply(res,409,{ message:'当前可以手写，暂未连接编剧。' })

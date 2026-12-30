@@ -568,7 +568,7 @@ fn no_partial_copy_or_backup_of_a_broken_version() {
         false,
     );
     let mut changed = backup.clone();
-    changed["data"]["format"] = json!(2);
+    changed["data"]["format"] = json!(3);
     assert_eq!(
         shelf.call(json!({"action":"inspect_backup","backup":changed}), false)["code"],
         "format"

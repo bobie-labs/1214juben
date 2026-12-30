@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   adoptionPlan, adoptionTarget, adoptionText, batchReceiptCheck, batchReviseIntent, beforeSaveCheck,
   candidateReference, isAuthorWritingKind, manualSaveIntent, readbackCheck, conversationBasis, sameTarget,
@@ -381,4 +382,108 @@ export function openAuthorFlow({ shelf, handoff = null }) {
   }
 
   return { accept, save }
+}
+
+const metadataTarget = (key, document) => ({
+  project: key.project,
+  season: key.season,
+  document,
+})
+
+function metadataObject(text, document) {
+  if (!text) return null
+  let value
+  try { value = JSON.parse(text) } catch { throw new RangeError(`${document} 文档不是有效 JSON`) }
+  requireThat(value && value.kind === document && value.format === 1)
+  return value
+}
+
+async function metadataHistory(shelf, target) {
+  const result = await shelf({ action: 'history', target })
+  if (!result?.ok) throw new Error(result?.value?.message ?? '元数据历史读取失败')
+  const pages = []
+  for (const receipt of result.value) {
+    const page = await shelf({ action: 'lookup', target, operation: receipt.operation })
+    if (!page?.ok) throw new Error(page?.value?.message ?? '元数据版本读取失败')
+    pages.push({ receipt, value: metadataObject(page.value.text, target.document) })
+  }
+  return pages
+}
+
+async function saveMetadata(shelf, target, value, operation = randomUUID()) {
+  const current = await shelf({ action: 'read', target })
+  if (!current?.ok) throw new Error(current?.value?.message ?? '元数据当前版本读取失败')
+  const result = await applySave({
+    action: 'save', target, operation, base: current.value.revision,
+    text: JSON.stringify(value), dependencies: [], references: [],
+  }, shelf)
+  if (!result.ok) throw new Error(result.value?.message ?? '元数据保存失败')
+  return result.current
+}
+
+async function canonicalSha256(shelf, value) {
+  const result = await shelf({ action: 'canonical_sha256', value })
+  if (!result?.ok || typeof result.value !== 'string')
+    throw new Error(result?.value?.message ?? '无法生成作者确认摘要')
+  return result.value
+}
+
+export function openWritingFlow({ shelf }) {
+  async function openSession({ key, arcId, seasonStart, seasonEnd, structureRefs = [] }) {
+    requireThat(key && typeof key.project === 'string' && Number.isInteger(key.season) && typeof arcId === 'string' && arcId)
+    const target = metadataTarget(key, 'writing_session')
+    const pages = await metadataHistory(shelf, target)
+    if (pages.some(({ value }) => value.status === 'open' && value.arcId === arcId))
+      throw new RangeError('同一篇章已有打开的 writing_session')
+    const value = {
+      format: 1, kind: 'writing_session', sessionId: randomUUID(), sourceSessionId: null,
+      arcId, seasonRange:{ start:seasonStart, end:seasonEnd }, structureRefs, progressRef: null,
+      createdFormalRevision: structureRefs.at(-1)?.revision ?? null,
+      createdAt:new Date().toISOString(), creationOperation:randomUUID(),
+      status: 'open', closedAt: null, closeReason:null, closingOperation:null, lastConfirmedRevision: null,
+    }
+    return saveMetadata(shelf, target, value)
+  }
+
+  async function closeSession({ key, sessionId, progressRef = null }) {
+    const target = metadataTarget(key, 'writing_session')
+    const current = await shelf({ action: 'read', target })
+    if (!current?.ok) throw new Error(current?.value?.message ?? 'writing_session 读取失败')
+    const value = metadataObject(current.value.text, target.document)
+    requireThat(value?.sessionId === sessionId && value.status === 'open')
+    const closingOperation = randomUUID()
+    const closed = { ...value, status: 'closed', closedAt: new Date().toISOString(), closeReason:'author_closed',
+      closingOperation, progressRef, lastConfirmedRevision: progressRef }
+    return saveMetadata(shelf, target, closed, closingOperation)
+  }
+
+  async function confirmAuthorHandoff({ key, handoff, confirmedFormalRevision, sourceRefs }) {
+    requireThat(handoff && typeof handoff === 'object' && typeof handoff.handoffId === 'string')
+    requireThat(typeof handoff.fromArcId === 'string' && handoff.fromArcId &&
+      typeof handoff.toArcId === 'string' && handoff.toArcId)
+    requireThat(Array.isArray(sourceRefs) && sourceRefs.length > 0)
+    requireThat(JSON.stringify(confirmedFormalRevision) === JSON.stringify(sourceRefs.at(-1).revision))
+    const target = metadataTarget(key, 'author_handoff')
+    const operation = randomUUID()
+    const content = {
+      fromArcId:handoff.fromArcId, toArcId:handoff.toArcId, sourceRefs,
+      confirmedFacts:handoff.confirmedFacts ?? [], unresolvedItems:handoff.unresolvedItems ?? [],
+      downstreamConstraints:handoff.downstreamConstraints ?? [], commitments:handoff.commitments ?? [],
+      exclusions:handoff.exclusions ?? [],
+    }
+    const contentSha256 = await canonicalSha256(shelf, content)
+    const current = await shelf({ action:'read', target })
+    if (!current?.ok) throw new Error(current?.value?.message ?? 'author_handoff 读取失败')
+    const value = {
+      ...content, format: 1, kind: 'author_handoff', handoffId:handoff.handoffId,
+      handoffRevision:current.value.revision.number + 1, sourceSessionId:handoff.sourceSessionId ?? null,
+      authorConfirmation: {
+        operation, sourceOperation: null, confirmedAt: new Date().toISOString(),
+        confirmedFormalRevision, contentSha256,
+      },
+    }
+    return saveMetadata(shelf, target, value, operation)
+  }
+
+  return { openSession, closeSession, confirmAuthorHandoff }
 }

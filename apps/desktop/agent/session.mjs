@@ -5,17 +5,18 @@ import { prepareWriting } from './writing.mjs'
 import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
 import { runRecordOutcome, recoveredRunState } from './journal-state.mjs'
-import { openAuthorFlow } from './author-flow.mjs'
+import { openAuthorFlow, openWritingFlow } from './author-flow.mjs'
 import { createHandoffStore, checkDelegationRequest } from './handoff.mjs'
 
 function requireThat(valid) {
   if (!valid) throw new RangeError('操作与当前作品不一致')
 }
 
-function scope({ project, season }) {
+function scope({ project, season, writingSessionId }) {
   requireThat(typeof project === 'string' && /^[a-f0-9-]{36}$/.test(project))
   requireThat(Number.isInteger(season) && season > 0 && season <= 4294967295)
-  return { project, season }
+  requireThat(writingSessionId == null || (typeof writingSessionId === 'string' && writingSessionId.length > 0))
+  return { project, season, ...(writingSessionId == null ? {} : { writingSessionId }) }
 }
 
 function operation(id) {
@@ -35,6 +36,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   let handoffStore = handoffs ?? null
   const getHandoffStore = () => handoffStore ??= createHandoffStore({ shelf, journal, chiefSupervisorId })
   const authorFlow = openAuthorFlow({ shelf, handoff: getHandoffStore })
+  const writingFlow = openWritingFlow({ shelf })
   const running = session => session.project + '/' + session.season
   function enter(channel, id) {
     let settle
@@ -325,5 +327,8 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     room, run, accept, save, remember, comparison,
     registerHandoff: input => getHandoffStore().registerHandoff(input),
     readHandoff: input => getHandoffStore().readHandoff(input),
+    openWritingSession: input => writingFlow.openSession(input),
+    closeWritingSession: input => writingFlow.closeSession(input),
+    confirmAuthorHandoff: input => writingFlow.confirmAuthorHandoff(input),
   }
 }

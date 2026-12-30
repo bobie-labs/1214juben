@@ -452,8 +452,8 @@ test('边界：session 只编排运行记录，正式保存和写后读回只由
   assert.match(flowSource, /export async function applySave\(plan, shelf/)
   assert.equal((flowSource.match(/\breadbackCheck\s*\(/g) ?? []).length, 1,
     '正式保存只在唯一应用动作里做写后读回判断')
-  assert.equal((flowSource.match(/await applySave\(/g) ?? []).length, 3,
-    '候选采用、commit 与手写保存都走同一个正式保存应用动作')
+  assert.equal((flowSource.match(/await applySave\(/g) ?? []).length, 4,
+    '候选采用、commit、手写保存和正式元数据都走同一个正式保存应用动作')
   assert.match(flowSource, /action:\s*'save'/)
   assert.doesNotMatch(flowSource, /\bcheckCurrent\b/, '作者流不保留候选采用与手写保存的双轨开关')
   assert.doesNotMatch(flowSource, /\bjournal\b/)

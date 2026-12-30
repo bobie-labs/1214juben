@@ -28,3 +28,11 @@ export function shelf(action, data = {}) {
 export function saveDraft(intent) {
   return post('/api/save', intent)
 }
+
+export function writingSession(action, data = {}) {
+  return post('/api/writing-session', { ...data, action })
+}
+
+export function authorHandoff(data) {
+  return post('/api/author-handoff', data)
+}

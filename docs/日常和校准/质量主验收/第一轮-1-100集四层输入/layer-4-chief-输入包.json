@@ -1,0 +1,952 @@
+{
+  "schema": "377-round1-layer-input/v1",
+  "generatedAt": "2026-12-30T00:08:33.509Z",
+  "round": "round-1",
+  "layer": "layer-4-chief",
+  "fixedHead": "33fae95b63f811f0d47d4c72f13d5aa4e3c16610",
+  "baseline": {
+    "v1MergeCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+    "canonicalRelativePath": "docs/日常和校准/质量主验收/《潮汐档案》1-100集-canonical清单.md",
+    "canonicalSha256": "e8683c80fbe1d44b85b9694eb2b9d0fde9f07f6ddf505c4fb4f225f22c4887f0",
+    "canonicalGitBlob": "edd9ff9f1010f8d6d4327421afc0c07ceed98722"
+  },
+  "upstreamAcceptedVersion": "98a7b4928d57cab53122c478877a554e9ae39906",
+  "upstreamAcceptedRevision": "canonical-v1-readonly-implementation-pending",
+  "status": "ready-frozen-input-no-model-call",
+  "coverage": {
+    "first": 1,
+    "last": 100,
+    "count": 100
+  },
+  "episodes": [
+    {
+      "episode": 1,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第1集-真实API.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "0a3be41134e4a1f064bd6c0ef723912065b71f616152c2a7448942d5f805853e",
+      "bodySha256": "e58b3d29e15c17250fa952150f5b91b716bd625b01982180c68e1a03885a1a6d",
+      "gitBlob": "11797bf9980578d129a526f23b70bfaf68059ad9",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 2,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第2集-真实API-recovered.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "33f13dd1166fd7acbb205d48d7e79dfa8e846ab3abbf46a6f7488598afdb9b04",
+      "bodySha256": "8899f364c933db498b5cc2d3a0c07fd76c296f5addf6bbbf539cdac52714e7fb",
+      "gitBlob": "65c8ed71677f2f4bdf4c4acb9898d3f0e44835dd",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 3,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第3集-真实API.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "29a3c4d47d9821cd63c34eade1ce4757938ab2555e0881a14e9d713791809300",
+      "bodySha256": "54dbbc3dfc83da88b33586127cc669aa85c9ccffe7464d5b35dc84581e641db1",
+      "gitBlob": "662ba3ff7cfb0b528732cc14e499b2073ba4ef6c",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 4,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第4集-真实API.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "09bed8186ddda412f46b6942b6f6ddb97ebe587ddef548ade64201cc0fd5cc65",
+      "bodySha256": "f284cddc28991068a97aff0cea6039e445f38c360ce51649f771ef34e676ba02",
+      "gitBlob": "8c7feea94bd7a4568f68eeb8d8d4e3daa95f991f",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 5,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第5集-真实API.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "71fe51f65b3027116091a59b676d3650f81e17a7267a6e4f2d3b415a72cf7d93",
+      "bodySha256": "4fbfd4946874d073fabddf2c6eceec453e6aea86fa2862d698eb3feee23fb790",
+      "gitBlob": "f178bd464bccef04fa870e3d190746f80a5015eb",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 6,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第6集-真实API.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "8dbf9924015e4d8429ee6e7a5ca16f7367d2d27f141a1177f3b0a23727c3555c",
+      "bodySha256": "2bb1a5e1ada7ea5e0a59d0ecf54f9bfa65342b9b957ae90862b8c854bf938a2a",
+      "gitBlob": "180f95405a0db62b34475c7fef7a10152cc8ca8e",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 7,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第7集-真实API.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "cef8ee3d316250de454ff1ef05461219458c2115e21018a48a4ead0077440dc7",
+      "bodySha256": "2bb6304ff25df901233602c432dbbaa261b4b55fcedc3ea94b5e40f49f23fe7a",
+      "gitBlob": "3c1c9145a2fc5d09517effc85aa6630dbfee36d8",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 8,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第8集-真实API.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "99e94652d14cb872b7ce9a621ebd7bd108a3a9eed069a6fae52511b04b0d75f8",
+      "bodySha256": "4f41d5e1fe217ae795d5cfee5b1298a423f4427e54f1d1844101185e9f966b5e",
+      "gitBlob": "28097c36cec16b2ec01a0c018be150cdb6350f1a",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 9,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第9集-真实API.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "473285a57a90406ee7951a369a2adf5c38d9c353ed3edf9be1c71189406396d5",
+      "bodySha256": "8b48c0d56926b4070445557ba2c0eff86b479a47fef826da32e7bd95948f4825",
+      "gitBlob": "76140b0dd019c6d9118d8acf54b34c225fd8a799",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 10,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第10集-真实API-direct.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "f6ef2be334c09ce8c0756c4079d706b8706e9e24460734494b13df7065b26a61",
+      "bodySha256": "52a6c10d19bb674ef46dec011c81bdaeaf505c58d3c9a2884a690337e0035ad8",
+      "gitBlob": "accd3701519c488fb9afe274d743462545040439",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 11,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第11集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "ffcff44f5d5ef522bc5428cf912d3b0bf40c1ff8c3470f8f15b15f1d76e2c3ee",
+      "bodySha256": "0e84105a5c4b9e0c93ab3d58c8c3c96319b967d42ed7bf5a9bf7f0a45a4642f3",
+      "gitBlob": "f3cd19aeef389db367131942d321617505b51f47",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 12,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第12集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "826e1f9d5906ace0bd3072f75264d951732a5918844f33e7dc28a22c69d49de7",
+      "bodySha256": "5c331772b13910254551e0a0dc2f39bf25533f75adce7898698d9a91230c99b4",
+      "gitBlob": "afb115902b2d2e98696ca71d22d031a1bac9d8b1",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 13,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第13集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "a4795d2313d699de4b17c6ee18c7948edcba3a33499a63cd8e41076db948cb5c",
+      "bodySha256": "4e25bad5efee8373d2e25c5c22b633b57d7cb23da85c4c165e4f12f760873df3",
+      "gitBlob": "245d744f0cf96747a84518493bd9ab9bf27edb0a",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 14,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第14集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "b08282fda145ac73b39642685c12a192698a9255f4d02fae22856bb95ab0614c",
+      "bodySha256": "1787d6692f2122b08ab820197f508e7110cff54ad23b14b6fdf432b01e8e53a4",
+      "gitBlob": "d9fd28fba976292f10aa8dc288a266a37d7bb241",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 15,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第15集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "cb36d9031024d5b45c2393327504b865ed644187fdcae38c7538091895f57973",
+      "bodySha256": "041cbc1ad6b01e03372d398af5093bf46670ca75d81ced9fd2d1fcd1eedf62d9",
+      "gitBlob": "7d7386098b088417377ee0c9327ee8865fa3532f",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 16,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第16集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "a5e2bffbe1d7a1a5f9a586169970c98d618c3160c0871b9a3234d97367714056",
+      "bodySha256": "a5588af0633ce043a351b68ec464b8796c697f6622b0847e1ccc86744ce43a74",
+      "gitBlob": "be12bc643ba8334f1d9a2b3a2760f71405002430",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 17,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第17集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "9053f924e17a50868bc0551cd9ee49fa92f0a12616602fc61431b6aa7ebef878",
+      "bodySha256": "1ad132e584e607f97784b000c4a38aa08857017671a8cb1feefc0341e22269da",
+      "gitBlob": "c838a6dfaff6728cc756751e140537753e725b84",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 18,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第18集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "43b861703d8e6cdac6542859bb46c1d1b1b4420c815ccb7cf6e935c2cbd6461f",
+      "bodySha256": "40d8c44ecbaba04d85c3291ead33fafc9c218e4e2d4a913c9c3331d0742f04f3",
+      "gitBlob": "c75d8efdce83b1953c074a21567e6ff7b515125f",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 19,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第19集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "1385e81c40ee5585c519962848849eadfdb5e0a462111ecd6daee1280d8a90d4",
+      "bodySha256": "b54c399394e5d10884590a3a552baeeb79344c42991a31509edc706831770f55",
+      "gitBlob": "3eb4251ed92312a86edb6da6ab1096ae5244bf58",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 20,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第20集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "d77a6ba7deb56a959a8de7fae0965068e41e16bf7a8fb620af257ded5935e389",
+      "bodySha256": "a483aaa9a730a73f592901b1324556c9bdb2a29f3ce4d7fd1748635a9b0efcfe",
+      "gitBlob": "afd047f596564e43948de41c15c11a1bf0beefff",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 21,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第21集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "178cffdac03980ca6c7968f3e43e6a29aadbb1fa4ac5818a48f22d5ffa26fc0c",
+      "bodySha256": "4089e5769c5cf665435679f9f2f3901d04c03cc7b6f0724c6bc0ff097f65d06e",
+      "gitBlob": "d142e7d33d3653037f4d523951964f2370c53bbf",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 22,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第22集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "8acf50e98171cd5c165425ae60f39fabd5f06a1217f79fa8b9110118086b34cd",
+      "bodySha256": "0253cd9a299be5a6c42725009d5d0ce44856a67fed8fe1fad9006b9a57975537",
+      "gitBlob": "36712613450ff345d0551fba8295bbdfb22d37de",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 23,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第23集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "7c72be26b7f53412776a1b5a4f10affc37796865b160c872aa5bb081f92c6c8c",
+      "bodySha256": "39b0b2bb939493a7d0d40446734917ebcf43ef1d3da612e815ed1d7cb238c4a1",
+      "gitBlob": "66a8a22bea5c86a583d8fbd182915ed689b6d4e8",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 24,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第24集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "58be0ed0dbcdf0dadeb6603f30c37d8f76e23b32c886f4bc98d92e8d2f23531a",
+      "bodySha256": "592daaf6520ca0b7826ad176d52626ef404d2d1437b7448a65633047442cc881",
+      "gitBlob": "ebf98a975666e247f130bd950ae301041263d0c6",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 25,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第25集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "3a1264237042265601fb85a92d72e447f8016adda67ba618e116006114576998",
+      "bodySha256": "ff0bf612467e21b2b422f592bb50e821c82d2f6a532bd2ea25122d6b0561aeb3",
+      "gitBlob": "9d6971bce18eb23bf1e59e4a3dc81fdd6c525135",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 26,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第26集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "37ae80d33bd667f18215f0b3082f59c1b95515170473a70ba0c13cb1456208c9",
+      "bodySha256": "a547adf84daf2af6ad5f55cc8b7df2989d9ea5a1546d676532eb13951098f3f6",
+      "gitBlob": "3300f1142c477e7e94bd047a5e6447d019e8358d",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 27,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第27集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "a89b046eabf8db2ecf0a0c62cb90137413cb8fee8b4667cf9036c71e2407dbd6",
+      "bodySha256": "a1f665b68c5d5ed8d936f99b5c2ff6d1244ba073f4d8fae4e2a656a378a1a774",
+      "gitBlob": "a9a5335bedcdb3c783a4f2e5cbe61b95689a25b7",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 28,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第28集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "813c1bfdb00a56f326ab8b5de173f0dc8857bdc49faad271eaa7f8b6148a2901",
+      "bodySha256": "0380022a079f0abb4a20cddcac3bacc6bde088333315d137bc4e7fc1407b923c",
+      "gitBlob": "fcb138808e5375bc1a2e65fd8a6c850ba95cbf6b",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 29,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第29集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "27ad6b8ff62eeebe48940c5c1e8be5daac27e11c88d5fab68fbe594913a7bca2",
+      "bodySha256": "64354dfa66dfbf51a307902b78a0e0c32a6cf8c75db268fa51f3b9c5540c4fcb",
+      "gitBlob": "3e617c64db91e06346fd6d880fe40c39ccaf4488",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 30,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第30集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "e933c0d8ba2560dc83c97d087da8b3347d058c2c4204f156fc33c2ecf500157b",
+      "bodySha256": "8c63f0cac698967eea2cc59b33a03983275c35eae20ff28dcb83f272e226995f",
+      "gitBlob": "93e9bd5fb809a32b359572dc374ee9a4ac94576b",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 31,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第31集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "1f52e6e42713370c1bf4bb3c6f6f4fece013b59a6cbd0d3227062b01136e3a94",
+      "bodySha256": "2ae4a0c1c81d6e7ea212a956e7b5414e7a9aec7a551e07190003369cd4c020b8",
+      "gitBlob": "97e05c3266b7fd7bfc1e1de163a73eeb45f43134",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 32,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第32集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "083f6a5e9645f7709f5a11a54fed7ff8b7b9be7e3753b9bae9b9ba7c015768ef",
+      "bodySha256": "5338ca43096318edb7346dc055357f18acfce5f0d2066c79d5669b1e99eacdaf",
+      "gitBlob": "e97f8f74b3cabd5097846f72a7b32e7dcd8cc054",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 33,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第33集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "9c3ac78078b8cea9a7058cf6be220e861cc71ac3cbffc0fb46a60b37f26c9d63",
+      "bodySha256": "5e68b1cf833c42899706dd5ad410a04b38d3cae3e474fd00d54713cf07205d2a",
+      "gitBlob": "57db12f17307ce1aa60292891f24ffe225a9866c",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 34,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第34集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "122dd6dfa954799d6cfcb2ff2b3fb53bc8a6a8c24b0606b84488dd33b4d78898",
+      "bodySha256": "4ee16fd00d1e727d8d9124429dd1ca72d773a0cee36bea3f9130d77ef284354a",
+      "gitBlob": "6c84b0660d5e5286e2105359036426168c09f5c3",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 35,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第35集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "7ea36bd740168487b4d8db6af03fd77cf853dc5ec59041456fae5d93e25898a4",
+      "bodySha256": "c8dcd511aafa4716237da8b8555f9973b064d2fa8bd2bf462e2f650e77eda8c7",
+      "gitBlob": "784a9f7956ff9e520493e5ec9dec257b9dcb26b4",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 36,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第36集-真实API-分段合并.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "349ddb67b0c49e345040f31f8da2faf97aef8c356a63ecd1a5b7e19d469c6cdf",
+      "bodySha256": "99d92c3b192e85aa7724fd4fe1b6b9b7dfab77a46df3b0188d61d723af9c36f8",
+      "gitBlob": "c5acca59a0c8dbdd9eef32a736105e896401640f",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 37,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第37集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "4ca166fe0b99cd8d53493ba94f87eb0d3b5d0572429bf6e6b7c0f7cd37bb4608",
+      "bodySha256": "c1cdde6102091cf4e3ac3001c142ffe8f9002e4d2d8fa2f35e0fb6f567bbe43f",
+      "gitBlob": "ae3b5426297b7dcc1f8e4a3e012b595c8bfeed7e",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 38,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第38集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "f64ac4b207f8718df433cfb59384ca4fe5bb31cc17a9bb6eea412f4f23054466",
+      "bodySha256": "e24f952f8d4aeea66dff706f2b8c00566ed9fed06be363a6cebb23b31f1b7b93",
+      "gitBlob": "7bb75f9e87269e06c003cbd8e34a15fdd91174dd",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 39,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第39集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "d75ea74eaae2d64fb125371dcccb6d9f4a1fe3ca0511b7ddf4215e3f94a9bfe1",
+      "bodySha256": "495efc43820d208d63aeafc7a15fc2b7a8846b469de10e67c8264a8cee23f09e",
+      "gitBlob": "c4f245e444f352a767b16c696069fcb4e38929e8",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 40,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第40集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "8c503e94cf936f4ccdd46073549c25c836024cb4518de67e781c5cccb390ba0a",
+      "bodySha256": "275c247c75428bd9f3b5ae383d0e0b61791fa0612a7733100810fa52ced33c30",
+      "gitBlob": "f2ab21e401476089aec963e7cb69e162ca903ba0",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 41,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第41集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "783d178fcf305209ec9a75da34511437531d7bc5c921c87b922e4c4cd84a0833",
+      "bodySha256": "d1f3a1ca0b91577f978fa3b0806f09f447d326fc829fe04cea97880b38e82755",
+      "gitBlob": "a9006d8c9c6500fe89881b5929acac227cbff616",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 42,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第42集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "b9a6952f355f1abd40adbde03eba843c00d11282cf85c7d793e0d76ff1cc2805",
+      "bodySha256": "8bbcda91902e0940d275394537a07e0d31bc378c7b2a694433a151d26ae6bfb6",
+      "gitBlob": "6b8673b44b57aa68e8565fdb1d1f3fcbeac548bf",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 43,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第43集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "1e47cb973ddad58fe1f11584485bebd9a38e9d0005a1c0f29e7e27c9c270a6cb",
+      "bodySha256": "3f5ff783b7797c28a928d955a280746621c9a27922ce31ee951e4acbfb2011f8",
+      "gitBlob": "30bfd6335d40a318420bd849bc8ea8892decc03f",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 44,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第44集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "ebef1d71d7940e1bfd30298497cc44a8d0964b3b716527ce85787678a6c0e5f1",
+      "bodySha256": "637bfca0e99fefc606481bb54321360dd87d12aa703d5122805d88d03b963635",
+      "gitBlob": "6683d3b56f18ba3cc4de1e2427000d857e1b8630",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 45,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第45集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "883aa3e6c8ad98574656ceea7d1cf12afde472c771b684f2f6f8d895b5400ce7",
+      "bodySha256": "9e69d8a5a8aa6e89e21b459d26bb9ff1eeeaa714da4baa49bab010413133f455",
+      "gitBlob": "fe6b3212647f444ca8ffd131b56ddbe0f856fd23",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 46,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第46集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "278cb47ad0b6ce5cec95890df7733bc44d60918090044c7cd1dbe8feaa0ce44b",
+      "bodySha256": "850a171e1cc684a778081995b02352d2303ec0081dbf65f1b0591b296a436b55",
+      "gitBlob": "0b596836f84161adaccee2a940d9a69ccef3fd0e",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 47,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第47集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "d389006d59e27c2887bad8fa253eea403b3a390bd4dee0442c741a6f71d38a20",
+      "bodySha256": "7fc7d869e8e822420d9a48df812093f381b532a433fc1845aa36b060814d9e5a",
+      "gitBlob": "5e4edba96656c4a9c14415ebeaee972feba9761d",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 48,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第48集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "bcd3c36752a8f11b0eb01efcd3750704825cb2382dc1e0907d63d886776d551c",
+      "bodySha256": "33a475009c78400fc985c758453783ff858ad383eaf4e82933d7211bc1f563d7",
+      "gitBlob": "7cb841a22cdf16581fb3d3523b07de55ee9e539d",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 49,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第49集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "dfc98e59e07ec40a83b97e288fff04e9d84732714457a21cc86f196fa903924d",
+      "bodySha256": "f2e9bfc4bc3555e52435137e0ac19c7b76952efe70f50734ff1f10a617a96f54",
+      "gitBlob": "a11f556aa36489aa059ae6881dda70d1f4011f57",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 50,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第50集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "a262f315280d039d32728fff1e12aa1e58297a58bc05db633ef3f4eaf853bbc2",
+      "bodySha256": "da756435efad414cbf8c8ec188d146b01aee3b7e4b942b7b0381cd4265a1b6fe",
+      "gitBlob": "6ae171ba1e2733bfbda020ddc93f475b51839023",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 51,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第51集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "81a00d6bb1c588c55fc9081a45e398bc812337827c8b10e73f148fdea90649ba",
+      "bodySha256": "38d92569afb63e7fbfc597bb4d6ce4535b20b7351ccf3d18f438d3933beb5467",
+      "gitBlob": "1a202bb71cc1138973528acc2a422c362498a79b",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 52,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第52集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "b07075e6be6bf31f0cd7cca200155c65be60533f60b5d70630a844a09a988b84",
+      "bodySha256": "58f6f0e929abd0a873af242c093b7d0f7436199e57e2ed572d49037233a880f7",
+      "gitBlob": "5087128ad53c1179a3a22dd0de9c1cea6994c0c2",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 53,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第53集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "191d536c925bf874709e2d719cc47f6614cf45c5bcb5361ce0771709c3bdd4c7",
+      "bodySha256": "4ddb212b5b1b950235257f2dfac30f3047a0a796584437218bfc1f84c5fffb8a",
+      "gitBlob": "828cf0a04ae7937ecdf6397d2d3d150514f5b5bb",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 54,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第54集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "4ea3391471d59cebb5147cbb232fde6da7849d9e0a08268aa36bb483d93a9b56",
+      "bodySha256": "60c35a10fe35084e5105da2469c1f7fb736b1bc18ff7c7bab7ab44dc7dd0eef2",
+      "gitBlob": "b94fc329c96d918ec577b1319c71478a9b28a53a",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 55,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第55集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "a6a1ab77da5bd9789ee664d0b39a85bd067ab3498cbf77187ca052595026d3a1",
+      "bodySha256": "b31488f286e0f59d0d8ce6b0853269cf0dae63be569c92356a0117c6cf5d588a",
+      "gitBlob": "3b4818f64a42beb0354b3c6c08ca041621d06d9b",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 56,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第56集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "68527c94170cf2b4ce356f5a708a49b2c40594385b8741ef873a05a5172c48cd",
+      "bodySha256": "43334763ee660c6c7c1e3729255762fbbf083e72d90bb6e4bfd93a423ad813fc",
+      "gitBlob": "657081514bd4e68e220665f4dde5da3c28551aa6",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 57,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第57集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "d73ac245abb1253b1b48e3760ed3c4e053921b6bd4b5eccb39f4e570da240b63",
+      "bodySha256": "caaaed0c9ecf3df729f8c5694888a0f9fb5a068fc1f8faffa0459193d0389616",
+      "gitBlob": "511d7417303adcf8ccdf05ea95985c77e574ad85",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 58,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第58集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "1b8c967eebc42ef76427f9b0abcbe60d79abd42fbe3ea9be7bc8dd1e05674b4c",
+      "bodySha256": "82326ccf9e8e80cbf86bd685563663738f2b385362fe30d1e538e3b10c139067",
+      "gitBlob": "c049056b60302a3fb10aa4f13643be0bbd3cd6d4",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 59,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第59集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "1c23611f8038d692dd9481764711bd938242947e9794d57c33e44be8fd3488e5",
+      "bodySha256": "7a8dcf6c473932015571bd47e96e1d8e4ba5e23047b86ff18ce1735c850caf57",
+      "gitBlob": "8c3a3a75d879630f3b204b25d46efd4ab7a00fca",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 60,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第60集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "e840518dc4f08583f0beb323443f583eb508d9c388c0033d9112a03067e30fa5",
+      "bodySha256": "48fe9fb34a8968a0a25a2094cf1e796f4e7d6b0fd5fa3444629eaa5d3869133c",
+      "gitBlob": "c25bd483b1de2d29d5078e8c4a5984bcbc3916bb",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 61,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第61集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "4049c9cea61a9522a34c6678a03576d587bd79b218740f043a19875edf14712d",
+      "bodySha256": "7c834df567c6d977480f07719578379d888789302f3b6a605e0f15f9b7d2cd3b",
+      "gitBlob": "a44203f8b7948706a76fa23e431620b0b1b7b274",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 62,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第62集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "0c8e457fe40d79442a6713e050d9cdedf35752e5bc7935f6d6284a4f78757680",
+      "bodySha256": "478fec2aae192f33dacfb4b32472dfb93bf59bb7c1ef2c1529967d3271d75aed",
+      "gitBlob": "42699964898060b0cccb23a9f45a8f84bfe81077",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 63,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第63集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "fcc2fe9a1ed2abb1e8a33aa600ea41cb3f4c4e904ae2dedc6f48e37c6ff48d15",
+      "bodySha256": "a14e8bd3f7177bdda8162d119ee3a5e08f825d5352907aba1bd036fdeaa99d65",
+      "gitBlob": "5beda1442a37965a5c7b8af7d333c32c04fb5896",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 64,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第64集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "960bb8840bca53f93eafe30ae4b658414b16e610a2205ccfabf4735158249f7a",
+      "bodySha256": "3d28335e445f085362647416afd5cafc7f4494d615db1527b94873b37530bfc4",
+      "gitBlob": "23c739662ef4e4a37e2cf7fcb5f08e5ea38d0ad5",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 65,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第65集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "e22ddb0e169f3e084e584b624418427c6da49c6d2f102a369327ae84a3b15cf4",
+      "bodySha256": "347a31787d8574aae1485b9399f99f1cbf9b924b7ac1d6cac3b536e96c468a13",
+      "gitBlob": "f100725fc515ff2794dd88f1b91c0cba28a94d47",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 66,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第66集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "265df0c6870a8e7ddd9eda176a147a86646450cb5daeaee03e4720bfc77bfac5",
+      "bodySha256": "306ef182d86e4b5660962633f223e34b62e4b018d72bc47aacc20bed8119b39a",
+      "gitBlob": "b4d054dc85ed210ac65ad7a5010fd7757e54b9cb",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 67,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第67集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "0cfe5325df386c5b137bed5c64c439c8c9dc7c1985f8c1969136519decfb9419",
+      "bodySha256": "1e95f789d7e223599052c22f2f8f801cd8105a9ac425fe3273aa1bcbfea181a5",
+      "gitBlob": "223d6116381ed4f5293292117f3372411faa5f2c",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 68,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第68集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "ed71ad990a63eeba047d19f6365bec21bc729940f94889e3e4f7ae9d23b8f0e6",
+      "bodySha256": "dd6eebb1f60068af2ac1ee05cf454c649c2521146dd9d352a4398d156617db83",
+      "gitBlob": "67101092f1c210e362641d52956192f077b8de87",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 69,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第69集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "d7733ea7ff0edb5211b652294b65a2cc41addc587cf57b8d74fb518a52ccc8fe",
+      "bodySha256": "3b3d5f47ebb8a6e1a1f838a02989165d726a72f0411ed333e58636607e63234b",
+      "gitBlob": "256b10f2d938baac2beef9bdde61edc75f70395c",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 70,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第70集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "6cc78db2714f1f7ca56dc35e17cf242901fcce50a923f86aea0d32a1612b6878",
+      "bodySha256": "b6408bb6a564063f0d27f3b1e15f8d41d291ac06afeb955a57a9740a8a8758e0",
+      "gitBlob": "90530d4911ac8427df66eed08ece619e82e62898",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 71,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第71集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "b39eca208106319e23744235fb1471c3214236c8677cfce3d7ed95e54a30379f",
+      "bodySha256": "abe6b0ca4e0b0b346a4f0e661f6a2163a31c075085d461fcc09cb466a6754307",
+      "gitBlob": "b9e760a397eb3fe8e6e89824ab18834a8a0497eb",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 72,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第72集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "1f48025598e3e5f08e4afe3935662dc4ef044fa26c5f90d134503901882b4859",
+      "bodySha256": "88fc7f7eedcad7cb3d4a92f74b5b5531ea94c215dcab427283e43dd6d22f14e9",
+      "gitBlob": "d8766dd7f0798ad3794478b6f2e506742b4a29e9",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 73,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第73集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "551e8435d0380a1412e7ecf07e99a9cfe78360e40dda2469a6c2e12a20fdf216",
+      "bodySha256": "e581d38799d3f1709aa239b02e1a1754f38d9270999ba479873c39da5d299bd9",
+      "gitBlob": "5874304f8457926e171bbe4ad6763cf5103dd1d3",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 74,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第74集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "42480d68540ec540fee02da9a8b204a71b56fea287590ab947e7618914ac16ff",
+      "bodySha256": "b354f17eada115fcfec3f383e68cbcd58a5f9c2646272194509fa37f23fa5241",
+      "gitBlob": "66b6899c5f0d65b947c3e7417a373dae90239ea7",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 75,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第75集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "f109566e43bcb8528fc0fc4ed716402ccd4f6ba63e911565901d2e23d8c02cc8",
+      "bodySha256": "81aedadf44e81bd18a654de31b6b503f9463034863e4f228fa26742276213c40",
+      "gitBlob": "b56e318f3a7bb67e5c326308b68c824d22e0126c",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 76,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第76集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "0ffc9983c229d861cf8f7eccd9cace09663c78f124773909cbaa6df808ad6b13",
+      "bodySha256": "8ca1be2ce1e24c4a8cc2173fbac330d452ae6d8491b7592841635d82be2b547f",
+      "gitBlob": "8c95758c65c071c2aa749cd1fd36c4486120bc37",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 77,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第77集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "32a24d45627acbaa3691c7f2871fc1b433fbd135d4f6e1e06de2a20b49f9d934",
+      "bodySha256": "5dfbb90291e654a0670ac729328782565fa02dd6405935a05c86a3207b43498f",
+      "gitBlob": "67a8e59d8b64a1121000caecde01c6c2c8041836",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 78,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第78集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "38a46e2059524558bad986c930468d08cf2e44c616bd4c66d78bbbd20ed8ccdd",
+      "bodySha256": "7efcf793153629000c8f6945789dffb60e8d0788f5ead4e14d1fbe250844b663",
+      "gitBlob": "4d1a6f312131fabd281ff909e58398fd5901b60a",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 79,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第79集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "7cf85af9be8ac4a638220576feadd69c9a0fdc61f86cc2abb18d70eb1c1256d4",
+      "bodySha256": "3f06fd7d05041bad7632d6144d50de014ff53b89ae35732521a40a41b534d74d",
+      "gitBlob": "b7ca647a06702365663dcaa2b2a3af65f32ba900",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 80,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第80集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "e1fc440c0b916d4ec7a532cd84e98c889e0dba88fb46ecbc20f542c896691ea6",
+      "bodySha256": "0323af3a0cee630ee3575d3978c08c3d61b8e133e9a2f900492e1218d17859ac",
+      "gitBlob": "35bd87fe21362654417574ea33a35aaf420c19d5",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 81,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第81集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "947c39e5a7171e84c809df32a780aefc144ad667d1d17156c48abd09e6ed6ba2",
+      "bodySha256": "6a0141c2a27a1641745824c510d5ffa665f464b2105b27e120880070e8716b09",
+      "gitBlob": "f7319f0843844b6969e6f8db63f87c80a251e7b2",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 82,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第82集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "1356407fbd821a2807367e344531ea2f3eed4bedb3998a7e23286f54a7f266b8",
+      "bodySha256": "0f39fcf0524b76c632408ee3d2cb2e682663e8101c8f88bcf9d38aad6d545dd1",
+      "gitBlob": "8055d64e21c7c4d08023bf2246170871d43cae50",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 83,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第83集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "5fafac798da0ee91823e3f35cb3a08cfbddb74c4486b4f360c8817112ccb1ae8",
+      "bodySha256": "0bb4a63c0b3e1764b98186d0e79e4ccdacdfa18b3b54c3ef2a43356032129110",
+      "gitBlob": "cb121b30feaf47847d21c1b2f260440b6a45e6e9",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 84,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第84集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "c4535e24e6e73326905b33f991cb147d885ab4897f3aca226e591bd70ed5c7bc",
+      "bodySha256": "0c91d469e23a8ac7e61aec42449e238d65bb734e198cb87436dd696bc1ac81fd",
+      "gitBlob": "8bf641f7c0a09e7457b1318dfdf6eee82b470191",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 85,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第85集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "e73fea18ffb0126014ace9754a86f69e0cb6046ff5caae55f464b2c52edca628",
+      "bodySha256": "7a8e8e7aa1fa1d728a3acd5226a730926749f602225e3662c66f96f6d53ebabc",
+      "gitBlob": "13439c3baa6eb993168d85ab30b1d4f9f98a61e4",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 86,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第86集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "8120d4cb77d143dd79fc8aee66bffb4e14e562f839026f02a914201572a03526",
+      "bodySha256": "9f1c0f55a697a9c8774b9a1aedb1af5133ee3828e26a40bbfe7b6f4147dbbc0c",
+      "gitBlob": "9fe969875b788846efcb9d52d38a02972b6aab20",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 87,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第87集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "0806ce492be2ef61d9ff7b640fc3c1305d2bb72cca96b680c9246df719d6cd9e",
+      "bodySha256": "e4493b5e803bb660d0776e5c8c316beb8e8fd5125d6da667a81b0f67aa4a2a3e",
+      "gitBlob": "be7b566d49b624ca2d14fc214ad4f9ff0d34e96d",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 88,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第88集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "ef4d23382deb69efc52ac60cd1e9db0596d1ff975119d274dc8fa740a2c85d8b",
+      "bodySha256": "8700d851493ca537bfb553de8a7b162152d5838f8552b5b2d596e66b7aaa2a79",
+      "gitBlob": "6d6f63fcc9a3c5186b1277bbe9e3fece4a197516",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 89,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第89集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "7951be05067b66f2826904527224110202497b6cee5b7f94e145c63dee020911",
+      "bodySha256": "307d5260c657c281ca077cf00437b99d7c374ea9ea98fd571f7357352bcb789b",
+      "gitBlob": "86e34c61086c5a9ad7f14c8c18aa6ff03cfec2ed",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 90,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第90集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "20b9d4907d239be2718c1291d088eb1429f9775c21e03394bf784d4aa5afff78",
+      "bodySha256": "ba4243c6a3761ed4975546884c045aa42c111c24f617e10ab9175962898d4df6",
+      "gitBlob": "675ca58fcc1cc1ee47e6270ae8f6bb1620686db9",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 91,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第91集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "71823ee83ad8bb24542b2411a4e0d6afb778de53c890ce9e83da0b8c4a648459",
+      "bodySha256": "670e1c437ff2fe0e41f9fd286d805023f89a8cf97453c1f4d31fc22e42aefb07",
+      "gitBlob": "87cdfcc5673b839890dcabb1076eceb0c3f23673",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 92,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第92集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "0efebafdf34decfa1b5cef33ef6e9bdd8869e752be53fc46abb46bb8bf86a153",
+      "bodySha256": "26dee8be8721fa6970cb5bee82c19b94d23275a6d81e02c6e5b3780e9ea24d55",
+      "gitBlob": "a4bbc3e6adbe55111ecc3e12f62082f895d7d589",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 93,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第93集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "555520c4691eb34b6a671d1098acc222070bdd491a8889e2804e6daa72fdbc0c",
+      "bodySha256": "01e657f4516a4824174334f641be8f22e811f8bb3fc5822497aa410013b374ab",
+      "gitBlob": "033a7b6ba71f559526bbe18e0a8daca412a06d65",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 94,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第94集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "7e41f3a5c4e10bc00fc7b209b3781fd0b203a96b5f38c46caf6f0260c86099df",
+      "bodySha256": "b75fde1d689afc4da5eb9e05ae3b791bb3e367408b7a3df3e0c3d791caf4f21d",
+      "gitBlob": "cacf07ec2db99c64697b606bb294a4199f262b4c",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 95,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第95集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "6818b3a6b7d125ce98aa7fb0ab9524fe097c7ca1812b8b2344213fcb352bafd2",
+      "bodySha256": "ee22e55ac82c2bc3cc87841b46010a9f5e4842d54a9c2575677adbbee7d6abc2",
+      "gitBlob": "2fb77b6f4fbc1610821bebf2761b60dc334ce12c",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 96,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第96集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "611172b2b6aaf4c9c3ecbbde53fb2208a24291510a9c282b26e485d28b8784b9",
+      "bodySha256": "46934ccdb19527bf380339d4314587b56ecff3be5fc7d3c84ff841c1783f06d0",
+      "gitBlob": "4773ec7304a338612f12ee088ed6d474f70cdc2c",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 97,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第97集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "510ef4fdf199b9668517e6c90946a133dd8728b7fc2209bdca54ecc38173a1b2",
+      "bodySha256": "8051c779ff635677b6eee2d05e570e887067c63a5b3373f523fb4218e0255584",
+      "gitBlob": "51039e38fc22a0567a00330db75c3795f1c67714",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 98,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第98集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "cc1d610f7172c8fbed5e2409ba767d1a0be8db5ef3feda44d37094660ab2d3c9",
+      "bodySha256": "24395b897ad4853f812c926663b35ce479953e0f869ebe09ec5f25421010539e",
+      "gitBlob": "0fbdbf4ba9e225c11c673b53e599beb1640e6108",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 99,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第99集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "34b32ebbb48ab348fd06090231777500a0bb3715a2086676514621d25b7729fc",
+      "bodySha256": "7e09e6cbbec7e3dc9e19d815fc2f07a8c5f675d53f5a85326c8e475e31f867f6",
+      "gitBlob": "343b6d5a87fc8a67b4394a0799ff27a4288e9ad2",
+      "role": "canonical-v1-input"
+    },
+    {
+      "episode": 100,
+      "relativePath": "docs/日常和校准/质量主验收/2026-12-27-潮汐档案-第100集-完整真实API首稿.md",
+      "sourceCommit": "98a7b4928d57cab53122c478877a554e9ae39906",
+      "fileSha256": "6f0d68320d8ca7964b9175ee12537f3ecf91168ceccd5dc1d93ce3556a506c55",
+      "bodySha256": "c1ec299f6ade022246a7c81ab49f68d65c4f46752b385caab9e8c5cbf90bdf3c",
+      "gitBlob": "70c5663ce4efbced9ddaa1d58277732d60b47176",
+      "role": "canonical-v1-input"
+    }
+  ],
+  "requiredEvidenceFields": [
+    "input",
+    "sourceVersion",
+    "sourceRevision",
+    "candidate",
+    "acceptedVersion",
+    "failedCandidates",
+    "diff",
+    "prompt",
+    "skillVersion",
+    "requestedModel",
+    "actualModel",
+    "usage",
+    "balance",
+    "errors",
+    "judgeLocation",
+    "rollback",
+    "readback"
+  ],
+  "requestedModel": "deepseek-v4.1-flash-eco-1214",
+  "actualModel": null,
+  "usage": null,
+  "balance": null,
+  "candidate": null,
+  "acceptedVersion": null,
+  "failedCandidates": [],
+  "judgeLocation": null,
+  "rollback": null,
+  "readback": null
+}

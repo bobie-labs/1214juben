@@ -168,7 +168,12 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
     };
     let revision = |value: &Value| -> Result<()> {
         let revision = value.as_object().ok_or_else(damaged)?;
-        if revision.len() == 1 && revision.get("number").and_then(Value::as_u64).is_some() { Ok(()) } else { Err(damaged()) }
+        if revision.len() == 1 && revision.get("number").and_then(Value::as_u64).is_some() ||
+            revision.len() == 4 &&
+                revision.get("project").and_then(Value::as_str).is_some() &&
+                revision.get("season").and_then(Value::as_str).is_some() &&
+                revision.get("entry").and_then(Value::as_str).is_some() &&
+                revision.get("number").and_then(Value::as_u64).is_some() { Ok(()) } else { Err(damaged()) }
     };
     let reference = |value: &Value| -> Result<()> {
         let reference = value.as_object().ok_or_else(damaged)?;

@@ -352,7 +352,9 @@ fn backup_copy_rebinds_writing_session_and_author_handoff_contract() {
     let session_text = json!({
         "format":1,"kind":"writing_session","sessionId":session_id,"sourceSessionId":null,
         "arcId":"arc-1","seasonRange":{"start":1,"end":50},
-        "structureRefs":[{"target":{"project":old_project,"document":"map","entry":"arc-1"},"revision":{"number":1}}],
+        "structureRefs":[{"target":{"project":old_project,"document":"map","entry":"arc-1"},"revision":{"number":1},"entry":{
+            "id":"arc-1","project":old_project,"layer":"arc","kind":"arc","body":"第一篇","parent":null,
+            "position":null,"status":"adopted","source":{"kind":"author"},"revision":1,"dependencies":[] }}],
         "progressRef":null,"createdFormalRevision":{"number":1},
         "createdAt":"2026-12-31T00:00:00.000Z","creationOperation":session_operation,
         "status":"open","closedAt":null,"closeReason":null,"closingOperation":null,"lastConfirmedRevision":null
@@ -360,10 +362,10 @@ fn backup_copy_rebinds_writing_session_and_author_handoff_contract() {
     let handoff_text = json!({
         "format":1,"kind":"author_handoff","handoffId":handoff_id,"handoffRevision":1,
         "sourceSessionId":session_id,"fromArcId":"arc-1","toArcId":"arc-2",
-        "sourceRefs":[{"target":{"project":old_project,"season":1,"episode":50},"revision":{"number":1}}],
+        "sourceRefs":[{"target":{"project":old_project,"season":1,"episode":50},"revision":{"project":old_project,"season":"s1","entry":"ep50","number":1}}],
         "confirmedFacts":["门已锁"],"unresolvedItems":[],"downstreamConstraints":[],"commitments":[],"exclusions":[],
         "authorConfirmation":{"operation":handoff_operation,"sourceOperation":null,
-            "confirmedAt":"2026-12-31T00:00:00.000Z","confirmedFormalRevision":{"number":1},"contentSha256":"old"}
+            "confirmedAt":"2026-12-31T00:00:00.000Z","confirmedFormalRevision":{"project":old_project,"season":"s1","entry":"ep50","number":1},"contentSha256":"old"}
     }).to_string();
     shelf.run(json!({"action":"save","target":map,"operation":map_operation,
         "base":shelf.read(&map)["revision"],"text":"{\"format\":1,\"project\":\"old\",\"entries\":[]}"}));

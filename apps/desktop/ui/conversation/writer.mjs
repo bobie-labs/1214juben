@@ -122,7 +122,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     }
   }
   let key = { project:target.project,season,part, ...(writingSessionId ? { writingSessionId } : {}) }
-  const session = await room({...key,market:book.project.market})
+  let session = await room({...key,market:book.project.market})
   if (root.isConnected && session.offline) notice(session.offline)
   if (!root.isConnected || (!session.enabled && !session.turns.length && !session.archiveOnly)) return
   const links = part === 'summary' || part === 'brief'
@@ -167,18 +167,17 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     try {
       sessionState = await readSession()
       if (sessionState?.status === 'open') {
-        await writingSession('close', { project:target.project, season, sessionId:sessionState.sessionId,
-          progressRef:{ target, revision:page.revision } })
+        await writingSession('close', { project:target.project, season, sessionId:sessionState.sessionId })
         sessionState = null
         const { writingSessionId: _closed, ...withoutSession } = key
         key = withoutSession
       } else {
-        const result = await writingSession('open', { project:target.project, season, arcId:currentArc.arcId,
-          seasonStart:currentArc.boundary.start, seasonEnd:currentArc.boundary.end,
-          structureRefs:[{ target:{ project:target.project, document:'map', entry:currentArc.arcId }, revision:{ number:currentArc.entryRevision } }] })
+        const result = await writingSession('open', { project:target.project, season, arcId:currentArc.arcId })
         sessionState = JSON.parse(result.text)
         key = { ...key, writingSessionId:sessionState.sessionId }
       }
+      session = await room({...key,market:book.project.market})
+      display(session.turns)
       button.textContent = sessionState?.status === 'open' ? '关闭本篇 Session' : '开启本篇 Session'
     } catch (error) { notice(error.message) }
     finally { button.disabled = false }
@@ -255,12 +254,10 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       try {
         const session = await readSession()
         await authorHandoff({ project:target.project, season, handoff:{
-          handoffId:globalThis.crypto.randomUUID(), fromArcId:currentArc.arcId, toArcId,
-          sourceSessionId:session?.sessionId ?? null, confirmedFacts:lines('[data-handoff-facts]'),
+          toArcId, confirmedFacts:lines('[data-handoff-facts]'),
           unresolvedItems:lines('[data-handoff-unresolved]'), downstreamConstraints:lines('[data-handoff-constraints]'),
           commitments:[], exclusions:[],
-        }, confirmedFormalRevision:page.revision,
-        sourceRefs:[{ target:{ project:target.project, season, episode:Number(target.episode) }, revision:page.revision }] })
+        } })
         handoffButton.textContent = '交接已确认并保存'
       } catch (error) { notice(error.message); handoffButton.disabled = false }
     }

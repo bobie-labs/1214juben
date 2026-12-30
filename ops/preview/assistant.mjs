@@ -71,7 +71,9 @@ export async function serveAssistant(path, request, agent, res, reply, offlineSa
     }
     if (path === '/api/writing-session') {
       if (typeof agent?.openWritingSession !== 'function') return reply(res,409,{message:'当前没有连接篇章 Session 入口。'})
-      const input = { ...request, key:{ project:request.project, season:request.season } }
+      const key = { project:request.project, season:request.season,
+        ...(typeof request.writingSessionId === 'string' ? { writingSessionId:request.writingSessionId } : {}) }
+      const input = { ...request, key }
       const result = request?.action === 'close'
         ? await agent.closeWritingSession(input)
         : await agent.openWritingSession(input)
@@ -80,7 +82,8 @@ export async function serveAssistant(path, request, agent, res, reply, offlineSa
     if (path === '/api/author-handoff') {
       if (typeof agent?.confirmAuthorHandoff !== 'function') return reply(res,409,{message:'当前没有连接作者交接入口。'})
       return reply(res,200,await agent.confirmAuthorHandoff({ ...request,
-        key:{ project:request.project, season:request.season } }))
+        key:{ project:request.project, season:request.season,
+          ...(typeof request.writingSessionId === 'string' ? { writingSessionId:request.writingSessionId } : {}) } }))
     }
     // Home progress is read-only; an offline preview has no plans and must not enable goal commands.
     if (path === '/api/goal' && request?.action === 'progress' && !agent?.goals) return reply(res,200,[])

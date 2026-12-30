@@ -180,7 +180,10 @@ export function openAuthorFlow({ shelf, handoff = null }) {
 
     async function run() {
       const result = await applySave(plan, shelf)
-      return result.ok ? adoptionResult(result) : result
+      if (!result.ok) return result
+      const progress = await advanceSessionProgress(shelf, key, plan.target, result, id)
+      if (!progress.ok) return progress
+      return adoptionResult(result)
     }
 
     let job
@@ -234,6 +237,8 @@ export function openAuthorFlow({ shelf, handoff = null }) {
       ...(planReferences.length ? { references: planReferences } : {}) }
     const result = await applySave(plan, shelf)
     if (!result.ok) return result
+    const progress = await advanceSessionProgress(shelf, key, plan.target, result, id)
+    if (!progress.ok) return progress
     const projected = adoptionResult(result, '这版已保存过；当前稿件已有新版，没有覆盖。')
     if (isDelegated) {
       return { ok:true, value:{ ...projected.value, handoffReceipt:{
@@ -390,6 +395,24 @@ const metadataTarget = (key, document) => ({
   document,
 })
 
+async function advanceSessionProgress(shelf, key, target, result, operation) {
+  if (!key?.writingSessionId || !Number.isSafeInteger(target?.episode)) return { ok:true }
+  const current = await readMetadata(shelf, key, 'writing_session')
+  if (!current || current.sessionId !== key.writingSessionId || current.status !== 'open')
+    return refusal('stale_inputs', '篇章 Session 已关闭或不存在，正文已保存，进度待核。', { progressPending:true })
+  const progressRef = { target:{ ...target }, revision:{ ...result.current.revision } }
+  try {
+    const saved = await saveMetadata(shelf, metadataTarget(key, 'writing_session'), {
+      ...current, progressRef, lastConfirmedRevision:progressRef.revision,
+    }, operation)
+    return { ok:true, value:saved }
+  } catch (error) {
+    return refusal('verify', `正文已保存，但篇章 Session 进度待核：${error?.message ?? '作品库写入失败'}`, {
+      progressPending:true, savedRevision:result.current.revision?.number,
+    })
+  }
+}
+
 function metadataObject(text, document) {
   if (!text) return null
   let value
@@ -468,12 +491,17 @@ async function canonicalSha256(shelf, value) {
 export function openWritingFlow({ shelf }) {
   async function openSession({ key, arcId, seasonStart, seasonEnd, structureRefs = [] }) {
     requireThat(key && typeof key.project === 'string' && Number.isInteger(key.season) && typeof arcId === 'string' && arcId)
-    requireThat(Number.isSafeInteger(seasonStart) && Number.isSafeInteger(seasonEnd) &&
-      seasonStart > 0 && seasonEnd >= seasonStart)
-    requireThat(Array.isArray(structureRefs) && structureRefs.length > 0)
-    const checkedStructureRefs = []
-    for (const reference of structureRefs)
-      checkedStructureRefs.push(await readFormalReference(shelf, key.project, reference))
+    const mapPage = await shelf({ action:'read', target:{ project:key.project, document:'map' } })
+    if (!mapPage?.ok || mapPage.value.status !== 'saved' || !mapPage.value.text)
+      throw new RangeError('正式引用的故事地图不存在')
+    const map = parseMap(mapPage.value.text, key.project)
+    const arc = map.entries.find(entry => entry.id === arcId)
+    if (!arc?.range?.start || !arc.range?.end)
+      throw new RangeError('正式引用的故事地图不存在')
+    const checkedStructureRefs = [await readFormalReference(shelf, key.project, {
+      target:{ project:key.project, document:'map', entry:arcId },
+      revision:{ number:arc.revision },
+    })]
     const target = metadataTarget(key, 'writing_session')
     const pages = await metadataHistory(shelf, target)
     if (pages.some(({ value }) => value.status === 'open' && value.arcId === arcId))
@@ -481,7 +509,7 @@ export function openWritingFlow({ shelf }) {
     const creationOperation = randomUUID()
     const value = {
       format: 1, kind: 'writing_session', sessionId: randomUUID(), sourceSessionId: null,
-      arcId, seasonRange:{ start:seasonStart, end:seasonEnd }, structureRefs:checkedStructureRefs, progressRef: null,
+      arcId, seasonRange:{ start:arc.range.start.episode, end:arc.range.end.episode }, structureRefs:checkedStructureRefs, progressRef: null,
       createdFormalRevision: checkedStructureRefs.at(-1)?.revision ?? null,
       createdAt:new Date().toISOString(), creationOperation,
       status: 'open', closedAt: null, closeReason:null, closingOperation:null, lastConfirmedRevision: null,
@@ -489,27 +517,46 @@ export function openWritingFlow({ shelf }) {
     return saveMetadata(shelf, target, value, creationOperation)
   }
 
-  async function closeSession({ key, sessionId, progressRef = null }) {
+  async function closeSession({ key, sessionId }) {
     const target = metadataTarget(key, 'writing_session')
     const current = await shelf({ action: 'read', target })
     if (!current?.ok) throw new Error(current?.value?.message ?? 'writing_session 读取失败')
     const value = metadataObject(current.value.text, target.document)
     requireThat(value?.sessionId === sessionId && value.status === 'open')
-    const checkedProgressRef = progressRef == null ? null : await readFormalReference(shelf, key.project, progressRef)
     const closingOperation = randomUUID()
     const closed = { ...value, status: 'closed', closedAt: new Date().toISOString(), closeReason:'author_closed',
-      closingOperation, progressRef:checkedProgressRef, lastConfirmedRevision: checkedProgressRef?.revision ?? null }
+      closingOperation, progressRef:value.progressRef, lastConfirmedRevision: value.lastConfirmedRevision }
     return saveMetadata(shelf, target, closed, closingOperation)
   }
 
-  async function confirmAuthorHandoff({ key, handoff, confirmedFormalRevision, sourceRefs }) {
-    requireThat(handoff && typeof handoff === 'object' && typeof handoff.handoffId === 'string')
-    requireThat(typeof handoff.fromArcId === 'string' && handoff.fromArcId &&
+  async function confirmAuthorHandoff({ key, handoff }) {
+    requireThat(handoff && typeof handoff === 'object' &&
       typeof handoff.toArcId === 'string' && handoff.toArcId)
-    requireThat(Array.isArray(sourceRefs) && sourceRefs.length > 0)
-    const checkedSourceRefs = []
-    for (const reference of sourceRefs)
-      checkedSourceRefs.push(await readFormalReference(shelf, key.project, reference))
+    const session = key.writingSessionId
+      ? await readSession({ key, sessionId:key.writingSessionId })
+      : null
+    requireThat(session?.status === 'open' && typeof session.arcId === 'string' && session.arcId)
+    const fromArcId = session.arcId
+    const mapPage = await shelf({ action:'read', target:{ project:key.project, document:'map' } })
+    requireThat(mapPage?.ok && mapPage.value.status === 'saved' && mapPage.value.text)
+    const map = parseMap(mapPage.value.text, key.project)
+    const fromArc = map.entries.find(entry => entry.id === fromArcId)
+    const toArc = map.entries.find(entry => entry.id === handoff.toArcId)
+    requireThat(fromArc && toArc)
+    const end = fromArc.range?.end
+    requireThat(end && Number.isSafeInteger(end.season) && Number.isSafeInteger(end.episode))
+    const structureRef = await readFormalReference(shelf, key.project, {
+      target:{ project:key.project, document:'map', entry:fromArc.id },
+      revision:{ number:fromArc.revision },
+    })
+    const episodeTarget = { project:key.project, season:end.season, episode:end.episode }
+    const episodePage = await shelf({ action:'read', target:episodeTarget })
+    requireThat(episodePage?.ok && episodePage.value.status === 'saved' && episodePage.value.revision)
+    const episodeRef = await readFormalReference(shelf, key.project, {
+      target:episodeTarget, revision:episodePage.value.revision,
+    })
+    const checkedSourceRefs = [structureRef, episodeRef]
+    const confirmedFormalRevision = episodeRef.revision
     const last = checkedSourceRefs.at(-1)
     requireThat(Number.isSafeInteger(confirmedFormalRevision?.number) &&
       confirmedFormalRevision.number === last.revision.number &&
@@ -517,17 +564,21 @@ export function openWritingFlow({ shelf }) {
     const target = metadataTarget(key, 'author_handoff')
     const operation = randomUUID()
     const content = {
-      fromArcId:handoff.fromArcId, toArcId:handoff.toArcId, sourceRefs:checkedSourceRefs,
+      fromArcId, toArcId:handoff.toArcId, sourceRefs:checkedSourceRefs,
       confirmedFacts:handoff.confirmedFacts ?? [], unresolvedItems:handoff.unresolvedItems ?? [],
       downstreamConstraints:handoff.downstreamConstraints ?? [], commitments:handoff.commitments ?? [],
-      exclusions:handoff.exclusions ?? [],
+      exclusions:(handoff.exclusions ?? []).map(item => {
+        requireThat(item && typeof item.candidateId === 'string' && typeof item.reason === 'string')
+        requireThat(Object.keys(item).every(key => key === 'candidateId' || key === 'reason'))
+        return { candidateId:item.candidateId, reason:item.reason }
+      }),
     }
     const contentSha256 = await canonicalSha256(shelf, content)
     const current = await shelf({ action:'read', target })
     if (!current?.ok) throw new Error(current?.value?.message ?? 'author_handoff 读取失败')
     const value = {
-      ...content, format: 1, kind: 'author_handoff', handoffId:handoff.handoffId,
-      handoffRevision:current.value.revision.number + 1, sourceSessionId:handoff.sourceSessionId ?? null,
+      ...content, format: 1, kind: 'author_handoff', handoffId:randomUUID(),
+      handoffRevision:current.value.revision.number + 1, sourceSessionId:session.sessionId,
       authorConfirmation: {
         operation, sourceOperation: null, confirmedAt: new Date().toISOString(),
         confirmedFormalRevision, contentSha256,
@@ -557,11 +608,20 @@ export function openWritingFlow({ shelf }) {
     return value
   }
 
-  async function readSession({ key, sessionId }) {
+  async function readSession({ key, sessionId, closeStale = false }) {
     const value = await readMetadata(shelf, key, 'writing_session')
     requireThat(value?.sessionId === sessionId && value.status === 'open')
-    for (const reference of value.structureRefs ?? [])
-      await readFormalReference(shelf, key.project, reference)
+    try {
+      for (const reference of value.structureRefs ?? [])
+        await readFormalReference(shelf, key.project, reference)
+    } catch (error) {
+      if (closeStale) {
+        const closed = { ...value, status:'closed', closedAt:new Date().toISOString(),
+          closeReason:'structure_changed', closingOperation:randomUUID() }
+        await saveMetadata(shelf, metadataTarget(key, 'writing_session'), closed, closed.closingOperation)
+      }
+      throw new RangeError('篇章结构已变化，当前 Session 已失效，请重新开启')
+    }
     return value
   }
 

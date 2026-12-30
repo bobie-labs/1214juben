@@ -115,6 +115,7 @@ fn rebind_json_text(
     if !value.is_object() {
         return Err(damaged());
     }
+    validate_metadata_shape(&value)?;
     let original_author_operation = value
         .get("authorConfirmation")
         .and_then(Value::as_object)
@@ -142,6 +143,92 @@ fn rebind_json_text(
     } else {
         Ok(None)
     }
+}
+
+fn validate_metadata_shape(value: &Value) -> Result<()> {
+    let object = value.as_object().ok_or_else(damaged)?;
+    let Some(kind) = object.get("kind").and_then(Value::as_str) else { return Ok(()) };
+    let required = |keys: &[&str]| -> Result<()> {
+        if object.keys().any(|key| !keys.contains(&key.as_str())) ||
+            keys.iter().any(|key| !object.contains_key(*key)) { Err(damaged()) } else { Ok(()) }
+    };
+    let string = |key: &str| -> Result<()> {
+        if object.get(key).and_then(Value::as_str).is_some() { Ok(()) } else { Err(damaged()) }
+    };
+    let nullable_string = |key: &str| -> Result<()> {
+        if object.get(key).is_some_and(|value| value.is_null() || value.is_string()) { Ok(()) } else { Err(damaged()) }
+    };
+    let revision = |value: &Value| -> Result<()> {
+        let revision = value.as_object().ok_or_else(damaged)?;
+        if revision.len() == 1 && revision.get("number").and_then(Value::as_u64).is_some() { Ok(()) } else { Err(damaged()) }
+    };
+    let reference = |value: &Value| -> Result<()> {
+        let reference = value.as_object().ok_or_else(damaged)?;
+        if reference.len() != 2 || !reference.contains_key("target") || !reference.contains_key("revision") { return Err(damaged()) }
+        let target = reference.get("target").and_then(Value::as_object).ok_or_else(damaged)?;
+        if target.keys().any(|key| !["project", "season", "episode", "document", "entry"].contains(&key.as_str())) ||
+            target.get("project").and_then(Value::as_str).is_none() { return Err(damaged()) }
+        revision(reference.get("revision").ok_or_else(damaged)?)
+    };
+    let references = |key: &str| -> Result<()> {
+        let values = object.get(key).and_then(Value::as_array).ok_or_else(damaged)?;
+        for value in values { reference(value)?; }
+        Ok(())
+    };
+    let strings = |key: &str| -> Result<()> {
+        let values = object.get(key).and_then(Value::as_array).ok_or_else(damaged)?;
+        if values.iter().all(Value::is_string) { Ok(()) } else { Err(damaged()) }
+    };
+    match kind {
+        "writing_session" => {
+            required(&["format", "kind", "sessionId", "sourceSessionId", "arcId", "seasonRange",
+                "structureRefs", "progressRef", "createdFormalRevision", "createdAt", "creationOperation",
+                "status", "closedAt", "closeReason", "closingOperation", "lastConfirmedRevision"])?;
+            if object.get("format") != Some(&Value::from(1)) || object.get("kind") != Some(&Value::from(kind)) { return Err(damaged()) }
+            for key in ["sessionId", "arcId", "createdAt", "creationOperation"] { string(key)?; }
+            for key in ["sourceSessionId", "closedAt", "closeReason", "closingOperation"] { nullable_string(key)?; }
+            if !matches!(object.get("status").and_then(Value::as_str), Some("open") | Some("closed")) { return Err(damaged()) }
+            let range = object.get("seasonRange").and_then(Value::as_object).ok_or_else(damaged)?;
+            if range.len() != 2 || range.get("start").and_then(Value::as_u64).is_none() || range.get("end").and_then(Value::as_u64).is_none() { return Err(damaged()) }
+            references("structureRefs")?;
+            for key in ["createdFormalRevision", "lastConfirmedRevision"] {
+                if let Some(value) = object.get(key) { if !value.is_null() { revision(value)?; } }
+            }
+            if let Some(value) = object.get("progressRef") { if !value.is_null() { reference(value)?; } }
+        }
+        "author_handoff" => {
+            let allowed = ["format", "kind", "handoffId", "handoffRevision", "fromArcId", "toArcId",
+                "sourceSessionId", "sourceHandoffId", "sourceRefs", "authorConfirmation", "confirmedFacts",
+                "unresolvedItems", "downstreamConstraints", "commitments", "exclusions"];
+            let required_fields = ["format", "kind", "handoffId", "handoffRevision", "fromArcId", "toArcId",
+                "sourceSessionId", "sourceRefs", "authorConfirmation", "confirmedFacts", "unresolvedItems",
+                "downstreamConstraints", "commitments", "exclusions"];
+            if object.keys().any(|key| !allowed.contains(&key.as_str())) ||
+                required_fields.iter().any(|key| !object.contains_key(*key)) { return Err(damaged()) }
+            if object.get("format") != Some(&Value::from(1)) || object.get("kind") != Some(&Value::from(kind)) { return Err(damaged()) }
+            for key in ["handoffId", "fromArcId", "toArcId"] { string(key)?; }
+            nullable_string("sourceSessionId")?;
+            if let Some(value) = object.get("sourceHandoffId") { if !value.is_null() && !value.is_string() { return Err(damaged()) } }
+            if object.get("handoffRevision").and_then(Value::as_u64).is_none() { return Err(damaged()) }
+            references("sourceRefs")?;
+            for key in ["confirmedFacts", "unresolvedItems", "downstreamConstraints", "commitments"] { strings(key)?; }
+            let exclusions = object.get("exclusions").and_then(Value::as_array).ok_or_else(damaged)?;
+            for exclusion in exclusions {
+                let item = exclusion.as_object().ok_or_else(damaged)?;
+                if item.len() != 2 || item.keys().any(|key| !["candidateId", "reason"].contains(&key.as_str())) ||
+                    item.get("candidateId").and_then(Value::as_str).is_none() || item.get("reason").and_then(Value::as_str).is_none() { return Err(damaged()) }
+            }
+            let confirmation = object.get("authorConfirmation").and_then(Value::as_object).ok_or_else(damaged)?;
+            if confirmation.len() != 5 || confirmation.keys().any(|key| !["operation", "sourceOperation", "confirmedAt", "confirmedFormalRevision", "contentSha256"].contains(&key.as_str())) ||
+                confirmation.get("operation").and_then(Value::as_str).is_none() ||
+                !confirmation.get("sourceOperation").is_some_and(|value| value.is_null() || value.is_string()) ||
+                confirmation.get("confirmedAt").and_then(Value::as_str).is_none() ||
+                confirmation.get("contentSha256").and_then(Value::as_str).is_none() { return Err(damaged()) }
+            revision(confirmation.get("confirmedFormalRevision").ok_or_else(damaged)?)?;
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn refresh_author_handoff_digest(value: &mut Value) -> Result<()> {

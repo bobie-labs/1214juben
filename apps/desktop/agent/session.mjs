@@ -213,7 +213,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       }
       let authorHandoff
       if (isWriting && input.writingSessionId) {
-        const writingSession = await writingFlow.readSession({ key, sessionId:input.writingSessionId })
+        const writingSession = await writingFlow.readSession({ key, sessionId:input.writingSessionId, closeStale:true })
         authorHandoff = await writingFlow.readAuthorHandoff({ key, arcId:writingSession.arcId })
       }
       const prepare = isWriting ? prepareWriting : prepareConversation

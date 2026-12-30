@@ -4,7 +4,6 @@ import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openGoals } from '../../apps/desktop/agent/goals/engine.mjs'
 import { linkDesk } from '../../apps/desktop/agent/goals/linked.mjs'
 import { openModels } from '../../apps/gateway/src/providers/chat.mjs'
-import { RouteConfigError } from '../../apps/gateway/src/providers/routes.mjs'
 import { testModeFromEnvironment } from '../../apps/gateway/src/usage/test-mode.mjs'
 import { openArchive } from '../../apps/research/adapters/archive.mjs'
 import { dailyDesk } from '../../apps/research/analysis/desk.mjs'
@@ -18,14 +17,7 @@ export async function openAssistant(shelf, root, researchDir) {
   let provider, offline, credits
   const testMode = testModeFromEnvironment()
   if (testMode && process.env.STUDIO_MODELS_FILE) throw new Error('测试模式不读取真实模型配置。')
-  if (process.env.STUDIO_MODELS_FILE) {
-    try { provider = await openModels() }
-    catch (error) {
-      if (!(error instanceof RouteConfigError)) throw error
-      offline = '模型配置不可用。你可以先手写，核对配置后重开工坊。'
-      console.warn(offline)
-    }
-  }
+  if (process.env.STUDIO_MODELS_FILE) provider = await openModels()
   credits = connectProvider(provider)
   let archive
   if (researchDir) {

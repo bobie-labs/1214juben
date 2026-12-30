@@ -115,7 +115,28 @@ fn rebind_json_text(
     if !value.is_object() {
         return Err(damaged());
     }
-    if rebind_json_value(&mut value, project_map, operation_map, identity_map) {
+    let original_author_operation = value
+        .get("authorConfirmation")
+        .and_then(Value::as_object)
+        .and_then(|confirmation| confirmation.get("operation"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let strict_metadata = matches!(
+        value.get("kind").and_then(Value::as_str),
+        Some("writing_session") | Some("author_handoff")
+    );
+    if rebind_json_value(&mut value, project_map, operation_map, identity_map, strict_metadata)? {
+        if value.get("kind").and_then(Value::as_str) == Some("author_handoff") {
+            let original_operation = original_author_operation.ok_or_else(damaged)?;
+            let confirmation = value
+                .get_mut("authorConfirmation")
+                .and_then(Value::as_object_mut)
+                .ok_or_else(damaged)?;
+            if operation_map.get(&original_operation).is_none() {
+                return Err(damaged());
+            }
+            confirmation.insert("sourceOperation".to_owned(), Value::String(original_operation));
+        }
         refresh_author_handoff_digest(&mut value)?;
         Ok(Some(serde_json::to_string(&value).map_err(|_| damaged())?))
     } else {
@@ -131,9 +152,20 @@ fn refresh_author_handoff_digest(value: &mut Value) -> Result<()> {
     if !object.get("authorConfirmation").and_then(Value::as_object).is_some() {
         return Ok(())
     }
-    let mut content = value.clone();
-    content.as_object_mut().expect("object checked above").remove("authorConfirmation");
-    let bytes = serde_jcs::to_vec(&content).map_err(|_| damaged())?;
+    let mut content = serde_json::Map::new();
+    for key in [
+        "fromArcId",
+        "toArcId",
+        "sourceRefs",
+        "confirmedFacts",
+        "unresolvedItems",
+        "downstreamConstraints",
+        "commitments",
+        "exclusions",
+    ] {
+        content.insert(key.to_owned(), object.get(key).cloned().ok_or_else(damaged)?);
+    }
+    let bytes = serde_jcs::to_vec(&Value::Object(content)).map_err(|_| damaged())?;
     let confirmation = value
         .as_object_mut()
         .and_then(|object| object.get_mut("authorConfirmation"))
@@ -151,23 +183,32 @@ fn rebind_json_value(
     project_map: &HashMap<String, String>,
     operation_map: &HashMap<String, String>,
     identity_map: &mut HashMap<String, String>,
-) -> bool {
+    strict_metadata: bool,
+) -> Result<bool> {
     let mut changed = false;
     match value {
         Value::Array(items) => {
             for item in items {
-                changed |= rebind_json_value(item, project_map, operation_map, identity_map);
+                changed |= rebind_json_value(item, project_map, operation_map, identity_map, strict_metadata)?;
             }
         }
         Value::Object(map) => {
             for (key, item) in map.iter_mut() {
                 if let Some(old) = item.as_str() {
                     let mapped = match key.as_str() {
-                        "project" => project_map.get(old),
-                        "receiptOperation" | "operation" | "sourceOperation" => operation_map.get(old),
+                        "project" => {
+                            if strict_metadata { Some(project_map.get(old).ok_or_else(damaged)?) }
+                            else { project_map.get(old) }
+                        }
+                        "receiptOperation" | "operation" | "creationOperation" | "closingOperation" | "sourceOperation" => {
+                            if strict_metadata { Some(operation_map.get(old).ok_or_else(damaged)?) }
+                            else { operation_map.get(old) }
+                        }
                         "sessionId" | "sourceSessionId" | "handoffId" | "sourceHandoffId" => {
                             if uuid::Uuid::parse_str(old).is_ok() {
                                 Some(&*identity_map.entry(old.to_owned()).or_insert_with(|| uuid::Uuid::new_v4().to_string()))
+                            } else if strict_metadata {
+                                return Err(damaged());
                             } else { None }
                         }
                         _ => None,
@@ -176,16 +217,16 @@ fn rebind_json_value(
                         *item = Value::String(next.clone());
                         changed = true;
                     } else {
-                        changed |= rebind_json_value(item, project_map, operation_map, identity_map);
+                        changed |= rebind_json_value(item, project_map, operation_map, identity_map, strict_metadata)?;
                     }
                 } else {
-                    changed |= rebind_json_value(item, project_map, operation_map, identity_map);
+                    changed |= rebind_json_value(item, project_map, operation_map, identity_map, strict_metadata)?;
                 }
             }
         }
         _ => {}
     }
-    changed
+    Ok(changed)
 }
 
 impl Shelf {

@@ -111,6 +111,23 @@ test('真实 HTTP 入口：篇章 Session 与作者交接走正式作品库', as
   const post = client(ui.origin)
   const project = randomUUID()
   const key = { project, season:1 }
+  const mapTarget = { project, document:'map' }
+  const mapBlank = await post('/api/shelf', { action:'read', target:mapTarget })
+  await post('/api/save', { action:'save', target:mapTarget, operation:randomUUID(), base:mapBlank.body.revision,
+    text:JSON.stringify({ format:1, project, entries:[{ id:'arc-1', project, layer:'arc', kind:'arc', body:'第一篇',
+      parent:null, position:null, range:{ start:{season:1,episode:1}, end:{season:1,episode:50} }, status:'adopted',
+      source:{kind:'author'}, revision:1, dependencies:[] }] }), dependencies:[] })
+  const episodeTarget = { project, season:1, episode:50 }
+  const episodeBlank = await post('/api/shelf', { action:'read', target:episodeTarget })
+  const episodeSaved = await post('/api/save', { action:'save', target:episodeTarget, operation:randomUUID(),
+    base:episodeBlank.body.revision, text:'篇末正式稿。', dependencies:[] })
+  assert.equal(episodeSaved.status, 200, JSON.stringify(episodeSaved.body))
+  const missingStructure = await post('/api/writing-session', {
+    action:'open', ...key, arcId:'missing-arc', seasonStart:1, seasonEnd:50,
+    structureRefs:[{ target:{ project, document:'map', entry:'missing-arc' }, revision:{ number:999 } }],
+  })
+  assert.equal(missingStructure.status, 409)
+  assert.match(missingStructure.body.message, /正式引用的故事地图不存在/)
   const opened = await post('/api/writing-session', {
     action:'open', ...key, arcId:'arc-1', seasonStart:1, seasonEnd:50,
     structureRefs:[{ target:{ project, document:'map', entry:'arc-1' }, revision:{ number:1 } }],
@@ -122,6 +139,13 @@ test('真实 HTTP 入口：篇章 Session 与作者交接走正式作品库', as
   const duplicate = await post('/api/writing-session', { action:'open', ...key, arcId:'arc-1' })
   assert.equal(duplicate.status, 409)
 
+  const missingProgress = await post('/api/writing-session', {
+    action:'close', ...key, sessionId:JSON.parse(opened.body.text).sessionId,
+    progressRef:{ target:{ project, season:1, episode:99 }, revision:{ number:1 } },
+  })
+  assert.equal(missingProgress.status, 409)
+  assert.match(missingProgress.body.message, /正式引用的稿件不存在/)
+
   const closed = await post('/api/writing-session', {
     action:'close', ...key, sessionId:JSON.parse(opened.body.text).sessionId,
     progressRef:{ target:{ project, season:1, episode:50 }, revision:{ number:1 } },
@@ -129,12 +153,21 @@ test('真实 HTTP 入口：篇章 Session 与作者交接走正式作品库', as
   assert.equal(closed.status, 200, JSON.stringify(closed.body))
   assert.equal(JSON.parse(closed.body.text).status, 'closed')
 
+  const missingSource = await post('/api/author-handoff', {
+    ...key, handoff:{ handoffId:randomUUID(), fromArcId:'arc-1', toArcId:'arc-2',
+      confirmedFacts:[], unresolvedItems:[], downstreamConstraints:[], commitments:[], exclusions:[] },
+    confirmedFormalRevision:{ number:1 },
+    sourceRefs:[{ target:{ project, season:1, episode:99 }, revision:{ number:1 } }],
+  })
+  assert.equal(missingSource.status, 409)
+  assert.match(missingSource.body.message, /正式引用的稿件不存在/)
+
   const handoff = await post('/api/author-handoff', {
     ...key, handoff:{ handoffId:randomUUID(), fromArcId:'arc-1', toArcId:'arc-2',
     confirmedFacts:['门已锁'], unresolvedItems:['谁拿走钥匙'], downstreamConstraints:['下一篇先查钥匙'],
       commitments:['守住门'], exclusions:[] },
-    confirmedFormalRevision:{ project, season:'s1', entry:'ep50', number:1 },
-    sourceRefs:[{ target:{ project, season:1, episode:50 }, revision:{ project, season:'s1', entry:'ep50', number:1 } }],
+    confirmedFormalRevision:{ number:1 },
+    sourceRefs:[{ target:{ project, season:1, episode:50 }, revision:{ number:1 } }],
   })
   assert.equal(handoff.status, 200, JSON.stringify(handoff.body))
   const handoffText = JSON.parse(handoff.body.text)

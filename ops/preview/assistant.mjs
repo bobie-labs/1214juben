@@ -109,6 +109,6 @@ export async function serveAssistant(path, request, agent, res, reply, offlineSa
   } catch (error) {
     if (res.headersSent) return res.end()
     if (!(error instanceof RangeError)) throw error
-    reply(res,409,{ message:['/api/goal','/api/linked','/api/comparison','/api/memory','/api/save'].includes(path) ? error.message : '这部作品有新的内容。请重新打开，核对后再继续。' })
+    reply(res,409,{ message:['/api/goal','/api/linked','/api/comparison','/api/memory','/api/save','/api/writing-session','/api/author-handoff'].includes(path) ? error.message : '这部作品有新的内容。请重新打开，核对后再继续。' })
   }
 }

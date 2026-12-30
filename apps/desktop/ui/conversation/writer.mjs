@@ -110,17 +110,14 @@ function turnView(t, page, current, enabled, open) {
 export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update, handoff }) {
   const part = target.episode ?? target.document
   let writingSessionId = null
-  let sessionDiscoveryError = null
   if (Number.isSafeInteger(Number(target.episode))) {
-    try {
-      const formal = await shelf('read', { target:{ project:target.project, season, document:'writing_session' } })
-      if (formal.status === 'saved' && formal.text && formal.receipt?.target?.document === 'writing_session') {
-        const value = JSON.parse(formal.text)
-        const mapPage = await shelf('read', { target:{ project:target.project, document:'map' } })
-        const arc = boundArcAt(parseMap(mapPage.text, target.project), season, Number(target.episode))
-        if (value.status === 'open' && arc?.entry.id === value.arcId) writingSessionId = value.sessionId
-      }
-    } catch (error) { sessionDiscoveryError = error }
+    const formal = await shelf('read', { target:{ project:target.project, season, document:'writing_session' } })
+    if (formal.status === 'saved' && formal.text && formal.receipt?.target?.document === 'writing_session') {
+      const value = JSON.parse(formal.text)
+      const mapPage = await shelf('read', { target:{ project:target.project, document:'map' } })
+      const arc = boundArcAt(parseMap(mapPage.text, target.project), season, Number(target.episode))
+      if (value.status === 'open' && arc?.entry.id === value.arcId) writingSessionId = value.sessionId
+    }
   }
   const key = { project:target.project,season,part, ...(writingSessionId ? { writingSessionId } : {}) }
   const session = await room({...key,market:book.project.market})
@@ -136,7 +133,6 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       <button class="close-panel circle" aria-label="收起编剧">${icon('close')}</button></header>
     ${links?summaryLinks(book,season):composer(label,page.status==='saved',target.episode,session.techniques)}`
   root.append(panel)
-  if (sessionDiscoveryError) notice(sessionDiscoveryError.message)
   const summon = document.createElement('button')
   summon.className = 'mini summon'
   summon.textContent = '编剧'
@@ -173,7 +169,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       } else {
         const result = await writingSession('open', { project:target.project, season, arcId:currentArc.arcId,
           seasonStart:currentArc.boundary.start, seasonEnd:currentArc.boundary.end,
-          structureRefs:[{ target:{ project:target.project, document:'map', entry:currentArc.arcId }, revision:page.revision }] })
+          structureRefs:[{ target:{ project:target.project, document:'map', entry:currentArc.arcId }, revision:{ number:currentArc.entryRevision } }] })
         sessionState = JSON.parse(result.text)
       }
       button.textContent = sessionState?.status === 'open' ? '关闭本篇 Session' : '开启本篇 Session'
@@ -214,7 +210,8 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       return `<p><strong>${esc(stage.name || '未命名阶段')}</strong>${stage.goal ? esc(stage.goal) : '阶段目标待定'} · ${range}${stage.completion ? ` · 末集完成标志：${esc(stage.completion)}` : ''}</p>`
     }).join('')}</div>` : ''
     const arc = plan.arc ? (() => {
-      currentArc = { ...plan.arc, arcId:boundArcAt(doc, season, Number(target.episode))?.entry.id }
+      const bound = boundArcAt(doc, season, Number(target.episode))
+      currentArc = { ...plan.arc, arcId:bound?.entry.id, entryRevision:bound?.entry.revision }
       if (!currentArc.arcId) return ''
       const range = `第 ${plan.arc.boundary.start.season} 季第 ${plan.arc.boundary.start.episode} 集至第 ${plan.arc.boundary.end.season} 季第 ${plan.arc.boundary.end.episode} 集`
       const fields = [
@@ -238,7 +235,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     basis.open = true
     const sessionButton = basis.querySelector('[data-writing-session]')
     if (sessionButton) {
-      sessionState = await readSession().catch(() => null)
+      sessionState = await readSession()
       sessionButton.textContent = sessionState?.status === 'open' ? '关闭本篇 Session' : '开启本篇 Session'
       sessionButton.onclick = () => toggleSession(sessionButton)
     }

@@ -107,6 +107,38 @@ const mapOf = project => ({ project, document:'map' })
 const summaryOf = project => ({ project, season:1, document:'summary' })
 const episode = (project, part) => ({ project, season:1, episode:part })
 
+test('新篇章请求读取已确认 author_handoff 并保留未采用内容隔离', async t => {
+  const s = await setup(t)
+  const p = s.project
+  s.put(mapOf(p), serializeMap(emptyMap(p), p))
+  const sessionId = randomUUID()
+  s.put({ project:p, season:1, document:'writing_session' }, JSON.stringify({
+    format:1, kind:'writing_session', sessionId, sourceSessionId:null, arcId:'arc-2',
+    seasonRange:{ start:1, end:50 }, structureRefs:[], progressRef:null,
+    createdFormalRevision:null, createdAt:'2026-12-31T00:00:00.000Z', creationOperation:randomUUID(),
+    status:'open', closedAt:null, closeReason:null, closingOperation:null, lastConfirmedRevision:null,
+  }))
+  s.put({ project:p, season:1, document:'author_handoff' }, JSON.stringify({
+    format:1, kind:'author_handoff', handoffId:randomUUID(), handoffRevision:1,
+    sourceSessionId:randomUUID(), fromArcId:'arc-1', toArcId:'arc-2',
+    sourceRefs:[{ target:episode(p, 50), revision:{ number:1 } }],
+    confirmedFacts:['门已锁'], unresolvedItems:['钥匙去向未决'],
+    downstreamConstraints:['本篇先查钥匙'], commitments:['守住门'],
+    exclusions:[{ candidateId:'candidate-unused', reason:'未采用' }],
+    authorConfirmation:{ operation:randomUUID(), sourceOperation:null, confirmedAt:'2026-12-31T00:00:00.000Z',
+      confirmedFormalRevision:{ number:1 }, contentSha256:'digest' },
+  }))
+  s.setReply(async input => {
+    const data = payloadOf(input)
+    assert.deepEqual(data.authorHandoff.confirmedFacts, ['门已锁'])
+    assert.deepEqual(data.authorHandoff.unresolvedItems, ['钥匙去向未决'])
+    assert.equal(JSON.stringify(data.authorHandoff).includes('candidate-unused'), true)
+    return { status:'written', usage:{ input:20, output:6 }, reported:'fixture' }
+  })
+  await s.agent.run({ project:p, season:1, part:1, kind:'compose', revision:0,
+    writingSessionId:sessionId, operation:randomUUID(), after:null, prompt:'写新篇第1集。' }, () => {})
+})
+
 test('同一份第5集集纲从对话、稿纸和预览进入请求，只带本集与已采用的前提终点', async t => {
   const s = await setup(t)
   const p = s.project

@@ -414,6 +414,9 @@ async function advanceSessionProgress(shelf, key, target, result, operation) {
     if (!current || current.sessionId !== key.writingSessionId || current.status !== 'open')
       return refusal('stale_inputs', '篇章 Session 已关闭或不存在，正文已保存，进度待核。', { progressPending:true })
     const progressRef = { target:{ ...target }, revision:{ ...result.current.revision } }
+    if (current.progressRef && JSON.stringify(current.progressRef) === JSON.stringify(progressRef) &&
+        JSON.stringify(current.lastConfirmedRevision) === JSON.stringify(progressRef.revision))
+      return { ok:true, value:current }
     const saved = await saveMetadata(shelf, metadataTarget(key, 'writing_session'), {
       ...current, progressRef, lastConfirmedRevision:progressRef.revision,
     }, sessionProgressOperation(operation, target))

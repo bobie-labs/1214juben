@@ -129,7 +129,8 @@ fn rebind_json_text(
         .and_then(Value::as_str)
         .map(str::to_owned);
     let strict_metadata = expected_kind.is_some();
-    if rebind_json_value(&mut value, project_map, operation_map, identity_map, strict_metadata)? {
+    let changed = rebind_json_value(&mut value, project_map, operation_map, identity_map, strict_metadata)?;
+    if changed {
         if value.get("kind").and_then(Value::as_str) == Some("author_handoff") {
             let original_operation = original_author_operation.ok_or_else(damaged)?;
             let confirmation = value
@@ -171,11 +172,42 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
     };
     let reference = |value: &Value| -> Result<()> {
         let reference = value.as_object().ok_or_else(damaged)?;
-        if reference.len() != 2 || !reference.contains_key("target") || !reference.contains_key("revision") { return Err(damaged()) }
+        if reference.keys().any(|key| !["target", "revision", "entry"].contains(&key.as_str())) ||
+            !reference.contains_key("target") || !reference.contains_key("revision") { return Err(damaged()) }
         let target = reference.get("target").and_then(Value::as_object).ok_or_else(damaged)?;
         if target.keys().any(|key| !["project", "season", "episode", "document", "entry"].contains(&key.as_str())) ||
             target.get("project").and_then(Value::as_str).is_none() { return Err(damaged()) }
-        revision(reference.get("revision").ok_or_else(damaged)?)
+        if let Some(entry) = reference.get("entry") {
+            let entry = entry.as_object().ok_or_else(damaged)?;
+            let keys = ["id", "project", "layer", "kind", "body", "parent", "range", "position",
+                "status", "source", "revision", "dependencies"];
+            if entry.keys().any(|key| !keys.contains(&key.as_str())) ||
+                ["id", "project", "layer", "kind", "body", "parent", "position", "status", "source", "revision", "dependencies"]
+                    .iter().any(|key| !entry.contains_key(*key)) ||
+                entry.get("id").and_then(Value::as_str).is_none() ||
+                entry.get("project").and_then(Value::as_str).is_none() ||
+                entry.get("layer").and_then(Value::as_str).is_none() ||
+                entry.get("kind").and_then(Value::as_str).is_none() ||
+                entry.get("body").and_then(Value::as_str).is_none() ||
+                entry.get("status").and_then(Value::as_str).is_none() ||
+                entry.get("revision").and_then(Value::as_u64).is_none() ||
+                !entry.get("dependencies").is_some_and(Value::is_array) ||
+                entry.get("parent").is_some_and(|value| !value.is_null() && !value.is_string()) ||
+                entry.get("position").is_some_and(|value| !value.is_null() && !value.is_object()) ||
+                entry.get("range").is_some_and(|value| !value.is_null() && !value.is_object()) ||
+                entry.get("source").and_then(Value::as_object).is_none() { return Err(damaged()) }
+        }
+        let revision_value = reference.get("revision").ok_or_else(damaged)?;
+        let revision_object = revision_value.as_object().ok_or_else(damaged)?;
+        if revision_object.len() == 1 && revision_object.get("number").and_then(Value::as_u64).is_some() {
+            return Ok(())
+        }
+        if revision_object.len() == 4 &&
+            revision_object.get("project").and_then(Value::as_str).is_some() &&
+            revision_object.get("season").and_then(Value::as_str).is_some() &&
+            revision_object.get("entry").and_then(Value::as_str).is_some() &&
+            revision_object.get("number").and_then(Value::as_u64).is_some() { return Ok(()) }
+        Err(damaged())
     };
     let references = |key: &str| -> Result<()> {
         let values = object.get(key).and_then(Value::as_array).ok_or_else(damaged)?;

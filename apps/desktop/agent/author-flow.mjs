@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import {
   adoptionPlan, adoptionTarget, adoptionText, batchReceiptCheck, batchReviseIntent, beforeSaveCheck,
   candidateReference, isAuthorWritingKind, manualSaveIntent, readbackCheck, conversationBasis, sameTarget,
@@ -26,6 +27,33 @@ function authorText(text) {
 function internalMapText(text, project) {
   requireThat(typeof text === 'string' && text.trim() && parseMap(text, project))
   return text
+}
+
+const metadataSchema = JSON.parse(readFileSync(new URL('./writing-metadata-schema.json', import.meta.url), 'utf8'))
+
+function exactKeys(value, keys) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === keys.length && Object.keys(value).every(key => keys.includes(key))
+}
+
+function validateReference(reference, project) {
+  requireThat(reference && typeof reference === 'object' && !Array.isArray(reference) &&
+    exactKeys(reference, ['target', 'revision']))
+  const target = reference.target
+  requireThat(target && typeof target === 'object' && !Array.isArray(target) && target.project === project)
+  if (target.document === 'map') {
+    requireThat(exactKeys(target, metadataSchema.reference.mapTarget) && typeof target.entry === 'string' && target.entry)
+    requireThat(exactKeys(reference.revision, metadataSchema.reference.mapRevision) &&
+      Number.isSafeInteger(reference.revision.number) && reference.revision.number > 0)
+    return true
+  }
+  requireThat(exactKeys(target, metadataSchema.reference.episodeTarget) &&
+    Number.isSafeInteger(target.season) && Number.isSafeInteger(target.episode))
+  requireThat(exactKeys(reference.revision, metadataSchema.reference.episodeRevision) &&
+    typeof reference.revision.project === 'string' && typeof reference.revision.season === 'string' &&
+    typeof reference.revision.entry === 'string' && Number.isSafeInteger(reference.revision.number) &&
+    reference.revision.number > 0)
+  return true
 }
 
 // Every save and adoption failure carries the two conclusions the interface projects.
@@ -163,6 +191,10 @@ export function openAuthorFlow({ shelf, handoff = null }) {
 
   async function acceptCandidate(input, { key, candidate }) {
     const id = input.operation
+    if (candidate?.kind !== 'compare' && Number.isSafeInteger(candidate?.target?.episode))
+      requireThat(input.part === candidate.target.episode)
+    if (Number.isSafeInteger(candidate?.target?.season))
+      requireThat(input.season === candidate.target.season)
     const info = adoptionTarget(key, candidate, {
       operation: id, ...(input.asBrief === true ? { asBrief: true } : {}),
     })
@@ -414,8 +446,12 @@ async function advanceSessionProgress(shelf, key, target, result, operation) {
     if (!current || current.sessionId !== key.writingSessionId || current.status !== 'open')
       return refusal('stale_inputs', '篇章 Session 已关闭或不存在，正文已保存，进度待核。', { progressPending:true })
     const progressRef = { target:{ ...target }, revision:{ ...result.current.revision } }
-    if (current.progressRef && JSON.stringify(current.progressRef) === JSON.stringify(progressRef) &&
-        JSON.stringify(current.lastConfirmedRevision) === JSON.stringify(progressRef.revision))
+    const currentEpisode = current.progressRef?.target?.episode
+    const currentRevision = current.progressRef?.revision?.number
+    const nextEpisode = progressRef.target.episode
+    const nextRevision = progressRef.revision.number
+    if (current.progressRef && (currentEpisode > nextEpisode ||
+      (currentEpisode === nextEpisode && currentRevision >= nextRevision)))
       return { ok:true, value:current }
     const saved = await saveMetadata(shelf, metadataTarget(key, 'writing_session'), {
       ...current, progressRef, lastConfirmedRevision:progressRef.revision,
@@ -433,6 +469,31 @@ function metadataObject(text, document) {
   let value
   try { value = JSON.parse(text) } catch { throw new RangeError(`${document} 文档不是有效 JSON`) }
   requireThat(value && value.kind === document && value.format === 1)
+  const schema = metadataSchema[document]
+  requireThat(schema && Object.keys(value).every(key => schema.allowed?.includes(key) ?? schema.required.includes(key)) &&
+    schema.required.every(key => Object.hasOwn(value, key)))
+  const project = value.structureRefs?.[0]?.target?.project ?? value.sourceRefs?.[0]?.target?.project
+  requireThat(typeof project === 'string' && project)
+  if (document === 'writing_session') {
+    requireThat(exactKeys(value.seasonRange, ['start', 'end']) &&
+      Number.isSafeInteger(value.seasonRange.start) && Number.isSafeInteger(value.seasonRange.end))
+    requireThat(Array.isArray(value.structureRefs) && value.structureRefs.every(reference => validateReference(reference, project)))
+    if (value.progressRef) validateReference(value.progressRef, project)
+    if (value.createdFormalRevision) requireThat(exactKeys(value.createdFormalRevision, ['number']) && Number.isSafeInteger(value.createdFormalRevision.number))
+    if (value.lastConfirmedRevision) requireThat(exactKeys(value.lastConfirmedRevision, ['project', 'season', 'entry', 'number']) && Number.isSafeInteger(value.lastConfirmedRevision.number))
+  } else {
+    requireThat(Array.isArray(value.sourceRefs) && value.sourceRefs.every(reference => validateReference(reference, project)))
+    requireThat(exactKeys(value.authorConfirmation, metadataSchema.author_handoff.authorConfirmation) &&
+      typeof value.authorConfirmation.operation === 'string' &&
+      (value.authorConfirmation.sourceOperation === null || typeof value.authorConfirmation.sourceOperation === 'string') &&
+      typeof value.authorConfirmation.confirmedAt === 'string' && typeof value.authorConfirmation.contentSha256 === 'string')
+    requireThat(exactKeys(value.authorConfirmation.confirmedFormalRevision, ['project', 'season', 'entry', 'number']) &&
+      Number.isSafeInteger(value.authorConfirmation.confirmedFormalRevision.number))
+    for (const field of ['confirmedFacts', 'unresolvedItems', 'downstreamConstraints', 'commitments'])
+      requireThat(Array.isArray(value[field]) && value[field].every(item => typeof item === 'string'))
+    requireThat(Array.isArray(value.exclusions) && value.exclusions.every(item => item && exactKeys(item, ['candidateId', 'reason']) &&
+      typeof item.candidateId === 'string' && typeof item.reason === 'string'))
+  }
   return value
 }
 
@@ -466,10 +527,8 @@ function referenceNumber(reference) {
 }
 
 async function readFormalReference(shelf, project, reference) {
-  requireThat(reference && typeof reference === 'object' && !Array.isArray(reference))
+  validateReference(reference, project)
   const target = reference.target
-  requireThat(target && typeof target === 'object' && target.project === project &&
-    (typeof target.document === 'string' || Number.isSafeInteger(target.episode)))
   const expected = referenceNumber(reference)
   if (target.document === 'map' && typeof target.entry === 'string' && target.entry) {
     const page = await shelf({ action:'read', target:{ project, document:'map' } })
@@ -479,7 +538,7 @@ async function readFormalReference(shelf, project, reference) {
     const entry = map.entries.find(item => item.id === target.entry)
     if (!entry) throw new RangeError('正式引用的故事地图不存在')
     if (entry.revision !== expected) throw new RangeError('正式引用版本已变化')
-    return { target:{ ...target }, revision:{ number:entry.revision }, entry }
+    return { target:{ ...target }, revision:{ number:entry.revision } }
   }
   const page = await shelf({ action:'read', target })
   if (!page?.ok || page.value.status !== 'saved' || !page.value.text)
@@ -517,6 +576,14 @@ export function openWritingFlow({ shelf }) {
       target:{ project:key.project, document:'map', entry:arcId },
       revision:{ number:arc.revision },
     })]
+    const stageRefs = map.entries.filter(entry => entry.layer === 'structure' && entry.kind === 'stage' &&
+      entry.range?.start && entry.range?.end &&
+      entry.range.start.season <= arc.range.end.season && entry.range.end.season >= arc.range.start.season &&
+      entry.range.start.episode <= arc.range.end.episode && entry.range.end.episode >= arc.range.start.episode)
+      .map(entry => ({ target:{ project:key.project, document:'map', entry:entry.id }, revision:{ number:entry.revision } }))
+    checkedStructureRefs.push(...await Promise.all([...stageRefs, ...structureRefs]
+      .filter((reference, index, all) => all.findIndex(item => JSON.stringify(item.target) === JSON.stringify(reference.target)) === index)
+      .map(reference => readFormalReference(shelf, key.project, reference))))
     const target = metadataTarget(key, 'writing_session')
     const pages = await metadataHistory(shelf, target)
     if (pages.some(({ value }) => value.status === 'open' && value.arcId === arcId))
@@ -655,12 +722,14 @@ export function openWritingFlow({ shelf }) {
       for (const reference of value.structureRefs ?? [])
         await readFormalReference(shelf, key.project, reference)
     } catch (error) {
-      if (closeStale) {
+      const stale = error instanceof RangeError && /正式引用.*(?:不存在|版本已变化)/u.test(error.message)
+      if (closeStale && stale) {
         const closed = { ...value, status:'closed', closedAt:new Date().toISOString(),
           closeReason:'structure_changed', closingOperation:randomUUID() }
         await saveMetadata(shelf, metadataTarget(key, 'writing_session'), closed, closed.closingOperation)
       }
-      throw new RangeError('篇章结构已变化，当前 Session 已失效，请重新开启')
+      if (stale) throw new RangeError('篇章结构已变化，当前 Session 已失效，请重新开启')
+      throw error
     }
     return value
   }

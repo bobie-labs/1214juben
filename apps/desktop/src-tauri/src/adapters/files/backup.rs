@@ -122,6 +122,9 @@ fn rebind_json_text(
         _ => None,
     };
     validate_metadata_shape(&value, expected_kind)?;
+    if expected_kind == Some("author_handoff") {
+        verify_author_handoff_digest(&value)?;
+    }
     let original_author_operation = value
         .get("authorConfirmation")
         .and_then(Value::as_object)
@@ -150,12 +153,25 @@ fn rebind_json_text(
 }
 
 fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result<()> {
+    let schema: Value = serde_json::from_str(include_str!("../../../../agent/writing-metadata-schema.json"))
+        .map_err(|_| damaged())?;
+    if schema.get("version") != Some(&Value::from(1)) { return Err(damaged()); }
     let object = value.as_object().ok_or_else(damaged)?;
     let Some(kind) = object.get("kind").and_then(Value::as_str) else {
         if expected_kind.is_some() { return Err(damaged()); }
         return Ok(())
     };
     if expected_kind.is_some_and(|expected| expected != kind) { return Err(damaged()); }
+    if expected_kind.is_none() && matches!(kind, "writing_session" | "author_handoff") {
+        return Err(damaged());
+    }
+    let schema_required = |document: &str| -> Result<Vec<&str>> {
+        schema.get(document)
+            .and_then(|item| item.get("required"))
+            .and_then(Value::as_array)
+            .ok_or_else(damaged)
+            .and_then(|items| items.iter().map(|item| item.as_str().ok_or_else(damaged)).collect())
+    };
     let required = |keys: &[&str]| -> Result<()> {
         if object.keys().any(|key| !keys.contains(&key.as_str())) ||
             keys.iter().any(|key| !object.contains_key(*key)) { Err(damaged()) } else { Ok(()) }
@@ -177,42 +193,26 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
     };
     let reference = |value: &Value| -> Result<()> {
         let reference = value.as_object().ok_or_else(damaged)?;
-        if reference.keys().any(|key| !["target", "revision", "entry"].contains(&key.as_str())) ||
+        if reference.len() != 2 || reference.keys().any(|key| !["target", "revision"].contains(&key.as_str())) ||
             !reference.contains_key("target") || !reference.contains_key("revision") { return Err(damaged()) }
         let target = reference.get("target").and_then(Value::as_object).ok_or_else(damaged)?;
-        if target.keys().any(|key| !["project", "season", "episode", "document", "entry"].contains(&key.as_str())) ||
-            target.get("project").and_then(Value::as_str).is_none() { return Err(damaged()) }
-        if let Some(entry) = reference.get("entry") {
-            let entry = entry.as_object().ok_or_else(damaged)?;
-            let keys = ["id", "project", "layer", "kind", "body", "parent", "range", "position",
-                "status", "source", "revision", "dependencies"];
-            if entry.keys().any(|key| !keys.contains(&key.as_str())) ||
-                ["id", "project", "layer", "kind", "body", "parent", "position", "status", "source", "revision", "dependencies"]
-                    .iter().any(|key| !entry.contains_key(*key)) ||
-                entry.get("id").and_then(Value::as_str).is_none() ||
-                entry.get("project").and_then(Value::as_str).is_none() ||
-                entry.get("layer").and_then(Value::as_str).is_none() ||
-                entry.get("kind").and_then(Value::as_str).is_none() ||
-                entry.get("body").and_then(Value::as_str).is_none() ||
-                entry.get("status").and_then(Value::as_str).is_none() ||
-                entry.get("revision").and_then(Value::as_u64).is_none() ||
-                !entry.get("dependencies").is_some_and(Value::is_array) ||
-                entry.get("parent").is_some_and(|value| !value.is_null() && !value.is_string()) ||
-                entry.get("position").is_some_and(|value| !value.is_null() && !value.is_object()) ||
-                entry.get("range").is_some_and(|value| !value.is_null() && !value.is_object()) ||
-                entry.get("source").and_then(Value::as_object).is_none() { return Err(damaged()) }
+        if target.get("project").and_then(Value::as_str).is_none() { return Err(damaged()) }
+        let revision_object = reference.get("revision").and_then(Value::as_object).ok_or_else(damaged)?;
+        if target.get("document").and_then(Value::as_str) == Some("map") {
+            if target.len() != 3 || target.get("entry").and_then(Value::as_str).is_none() ||
+                target.keys().any(|key| !["project", "document", "entry"].contains(&key.as_str())) ||
+                revision_object.len() != 1 || revision_object.get("number").and_then(Value::as_u64).is_none() { return Err(damaged()) }
+        } else {
+            if target.len() != 3 || target.get("season").and_then(Value::as_u64).is_none() ||
+                target.get("episode").and_then(Value::as_u64).is_none() ||
+                target.keys().any(|key| !["project", "season", "episode"].contains(&key.as_str())) ||
+                revision_object.len() != 4 ||
+                revision_object.get("project").and_then(Value::as_str).is_none() ||
+                revision_object.get("season").and_then(Value::as_str).is_none() ||
+                revision_object.get("entry").and_then(Value::as_str).is_none() ||
+                revision_object.get("number").and_then(Value::as_u64).is_none() { return Err(damaged()) }
         }
-        let revision_value = reference.get("revision").ok_or_else(damaged)?;
-        let revision_object = revision_value.as_object().ok_or_else(damaged)?;
-        if revision_object.len() == 1 && revision_object.get("number").and_then(Value::as_u64).is_some() {
-            return Ok(())
-        }
-        if revision_object.len() == 4 &&
-            revision_object.get("project").and_then(Value::as_str).is_some() &&
-            revision_object.get("season").and_then(Value::as_str).is_some() &&
-            revision_object.get("entry").and_then(Value::as_str).is_some() &&
-            revision_object.get("number").and_then(Value::as_u64).is_some() { return Ok(()) }
-        Err(damaged())
+        Ok(())
     };
     let references = |key: &str| -> Result<()> {
         let values = object.get(key).and_then(Value::as_array).ok_or_else(damaged)?;
@@ -225,9 +225,8 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
     };
     match kind {
         "writing_session" => {
-            required(&["format", "kind", "sessionId", "sourceSessionId", "arcId", "seasonRange",
-                "structureRefs", "progressRef", "createdFormalRevision", "createdAt", "creationOperation",
-                "status", "closedAt", "closeReason", "closingOperation", "lastConfirmedRevision"])?;
+            let keys = schema_required("writing_session")?;
+            required(&keys)?;
             if object.get("format") != Some(&Value::from(1)) || object.get("kind") != Some(&Value::from(kind)) { return Err(damaged()) }
             for key in ["sessionId", "arcId", "createdAt", "creationOperation"] { string(key)?; }
             for key in ["sourceSessionId", "closedAt", "closeReason", "closingOperation"] { nullable_string(key)?; }
@@ -241,12 +240,15 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
             if let Some(value) = object.get("progressRef") { if !value.is_null() { reference(value)?; } }
         }
         "author_handoff" => {
-            let allowed = ["format", "kind", "handoffId", "handoffRevision", "fromArcId", "toArcId",
-                "sourceSessionId", "sourceHandoffId", "sourceRefs", "authorConfirmation", "confirmedFacts",
-                "unresolvedItems", "downstreamConstraints", "commitments", "exclusions"];
-            let required_fields = ["format", "kind", "handoffId", "handoffRevision", "fromArcId", "toArcId",
-                "sourceSessionId", "sourceRefs", "authorConfirmation", "confirmedFacts", "unresolvedItems",
-                "downstreamConstraints", "commitments", "exclusions"];
+            let required_fields = schema_required("author_handoff")?;
+            let allowed = schema
+                .get("author_handoff")
+                .and_then(|item| item.get("allowed"))
+                .and_then(Value::as_array)
+                .ok_or_else(damaged)?
+                .iter()
+                .map(|item| item.as_str().ok_or_else(damaged))
+                .collect::<Result<Vec<_>>>()?;
             if object.keys().any(|key| !allowed.contains(&key.as_str())) ||
                 required_fields.iter().any(|key| !object.contains_key(*key)) { return Err(damaged()) }
             if object.get("format") != Some(&Value::from(1)) || object.get("kind") != Some(&Value::from(kind)) { return Err(damaged()) }
@@ -309,6 +311,19 @@ fn refresh_author_handoff_digest(value: &mut Value) -> Result<()> {
     Ok(())
 }
 
+fn verify_author_handoff_digest(value: &Value) -> Result<()> {
+    let object = value.as_object().ok_or_else(damaged)?;
+    let confirmation = object.get("authorConfirmation").and_then(Value::as_object).ok_or_else(damaged)?;
+    let expected = confirmation.get("contentSha256").and_then(Value::as_str).ok_or_else(damaged)?;
+    let mut content = serde_json::Map::new();
+    for key in ["fromArcId", "toArcId", "sourceRefs", "confirmedFacts", "unresolvedItems", "downstreamConstraints", "commitments", "exclusions"] {
+        content.insert(key.to_owned(), object.get(key).cloned().ok_or_else(damaged)?);
+    }
+    let bytes = serde_jcs::to_vec(&Value::Object(content)).map_err(|_| damaged())?;
+    let actual = format!("{:x}", sha2::Sha256::digest(bytes));
+    if actual == expected { Ok(()) } else { Err(damaged()) }
+}
+
 fn rebind_json_value(
     value: &mut Value,
     project_map: &HashMap<String, String>,
@@ -325,6 +340,9 @@ fn rebind_json_value(
         }
         Value::Object(map) => {
             for (key, item) in map.iter_mut() {
+                if strict_metadata && key == "sourceOperation" {
+                    continue;
+                }
                 if let Some(old) = item.as_str() {
                     let mapped = match key.as_str() {
                         "project" => {

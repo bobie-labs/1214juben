@@ -306,10 +306,11 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
 
   async function accept(input) {
     const key = scope(input)
+    const selected = journal.find(input.operation)?.turn
     return authorFlow.accept(input, {
       key,
-      turn: journal.last(key, input.part),
-      latest: () => journal.last(key, input.part),
+      turn: selected,
+      latest: () => selected,
       busy: () => active.has(running(key)),
     })
   }

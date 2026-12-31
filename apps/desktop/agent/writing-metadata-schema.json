@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "reference": {
+    "mapTarget": ["project", "document", "entry"],
+    "episodeTarget": ["project", "season", "episode"],
+    "mapRevision": ["number"],
+    "episodeRevision": ["project", "season", "entry", "number"]
+  },
+  "writing_session": {
+    "required": ["format", "kind", "sessionId", "sourceSessionId", "arcId", "seasonRange", "structureRefs", "progressRef", "createdFormalRevision", "createdAt", "creationOperation", "status", "closedAt", "closeReason", "closingOperation", "lastConfirmedRevision"]
+  },
+  "author_handoff": {
+    "allowed": ["format", "kind", "handoffId", "handoffRevision", "fromArcId", "toArcId", "sourceSessionId", "sourceHandoffId", "sourceRefs", "authorConfirmation", "confirmedFacts", "unresolvedItems", "downstreamConstraints", "commitments", "exclusions"],
+    "required": ["format", "kind", "handoffId", "handoffRevision", "fromArcId", "toArcId", "sourceSessionId", "sourceRefs", "authorConfirmation", "confirmedFacts", "unresolvedItems", "downstreamConstraints", "commitments", "exclusions"],
+    "authorConfirmation": ["operation", "sourceOperation", "confirmedAt", "confirmedFormalRevision", "contentSha256"]
+  }
+}

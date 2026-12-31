@@ -48,14 +48,14 @@ const SCENES_RULES = '场次里的知情变化与授权标注也要看；授权�
 const goalLine = (key, part, target, purpose) =>
   '目标是本作第'+key.season+'季，'+ (target.episode ? '第'+part+'集。' : '') + pages[purpose]
 
-function writingPrompt({ key, project, part, current, material, plan, optional, range, fragment, memory, requirement, handoff, prompt, guide, materialLabel, discussion }) {
+function writingPrompt({ key, project, part, current, material, plan, optional, range, fragment, memory, requirement, handoff, authorHandoff, prompt, guide, materialLabel, discussion }) {
   const context = {
     title:project.title, market:project.market, season:key.season, part,
     ...(plan ? { plan } : {}), material,
     ...(range ? { range } : {}), ...(fragment ? { fragment: fragment.slice(-2000) } : {}),
     ...(memory ? { memory } : {}),
     current:current.text, ...(requirement ? { requirement } : {}),
-    ...(handoff ? { handoff } : {}), optional,
+    ...(handoff ? { handoff } : {}), ...(authorHandoff ? { authorHandoff } : {}), optional,
   }
   const messages = [
     { role:'system', content:guide.join('\n') },
@@ -91,7 +91,7 @@ export async function currentBasis(basis,dependencies,read,cache,project) {
   }
 }
 
-export async function prepareWriting({ key, project, request, read, history, methods, memory, range, fragment, proposal, conversation = [], handoff = null }) {
+export async function prepareWriting({ key, project, request, read, history, methods, memory, range, fragment, proposal, conversation = [], handoff = null, authorHandoff = null }) {
   const { part, prompt, kind, revision } = request
   const target = manuscript(key, part)
   const purpose = target.document ?? 'episode'
@@ -153,13 +153,14 @@ export async function prepareWriting({ key, project, request, read, history, met
         ? 'memory.closing 指向上一季最后一集，原文在 plan.fromText。接住原文结尾留下的代价，不重复演一遍。'
         : 'memory.closing 是上一季最后一集的原文结尾。分清计划和已发生的行动，接住前季留下的代价，不重复演一遍。'] : []),
       ...(distant ? ['memory 是按季和段落抽取的前情，非全貌。recap 与 facts 是场记的推测，quote 和节选是证据。alias 和 via 是给编剧检索用的叫法，作者没让揭晓就不要写进戏里。facts.audience 只属于观众看见或知道的边界，角色是否知道只看该角色的 facts.knows（没列就是未知），不能把观众知道的事泄露给人物。facts.kind 为 character_claim 只是 speaker 的人物主张、为 pending_evidence 只是待核证据、为 audience 只是观众所见，均未证实；只有 kind 为 fact 或经作者确认纠正的才是客观事实。以作者原稿为准。同名、同号不能认成同一事件。缺少关键前因就保留悬念，不自造前史。集纲里的知情变化是本场计划；作者纠正过的知情以正式 facts 为准，冲突时以 facts 为准。'] : []),
+      ...(authorHandoff ? ['authorHandoff 是前一篇作者明确确认的正式交接。它只提供已确认事实、未决事项、后篇约束、承诺和排除项，以及对应正式来源。把这些内容用于本篇连续性，但不得把 exclusions、未确认候选或诊断当作事实，也不得提前兑现后篇任务。'] : []),
       goalLine(key, part, target, purpose),
       kind==='discuss' ? '只回答作者问题，给具体依据和选择，不声称已修改。' :
         '按本次指令写出目标整页，已有稿只改委托范围。直接输出完整纯文本，不加集号标题、Markdown、说明、待办或分析。别把任务要求写进正文，不足处可合理补充。',
     ]
     return writingPrompt({
       key, project, part, current, material, plan, optional, range, fragment,
-      memory:distant?.memory, requirement, prompt, guide, discussion,
+      memory:distant?.memory, requirement, handoff:undefined, authorHandoff, prompt, guide, discussion,
       materialLabel:'本机已保存的素材（序号为数字的是前文集号）\n',
     })
   }

@@ -143,6 +143,7 @@ function manualStudio(t, write, memory, season=1) {
   const pages=new Map(), calls=[], saves=[]
   const shelf=async ({action,target,operation,base,text})=>{
     if (action==='list') return {ok:true,value:[{id:project,title:'末班车',market:'CN'}]}
+    if (action==='history') return {ok:true,value:[]}
     if (action==='read') {
       if (target.episode!==undefined) return {ok:true,value:pages.get(target.episode) ??
         {status:'empty',revision:{number:0},text:'',receipt:null}}

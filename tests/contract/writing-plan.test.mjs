@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -24,6 +24,7 @@ async function setup(t) {
   const pages = new Map()
   const actions = []
   const calls = []
+  let projectVersion = 0
   const directory = await mkdtemp(join(tmpdir(), 'juben-writing-plan-'))
   let journal = openJournal(join(directory, 'conversation.sqlite'))
   let current = reply('第一版正文。')
@@ -41,11 +42,14 @@ async function setup(t) {
     status:'empty', text:'',
   })
   const pageOf = target => pages.get(keyOf(target)) ?? blank(target)
-  function put(target, text) {
+  function put(target, text, operation = randomUUID()) {
     const previous = pageOf(target)
     const page = {
       revision:{ ...previous.revision, number:previous.revision.number + 1 },
-      status:'saved', text, receipt:{ operation:randomUUID(), target },
+      status:'saved', text, receipt:{
+        operation, target, base:previous.revision.number, project_version:++projectVersion,
+        restored_from:null, sha256:'fixture',
+      },
     }
     pages.set(keyOf(target), page)
     return page
@@ -55,9 +59,19 @@ async function setup(t) {
     actions.push(action)
     if (action === 'list') return { ok:true, value:[{ id:project, title:'末班车', market:'CN' }] }
     if (action === 'read') return { ok:true, value:pageOf(target) }
+    if (action === 'lookup') {
+      const page = [...pages.values()].find(item => item.receipt?.operation === request.operation &&
+        JSON.stringify(item.receipt.target) === JSON.stringify(target))
+      return page ? { ok:true, value:page } : { ok:false, value:{ code:'unknown' } }
+    }
+    if (action === 'history') return { ok:true, value:[] }
     if (action === 'episodes') {
       return { ok:true, value:[...pages.values()].flatMap(page =>
-        page.receipt?.target?.episode !== undefined ? [page.receipt] : []) }
+        page.receipt?.target?.episode !== undefined ? [{
+          base:page.receipt.base, operation:page.receipt.operation,
+          project_version:page.receipt.project_version, restored_from:page.receipt.restored_from,
+          sha256:page.receipt.sha256, target:page.receipt.target,
+        }] : []) }
     }
     if (action === 'catalog') {
       return { ok:true, value:[{
@@ -80,6 +94,8 @@ async function setup(t) {
       pages.set(keyOf(target), page)
       return { ok:true, value:page }
     }
+    if (action === 'canonical_sha256')
+      return { ok:true, value:createHash('sha256').update(JSON.stringify(request.value)).digest('hex') }
     throw new Error('unexpected shelf action ' + action)
   }
   const write = async (input, output) => {
@@ -106,6 +122,92 @@ const payloadOf = input => JSON.parse(input.messages[1].content.split('\n').slic
 const mapOf = project => ({ project, document:'map' })
 const summaryOf = project => ({ project, season:1, document:'summary' })
 const episode = (project, part) => ({ project, season:1, episode:part })
+
+test('新篇章请求读取已确认 author_handoff 并保留未采用内容隔离', async t => {
+  const s = await setup(t)
+  const p = s.project
+  const arc1 = { id:'arc-1', project:p, layer:'arc', kind:'arc', body:'第一篇', parent:null, position:null,
+    range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:50 } }, status:'adopted',
+    source:{ kind:'author' }, revision:1, dependencies:[] }
+  const arc2 = { id:'arc-2', project:p, layer:'arc', kind:'arc', body:'第二篇', parent:null, position:null,
+    range:{ start:{ season:1, episode:51 }, end:{ season:1, episode:100 } }, status:'planned',
+    source:{ kind:'author' }, revision:1, dependencies:[] }
+  s.put(mapOf(p), serializeMap({ format:1, project:p, entries:[arc1, arc2] }, p))
+  s.put(episode(p, 50), '篇末正式稿。')
+  const sessionId = randomUUID()
+  s.put({ project:p, season:1, document:'writing_session' }, JSON.stringify({
+    format:1, kind:'writing_session', sessionId, sourceSessionId:null, arcId:'arc-2',
+    seasonRange:{ start:1, end:50 }, structureRefs:[{ target:{ project:p, document:'map', entry:'arc-2' }, revision:{ number:1 } }], progressRef:null,
+    createdFormalRevision:{ number:1 }, createdAt:'2026-12-31T00:00:00.000Z', creationOperation:randomUUID(),
+    status:'open', closedAt:null, closeReason:null, closingOperation:null, lastConfirmedRevision:null,
+  }))
+  const handoffContent = {
+    fromArcId:'arc-1', toArcId:'arc-2',
+    sourceRefs:[
+      { target:{ project:p, document:'map', entry:'arc-1' }, revision:{ number:1 } },
+      { target:episode(p, 50), revision:s.pageOf(episode(p, 50)).revision },
+    ],
+    confirmedFacts:['门已锁'], unresolvedItems:['钥匙去向未决'],
+    downstreamConstraints:['本篇先查钥匙'], commitments:['守住门'],
+    exclusions:[{ candidateId:'candidate-unused', reason:'未采用' }],
+  }
+  s.put({ project:p, season:1, document:'author_handoff' }, JSON.stringify({
+    format:1, kind:'author_handoff', handoffId:randomUUID(), handoffRevision:1,
+    sourceSessionId:randomUUID(), fromArcId:'arc-1', toArcId:'arc-2',
+    ...handoffContent,
+    authorConfirmation:{ operation:randomUUID(), sourceOperation:null, confirmedAt:'2026-12-31T00:00:00.000Z',
+      confirmedFormalRevision:s.pageOf(episode(p, 50)).revision,
+      contentSha256:await s.shelf({ action:'canonical_sha256', value:handoffContent }).then(result => result.value) },
+  }))
+  s.setReply(async input => {
+    const data = payloadOf(input)
+    assert.deepEqual(data.authorHandoff.confirmedFacts, ['门已锁'])
+    assert.deepEqual(data.authorHandoff.unresolvedItems, ['钥匙去向未决'])
+    assert.equal(JSON.stringify(data.authorHandoff).includes('candidate-unused'), true)
+    return { status:'written', usage:{ input:20, output:6 }, reported:'fixture' }
+  })
+  await s.agent.run({ project:p, season:1, part:1, kind:'compose', revision:0,
+    writingSessionId:sessionId, operation:randomUUID(), after:null, prompt:'写新篇第1集。' }, () => {})
+  s.put(episode(p, 50), '篇末正式稿的新版。')
+  await assert.rejects(
+    s.agent.run({ project:p, season:1, part:2, kind:'compose', revision:0,
+      writingSessionId:sessionId, operation:randomUUID(), after:null, prompt:'继续写新篇第2集。' }, () => {}),
+    /操作与当前作品不一致/)
+})
+
+test('篇章 Session 按采用操作精确重放，迟到旧集不回退进度', async t => {
+  const s = await setup(t)
+  const p = s.project
+  const arc = { id:'arc-1', project:p, layer:'arc', kind:'arc', body:'第一篇', parent:null,
+    position:null, range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:3 } },
+    status:'adopted', source:{ kind:'author' }, revision:1, dependencies:[] }
+  s.put(mapOf(p), serializeMap({ format:1, project:p, entries:[arc] }, p))
+  const sessionId = randomUUID()
+  s.put({ project:p, season:1, document:'writing_session' }, JSON.stringify({
+    format:1, kind:'writing_session', sessionId, sourceSessionId:null, arcId:'arc-1',
+    seasonRange:{ start:1, end:3 }, structureRefs:[{ target:{ project:p, document:'map', entry:'arc-1' }, revision:{ number:1 } }],
+    progressRef:null, createdFormalRevision:{ number:1 }, createdAt:'2026-12-31T00:00:00.000Z',
+    creationOperation:randomUUID(), status:'open', closedAt:null, closeReason:null,
+    closingOperation:null, lastConfirmedRevision:null,
+  }))
+  const first = { project:p, season:1, part:1, kind:'compose', revision:0,
+    writingSessionId:sessionId, operation:randomUUID(), after:null, prompt:'写第1集。' }
+  await s.agent.run(first, () => {})
+  const firstTurn = s.agent.room(first).turns.at(-1)
+  const adoptedFirst = await s.agent.accept({ ...first, text:firstTurn.body })
+  assert.equal(adoptedFirst.ok, true)
+  const second = { project:p, season:1, part:2, kind:'compose', revision:0,
+    writingSessionId:sessionId, operation:randomUUID(), after:first.operation, prompt:'写第2集。' }
+  await s.agent.run(second, () => {})
+  const secondTurn = s.agent.room(second).turns.at(-1)
+  const adoptedSecond = await s.agent.accept({ ...second, text:secondTurn.body })
+  assert.equal(adoptedSecond.ok, true)
+  const late = await s.agent.accept({ ...first, text:firstTurn.body })
+  assert.equal(late.ok, true)
+  assert.equal(late.value.adoption.state, 'replayed')
+  const session = JSON.parse(s.pageOf({ project:p, season:1, document:'writing_session' }).text)
+  assert.equal(session.progressRef.target.episode, 2)
+})
 
 test('同一份第5集集纲从对话、稿纸和预览进入请求，只带本集与已采用的前提终点', async t => {
   const s = await setup(t)

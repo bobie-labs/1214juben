@@ -757,6 +757,7 @@ function createLegacyHarness({ project, outlineText, outlineRevision = 1, shared
       }
     }
     if (body.action === 'lookup') return { ok:true, json:async() => savedPage() }
+    if (body.action === 'history') return { ok:true, json:async() => [] }
     throw new Error('unexpected shelf action: ' + body.action)
   }
   return {

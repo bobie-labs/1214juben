@@ -38,9 +38,10 @@ export function retained(current,cut) {
 }
 
 export function manuscript(key, part) {
-  if (Number.isSafeInteger(part) && part>0 && part<=4294967295) return { ...key, episode:part }
+  const formalKey = { project:key.project, season:key.season }
+  if (Number.isSafeInteger(part) && part>0 && part<=4294967295) return { ...formalKey, episode:part }
   if (part === 'world' || part === 'characters') return { project:key.project, document:part }
-  if (['inspiration','summary','outline'].includes(part)) return { ...key,document:part }
+  if (['inspiration','summary','outline'].includes(part)) return { ...formalKey, document:part }
   throw new RangeError('未指定有效的文稿')
 }
 

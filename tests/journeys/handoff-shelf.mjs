@@ -404,6 +404,11 @@ export async function handoffShelfJourney(binPath) {
     const copyHandoffText = (await call({ action:'read', target:{ project:cp, season:1, document:'handoff' } })).text
     assert.ok(!copyHandoffText.includes(bp), '副本交接文本不得含旧作品编号')
     assert.ok(!copyHandoffText.includes(bEp9Op), '副本交接文本不得含旧回执操作号')
+    const copyHandoffState = JSON.parse(copyHandoffText)
+    const cpH1 = copyHandoffState.handoffs.find(h => h.commission === bH1.commission)
+    const cpH2 = copyHandoffState.handoffs.find(h => h.commission === bH2.commission)
+    assert.ok(cpH1 && cpH1.handoffId !== bH1.handoffId, '副本第9集交接必须使用重绑后的 handoffId')
+    assert.ok(cpH2 && cpH2.handoffId !== bH2.handoffId, '副本第10集交接必须使用重绑后的 handoffId')
 
     const cpStore = createHandoffStore({ shelf, journal, chiefSupervisorId:'chief-editor' })
     let cpResolved = null
@@ -412,7 +417,7 @@ export async function handoffShelfJourney(binPath) {
       cpResolved = await cpStore.resolveHandoff({
         key:{ project:cp, season:1 },
         request:{ kind:'compose', part:10, prompt:bH2.commission },
-        delegation:{ handoffId:bH2.handoffId, handoffRevision:bH2.handoffRevision },
+        delegation:{ handoffId:cpH2.handoffId, handoffRevision:cpH2.handoffRevision },
       })
     } catch (error) {
       cpResolveError = String(error?.message ?? error)
@@ -431,7 +436,7 @@ export async function handoffShelfJourney(binPath) {
     const cpResolvedUpstream = await cpStore.resolveHandoff({
       key:{ project:cp, season:1 },
       request:{ kind:'compose', part:9, prompt:bH1.commission },
-      delegation:{ handoffId:bH1.handoffId, handoffRevision:bH1.handoffRevision },
+      delegation:{ handoffId:cpH1.handoffId, handoffRevision:cpH1.handoffRevision },
     })
     assert.ok(cpResolvedUpstream.cards.some(c => c.kind === 'map-entry' && c.target?.project === cp))
     assert.ok(cpResolvedUpstream.cards.some(c => c.kind === 'page' && c.target?.project === cp))
@@ -451,12 +456,12 @@ export async function handoffShelfJourney(binPath) {
       const freshResolved = await freshStore.resolveHandoff({
         key:{ project:cp, season:1 },
         request:{ kind:'compose', part:10, prompt:bH2.commission },
-        delegation:{ handoffId:bH2.handoffId, handoffRevision:bH2.handoffRevision },
+        delegation:{ handoffId:cpH2.handoffId, handoffRevision:cpH2.handoffRevision },
       })
       assert.ok(freshResolved.dependencies.some(d => d.target.episode === 9 && d.target.project === cp))
       const copyEp9Text = (await call({ action:'read', target:{ project:cp, season:1, episode:9 } })).text
       const forged = await freshStore.submitReport({
-        project:cp, season:1, handoffId:bH1.handoffId, handoffRevision:bH1.handoffRevision,
+        project:cp, season:1, handoffId:cpH1.handoffId, handoffRevision:cpH1.handoffRevision,
         happened:['尝试重交'], decisionRef:'bd1',
         text:copyEp9Text, target:{ project:cp, season:1, episode:9 }, receiptOperation:cpCoreSourceOp, textOrigin:'model',
       })

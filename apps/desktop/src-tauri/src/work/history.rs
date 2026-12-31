@@ -119,6 +119,9 @@ impl History {
                     Target::Season {
                         document: SeasonDocument::Handoff,
                         ..
+                    } | Target::Season {
+                        document: SeasonDocument::WritingSession | SeasonDocument::AuthorHandoff,
+                        ..
                     } | Target::Series {
                         document: SeriesDocument::Facts,
                         ..

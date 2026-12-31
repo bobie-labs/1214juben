@@ -102,6 +102,97 @@ test('真实 HTTP 入口 /api/save：正式保存、重放、冲突、恢复与�
   assert.equal(read.body.receipt.operation, restored.body.receipt.operation)
 })
 
+test('真实 HTTP 入口：篇章 Session 与作者交接走正式作品库', async t => {
+  const shelf = createMemoryShelf()
+  const journal = openJournal(':memory:')
+  const agent = studioAgent({ journal, shelf, write:async () => { throw new Error('不应调用模型') } })
+  const ui = await startPreview({ shelf, agent })
+  t.after(async () => { await ui.close(); journal.close() })
+  const post = client(ui.origin)
+  const project = randomUUID()
+  const key = { project, season:1 }
+  const mapTarget = { project, document:'map' }
+  const mapBlank = await post('/api/shelf', { action:'read', target:mapTarget })
+  await post('/api/save', { action:'save', target:mapTarget, operation:randomUUID(), base:mapBlank.body.revision,
+    text:JSON.stringify({ format:1, project, entries:[
+      { id:'arc-1', project, layer:'arc', kind:'arc', body:'第一篇', parent:null, position:null,
+        range:{ start:{season:1,episode:1}, end:{season:1,episode:50} }, status:'adopted',
+        source:{kind:'author'}, revision:1, dependencies:[] },
+      { id:'arc-2', project, layer:'arc', kind:'arc', body:'第二篇', parent:null, position:null,
+        range:{ start:{season:1,episode:51}, end:{season:1,episode:100} }, status:'planned',
+        source:{kind:'author'}, revision:1, dependencies:[] },
+    ] }), dependencies:[] })
+  const episodeTarget = { project, season:1, episode:50 }
+  const episodeBlank = await post('/api/shelf', { action:'read', target:episodeTarget })
+  const episodeSaved = await post('/api/save', { action:'save', target:episodeTarget, operation:randomUUID(),
+    base:episodeBlank.body.revision, text:'篇末正式稿。', dependencies:[] })
+  assert.equal(episodeSaved.status, 200, JSON.stringify(episodeSaved.body))
+  const missingStructure = await post('/api/writing-session', {
+    action:'open', ...key, arcId:'missing-arc', seasonStart:1, seasonEnd:50,
+    structureRefs:[{ target:{ project, document:'map', entry:'missing-arc' }, revision:{ number:999 } }],
+  })
+  assert.equal(missingStructure.status, 409)
+  assert.match(missingStructure.body.message, /正式引用的故事地图不存在/)
+  const opened = await post('/api/writing-session', {
+    action:'open', ...key, arcId:'arc-1', seasonStart:1, seasonEnd:50,
+    structureRefs:[{ target:{ project, document:'map', entry:'arc-1' }, revision:{ number:1 } }],
+  })
+  assert.equal(opened.status, 200, JSON.stringify(opened.body))
+  assert.equal(opened.body.status, 'saved')
+  assert.equal(opened.body.text.includes('writing_session'), true)
+  assert.equal(JSON.parse(opened.body.text).creationOperation, opened.body.receipt.operation)
+  const sessionId = JSON.parse(opened.body.text).sessionId
+  const sessionKey = { ...key, writingSessionId:sessionId }
+
+  const duplicate = await post('/api/writing-session', { action:'open', ...key, arcId:'arc-1' })
+  assert.equal(duplicate.status, 409)
+
+  const forged = await post('/api/author-handoff', {
+    ...sessionKey, handoff:{ handoffId:randomUUID(), fromArcId:'伪造来源', toArcId:'arc-2',
+    confirmedFacts:['门已锁'], unresolvedItems:['谁拿走钥匙'], downstreamConstraints:['下一篇先查钥匙'],
+      commitments:['守住门'], exclusions:[] },
+    confirmedFormalRevision:{ number:1 },
+    sourceRefs:[{ target:{ project, season:1, episode:99 }, revision:{ number:1 } }],
+  })
+  assert.equal(forged.status, 409)
+
+  const handoff = await post('/api/author-handoff', {
+    ...sessionKey, handoff:{ toArcId:'arc-2',
+      confirmedFacts:['门已锁'], unresolvedItems:['谁拿走钥匙'], downstreamConstraints:['下一篇先查钥匙'],
+      commitments:['守住门'], exclusions:[] },
+  })
+  assert.equal(handoff.status, 200, JSON.stringify(handoff.body))
+  const handoffText = JSON.parse(handoff.body.text)
+  assert.equal(handoffText.kind, 'author_handoff')
+  assert.equal(handoffText.authorConfirmation.sourceOperation, null)
+  assert.equal(typeof handoffText.authorConfirmation.contentSha256, 'string')
+  assert.equal(handoffText.fromArcId, 'arc-1')
+  assert.deepEqual(handoffText.sourceRefs.map(reference => reference.target.entry ?? reference.target.episode), ['arc-1', 50])
+
+  const closed = await post('/api/writing-session', {
+    action:'close', ...sessionKey, sessionId,
+  })
+  assert.equal(closed.status, 200, JSON.stringify(closed.body))
+  assert.equal(JSON.parse(closed.body.text).status, 'closed')
+})
+
+test('篇章 Session 让连续各集共用同一条对话历史选择键', () => {
+  const journal = openJournal(':memory:')
+  const project = randomUUID()
+  const writingSessionId = randomUUID()
+  const first = { project, season:1, part:1, writingSessionId, operation:randomUUID(), kind:'compose',
+    prompt:'第1集', base:{ number:0 }, target:{ project, season:1, episode:1 } }
+  const second = { project, season:1, part:2, writingSessionId, operation:randomUUID(), kind:'compose',
+    prompt:'第2集', base:{ number:0 }, target:{ project, season:1, episode:2 } }
+  journal.begin(first)
+  journal.record(first.operation, 'written', '第一集回合', {})
+  journal.begin(second)
+  journal.record(second.operation, 'written', '第二集回合', {})
+  assert.deepEqual(journal.page({ project, season:1, writingSessionId }, null).map(turn => turn.body),
+    ['第一集回合', '第二集回合'])
+  journal.close()
+})
+
 test('真实 HTTP 入口 /api/save：依据确认的引用历史经同一作者保存入口留版并读回', async t => {
   const shelf = createMemoryShelf()
   const ui = await startPreview({ shelf })

@@ -1,5 +1,5 @@
 import { room, stream, accept } from '../bridge/assistant.mjs'
-import { shelf } from '../bridge/api.mjs'
+import { shelf, writingSession, authorHandoff } from '../bridge/api.mjs'
 import { icon, motif } from '../shell/graphics.mjs'
 import { esc, labels, modal, notice } from '../shell/common.mjs'
 import { tryTechnique, howWritten } from './techniques.mjs'
@@ -9,6 +9,7 @@ import { paperRange, markedRange } from '../board/selection.mjs'
 import { highlight } from '../board/difference.mjs'
 import { EPISODE_FIELDS, BEAT_FIELDS, episodeWritingPlan } from '../../planning/episode-plan-core.mjs'
 import { parseMap } from '../../planning/story-map-core.mjs'
+import { boundArcAt } from '../../planning/arc-core.mjs'
 import { candidateView } from './paper-state.mjs'
 import { usageNotice, notSent } from '../settings/usage.mjs'
 
@@ -108,8 +109,8 @@ function turnView(t, page, current, enabled, open) {
 
 export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update, handoff }) {
   const part = target.episode ?? target.document
-  const key = { project:target.project,season,part }
-  const session = await room({...key,market:book.project.market})
+  let key = { project:target.project,season,part }
+  let session = await room({...key,market:book.project.market})
   if (root.isConnected && session.offline) notice(session.offline)
   if (!root.isConnected || (!session.enabled && !session.turns.length && !session.archiveOnly)) return
   const links = part === 'summary' || part === 'brief'
@@ -139,6 +140,35 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   basis.className = 'episode-basis'
   basis.hidden = true
   feed.before(basis)
+  let currentArc = null
+  let sessionState = null
+  async function readSession() {
+    if (!currentArc?.arcId) return null
+    const value = await writingSession('read', { project:target.project, season, arcId:currentArc.arcId })
+    if (!value) return null
+    key = { ...key, writingSessionId:value.sessionId }
+    return value
+  }
+  async function toggleSession(button) {
+    button.disabled = true
+    try {
+      sessionState = await readSession()
+      if (sessionState?.status === 'open') {
+        await writingSession('close', { project:target.project, season, sessionId:sessionState.sessionId })
+        sessionState = null
+        const { writingSessionId: _closed, ...withoutSession } = key
+        key = withoutSession
+      } else {
+        const result = await writingSession('open', { project:target.project, season, arcId:currentArc.arcId })
+        sessionState = JSON.parse(result.text)
+        key = { ...key, writingSessionId:sessionState.sessionId }
+      }
+      session = await room({...key,market:book.project.market})
+      display(session.turns)
+      button.textContent = sessionState?.status === 'open' ? '关闭本篇 Session' : '开启本篇 Session'
+    } catch (error) { notice(error.message) }
+    finally { button.disabled = false }
+  }
   async function showBasis() {
     if (!Number.isSafeInteger(Number(target.episode))) return
     let doc
@@ -173,18 +203,55 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       return `<p><strong>${esc(stage.name || '未命名阶段')}</strong>${stage.goal ? esc(stage.goal) : '阶段目标待定'} · ${range}${stage.completion ? ` · 末集完成标志：${esc(stage.completion)}` : ''}</p>`
     }).join('')}</div>` : ''
     const arc = plan.arc ? (() => {
+      const bound = boundArcAt(doc, season, Number(target.episode))
+      currentArc = { ...plan.arc, arcId:bound?.entry.id, entryRevision:bound?.entry.revision }
+      if (!currentArc.arcId) return ''
       const range = `第 ${plan.arc.boundary.start.season} 季第 ${plan.arc.boundary.start.episode} 集至第 ${plan.arc.boundary.end.season} 季第 ${plan.arc.boundary.end.episode} 集`
       const fields = [
         ['局部目标或难题', plan.arc.goal], ['转折', plan.arc.turn], ['结果', plan.arc.result],
         ['代价', plan.arc.cost], ['兑现或延续的承诺', plan.arc.promise], ['当前揭露的部分', plan.arc.reveal],
         ['人物或关系变化', plan.arc.character], ['对后篇的影响', plan.arc.impact], ['独立情感价值', plan.arc.emotion],
       ].filter(([, value]) => value).map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')
-      return `<h3>当前篇章边界</h3><div class="basis-arcs"><p><strong>${esc(plan.arc.name || '未命名篇章')}</strong>${range}</p>${fields ? `<dl class="basis-fields">${fields}</dl>` : ''}</div>`
+      const handoff = Number(target.episode) === plan.arc.boundary.end.episode && plan.arc.boundary.end.season === season
+        ? `<details class="author-handoff" data-author-handoff-form><summary>确认篇末交接</summary>
+          <label>下一篇 ID<input data-handoff-to placeholder="例如 arc-2"></label>
+          <label>已确认事实<textarea data-handoff-facts rows="2"></textarea></label>
+          <label>未决事项<textarea data-handoff-unresolved rows="2"></textarea></label>
+          <label>后篇约束<textarea data-handoff-constraints rows="2"></textarea></label>
+          <button type="button" class="mini" data-confirm-handoff>确认交接并保存</button></details>` : ''
+      return `<h3>当前篇章边界</h3><div class="basis-arcs"><p><strong>${esc(plan.arc.name || '未命名篇章')}</strong>${range}</p>${fields ? `<dl class="basis-fields">${fields}</dl>` : ''}
+        <button type="button" class="mini" data-writing-session>开启本篇 Session</button>${handoff}</div>`
     })() : ''
     basis.innerHTML = `<summary>本集集纲 · 第 ${esc(String(target.episode))} 集${plan.scenes?.length ? ` · ${plan.scenes.length} 场` : ''}</summary>
       <dl class="basis-fields">${fields}</dl>${stages}${arc}${scenes}`
     basis.hidden = false
     basis.open = true
+    const sessionButton = basis.querySelector('[data-writing-session]')
+    if (sessionButton) {
+      sessionState = await readSession()
+      if (sessionState?.status === 'open') {
+        session = await room({...key,market:book.project.market})
+        display(session.turns)
+      }
+      sessionButton.textContent = sessionState?.status === 'open' ? '关闭本篇 Session' : '开启本篇 Session'
+      sessionButton.onclick = () => toggleSession(sessionButton)
+    }
+    const handoffButton = basis.querySelector('[data-confirm-handoff]')
+    if (handoffButton) handoffButton.onclick = async () => {
+      const lines = selector => [...basis.querySelector(selector).value.split(/\r?\n/u)].map(line => line.trim()).filter(Boolean)
+      const toArcId = basis.querySelector('[data-handoff-to]').value.trim()
+      if (!toArcId) return notice('请填写下一篇 ID。')
+      handoffButton.disabled = true
+      try {
+        const session = await readSession()
+        await authorHandoff({ project:target.project, season, handoff:{
+          toArcId, confirmedFacts:lines('[data-handoff-facts]'),
+          unresolvedItems:lines('[data-handoff-unresolved]'), downstreamConstraints:lines('[data-handoff-constraints]'),
+          commitments:[], exclusions:[],
+        }, writingSessionId:session.sessionId })
+        handoffButton.textContent = '交接已确认并保存'
+      } catch (error) { notice(error.message); handoffButton.disabled = false }
+    }
   }
   const input = $('textarea')
   input.value = keptInput
@@ -267,7 +334,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       selection?.prompt || typed || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
         page.text ? '保住明确设定，给这页做一次有针对性的润色。' : '依据已定内容，写出'+label+'。')
     const operation = handoff ? handoff.operation : crypto.randomUUID()
-    const request = { ...key,operation,prompt,kind,revision:page.revision.number,after:last?.operation }
+    const request = { ...key, ...(currentArc?.arcId ? { arcId:currentArc.arcId } : {}), operation,prompt,kind,revision:page.revision.number,after:last?.operation }
     if (handoff) request.proposal = handoff.proposal
     else {
       // Only explicit text typed for a full single-episode compose can become a read-only review requirement.

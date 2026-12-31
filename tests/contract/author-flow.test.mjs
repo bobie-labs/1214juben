@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
-import { openAuthorFlow } from '../../apps/desktop/agent/author-flow.mjs'
+import { openAuthorFlow, openWritingFlow } from '../../apps/desktop/agent/author-flow.mjs'
 import { candidateReference } from '../../apps/desktop/planning/author-flow-core.mjs'
 import { candidateView } from '../../apps/desktop/ui/conversation/paper-state.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
@@ -99,6 +99,97 @@ test('应用用例：保存失败真实返回，同一操作重试成功且不�
   assert.equal(retried.value.adoption.state, 'saved')
   assert.equal(retried.value.revision.number, 1)
   assert.equal(store.saveCount(), 2)
+})
+
+async function seedWritingSession(shelf, project) {
+  const mapTarget = { project, document:'map' }
+  const map = JSON.stringify({ format:1, project, entries:[{
+    id:'arc-1', project, layer:'arc', kind:'arc', body:'第一篇', parent:null, position:null,
+    range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:10 } }, status:'adopted',
+    source:{ kind:'author' }, revision:1, dependencies:[],
+  }] })
+  const blank = await shelf({ action:'read', target:mapTarget })
+  await shelf({ action:'save', target:mapTarget, operation:randomUUID(), base:blank.value.revision, text:map, dependencies:[] })
+  const writing = openWritingFlow({ shelf })
+  const opened = await writing.openSession({ key:{ project, season:1 }, arcId:'arc-1' })
+  return { writing, session:JSON.parse(opened.text) }
+}
+
+test('采用回合省略 Session 标识仍推进同一篇章进度', async t => {
+  const project = randomUUID()
+  const store = testShelf(project)
+  const { session } = await seedWritingSession(store.shelf, project)
+  const journal = openJournal(':memory:')
+  t.after(() => journal.close())
+  const agent = studioAgent({ journal, shelf:store.shelf, write:writeText('第一集正文。') })
+  const operation = randomUUID()
+  await agent.run({ project, season:1, part:1, operation, kind:'compose', revision:0,
+    writingSessionId:session.sessionId, prompt:'写第一集。' }, () => {})
+
+  const adopted = await agent.accept({ project, season:1, part:1, operation })
+  assert.equal(adopted.ok, true)
+  assert.equal(adopted.value.adoption.state, 'saved')
+  const stored = JSON.parse((await store.shelf({ action:'read', target:{ project, season:1, document:'writing_session' } })).value.text)
+  assert.equal(stored.progressRef.target.episode, 1)
+  assert.equal(stored.progressPending, false)
+})
+
+test('Session 进度失败后，待核标记使用独立 operation，恢复复用最终进度 operation', async () => {
+  const project = randomUUID()
+  const inner = createMemoryShelf()
+  let failProgress = false
+  const shelf = async command => {
+    if (failProgress && command.action === 'save' && command.target?.document === 'writing_session') {
+      failProgress = false
+      return { ok:false, value:{ code:'unavailable', message:'作品库暂时离线' } }
+    }
+    return inner(command)
+  }
+  const { writing, session } = await seedWritingSession(shelf, project)
+  failProgress = true
+  const author = openAuthorFlow({ shelf })
+  const adoption = randomUUID()
+  const result = await author.accept({ project, season:1, part:1, operation:adoption }, {
+    key:{ project, season:1, writingSessionId:session.sessionId },
+    candidate:candidateOf(project, { operation:adoption }),
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.value.progressPending, true)
+  const page = await shelf({ action:'read', target:{ project, season:1, document:'writing_session' } })
+  const stored = JSON.parse(page.value.text)
+  assert.equal(stored.progressPending, true)
+  assert.notEqual(stored.pendingProgressOperation, page.value.receipt.operation)
+  const recovered = await writing.recoverSessionProgress({
+    key:{ project, season:1, writingSessionId:session.sessionId }, sessionId:session.sessionId,
+  })
+  const recoveredValue = JSON.parse(recovered.text)
+  assert.equal(recoveredValue.progressPending, false)
+  assert.equal(recoveredValue.progressRef.target.episode, 1)
+})
+
+test('Session 进度与待核标记都失败时，fresh discover 仍阻断写作', async () => {
+  const project = randomUUID()
+  const inner = createMemoryShelf()
+  let failMetadata = false
+  const shelf = async command => {
+    if (failMetadata && command.action === 'save' && command.target?.document === 'writing_session')
+      return { ok:false, value:{ code:'unavailable', message:'作品库暂时离线' } }
+    return inner(command)
+  }
+  const seeded = await seedWritingSession(shelf, project)
+  failMetadata = true
+  const author = openAuthorFlow({ shelf })
+  const adoption = randomUUID()
+  const result = await author.accept({ project, season:1, part:1, operation:adoption }, {
+    key:{ project, season:1, writingSessionId:seeded.session.sessionId },
+    candidate:candidateOf(project, { operation:adoption }),
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.value.progressPending, true)
+  await assert.rejects(
+    () => seeded.writing.discoverSession({ key:{ project, season:1 }, arcId:'arc-1' }),
+    /篇章 Session 进度待核/,
+  )
 })
 
 test('应用用例：同操作不同正文拒绝冒充采用，正式稿保持首次正文', async () => {
@@ -237,14 +328,14 @@ test('会话编排：首次与重复采用只走作者流保存一次，session 
   const adopted = await agent.accept({ project, season: 1, part: 1, operation })
   assert.equal(adopted.ok, true)
   assert.equal(adopted.value.adoption.state, 'saved')
-  assert.deepEqual(store.actions(), ['read', 'save', 'read'])
+  assert.deepEqual(store.actions(), ['read', 'read', 'read', 'save', 'read'])
   assert.equal(store.saveCount(), 1)
 
   store.ops.length = 0
   const replay = await agent.accept({ project, season: 1, part: 1, operation })
   assert.equal(replay.ok, true)
   assert.equal(replay.value.adoption.state, 'replayed')
-  assert.deepEqual(store.actions(), ['read'])
+  assert.deepEqual(store.actions(), ['read', 'read', 'read'])
   assert.equal(store.saveCount(), 1)
 })
 
@@ -263,7 +354,7 @@ test('会话编排：同操作不同正文拒绝且旧基冲突交作品库留�
   const conflict = await agent.accept({ project, season: 1, part: 1, operation, text: '另一份正文。' })
   assert.equal(conflict.ok, false)
   assert.equal(conflict.value.code, 'operation_conflict')
-  assert.deepEqual(store.actions(), ['read'])
+  assert.deepEqual(store.actions(), ['read', 'read', 'read'])
   assert.equal(store.saveCount(), 1)
 
   const secondProject = randomUUID()
@@ -280,7 +371,7 @@ test('会话编排：同操作不同正文拒绝且旧基冲突交作品库留�
     operation: secondOperation })
   assert.equal(edited.ok, false)
   assert.equal(edited.value.code, 'edited')
-  assert.deepEqual(secondStore.actions(), ['read', 'save'])
+  assert.deepEqual(secondStore.actions(), ['read', 'read', 'read', 'save'])
   assert.equal(secondStore.saveCount(), 2)
   assert.equal((await secondStore.shelf({ action: 'read', target: targetOf(secondProject) })).value.text,
     '作者先保存的新稿。')
@@ -299,13 +390,13 @@ test('会话编排：写后读回不一致如实返回，重放同操作只核�
   await agent.run({ project, season: 1, part: 1, operation, kind: 'compose',
     revision: 0, after: null, prompt: '写第一集。' }, () => {})
   let reads = 0
-  store.failRead(cmd => cmd.action === 'read' && ++reads === 2)
+  store.failRead(cmd => cmd.action === 'read' && ++reads === 4)
   store.ops.length = 0
 
   const mismatch = await agent.accept({ project, season: 1, part: 1, operation })
   assert.equal(mismatch.ok, false)
   assert.equal(mismatch.value.code, 'readback_mismatch')
-  assert.deepEqual(store.actions(), ['read', 'save', 'read'])
+  assert.deepEqual(store.actions(), ['read', 'read', 'read', 'save', 'read'])
   assert.equal(store.saveCount(), 1)
 
   store.failRead(() => false)
@@ -313,7 +404,7 @@ test('会话编排：写后读回不一致如实返回，重放同操作只核�
   const replay = await agent.accept({ project, season: 1, part: 1, operation })
   assert.equal(replay.ok, true)
   assert.equal(replay.value.adoption.state, 'replayed')
-  assert.deepEqual(store.actions(), ['read'])
+  assert.deepEqual(store.actions(), ['read', 'read', 'read'])
   assert.equal(store.saveCount(), 1)
 })
 
@@ -433,7 +524,7 @@ test('会话记录：未发送、取消、锁定等记录不能冒充候选，�
   store.ops.length = 0
   await assert.rejects(agent.accept({ project, season: 1, part: 1, operation }), RangeError)
   assert.equal(store.saveCount(), 0)
-  assert.deepEqual(store.actions(), [])
+  assert.deepEqual(store.actions(), ['read', 'read'])
 })
 
 test('边界：session 只编排运行记录，正式保存和写后读回只由作者流承担', () => {
@@ -452,8 +543,8 @@ test('边界：session 只编排运行记录，正式保存和写后读回只由
   assert.match(flowSource, /export async function applySave\(plan, shelf/)
   assert.equal((flowSource.match(/\breadbackCheck\s*\(/g) ?? []).length, 1,
     '正式保存只在唯一应用动作里做写后读回判断')
-  assert.equal((flowSource.match(/await applySave\(/g) ?? []).length, 3,
-    '候选采用、commit 与手写保存都走同一个正式保存应用动作')
+  assert.equal((flowSource.match(/await applySave\(/g) ?? []).length, 4,
+    '候选采用、commit、手写保存和正式元数据都走同一个正式保存应用动作')
   assert.match(flowSource, /action:\s*'save'/)
   assert.doesNotMatch(flowSource, /\bcheckCurrent\b/, '作者流不保留候选采用与手写保存的双轨开关')
   assert.doesNotMatch(flowSource, /\bjournal\b/)

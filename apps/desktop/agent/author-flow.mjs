@@ -1,3 +1,5 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import {
   adoptionPlan, adoptionTarget, adoptionText, batchReceiptCheck, batchReviseIntent, beforeSaveCheck,
   candidateReference, isAuthorWritingKind, manualSaveIntent, readbackCheck, conversationBasis, sameTarget,
@@ -12,7 +14,14 @@ function requireThat(valid) {
   if (!valid) throw new RangeError('操作与当前作品不一致')
 }
 
+class FormalReferenceUnavailable extends Error {}
+
 function operation(id) {
+  requireThat(typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))
+  return id
+}
+
+function projectId(id) {
   requireThat(typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))
   return id
 }
@@ -25,6 +34,44 @@ function authorText(text) {
 function internalMapText(text, project) {
   requireThat(typeof text === 'string' && text.trim() && parseMap(text, project))
   return text
+}
+
+const metadataSchema = JSON.parse(readFileSync(new URL('./writing-metadata-schema.json', import.meta.url), 'utf8'))
+const revisionShapes = metadataSchema.revisionShapes
+
+function exactKeys(value, keys) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === keys.length && Object.keys(value).every(key => keys.includes(key))
+}
+
+function validateReference(reference, project) {
+  requireThat(reference && typeof reference === 'object' && !Array.isArray(reference) &&
+    exactKeys(reference, ['target', 'revision']))
+  const target = reference.target
+  requireThat(target && typeof target === 'object' && !Array.isArray(target) && projectId(target.project) === project)
+  if (target.document === 'map') {
+    requireThat(exactKeys(target, metadataSchema.reference.mapTarget.required) && typeof target.entry === 'string' && target.entry)
+    requireThat(exactKeys(reference.revision, metadataSchema.reference.mapRevision.required) &&
+      Number.isSafeInteger(reference.revision.number) && reference.revision.number > 0)
+    return true
+  }
+  requireThat(target.document === undefined)
+  requireThat(exactKeys(target, metadataSchema.reference.episodeTarget.required) &&
+    Number.isSafeInteger(target.season) && target.season > 0 && Number.isSafeInteger(target.episode) && target.episode > 0)
+  requireThat(exactKeys(reference.revision, metadataSchema.reference.episodeRevision.required) &&
+    projectId(reference.revision.project) === project && typeof reference.revision.season === 'string' &&
+    typeof reference.revision.entry === 'string' && Number.isSafeInteger(reference.revision.number) &&
+    reference.revision.number > 0)
+  return true
+}
+
+function validateFullRevision(revision) {
+  requireThat(revision && exactKeys(revision, revisionShapes.full) &&
+    projectId(revision.project) &&
+    typeof revision.season === 'string' && revision.season &&
+    typeof revision.entry === 'string' && revision.entry &&
+    Number.isSafeInteger(revision.number) && revision.number > 0)
+  return true
 }
 
 // Every save and adoption failure carries the two conclusions the interface projects.
@@ -63,11 +110,14 @@ const pendingVerify = (extra = {}) => refusal('verify',
   '还不能确认这版集纲是否已保存，候选已保留；请稍后重新打开核对，不要重复提交。', extra)
 
 // The single formal save application action: plans come from pure rules and the works library stays the only source.
-export async function applySave(plan, shelf) {
+export async function applySave(plan, shelf, suppliedCurrent = undefined) {
   const legacy = legacyCountOf(plan)
   let currentResult
-  try { currentResult = await shelf({ action: 'read', target: plan.target }) }
-  catch { return refusal('unavailable', '作品库读取失败，尚未保存。', {}, legacy) }
+  if (suppliedCurrent !== undefined) currentResult = { ok:true, value:suppliedCurrent }
+  else {
+    try { currentResult = await shelf({ action: 'read', target: plan.target }) }
+    catch { return refusal('unavailable', '作品库读取失败，尚未保存。', {}, legacy) }
+  }
   if (!currentResult?.ok)
     return refusal(currentResult?.value?.code ?? 'unavailable',
       currentResult?.value?.message ?? '作品库读取失败，尚未保存。', {}, legacy)
@@ -162,6 +212,10 @@ export function openAuthorFlow({ shelf, handoff = null }) {
 
   async function acceptCandidate(input, { key, candidate }) {
     const id = input.operation
+    if (candidate?.kind !== 'compare' && Number.isSafeInteger(candidate?.target?.episode))
+      requireThat(input.part === candidate.target.episode)
+    if (Number.isSafeInteger(candidate?.target?.season))
+      requireThat(input.season === candidate.target.season)
     const info = adoptionTarget(key, candidate, {
       operation: id, ...(input.asBrief === true ? { asBrief: true } : {}),
     })
@@ -179,7 +233,10 @@ export function openAuthorFlow({ shelf, handoff = null }) {
 
     async function run() {
       const result = await applySave(plan, shelf)
-      return result.ok ? adoptionResult(result) : result
+      if (!result.ok) return result
+      const progress = await advanceSessionProgress(shelf, key, plan.target, result, id)
+      if (!progress.ok) return progress
+      return adoptionResult(result)
     }
 
     let job
@@ -200,7 +257,9 @@ export function openAuthorFlow({ shelf, handoff = null }) {
       ['brief','summary','premise','structure','arc','episode-plan'].includes(turn.kind)
     requireThat(turn.state === 'written' && allowed)
     const { operation: id } = turn
-    const target = asBrief ? { ...key, document:'brief' } : turn.target
+    const target = asBrief
+      ? (({ writingSessionId: _writingSessionId, ...formalKey }) => ({ ...formalKey, document:'brief' }))(key)
+      : turn.target
     const base = asBrief ? turn.meta.briefBase : turn.base
     if (internalMap !== undefined)
       requireThat(!isDelegated && planningLabel(turn.kind) && target?.project === key.project && target?.document === 'map')
@@ -233,6 +292,8 @@ export function openAuthorFlow({ shelf, handoff = null }) {
       ...(planReferences.length ? { references: planReferences } : {}) }
     const result = await applySave(plan, shelf)
     if (!result.ok) return result
+    const progress = await advanceSessionProgress(shelf, key, plan.target, result, id)
+    if (!progress.ok) return progress
     const projected = adoptionResult(result, '这版已保存过；当前稿件已有新版，没有覆盖。')
     if (isDelegated) {
       return { ok:true, value:{ ...projected.value, handoffReceipt:{
@@ -381,4 +442,529 @@ export function openAuthorFlow({ shelf, handoff = null }) {
   }
 
   return { accept, save }
+}
+
+const metadataTarget = (key, document) => ({
+  project: key.project,
+  season: key.season,
+  document,
+})
+
+function sessionProgressOperation(operation, target) {
+  const hex = createHash('sha256')
+    .update(`writing-session-progress:${operation}:${target.project}:${target.season}:${target.episode}`)
+    .digest('hex')
+    .slice(0, 32)
+  const bytes = Buffer.from(hex, 'hex')
+  bytes[6] = (bytes[6] & 0x0f) | 0x50
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const value = bytes.toString('hex')
+  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`
+}
+
+function sessionProgressMarkerOperation(progressOperation) {
+  const hex = createHash('sha256')
+    .update(`writing-session-progress-marker:${progressOperation}`)
+    .digest('hex')
+    .slice(0, 32)
+  const bytes = Buffer.from(hex, 'hex')
+  bytes[6] = (bytes[6] & 0x0f) | 0x50
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const value = bytes.toString('hex')
+  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`
+}
+
+async function advanceSessionProgress(shelf, key, target, result, operation) {
+  if (!key?.writingSessionId || !Number.isSafeInteger(target?.episode)) return { ok:true }
+  let found
+  const progressOperation = sessionProgressOperation(operation, target)
+  try {
+    found = await findSession(shelf, key, key.writingSessionId)
+    const current = found?.value
+    if (!current || current.sessionId !== key.writingSessionId || current.status !== 'open')
+      return refusal('stale_inputs', '篇章 Session 已关闭或不存在，正文已保存，进度待核。', { progressPending:true })
+    const progressRef = { target:{ ...target }, revision:{ ...result.current.revision } }
+    const currentSeason = current.progressRef?.target?.season
+    const currentEpisode = current.progressRef?.target?.episode
+    const currentRevision = current.progressRef?.revision?.number
+    const nextSeason = progressRef.target.season
+    const nextEpisode = progressRef.target.episode
+    const nextRevision = progressRef.revision.number
+    if (current.progressRef && (currentSeason > nextSeason ||
+      (currentSeason === nextSeason && (currentEpisode > nextEpisode ||
+        (currentEpisode === nextEpisode && currentRevision >= nextRevision)))))
+      return { ok:true, value:current }
+    const saved = await saveMetadata(shelf, found.target, {
+      ...current, progressRef, lastConfirmedRevision:progressRef.revision,
+      progressPending:false, pendingProgressRef:null, pendingProgressOperation:null,
+    }, progressOperation)
+    return { ok:true, value:saved }
+  } catch (error) {
+    let markerError = null
+    try {
+      const latest = found && await findSession(shelf, key, key.writingSessionId)
+      const current = latest?.value
+      if (latest && current?.status === 'open') {
+        await saveMetadata(shelf, latest.target, {
+          ...current, progressPending:true,
+          pendingProgressRef:{ target:{ ...target }, revision:{ ...result.current.revision } },
+          pendingProgressOperation:sessionProgressOperation(operation, target),
+        }, sessionProgressMarkerOperation(sessionProgressOperation(operation, target)), { expectedStatus:'open', refresh:true })
+      }
+    } catch (failure) { markerError = failure }
+    const message = markerError
+      ? `正文已保存，但篇章 Session 进度待核，待核标记也未能落库：${error?.message ?? '作品库写入失败'}；${markerError.message ?? '作品库写入失败'}`
+      : `正文已保存，但篇章 Session 进度待核：${error?.message ?? '作品库写入失败'}`
+    return refusal('verify', message, {
+      progressPending:true, savedRevision:result.current.revision?.number,
+    })
+  }
+}
+
+function metadataObject(text, document) {
+  if (!text) return null
+  let value
+  try { value = JSON.parse(text) } catch { throw new RangeError(`${document} 文档不是有效 JSON`) }
+  requireThat(value && value.kind === document && value.format === 1)
+  const schema = metadataSchema[document]
+  requireThat(schema && Object.keys(value).every(key => schema.allowed?.includes(key) ?? schema.required.includes(key)) &&
+    schema.required.every(key => Object.hasOwn(value, key)))
+  const project = value.structureRefs?.[0]?.target?.project ?? value.sourceRefs?.[0]?.target?.project
+  requireThat(typeof project === 'string' && project)
+  if (document === 'writing_session') {
+    requireThat(value.format === 1 && value.kind === document &&
+      typeof value.sessionId === 'string' && typeof value.arcId === 'string' &&
+      ['open', 'closed'].includes(value.status) && typeof value.creationOperation === 'string' &&
+      typeof value.createdAt === 'string' && (value.closedAt === null || typeof value.closedAt === 'string') &&
+      (value.closeReason === null || typeof value.closeReason === 'string') &&
+      (value.progressPending === undefined || typeof value.progressPending === 'boolean'))
+    operation(value.sessionId)
+    operation(value.creationOperation)
+    if (value.sourceSessionId !== null) operation(value.sourceSessionId)
+    if (value.closingOperation !== null) operation(value.closingOperation)
+    if (value.progressPending === true)
+    requireThat(value.pendingProgressRef && typeof value.pendingProgressOperation === 'string')
+    requireThat(exactKeys(value.seasonRange, ['start', 'end']) &&
+      Number.isSafeInteger(value.seasonRange.start) && value.seasonRange.start > 0 &&
+      Number.isSafeInteger(value.seasonRange.end) && value.seasonRange.end > 0)
+    requireThat(Array.isArray(value.structureRefs) && value.structureRefs.every(reference => validateReference(reference, project)))
+    requireThat(value.progressRef === null || (value.progressRef && validateReference(value.progressRef, project)))
+    requireThat(!Object.hasOwn(value, 'pendingProgressRef') || value.pendingProgressRef === null ||
+      (value.pendingProgressRef && validateReference(value.pendingProgressRef, project)))
+    requireThat(value.createdFormalRevision === null ||
+      (value.createdFormalRevision && exactKeys(value.createdFormalRevision, revisionShapes.short) &&
+        Number.isSafeInteger(value.createdFormalRevision.number) && value.createdFormalRevision.number > 0))
+    requireThat(value.lastConfirmedRevision === null || (value.lastConfirmedRevision && validateFullRevision(value.lastConfirmedRevision)))
+    requireThat(!Object.hasOwn(value, 'pendingProgressOperation') || value.pendingProgressOperation === null ||
+      (typeof value.pendingProgressOperation === 'string' && operation(value.pendingProgressOperation)))
+  } else {
+    requireThat(Array.isArray(value.sourceRefs) && value.sourceRefs.every(reference => validateReference(reference, project)))
+    requireThat(exactKeys(value.authorConfirmation, metadataSchema.author_handoff.authorConfirmation) &&
+      typeof value.authorConfirmation.operation === 'string' &&
+      (value.authorConfirmation.sourceOperation === null || typeof value.authorConfirmation.sourceOperation === 'string') &&
+      typeof value.authorConfirmation.confirmedAt === 'string' && typeof value.authorConfirmation.contentSha256 === 'string')
+    validateFullRevision(value.authorConfirmation.confirmedFormalRevision)
+    requireThat(Number.isSafeInteger(value.handoffRevision) && value.handoffRevision > 0)
+    operation(value.handoffId)
+    operation(value.authorConfirmation.operation)
+    if (value.sourceSessionId !== null) operation(value.sourceSessionId)
+    if (value.sourceHandoffId !== undefined && value.sourceHandoffId !== null) operation(value.sourceHandoffId)
+    if (value.authorConfirmation.sourceOperation !== null) operation(value.authorConfirmation.sourceOperation)
+    for (const field of ['confirmedFacts', 'unresolvedItems', 'downstreamConstraints', 'commitments'])
+      requireThat(Array.isArray(value[field]) && value[field].every(item => typeof item === 'string'))
+    requireThat(Array.isArray(value.exclusions) && value.exclusions.every(item => item && exactKeys(item, ['candidateId', 'reason']) &&
+      typeof item.candidateId === 'string' && typeof item.reason === 'string'))
+  }
+  return value
+}
+
+async function metadataHistory(shelf, target) {
+  const result = await shelf({ action: 'history', target })
+  if (!result?.ok) throw new Error(result?.value?.message ?? '元数据历史读取失败')
+  const pages = []
+  for (const receipt of result.value) {
+    const page = await shelf({ action: 'lookup', target, operation: receipt.operation })
+    if (!page?.ok) throw new Error(page?.value?.message ?? '元数据版本读取失败')
+    pages.push({ receipt, value: metadataObject(page.value.text, target.document) })
+  }
+  return pages
+}
+
+async function saveMetadata(shelf, target, value, operation = randomUUID(), { expectedStatus = null, refresh = false } = {}) {
+  const current = await shelf({ action: 'read', target })
+  if (!current?.ok) throw new Error(current?.value?.message ?? '元数据当前版本读取失败')
+  if (expectedStatus !== null) {
+    const currentValue = current.value.status === 'saved' && current.value.text
+      ? metadataObject(current.value.text, target.document)
+      : null
+    if (currentValue?.status !== expectedStatus) throw new Error('篇章 Session 已关闭，待核标记未写入')
+  }
+  const result = await applySave({
+    action: 'save', target, operation, base: current.value.revision,
+    text: JSON.stringify(value), dependencies: [], references: [],
+  }, shelf, refresh ? undefined : current.value)
+  if (!result.ok) throw new Error(result.value?.message ?? '元数据保存失败')
+  return result.current
+}
+
+function referenceNumber(reference) {
+  requireThat(reference && typeof reference === 'object' && !Array.isArray(reference) &&
+    reference.revision && Number.isSafeInteger(reference.revision.number) && reference.revision.number > 0)
+  return reference.revision.number
+}
+
+async function readFormalReference(shelf, project, reference) {
+  validateReference(reference, project)
+  const target = reference.target
+  const expected = referenceNumber(reference)
+  if (target.document === 'map' && typeof target.entry === 'string' && target.entry) {
+    const page = await shelf({ action:'read', target:{ project, document:'map' } })
+    if (!page?.ok) throw new FormalReferenceUnavailable(page?.value?.message ?? '作品库暂时无法读取故事地图')
+    if (page.value.status !== 'saved' || !page.value.text)
+      throw new RangeError('正式引用的故事地图不存在')
+    const map = parseMap(page.value.text, project)
+    const entry = map.entries.find(item => item.id === target.entry)
+    if (!entry) throw new RangeError('正式引用的故事地图不存在')
+    if (entry.revision !== expected) throw new RangeError('正式引用版本已变化')
+    return { target:{ ...target }, revision:{ number:entry.revision } }
+  }
+  const page = await shelf({ action:'read', target })
+  if (!page?.ok) throw new FormalReferenceUnavailable(page?.value?.message ?? '作品库暂时无法读取正式稿')
+  if (page.value.status !== 'saved' || !page.value.text)
+    throw new RangeError('正式引用的稿件不存在')
+  if (page.value.revision?.number !== expected) throw new RangeError('正式引用版本已变化')
+  return { target:{ ...target }, revision:{ ...page.value.revision } }
+}
+
+async function readMetadata(shelf, key, document) {
+  const target = metadataTarget(key, document)
+  const result = await shelf({ action:'read', target })
+  if (!result?.ok) throw new Error(result?.value?.message ?? `${document} 读取失败`)
+  if (result.value.status !== 'saved' || !result.value.text) return null
+  return metadataObject(result.value.text, document)
+}
+
+async function canonicalSha256(shelf, value) {
+  const result = await shelf({ action: 'canonical_sha256', value })
+  if (!result?.ok || typeof result.value !== 'string')
+    throw new Error(result?.value?.message ?? '无法生成作者确认摘要')
+  return result.value
+}
+
+async function metadataSeasons(shelf, key, arcId = null) {
+  const page = await shelf({ action:'read', target:{ project:key.project, document:'map' } })
+  if (!page?.ok || page.value.status !== 'saved' || !page.value.text)
+    throw new RangeError('正式引用的故事地图不存在')
+  const map = parseMap(page.value.text, key.project)
+  const entries = arcId ? map.entries.filter(entry => entry.id === arcId) : map.entries
+  const seasons = new Set([key.season])
+  for (const entry of entries) {
+    if (Number.isSafeInteger(entry.range?.start?.season)) seasons.add(entry.range.start.season)
+  }
+  return [...seasons].sort((left, right) => left - right)
+}
+
+async function findMetadata(shelf, key, document, predicate, arcId = null) {
+  for (const season of await metadataSeasons(shelf, key, arcId)) {
+    const target = metadataTarget({ ...key, season }, document)
+    const pages = await metadataHistory(shelf, target)
+    for (const page of [...pages].reverse()) {
+      if (predicate(page.value)) return { target, value:page.value }
+  }
+  }
+  return null
+}
+
+async function findSession(shelf, key, sessionId = null, arcId = null) {
+  const matches = value => value && (sessionId === null || value.sessionId === sessionId) && (!arcId || value.arcId === arcId)
+  const directTarget = metadataTarget(key, 'writing_session')
+  const direct = await shelf({ action:'read', target:directTarget })
+  if (direct?.ok && direct.value.status === 'saved' && direct.value.text) {
+    const value = metadataObject(direct.value.text, 'writing_session')
+    if (matches(value)) return { target:directTarget, value }
+  }
+  return findMetadata(shelf, key, 'writing_session', matches, arcId)
+}
+
+async function findActiveSession(shelf, key) {
+  const target = metadataTarget(key, 'writing_session')
+  const direct = await shelf({ action:'read', target })
+  if (direct?.ok && direct.value.status === 'saved' && direct.value.text) {
+    const value = metadataObject(direct.value.text, 'writing_session')
+    if (value.status === 'open') return { target, value }
+  }
+  const map = await shelf({ action:'read', target:{ project:key.project, document:'map' } })
+  if (!map?.ok || map.value.status !== 'saved' || !map.value.text) return null
+  return findMetadata(shelf, key, 'writing_session', value => value?.status === 'open')
+}
+
+async function latestFormalEpisodeForSession(shelf, key, session, sessionTarget) {
+  const creation = await shelf({ action:'lookup', target:sessionTarget, operation:session.creationOperation })
+  const creationVersion = creation?.ok ? creation.value?.receipt?.project_version : null
+  const mapPage = await shelf({ action:'read', target:{ project:key.project, document:'map' } })
+  if (!mapPage?.ok || mapPage.value.status !== 'saved' || !mapPage.value.text)
+    throw new FormalReferenceUnavailable(mapPage?.value?.message ?? '作品库暂时无法读取故事地图')
+  const map = parseMap(mapPage.value.text, key.project)
+  const arc = map.entries.find(entry => entry.id === session.arcId)
+  if (!arc?.range?.start || !arc.range.end) throw new RangeError('篇章正式引用不存在')
+  const heads = await shelf({ action:'episodes', project:key.project })
+  if (!heads?.ok || !Array.isArray(heads.value))
+    throw new FormalReferenceUnavailable(heads?.value?.message ?? '作品库暂时无法读取正式稿')
+  const inArc = heads.value
+    .filter(change => change?.target?.project === key.project && Number.isSafeInteger(change.target.season) &&
+      Number.isSafeInteger(change.target.episode))
+    .filter(change => {
+      const position = { season:change.target.season, episode:change.target.episode }
+      const beforeEnd = position.season < arc.range.end.season ||
+        (position.season === arc.range.end.season && position.episode <= arc.range.end.episode)
+      const afterStart = position.season > arc.range.start.season ||
+        (position.season === arc.range.start.season && position.episode >= arc.range.start.episode)
+      return beforeEnd && afterStart
+    })
+    .filter(change => Number.isSafeInteger(change.project_version) &&
+      (creationVersion === null || change.project_version > creationVersion))
+    .sort((left, right) => left.target.season - right.target.season || left.target.episode - right.target.episode)
+  const latest = inArc.at(-1)
+  if (!latest) return null
+  const reference = await readFormalReference(shelf, key.project, {
+    target:{ ...latest.target }, revision:{
+      project:key.project,
+      season:`s${latest.target.season}`,
+      entry:`ep${latest.target.episode}`,
+      number:latest.base + 1,
+    },
+  })
+  const current = session.progressRef
+  if (current && (current.target.season > reference.target.season ||
+    (current.target.season === reference.target.season && (current.target.episode > reference.target.episode ||
+      (current.target.episode === reference.target.episode && current.revision.number >= reference.revision.number)))))
+    return null
+  if (current && current.target.season === reference.target.season &&
+    current.target.episode === reference.target.episode && current.revision.number === reference.revision.number)
+    return null
+  return { reference, operation:latest.operation }
+}
+
+export function openWritingFlow({ shelf }) {
+  async function openSession({ key, arcId, seasonStart, seasonEnd, structureRefs = [] }) {
+    requireThat(key && typeof key.project === 'string' && Number.isInteger(key.season) && typeof arcId === 'string' && arcId)
+    const mapPage = await shelf({ action:'read', target:{ project:key.project, document:'map' } })
+    if (!mapPage?.ok || mapPage.value.status !== 'saved' || !mapPage.value.text)
+      throw new RangeError('正式引用的故事地图不存在')
+    const map = parseMap(mapPage.value.text, key.project)
+    const arc = map.entries.find(entry => entry.id === arcId)
+    if (!arc?.range?.start || !arc.range?.end)
+      throw new RangeError('正式引用的故事地图不存在')
+    const checkedStructureRefs = [await readFormalReference(shelf, key.project, {
+      target:{ project:key.project, document:'map', entry:arcId },
+      revision:{ number:arc.revision },
+    })]
+    const beforeOrAt = (left, right) => left.season < right.season ||
+      (left.season === right.season && left.episode <= right.episode)
+    const afterOrAt = (left, right) => left.season > right.season ||
+      (left.season === right.season && left.episode >= right.episode)
+    const stageRefs = map.entries.filter(entry => entry.layer === 'structure' && entry.kind === 'stage' &&
+      entry.range?.start && entry.range?.end &&
+      beforeOrAt(entry.range.start, arc.range.end) && afterOrAt(entry.range.end, arc.range.start))
+      .map(entry => ({ target:{ project:key.project, document:'map', entry:entry.id }, revision:{ number:entry.revision } }))
+    checkedStructureRefs.push(...await Promise.all([...stageRefs, ...structureRefs]
+      .filter((reference, index, all) => all.findIndex(item => JSON.stringify(item.target) === JSON.stringify(reference.target)) === index)
+      .map(reference => readFormalReference(shelf, key.project, reference))))
+    const target = metadataTarget({ ...key, season:arc.range.start.season }, 'writing_session')
+    const pages = await metadataHistory(shelf, target)
+    if (pages.some(({ value }) => value.status === 'open' && value.arcId === arcId))
+      throw new RangeError('同一篇章已有打开的 writing_session')
+    const creationOperation = randomUUID()
+    const value = {
+      format: 1, kind: 'writing_session', sessionId: randomUUID(), sourceSessionId: null,
+      arcId, seasonRange:{ start:arc.range.start.episode, end:arc.range.end.episode }, structureRefs:checkedStructureRefs, progressRef: null,
+      createdFormalRevision: checkedStructureRefs.at(-1)?.revision ?? null,
+      createdAt:new Date().toISOString(), creationOperation,
+      status: 'open', closedAt: null, closeReason:null, closingOperation:null, lastConfirmedRevision: null,
+      progressPending:false, pendingProgressRef:null, pendingProgressOperation:null,
+    }
+    return saveMetadata(shelf, target, value, creationOperation)
+  }
+
+  async function closeSession({ key, sessionId }) {
+    const found = await findSession(shelf, key, sessionId)
+    requireThat(found)
+    const { target, value } = found
+    requireThat(value?.sessionId === sessionId && value.status === 'open')
+    const closingOperation = randomUUID()
+    const closed = { ...value, status: 'closed', closedAt: new Date().toISOString(), closeReason:'author_closed',
+      closingOperation, progressRef:value.progressRef, lastConfirmedRevision: value.lastConfirmedRevision }
+    return saveMetadata(shelf, target, closed, closingOperation)
+  }
+
+  async function confirmAuthorHandoff({ key, handoff }) {
+    requireThat(handoff && typeof handoff === 'object' &&
+      typeof handoff.toArcId === 'string' && handoff.toArcId)
+    requireThat(Object.keys(handoff).every(key => [
+      'toArcId', 'confirmedFacts', 'unresolvedItems', 'downstreamConstraints', 'commitments', 'exclusions',
+    ].includes(key)))
+    for (const field of ['confirmedFacts', 'unresolvedItems', 'downstreamConstraints', 'commitments']) {
+      if (handoff[field] !== undefined) {
+        requireThat(Array.isArray(handoff[field]) && handoff[field].every(item => typeof item === 'string'))
+      }
+    }
+    if (handoff.exclusions !== undefined) {
+      requireThat(Array.isArray(handoff.exclusions))
+      for (const item of handoff.exclusions) {
+        requireThat(item && typeof item === 'object' && Object.keys(item).every(key => key === 'candidateId' || key === 'reason') &&
+          typeof item.candidateId === 'string' && typeof item.reason === 'string')
+      }
+    }
+    const session = key.writingSessionId
+      ? await readSession({ key, sessionId:key.writingSessionId })
+      : null
+    requireThat(session?.status === 'open' && typeof session.arcId === 'string' && session.arcId)
+    const fromArcId = session.arcId
+    const mapPage = await shelf({ action:'read', target:{ project:key.project, document:'map' } })
+    requireThat(mapPage?.ok && mapPage.value.status === 'saved' && mapPage.value.text)
+    const map = parseMap(mapPage.value.text, key.project)
+    const fromArc = map.entries.find(entry => entry.id === fromArcId)
+    const toArc = map.entries.find(entry => entry.id === handoff.toArcId)
+    requireThat(fromArc && toArc)
+    const end = fromArc.range?.end
+    requireThat(end && Number.isSafeInteger(end.season) && Number.isSafeInteger(end.episode))
+    const structureRef = await readFormalReference(shelf, key.project, {
+      target:{ project:key.project, document:'map', entry:fromArc.id },
+      revision:{ number:fromArc.revision },
+    })
+    const episodeTarget = { project:key.project, season:end.season, episode:end.episode }
+    const episodePage = await shelf({ action:'read', target:episodeTarget })
+    requireThat(episodePage?.ok && episodePage.value.status === 'saved' && episodePage.value.revision)
+    const episodeRef = await readFormalReference(shelf, key.project, {
+      target:episodeTarget, revision:episodePage.value.revision,
+    })
+    const checkedSourceRefs = [structureRef, episodeRef]
+    const confirmedFormalRevision = episodeRef.revision
+    const last = checkedSourceRefs.at(-1)
+    requireThat(Number.isSafeInteger(confirmedFormalRevision?.number) &&
+      confirmedFormalRevision.number === last.revision.number &&
+      last.target.episode !== undefined)
+    const target = metadataTarget(key, 'author_handoff')
+    const operation = randomUUID()
+    const content = {
+      fromArcId, toArcId:handoff.toArcId, sourceRefs:checkedSourceRefs,
+      confirmedFacts:handoff.confirmedFacts ?? [], unresolvedItems:handoff.unresolvedItems ?? [],
+      downstreamConstraints:handoff.downstreamConstraints ?? [], commitments:handoff.commitments ?? [],
+      exclusions:(handoff.exclusions ?? []).map(item => {
+        requireThat(item && typeof item.candidateId === 'string' && typeof item.reason === 'string')
+        requireThat(Object.keys(item).every(key => key === 'candidateId' || key === 'reason'))
+        return { candidateId:item.candidateId, reason:item.reason }
+      }),
+    }
+    const contentSha256 = await canonicalSha256(shelf, content)
+    const current = await shelf({ action:'read', target })
+    if (!current?.ok) throw new Error(current?.value?.message ?? 'author_handoff 读取失败')
+    const value = {
+      ...content, format: 1, kind: 'author_handoff', handoffId:randomUUID(),
+      handoffRevision:current.value.revision.number + 1, sourceSessionId:session.sessionId,
+      authorConfirmation: {
+        operation, sourceOperation: null, confirmedAt: new Date().toISOString(),
+        confirmedFormalRevision, contentSha256,
+      },
+    }
+    return saveMetadata(shelf, target, value, operation)
+  }
+
+  async function readAuthorHandoff({ key, arcId }) {
+    const value = await readMetadata(shelf, key, 'author_handoff')
+    if (!value) return null
+    requireThat(value.toArcId === arcId && value.authorConfirmation?.operation)
+    const mapPage = await shelf({ action:'read', target:{ project:key.project, document:'map' } })
+    requireThat(mapPage?.ok && mapPage.value.status === 'saved' && mapPage.value.text)
+    const map = parseMap(mapPage.value.text, key.project)
+    const fromArc = map.entries.find(entry => entry.id === value.fromArcId)
+    requireThat(fromArc?.range?.end && Number.isSafeInteger(fromArc.range.end.season) &&
+      Number.isSafeInteger(fromArc.range.end.episode))
+    const checkedSourceRefs = []
+    for (const reference of value.sourceRefs ?? [])
+      checkedSourceRefs.push(await readFormalReference(shelf, key.project, reference))
+    const structureRefs = checkedSourceRefs.filter(reference =>
+      reference.target?.document === 'map' && reference.target.entry === value.fromArcId)
+    const last = checkedSourceRefs.at(-1)
+    requireThat(structureRefs.length > 0 && last?.target?.episode !== undefined &&
+      last.target.season === fromArc.range.end.season && last.target.episode === fromArc.range.end.episode &&
+      value.authorConfirmation.confirmedFormalRevision?.number === last.revision.number &&
+      JSON.stringify(value.authorConfirmation.confirmedFormalRevision) === JSON.stringify(last.revision))
+    const content = {
+      fromArcId:value.fromArcId, toArcId:value.toArcId, sourceRefs:checkedSourceRefs,
+      confirmedFacts:value.confirmedFacts ?? [], unresolvedItems:value.unresolvedItems ?? [],
+      downstreamConstraints:value.downstreamConstraints ?? [], commitments:value.commitments ?? [],
+      exclusions:value.exclusions ?? [],
+    }
+    const digest = await canonicalSha256(shelf, content)
+    requireThat(digest === value.authorConfirmation.contentSha256)
+    return value
+  }
+
+  async function readSession({ key, sessionId, closeStale = false }) {
+    const found = await findSession(shelf, key, sessionId)
+    const value = found?.value
+    requireThat(value?.sessionId === sessionId && value.status === 'open')
+    if (value.progressPending === true) throw new RangeError('篇章 Session 进度待核，请先完成正式回执核对')
+    const inferredPending = await latestFormalEpisodeForSession(shelf, key, value, found.target)
+    if (inferredPending) throw new RangeError('篇章 Session 进度待核，请先完成正式回执核对')
+    try {
+      for (const reference of value.structureRefs ?? [])
+        await readFormalReference(shelf, key.project, reference)
+    } catch (error) {
+      const stale = error instanceof RangeError && /正式引用.*(?:不存在|版本已变化)/u.test(error.message)
+      if (closeStale && stale) {
+        const closed = { ...value, status:'closed', closedAt:new Date().toISOString(),
+          closeReason:'structure_changed', closingOperation:randomUUID() }
+        await saveMetadata(shelf, found.target, closed, closed.closingOperation)
+      }
+      if (stale) throw new RangeError('篇章结构已变化，当前 Session 已失效，请重新开启')
+      if (error instanceof FormalReferenceUnavailable) throw error
+      throw error
+    }
+    return value
+  }
+
+  async function recoverSessionProgress({ key, sessionId }) {
+    const found = await findSession(shelf, key, sessionId)
+    const current = found?.value
+    if (!current || current.sessionId !== sessionId) return current
+    const inferred = current.progressPending
+      ? null
+      : await latestFormalEpisodeForSession(shelf, key, current, found.target)
+    if (!current.progressPending && !inferred) return current
+    const pending = current.pendingProgressRef ?? inferred.reference
+    requireThat(pending)
+    const checked = await readFormalReference(shelf, key.project, pending)
+    const currentSeason = current.progressRef?.target?.season ?? 0
+    const currentEpisode = current.progressRef?.target?.episode ?? 0
+    const currentNumber = current.progressRef?.revision?.number ?? 0
+    const pendingSeason = checked.target.season
+    const pendingEpisode = checked.target.episode
+    const pendingNumber = checked.revision.number
+    const next = currentSeason > pendingSeason ||
+      (currentSeason === pendingSeason && (currentEpisode > pendingEpisode ||
+        (currentEpisode === pendingEpisode && currentNumber >= pendingNumber)))
+      ? current
+      : { ...current, progressRef:checked, lastConfirmedRevision:checked.revision }
+    const recoveryOperation = current.pendingProgressOperation ??
+      sessionProgressOperation(inferred.operation, pending.target)
+    return saveMetadata(shelf, found.target, {
+      ...next, progressPending:false, pendingProgressRef:null, pendingProgressOperation:null,
+    }, recoveryOperation)
+  }
+
+  async function discoverSession({ key, arcId }) {
+    const found = await findSession(shelf, key, null, arcId)
+    if (!found || found.value.status !== 'open') return null
+    return readSession({ key, sessionId:found.value.sessionId, closeStale:true })
+  }
+
+  async function discoverActiveSession({ key }) {
+    const found = await findActiveSession(shelf, key)
+    if (!found) return null
+    return readSession({ key, sessionId:found.value.sessionId, closeStale:true })
+  }
+
+  return { openSession, closeSession, confirmAuthorHandoff, readAuthorHandoff, readSession, discoverSession, discoverActiveSession, recoverSessionProgress }
 }

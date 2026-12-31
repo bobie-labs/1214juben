@@ -5,17 +5,18 @@ import { prepareWriting } from './writing.mjs'
 import { comparisons } from './comparison.mjs'
 import { eventsFor } from './events.mjs'
 import { runRecordOutcome, recoveredRunState } from './journal-state.mjs'
-import { openAuthorFlow } from './author-flow.mjs'
+import { openAuthorFlow, openWritingFlow } from './author-flow.mjs'
 import { createHandoffStore, checkDelegationRequest } from './handoff.mjs'
 
 function requireThat(valid) {
   if (!valid) throw new RangeError('操作与当前作品不一致')
 }
 
-function scope({ project, season }) {
+function scope({ project, season, writingSessionId }) {
   requireThat(typeof project === 'string' && /^[a-f0-9-]{36}$/.test(project))
   requireThat(Number.isInteger(season) && season > 0 && season <= 4294967295)
-  return { project, season }
+  requireThat(writingSessionId == null || (typeof writingSessionId === 'string' && writingSessionId.length > 0))
+  return { project, season, ...(writingSessionId == null ? {} : { writingSessionId }) }
 }
 
 function operation(id) {
@@ -35,7 +36,8 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   let handoffStore = handoffs ?? null
   const getHandoffStore = () => handoffStore ??= createHandoffStore({ shelf, journal, chiefSupervisorId })
   const authorFlow = openAuthorFlow({ shelf, handoff: getHandoffStore })
-  const running = session => session.project + '/' + session.season
+  const writingFlow = openWritingFlow({ shelf })
+  const running = session => session.project + '/' + (session.writingSessionId ?? session.season)
   function enter(channel, id) {
     let settle
     const finished = new Promise(resolve => { settle = resolve })
@@ -53,6 +55,23 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   }
 
   const trials=comparisons({journal,read,authorFlow,write,methods,memory,taskUsage})
+
+  async function resolveWritingSession(input, selected = null) {
+    if (typeof shelf !== 'function') return null
+    const sessionId = input.writingSessionId ?? selected?.writingSessionId
+    const arcId = input.arcId ?? selected?.arcId
+    if (sessionId) {
+      await writingFlow.recoverSessionProgress({ key:{ project:input.project, season:input.season }, sessionId })
+      return writingFlow.readSession({
+        key:{ project:input.project, season:input.season, writingSessionId:sessionId },
+        sessionId, closeStale:true,
+      })
+    }
+    if (arcId) return writingFlow.discoverSession({
+      key:{ project:input.project, season:input.season }, arcId,
+    })
+    return writingFlow.discoverActiveSession({ key:{ project:input.project, season:input.season } })
+  }
   function comparison(input) {
     const key=scope(input)
     requireThat(input.action==='status' || !active.has(running(key)))
@@ -112,6 +131,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     const promptText = delegation && input.prompt == null ? '' : authorText(input.prompt)
     const request = { ...key, operation:operation(input.operation), kind, prompt:promptText,
       after:input.after == null ? null : operation(input.after),
+      ...(input.arcId == null ? {} : { arcId:input.arcId }),
       ...(delegation ? { delegation } : {}) }
     if (kind === 'premise' || kind === 'structure') request.part = 'map'
     if (kind === 'arc') {
@@ -209,6 +229,15 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       if (delegation) {
         delegationContext = await getHandoffStore().resolveHandoff({ key, request, delegation, read })
       }
+      let authorHandoff
+      if (isWriting) {
+        const writingSession = await resolveWritingSession(input)
+        if (!input.writingSessionId && writingSession)
+          throw new RangeError('当前篇章已有 Session，请先恢复或关闭后再写作')
+        if (writingSession) {
+          authorHandoff = await writingFlow.readAuthorHandoff({ key, arcId:writingSession.arcId })
+        }
+      }
       const prepare = isWriting ? prepareWriting : prepareConversation
       const { target, base, briefBase, dependencies, chatClosing,
         planReferences = [],
@@ -216,6 +245,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         await prepare({ request, key, history:history.filter(t=>!t.meta?.notSent), project, read, research, methods, memory,
           entries, range:task?.range, fragment:task?.fragment,
           ...(source ? { proposal:source, conversation } : {}),
+          ...(authorHandoff ? { authorHandoff } : {}),
           ...(delegationContext ? { handoff:delegationContext } : {}) })
       if (kind==='review') requireThat(context?.current && Number.isInteger(request.part))
       const exists = journal.begin({ ...request, target, base, dependencies,
@@ -297,11 +327,22 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   }
 
   async function accept(input) {
-    const key = scope(input)
-    return authorFlow.accept(input, {
+    let effectiveInput = input
+    let key = scope(input)
+    const selected = journal.find(input.operation)?.turn
+    if (selected && writing.includes(selected.kind)) {
+      const sessionId = input.writingSessionId ?? selected.writingSessionId
+      const arcId = input.arcId ?? selected.arcId
+      if (sessionId && !input.writingSessionId)
+        effectiveInput = { ...input, writingSessionId:sessionId }
+      key = scope(effectiveInput)
+      const activeSession = await resolveWritingSession({ ...effectiveInput, arcId }, selected)
+      if (!sessionId && activeSession) throw new RangeError('当前篇章已有 Session，请先恢复或关闭后再采用')
+    }
+    return authorFlow.accept(effectiveInput, {
       key,
-      turn: journal.last(key, input.part),
-      latest: () => journal.last(key, input.part),
+      turn: selected,
+      latest: () => selected,
       busy: () => active.has(running(key)),
     })
   }
@@ -325,5 +366,9 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     room, run, accept, save, remember, comparison,
     registerHandoff: input => getHandoffStore().registerHandoff(input),
     readHandoff: input => getHandoffStore().readHandoff(input),
+    openWritingSession: input => writingFlow.openSession(input),
+    closeWritingSession: input => writingFlow.closeSession(input),
+    readWritingSession: input => writingFlow.discoverSession(input),
+    confirmAuthorHandoff: input => writingFlow.confirmAuthorHandoff(input),
   }
 }

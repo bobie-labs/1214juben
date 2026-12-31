@@ -86,6 +86,7 @@ async function makeEnv(t, { onShelf } = {}) {
     const ok = value => ({ ok:true, value:structuredClone(value) })
     const fail = (code, message) => ({ ok:false, value:{ code, message } })
     if (cmd.action === 'list') return ok([{ id:project, title:'合成听证剧', market:'CN' }])
+    if (cmd.action === 'history') return ok([])
     if (cmd.action === 'read') return ok(pageOf(cmd.target))
     if (cmd.action === 'lookup') {
       const entry = operations.get(cmd.operation)

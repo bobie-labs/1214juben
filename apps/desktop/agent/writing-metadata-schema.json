@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "reference": {
+    "mapTarget": {"required": ["project", "document", "entry"], "document": "map", "types": {"project": "string", "document": "string", "entry": "string"}},
+    "episodeTarget": {"required": ["project", "season", "episode"], "types": {"project": "string", "season": "positiveInteger", "episode": "positiveInteger"}},
+    "mapRevision": {"required": ["number"], "types": {"number": "positiveInteger"}},
+    "episodeRevision": {"required": ["project", "season", "entry", "number"], "types": {"project": "string", "season": "string", "entry": "string", "number": "positiveInteger"}}
+  },
+  "revisionShapes": {
+    "short": ["number"],
+    "full": ["project", "season", "entry", "number"]
+  },
+  "writing_session": {
+    "required": ["format", "kind", "sessionId", "sourceSessionId", "arcId", "seasonRange", "structureRefs", "progressRef", "createdFormalRevision", "createdAt", "creationOperation", "status", "closedAt", "closeReason", "closingOperation", "lastConfirmedRevision"],
+    "allowed": ["format", "kind", "sessionId", "sourceSessionId", "arcId", "seasonRange", "structureRefs", "progressRef", "createdFormalRevision", "createdAt", "creationOperation", "status", "closedAt", "closeReason", "closingOperation", "lastConfirmedRevision", "progressPending", "pendingProgressRef", "pendingProgressOperation"]
+  },
+  "author_handoff": {
+    "allowed": ["format", "kind", "handoffId", "handoffRevision", "fromArcId", "toArcId", "sourceSessionId", "sourceHandoffId", "sourceRefs", "authorConfirmation", "confirmedFacts", "unresolvedItems", "downstreamConstraints", "commitments", "exclusions"],
+    "required": ["format", "kind", "handoffId", "handoffRevision", "fromArcId", "toArcId", "sourceSessionId", "sourceRefs", "authorConfirmation", "confirmedFacts", "unresolvedItems", "downstreamConstraints", "commitments", "exclusions"],
+    "authorConfirmation": ["operation", "sourceOperation", "confirmedAt", "confirmedFormalRevision", "contentSha256"]
+  }
+}

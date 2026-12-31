@@ -336,6 +336,146 @@ fn backup_copy_rebinds_embedded_map_and_handoff_identity() {
 }
 
 #[test]
+fn backup_copy_rebinds_writing_session_and_author_handoff_contract() {
+    let shelf = Shelf::new();
+    let first = shelf.create();
+    let old_project = first["project"].as_str().unwrap().to_owned();
+    let episode = json!({"project":old_project,"season":1,"episode":50});
+    let map = json!({"project":old_project,"document":"map"});
+    let session_target = json!({"project":old_project,"season":1,"document":"writing_session"});
+    let handoff_target = json!({"project":old_project,"season":1,"document":"author_handoff"});
+    let map_operation = Uuid::new_v4();
+    let session_operation = Uuid::new_v4();
+    let pending_progress_operation = Uuid::new_v4();
+    let handoff_operation = Uuid::new_v4();
+    let session_id = Uuid::new_v4();
+    let handoff_id = Uuid::new_v4();
+    let session_text = json!({
+        "format":1,"kind":"writing_session","sessionId":session_id,"sourceSessionId":null,
+        "arcId":"arc-1","seasonRange":{"start":1,"end":50},
+        "structureRefs":[{"target":{"project":old_project,"document":"map","entry":"arc-1"},"revision":{"number":1}}],
+        "progressRef":null,"createdFormalRevision":{"number":1},
+        "createdAt":"2026-12-31T00:00:00.000Z","creationOperation":session_operation,
+        "status":"open","closedAt":null,"closeReason":null,"closingOperation":null,"lastConfirmedRevision":null,
+        "progressPending":true,"pendingProgressRef":{"target":episode,"revision":{"project":old_project,"season":"s1","entry":"ep50","number":1}},
+        "pendingProgressOperation":pending_progress_operation
+    }).to_string();
+    let mut handoff_value = json!({
+        "format":1,"kind":"author_handoff","handoffId":handoff_id,"handoffRevision":1,
+        "sourceSessionId":session_id,"fromArcId":"arc-1","toArcId":"arc-2",
+        "sourceRefs":[{"target":{"project":old_project,"season":1,"episode":50},"revision":{"project":old_project,"season":"s1","entry":"ep50","number":1}}],
+        "confirmedFacts":["门已锁"],"unresolvedItems":[],"downstreamConstraints":[],"commitments":[],"exclusions":[],
+        "authorConfirmation":{"operation":handoff_operation,"sourceOperation":null,
+            "confirmedAt":"2026-12-31T00:00:00.000Z","confirmedFormalRevision":{"project":old_project,"season":"s1","entry":"ep50","number":1},"contentSha256":""}
+    });
+    let digest_input = json!({
+        "fromArcId":handoff_value["fromArcId"], "toArcId":handoff_value["toArcId"],
+        "sourceRefs":handoff_value["sourceRefs"], "confirmedFacts":handoff_value["confirmedFacts"],
+        "unresolvedItems":handoff_value["unresolvedItems"], "downstreamConstraints":handoff_value["downstreamConstraints"],
+        "commitments":handoff_value["commitments"], "exclusions":handoff_value["exclusions"]
+    });
+    let digest = format!("{:x}", Sha256::digest(serde_jcs::to_vec(&digest_input).unwrap()));
+    handoff_value["authorConfirmation"]["contentSha256"] = json!(digest);
+    let handoff_text = handoff_value.to_string();
+    shelf.run(json!({"action":"save","target":map,"operation":map_operation,
+        "base":shelf.read(&map)["revision"],"text":"{\"format\":1,\"project\":\"old\",\"entries\":[]}"}));
+    shelf.run(json!({"action":"save","target":episode,"operation":Uuid::new_v4(),
+        "base":shelf.read(&episode)["revision"],"text":"篇末正式稿"}));
+    shelf.run(json!({"action":"save","target":session_target,"operation":session_operation,
+        "base":shelf.read(&session_target)["revision"],"text":session_text}));
+    shelf.run(json!({"action":"save","target":handoff_target,"operation":handoff_operation,
+        "base":shelf.read(&handoff_target)["revision"],"text":handoff_text}));
+
+    let backup = shelf.run(json!({"action":"backup","project":old_project}));
+    let copy = shelf.run(json!({"action":"import_copy","backup":backup,"title":"篇章交接副本"}));
+    let copy_project = copy["id"].as_str().unwrap();
+    let mut copy_session_target = session_target.clone();
+    copy_session_target["project"] = json!(copy_project);
+    let copied_session: Value = serde_json::from_str(shelf.read(&copy_session_target)["text"].as_str().unwrap()).unwrap();
+    assert_ne!(copied_session["sessionId"], json!(session_id));
+    assert_ne!(copied_session["creationOperation"], json!(session_operation));
+    assert_ne!(copied_session["pendingProgressOperation"], json!(pending_progress_operation));
+
+    let mut copy_handoff_target = handoff_target.clone();
+    copy_handoff_target["project"] = json!(copy_project);
+    let copied_handoff: Value = serde_json::from_str(shelf.read(&copy_handoff_target)["text"].as_str().unwrap()).unwrap();
+    assert_ne!(copied_handoff["authorConfirmation"]["operation"], json!(handoff_operation));
+    assert_eq!(copied_handoff["authorConfirmation"]["sourceOperation"], json!(handoff_operation.to_string()));
+    assert_eq!(copied_handoff["sourceRefs"][0]["target"]["project"], json!(copy_project));
+    let digest_input = json!({
+        "fromArcId":copied_handoff["fromArcId"], "toArcId":copied_handoff["toArcId"],
+        "sourceRefs":copied_handoff["sourceRefs"], "confirmedFacts":copied_handoff["confirmedFacts"],
+        "unresolvedItems":copied_handoff["unresolvedItems"],
+        "downstreamConstraints":copied_handoff["downstreamConstraints"],
+        "commitments":copied_handoff["commitments"], "exclusions":copied_handoff["exclusions"]
+    });
+    let digest = format!("{:x}", Sha256::digest(serde_jcs::to_vec(&digest_input).unwrap()));
+    assert_eq!(copied_handoff["authorConfirmation"]["contentSha256"], json!(digest));
+
+    let second_backup = shelf.run(json!({"action":"backup","project":copy_project}));
+    let second_copy = shelf.run(json!({"action":"import_copy","backup":second_backup,"title":"篇章交接二次副本"}));
+    let second_project = second_copy["id"].as_str().unwrap();
+    let mut second_handoff_target = handoff_target.clone();
+    second_handoff_target["project"] = json!(second_project);
+    let copied_twice: Value = serde_json::from_str(
+        shelf.read(&second_handoff_target)["text"].as_str().unwrap()).unwrap();
+    assert_ne!(copied_twice["authorConfirmation"]["operation"],
+        copied_handoff["authorConfirmation"]["operation"]);
+    assert_eq!(copied_twice["authorConfirmation"]["sourceOperation"],
+        copied_handoff["authorConfirmation"]["operation"]);
+    let mut second_session_target = session_target.clone();
+    second_session_target["project"] = json!(second_project);
+    let copied_session_twice: Value = serde_json::from_str(
+        shelf.read(&second_session_target)["text"].as_str().unwrap()).unwrap();
+    assert_ne!(copied_session_twice["pendingProgressOperation"],
+        copied_session["pendingProgressOperation"]);
+}
+
+#[test]
+fn backup_rejects_metadata_by_target_when_kind_is_missing_or_wrong() {
+    for body in [r#"{"foo":"bar"}"#, r#"{"kind":"author_handoff"}"#] {
+        let shelf = Shelf::new();
+        let project = shelf.create()["project"].clone();
+        let target = json!({"project":project,"season":1,"document":"writing_session"});
+        shelf.run(json!({"action":"save","target":target,"operation":Uuid::new_v4(),
+            "base":shelf.read(&target)["revision"],"text":body}));
+        let backup = shelf.run(json!({"action":"backup","project":project}));
+        let index = embedded_identity_index(&backup, "writing_session");
+        let tampered = rehashed_backup(&backup, index, body);
+        assert_eq!(shelf.call(json!({"action":"import_copy","backup":tampered,"title":"非法副本"}), false)["code"], "backup");
+        assert_eq!(shelf.run(json!({"action":"catalog"})).as_array().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn backup_rejects_incomplete_nested_writing_session_references() {
+    for shallow_revision in [true, false] {
+        let shelf = Shelf::new();
+        let project = shelf.create()["project"].clone();
+        let target = json!({"project":project,"season":1,"document":"writing_session"});
+        let mut value = json!({
+            "format":1,"kind":"writing_session","sessionId":Uuid::new_v4(),"sourceSessionId":null,
+            "arcId":"arc-1","seasonRange":{"start":1,"end":10},
+            "structureRefs":[{"target":{"project":project,"document":"map","entry":"arc-1"},"revision":{"number":1}}],
+            "progressRef":null,"createdFormalRevision":{"number":1},
+            "createdAt":"2026-12-31T00:00:00.000Z","creationOperation":Uuid::new_v4(),
+            "status":"open","closedAt":null,"closeReason":null,"closingOperation":null,
+            "lastConfirmedRevision":null,
+        });
+        if shallow_revision {
+            value["lastConfirmedRevision"] = json!({"number":1});
+        } else {
+            value["structureRefs"][0]["target"]["entry"] = json!("");
+        }
+        shelf.run(json!({"action":"save","target":target,"operation":Uuid::new_v4(),
+            "base":shelf.read(&target)["revision"],"text":value.to_string()}));
+        let backup = shelf.run(json!({"action":"backup","project":project}));
+        assert_eq!(shelf.call(json!({"action":"import_copy","backup":backup,"title":"嵌套引用非法副本"}), false)["code"], "backup");
+        assert_eq!(shelf.run(json!({"action":"catalog"})).as_array().unwrap().len(), 1);
+    }
+}
+
+#[test]
 fn facts_and_identity_rebind_stay_consistent_across_backup_and_restore() {
     let shelf = Shelf::new();
     let created = shelf.create();
@@ -568,7 +708,7 @@ fn no_partial_copy_or_backup_of_a_broken_version() {
         false,
     );
     let mut changed = backup.clone();
-    changed["data"]["format"] = json!(2);
+    changed["data"]["format"] = json!(3);
     assert_eq!(
         shelf.call(json!({"action":"inspect_backup","backup":changed}), false)["code"],
         "format"

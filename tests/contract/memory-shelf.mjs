@@ -1,4 +1,5 @@
 import { shelfFailure } from '../../ops/preview/shelf.mjs'
+import { createHash } from 'node:crypto'
 
 // In-memory implementation of the shelf wire contract used by author-flow tests.
 // It mirrors the published page, operation replay, conflict, dependency and restore rules
@@ -48,7 +49,7 @@ export function createMemoryShelf() {
     : { ok:false, value:{ code, ...(message ? { message } : {}) } }
   const pageOf = target => pages.get(targetKey(target)) ?? blank(target)
   const isManuscript = target => Boolean(target) &&
-    !['inspiration','brief','handoff','map','facts'].includes(target.document)
+    !['inspiration','brief','handoff','writing_session','author_handoff','map','facts'].includes(target.document)
   const latestManuscript = project => {
     let latest = null
     for (const page of pages.values()) {
@@ -220,6 +221,25 @@ export function createMemoryShelf() {
         return fail('unknown', '没有找到这个版本')
       return ok(entry.page)
     }
+    if (request.action === 'history') {
+      return ok((history.get(targetKey(request.target)) ?? []).map(item => ({
+        operation:item.operation, base:item.number - 1,
+      })))
+    }
+    if (request.action === 'canonical_sha256') {
+      return ok(createHash('sha256').update(JSON.stringify(request.value)).digest('hex'))
+    }
+    if (request.action === 'episodes')
+      return ok([...pages.values()].filter(page => page.status === 'saved' &&
+        page.receipt?.target?.project === request.project && page.receipt.target.episode !== undefined)
+        .map(page => ({
+          base:page.receipt.base,
+          operation:page.receipt.operation,
+          project_version:page.receipt.project_version,
+          restored_from:page.receipt.restored_from ?? null,
+          sha256:page.receipt.sha256,
+          target:clone(page.receipt.target),
+        })))
     if (request.action === 'manuscripts')
       return ok([...pages.values()].filter(page => page.status === 'saved' &&
           page.receipt?.target?.project === request.project && isManuscript(page.receipt.target))

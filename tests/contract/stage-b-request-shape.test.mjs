@@ -40,6 +40,7 @@ test('阶段B写作装配：仅part合法，episode字段在正式边界拒绝�
   ])
   const shelf = async request => {
     if (request.action === 'list') return { ok:true, value:[{ id:PROJECT, title:'潮汐档案', market:'CN' }] }
+    if (request.action === 'history') return { ok:true, value:[] }
     if (request.action === 'read') return { ok:true, value:targets.get(targetKey(request.target)) ?? page(request.target, '', 0) }
     throw new Error('unexpected shelf action: ' + request.action)
   }

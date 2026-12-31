@@ -115,6 +115,25 @@ async function seedWritingSession(shelf, project) {
   return { writing, session:JSON.parse(opened.text) }
 }
 
+test('采用回合省略 Session 标识仍推进同一篇章进度', async t => {
+  const project = randomUUID()
+  const store = testShelf(project)
+  const { session } = await seedWritingSession(store.shelf, project)
+  const journal = openJournal(':memory:')
+  t.after(() => journal.close())
+  const agent = studioAgent({ journal, shelf:store.shelf, write:writeText('第一集正文。') })
+  const operation = randomUUID()
+  await agent.run({ project, season:1, part:1, operation, kind:'compose', revision:0,
+    writingSessionId:session.sessionId, prompt:'写第一集。' }, () => {})
+
+  const adopted = await agent.accept({ project, season:1, part:1, operation })
+  assert.equal(adopted.ok, true)
+  assert.equal(adopted.value.adoption.state, 'saved')
+  const stored = JSON.parse((await store.shelf({ action:'read', target:{ project, season:1, document:'writing_session' } })).value.text)
+  assert.equal(stored.progressRef.target.episode, 1)
+  assert.equal(stored.progressPending, false)
+})
+
 test('Session 进度失败后，待核标记使用独立 operation，恢复复用最终进度 operation', async () => {
   const project = randomUUID()
   const inner = createMemoryShelf()

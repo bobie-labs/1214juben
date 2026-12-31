@@ -327,15 +327,19 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   }
 
   async function accept(input) {
-    const key = scope(input)
+    let effectiveInput = input
+    let key = scope(input)
     const selected = journal.find(input.operation)?.turn
     if (selected && writing.includes(selected.kind)) {
       const sessionId = input.writingSessionId ?? selected.writingSessionId
       const arcId = input.arcId ?? selected.arcId
-      const activeSession = await resolveWritingSession({ ...input, writingSessionId:sessionId, arcId }, selected)
+      if (sessionId && !input.writingSessionId)
+        effectiveInput = { ...input, writingSessionId:sessionId }
+      key = scope(effectiveInput)
+      const activeSession = await resolveWritingSession({ ...effectiveInput, arcId }, selected)
       if (!sessionId && activeSession) throw new RangeError('当前篇章已有 Session，请先恢复或关闭后再采用')
     }
-    return authorFlow.accept(input, {
+    return authorFlow.accept(effectiveInput, {
       key,
       turn: selected,
       latest: () => selected,

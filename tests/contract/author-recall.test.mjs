@@ -48,6 +48,7 @@ function openBook(t) {
   const shelf = async request => {
     const rows = [...pages.values()].filter(page => page.receipt.target.project === request.project)
     if (request.action === 'list') return { ok: true, value: [{ id: project, title: '潮汐账本', market: 'CN' }] }
+    if (request.action === 'history') return { ok: true, value: [] }
     if (request.action === 'episodes') return { ok: true, value: rows
       .filter(page => page.receipt.target.episode !== undefined)
       .map(page => ({ ...page.receipt, sha256: digest(page.text) })) }

@@ -693,7 +693,9 @@ async function findActiveSession(shelf, key) {
     const value = metadataObject(direct.value.text, 'writing_session')
     if (value.status === 'open') return { target, value }
   }
-  return null
+  const map = await shelf({ action:'read', target:{ project:key.project, document:'map' } })
+  if (!map?.ok || map.value.status !== 'saved' || !map.value.text) return null
+  return findMetadata(shelf, key, 'writing_session', value => value?.status === 'open')
 }
 
 async function latestFormalEpisodeForSession(shelf, key, session, sessionTarget) {

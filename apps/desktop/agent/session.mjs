@@ -332,10 +332,8 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     if (selected && writing.includes(selected.kind)) {
       const sessionId = input.writingSessionId ?? selected.writingSessionId
       const arcId = input.arcId ?? selected.arcId
-      if (sessionId || arcId) {
-        const activeSession = await resolveWritingSession({ ...input, writingSessionId:sessionId, arcId }, selected)
-        if (!sessionId && activeSession) throw new RangeError('当前篇章已有 Session，请先恢复或关闭后再采用')
-      }
+      const activeSession = await resolveWritingSession({ ...input, writingSessionId:sessionId, arcId }, selected)
+      if (!sessionId && activeSession) throw new RangeError('当前篇章已有 Session，请先恢复或关闭后再采用')
     }
     return authorFlow.accept(input, {
       key,

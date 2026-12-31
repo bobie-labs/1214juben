@@ -309,14 +309,14 @@ test('会话编排：首次与重复采用只走作者流保存一次，session 
   const adopted = await agent.accept({ project, season: 1, part: 1, operation })
   assert.equal(adopted.ok, true)
   assert.equal(adopted.value.adoption.state, 'saved')
-  assert.deepEqual(store.actions(), ['read', 'save', 'read'])
+  assert.deepEqual(store.actions(), ['read', 'read', 'read', 'save', 'read'])
   assert.equal(store.saveCount(), 1)
 
   store.ops.length = 0
   const replay = await agent.accept({ project, season: 1, part: 1, operation })
   assert.equal(replay.ok, true)
   assert.equal(replay.value.adoption.state, 'replayed')
-  assert.deepEqual(store.actions(), ['read'])
+  assert.deepEqual(store.actions(), ['read', 'read', 'read'])
   assert.equal(store.saveCount(), 1)
 })
 
@@ -335,7 +335,7 @@ test('会话编排：同操作不同正文拒绝且旧基冲突交作品库留�
   const conflict = await agent.accept({ project, season: 1, part: 1, operation, text: '另一份正文。' })
   assert.equal(conflict.ok, false)
   assert.equal(conflict.value.code, 'operation_conflict')
-  assert.deepEqual(store.actions(), ['read'])
+  assert.deepEqual(store.actions(), ['read', 'read', 'read'])
   assert.equal(store.saveCount(), 1)
 
   const secondProject = randomUUID()
@@ -352,7 +352,7 @@ test('会话编排：同操作不同正文拒绝且旧基冲突交作品库留�
     operation: secondOperation })
   assert.equal(edited.ok, false)
   assert.equal(edited.value.code, 'edited')
-  assert.deepEqual(secondStore.actions(), ['read', 'save'])
+  assert.deepEqual(secondStore.actions(), ['read', 'read', 'read', 'save'])
   assert.equal(secondStore.saveCount(), 2)
   assert.equal((await secondStore.shelf({ action: 'read', target: targetOf(secondProject) })).value.text,
     '作者先保存的新稿。')
@@ -371,13 +371,13 @@ test('会话编排：写后读回不一致如实返回，重放同操作只核�
   await agent.run({ project, season: 1, part: 1, operation, kind: 'compose',
     revision: 0, after: null, prompt: '写第一集。' }, () => {})
   let reads = 0
-  store.failRead(cmd => cmd.action === 'read' && ++reads === 2)
+  store.failRead(cmd => cmd.action === 'read' && ++reads === 4)
   store.ops.length = 0
 
   const mismatch = await agent.accept({ project, season: 1, part: 1, operation })
   assert.equal(mismatch.ok, false)
   assert.equal(mismatch.value.code, 'readback_mismatch')
-  assert.deepEqual(store.actions(), ['read', 'save', 'read'])
+  assert.deepEqual(store.actions(), ['read', 'read', 'read', 'save', 'read'])
   assert.equal(store.saveCount(), 1)
 
   store.failRead(() => false)
@@ -385,7 +385,7 @@ test('会话编排：写后读回不一致如实返回，重放同操作只核�
   const replay = await agent.accept({ project, season: 1, part: 1, operation })
   assert.equal(replay.ok, true)
   assert.equal(replay.value.adoption.state, 'replayed')
-  assert.deepEqual(store.actions(), ['read'])
+  assert.deepEqual(store.actions(), ['read', 'read', 'read'])
   assert.equal(store.saveCount(), 1)
 })
 
@@ -505,7 +505,7 @@ test('会话记录：未发送、取消、锁定等记录不能冒充候选，�
   store.ops.length = 0
   await assert.rejects(agent.accept({ project, season: 1, part: 1, operation }), RangeError)
   assert.equal(store.saveCount(), 0)
-  assert.deepEqual(store.actions(), [])
+  assert.deepEqual(store.actions(), ['read', 'read'])
 })
 
 test('边界：session 只编排运行记录，正式保存和写后读回只由作者流承担', () => {

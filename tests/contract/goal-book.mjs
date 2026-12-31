@@ -55,6 +55,7 @@ export function fixture(t, run, refuseFirst=false, file=':memory:') {
     const failure = options.shelfFailure?.(cmd)
     if (failure) return failure
     if (cmd.action==='list') return {ok:true,value:[{id:project,title:'末班车',market:'CN'}]}
+    if (cmd.action==='history') return {ok:true,value:[]}
     if (cmd.action==='episodes') return {ok:true,value:[...pages.values()]
       .filter(p=>!p.receipt.target || p.receipt.target.episode!==undefined).map(p=>({
       ...p.receipt,sha256:createHash('sha256').update(p.text).digest('hex')

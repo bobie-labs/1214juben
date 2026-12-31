@@ -129,6 +129,7 @@ function shelfFor(t, project, currentText, mapText, summaryText = '妹妹替姐�
     receipt:{ operation:'old-op', target:{ project, season:1, episode:6 } } }
   const read = async ({ action, target, base, text, operation, dependencies }) => {
     if (action === 'list') return { ok:true, value:[{ id:project, title:'欠条', market:'CN' }] }
+    if (action === 'history') return { ok:true, value:[] }
     if (action === 'read') {
       if (target.episode === 6) return { ok:true, value:episode }
       if (target.episode !== undefined) return { ok:true, value:{ status:'empty', revision:{ number:0 }, text:'', receipt:null } }

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { studioAgent } from '../../apps/desktop/agent/session.mjs'
 import { openJournal } from '../../apps/desktop/agent/journal.mjs'
-import { openAuthorFlow } from '../../apps/desktop/agent/author-flow.mjs'
+import { openAuthorFlow, openWritingFlow } from '../../apps/desktop/agent/author-flow.mjs'
 import { candidateReference } from '../../apps/desktop/planning/author-flow-core.mjs'
 import { candidateView } from '../../apps/desktop/ui/conversation/paper-state.mjs'
 import { startPreview } from '../../ops/preview/host.mjs'
@@ -99,6 +99,78 @@ test('应用用例：保存失败真实返回，同一操作重试成功且不�
   assert.equal(retried.value.adoption.state, 'saved')
   assert.equal(retried.value.revision.number, 1)
   assert.equal(store.saveCount(), 2)
+})
+
+async function seedWritingSession(shelf, project) {
+  const mapTarget = { project, document:'map' }
+  const map = JSON.stringify({ format:1, project, entries:[{
+    id:'arc-1', project, layer:'arc', kind:'arc', body:'第一篇', parent:null, position:null,
+    range:{ start:{ season:1, episode:1 }, end:{ season:1, episode:10 } }, status:'adopted',
+    source:{ kind:'author' }, revision:1, dependencies:[],
+  }] })
+  const blank = await shelf({ action:'read', target:mapTarget })
+  await shelf({ action:'save', target:mapTarget, operation:randomUUID(), base:blank.value.revision, text:map, dependencies:[] })
+  const writing = openWritingFlow({ shelf })
+  const opened = await writing.openSession({ key:{ project, season:1 }, arcId:'arc-1' })
+  return { writing, session:JSON.parse(opened.text) }
+}
+
+test('Session 进度失败后，待核标记使用独立 operation，恢复复用最终进度 operation', async () => {
+  const project = randomUUID()
+  const inner = createMemoryShelf()
+  let failProgress = false
+  const shelf = async command => {
+    if (failProgress && command.action === 'save' && command.target?.document === 'writing_session') {
+      failProgress = false
+      return { ok:false, value:{ code:'unavailable', message:'作品库暂时离线' } }
+    }
+    return inner(command)
+  }
+  const { writing, session } = await seedWritingSession(shelf, project)
+  failProgress = true
+  const author = openAuthorFlow({ shelf })
+  const adoption = randomUUID()
+  const result = await author.accept({ project, season:1, part:1, operation:adoption }, {
+    key:{ project, season:1, writingSessionId:session.sessionId },
+    candidate:candidateOf(project, { operation:adoption }),
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.value.progressPending, true)
+  const page = await shelf({ action:'read', target:{ project, season:1, document:'writing_session' } })
+  const stored = JSON.parse(page.value.text)
+  assert.equal(stored.progressPending, true)
+  assert.notEqual(stored.pendingProgressOperation, page.value.receipt.operation)
+  const recovered = await writing.recoverSessionProgress({
+    key:{ project, season:1, writingSessionId:session.sessionId }, sessionId:session.sessionId,
+  })
+  const recoveredValue = JSON.parse(recovered.text)
+  assert.equal(recoveredValue.progressPending, false)
+  assert.equal(recoveredValue.progressRef.target.episode, 1)
+})
+
+test('Session 进度与待核标记都失败时，fresh discover 仍阻断写作', async () => {
+  const project = randomUUID()
+  const inner = createMemoryShelf()
+  let failMetadata = false
+  const shelf = async command => {
+    if (failMetadata && command.action === 'save' && command.target?.document === 'writing_session')
+      return { ok:false, value:{ code:'unavailable', message:'作品库暂时离线' } }
+    return inner(command)
+  }
+  const seeded = await seedWritingSession(shelf, project)
+  failMetadata = true
+  const author = openAuthorFlow({ shelf })
+  const adoption = randomUUID()
+  const result = await author.accept({ project, season:1, part:1, operation:adoption }, {
+    key:{ project, season:1, writingSessionId:seeded.session.sessionId },
+    candidate:candidateOf(project, { operation:adoption }),
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.value.progressPending, true)
+  await assert.rejects(
+    () => seeded.writing.discoverSession({ key:{ project, season:1 }, arcId:'arc-1' }),
+    /篇章 Session 进度待核/,
+  )
 })
 
 test('应用用例：同操作不同正文拒绝冒充采用，正式稿保持首次正文', async () => {

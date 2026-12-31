@@ -41,11 +41,11 @@ async function setup(t) {
     status:'empty', text:'',
   })
   const pageOf = target => pages.get(keyOf(target)) ?? blank(target)
-  function put(target, text) {
+  function put(target, text, operation = randomUUID()) {
     const previous = pageOf(target)
     const page = {
       revision:{ ...previous.revision, number:previous.revision.number + 1 },
-      status:'saved', text, receipt:{ operation:randomUUID(), target },
+      status:'saved', text, receipt:{ operation, target },
     }
     pages.set(keyOf(target), page)
     return page
@@ -55,9 +55,14 @@ async function setup(t) {
     actions.push(action)
     if (action === 'list') return { ok:true, value:[{ id:project, title:'末班车', market:'CN' }] }
     if (action === 'read') return { ok:true, value:pageOf(target) }
+    if (action === 'lookup') {
+      const page = [...pages.values()].find(item => item.receipt?.operation === request.operation &&
+        JSON.stringify(item.receipt.target) === JSON.stringify(target))
+      return page ? { ok:true, value:page } : { ok:false, value:{ code:'unknown' } }
+    }
     if (action === 'episodes') {
       return { ok:true, value:[...pages.values()].flatMap(page =>
-        page.receipt?.target?.episode !== undefined ? [page.receipt] : []) }
+        page.receipt?.target?.episode !== undefined ? [{ ...page.receipt, revision:page.revision }] : []) }
     }
     if (action === 'catalog') {
       return { ok:true, value:[{

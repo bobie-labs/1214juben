@@ -190,6 +190,15 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
         if object.get(key).is_some_and(|value| value.is_null() || value.is_string()) { Ok(()) } else { Err(damaged()) }
     };
     let reference_schema = schema.get("reference").and_then(Value::as_object).ok_or_else(damaged)?;
+    let revision_shapes = schema.get("revisionShapes").and_then(Value::as_object).ok_or_else(damaged)?;
+    let shape_fields = |name: &str| -> Result<Vec<&str>> {
+        revision_shapes.get(name)
+            .and_then(Value::as_array)
+            .ok_or_else(damaged)
+            .and_then(|items| items.iter().map(|item| item.as_str().ok_or_else(damaged)).collect())
+    };
+    let short_revision_fields = shape_fields("short")?;
+    let full_revision_fields = shape_fields("full")?;
     let fields = |name: &str| -> Result<Vec<&str>> {
         reference_schema.get(name)
             .and_then(|item| item.get("required"))
@@ -201,14 +210,18 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
         let object = value.as_object().ok_or_else(damaged)?;
         if object.len() == expected.len() && object.keys().all(|key| expected.contains(&key.as_str())) { Ok(()) } else { Err(damaged()) }
     };
-    let revision = |value: &Value| -> Result<()> {
+    let short_revision = |value: &Value| -> Result<()> {
         let revision = value.as_object().ok_or_else(damaged)?;
-        if revision.len() == 1 && safe_positive(revision.get("number")) ||
-            revision.len() == 4 &&
-                revision.get("project").and_then(Value::as_str).and_then(|value| uuid::Uuid::parse_str(value).ok()).is_some() &&
-                revision.get("season").and_then(Value::as_str).is_some() &&
-                revision.get("entry").and_then(Value::as_str).is_some() &&
-                safe_positive(revision.get("number")) { Ok(()) } else { Err(damaged()) }
+        if revision.len() == short_revision_fields.len() && revision.keys().all(|key| short_revision_fields.contains(&key.as_str())) &&
+            safe_positive(revision.get("number")) { Ok(()) } else { Err(damaged()) }
+    };
+    let full_revision = |value: &Value| -> Result<()> {
+        let revision = value.as_object().ok_or_else(damaged)?;
+        if revision.len() == full_revision_fields.len() && revision.keys().all(|key| full_revision_fields.contains(&key.as_str())) &&
+            revision.get("project").and_then(Value::as_str).and_then(|value| uuid::Uuid::parse_str(value).ok()).is_some() &&
+            revision.get("season").and_then(Value::as_str).is_some_and(|value| !value.is_empty()) &&
+            revision.get("entry").and_then(Value::as_str).is_some_and(|value| !value.is_empty()) &&
+            safe_positive(revision.get("number")) { Ok(()) } else { Err(damaged()) }
     };
     let reference = |value: &Value| -> Result<()> {
         let reference = value.as_object().ok_or_else(damaged)?;
@@ -222,7 +235,7 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
             let revision_fields = fields("mapRevision")?;
             exact_fields(reference.get("target").ok_or_else(damaged)?, &target_fields)?;
             exact_fields(reference.get("revision").ok_or_else(damaged)?, &revision_fields)?;
-            if target.get("entry").and_then(Value::as_str).is_none() ||
+            if target.get("entry").and_then(Value::as_str).is_none_or(|value| value.is_empty()) ||
                 !safe_positive(revision_object.get("number")) { return Err(damaged()) }
         } else {
             let target_fields = fields("episodeTarget")?;
@@ -276,9 +289,8 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
             let range = object.get("seasonRange").and_then(Value::as_object).ok_or_else(damaged)?;
             if range.len() != 2 || !safe_positive(range.get("start")) || !safe_positive(range.get("end")) { return Err(damaged()) }
             references("structureRefs")?;
-            for key in ["createdFormalRevision", "lastConfirmedRevision"] {
-                if let Some(value) = object.get(key) { if !value.is_null() { revision(value)?; } }
-            }
+            if let Some(value) = object.get("createdFormalRevision") { if !value.is_null() { short_revision(value)?; } }
+            if let Some(value) = object.get("lastConfirmedRevision") { if !value.is_null() { full_revision(value)?; } }
             if let Some(value) = object.get("progressRef") { if !value.is_null() { reference(value)?; } }
             if let Some(value) = object.get("pendingProgressRef") { if !value.is_null() { reference(value)?; } }
             if let Some(value) = object.get("pendingProgressOperation") { if !value.is_null() && value.as_str().and_then(|value| uuid::Uuid::parse_str(value).ok()).is_none() { return Err(damaged()) } }
@@ -315,7 +327,7 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
                 !confirmation.get("sourceOperation").is_some_and(|value| value.is_null() || value.as_str().and_then(|value| uuid::Uuid::parse_str(value).ok()).is_some()) ||
                 confirmation.get("confirmedAt").and_then(Value::as_str).is_none() ||
                 confirmation.get("contentSha256").and_then(Value::as_str).is_none() { return Err(damaged()) }
-            revision(confirmation.get("confirmedFormalRevision").ok_or_else(damaged)?)?;
+            full_revision(confirmation.get("confirmedFormalRevision").ok_or_else(damaged)?)?;
         }
         _ => {}
     }

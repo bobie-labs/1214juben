@@ -438,6 +438,34 @@ fn backup_rejects_metadata_by_target_when_kind_is_missing_or_wrong() {
 }
 
 #[test]
+fn backup_rejects_incomplete_nested_writing_session_references() {
+    for shallow_revision in [true, false] {
+        let shelf = Shelf::new();
+        let project = shelf.create()["project"].clone();
+        let target = json!({"project":project,"season":1,"document":"writing_session"});
+        let mut value = json!({
+            "format":1,"kind":"writing_session","sessionId":Uuid::new_v4(),"sourceSessionId":null,
+            "arcId":"arc-1","seasonRange":{"start":1,"end":10},
+            "structureRefs":[{"target":{"project":project,"document":"map","entry":"arc-1"},"revision":{"number":1}}],
+            "progressRef":null,"createdFormalRevision":{"number":1},
+            "createdAt":"2026-12-31T00:00:00.000Z","creationOperation":Uuid::new_v4(),
+            "status":"open","closedAt":null,"closeReason":null,"closingOperation":null,
+            "lastConfirmedRevision":null,
+        });
+        if shallow_revision {
+            value["lastConfirmedRevision"] = json!({"number":1});
+        } else {
+            value["structureRefs"][0]["target"]["entry"] = json!("");
+        }
+        shelf.run(json!({"action":"save","target":target,"operation":Uuid::new_v4(),
+            "base":shelf.read(&target)["revision"],"text":value.to_string()}));
+        let backup = shelf.run(json!({"action":"backup","project":project}));
+        assert_eq!(shelf.call(json!({"action":"import_copy","backup":backup,"title":"嵌套引用非法副本"}), false)["code"], "backup");
+        assert_eq!(shelf.run(json!({"action":"catalog"})).as_array().unwrap().len(), 1);
+    }
+}
+
+#[test]
 fn facts_and_identity_rebind_stay_consistent_across_backup_and_restore() {
     let shelf = Shelf::new();
     let created = shelf.create();

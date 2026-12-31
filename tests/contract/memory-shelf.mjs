@@ -229,6 +229,11 @@ export function createMemoryShelf() {
     if (request.action === 'canonical_sha256') {
       return ok(createHash('sha256').update(JSON.stringify(request.value)).digest('hex'))
     }
+    if (request.action === 'episodes')
+      return ok([...pages.values()].filter(page => page.status === 'saved' &&
+        page.receipt?.target?.project === request.project && page.receipt.target.episode !== undefined)
+        .map(page => ({ target:clone(page.receipt.target), revision:clone(page.revision), operation:page.receipt.operation,
+          receipt:clone(page.receipt) })))
     if (request.action === 'manuscripts')
       return ok([...pages.values()].filter(page => page.status === 'saved' &&
           page.receipt?.target?.project === request.project && isManuscript(page.receipt.target))

@@ -24,6 +24,7 @@ async function setup(t) {
   const pages = new Map()
   const actions = []
   const calls = []
+  let projectVersion = 0
   const directory = await mkdtemp(join(tmpdir(), 'juben-writing-plan-'))
   let journal = openJournal(join(directory, 'conversation.sqlite'))
   let current = reply('第一版正文。')
@@ -45,7 +46,10 @@ async function setup(t) {
     const previous = pageOf(target)
     const page = {
       revision:{ ...previous.revision, number:previous.revision.number + 1 },
-      status:'saved', text, receipt:{ operation, target },
+      status:'saved', text, receipt:{
+        operation, target, base:previous.revision.number, project_version:++projectVersion,
+        restored_from:null, sha256:'fixture',
+      },
     }
     pages.set(keyOf(target), page)
     return page
@@ -62,7 +66,11 @@ async function setup(t) {
     }
     if (action === 'episodes') {
       return { ok:true, value:[...pages.values()].flatMap(page =>
-        page.receipt?.target?.episode !== undefined ? [{ ...page.receipt, revision:page.revision }] : []) }
+        page.receipt?.target?.episode !== undefined ? [{
+          base:page.receipt.base, operation:page.receipt.operation,
+          project_version:page.receipt.project_version, restored_from:page.receipt.restored_from,
+          sha256:page.receipt.sha256, target:page.receipt.target,
+        }] : []) }
     }
     if (action === 'catalog') {
       return { ok:true, value:[{

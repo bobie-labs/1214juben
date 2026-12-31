@@ -346,6 +346,7 @@ fn backup_copy_rebinds_writing_session_and_author_handoff_contract() {
     let handoff_target = json!({"project":old_project,"season":1,"document":"author_handoff"});
     let map_operation = Uuid::new_v4();
     let session_operation = Uuid::new_v4();
+    let pending_progress_operation = Uuid::new_v4();
     let handoff_operation = Uuid::new_v4();
     let session_id = Uuid::new_v4();
     let handoff_id = Uuid::new_v4();
@@ -355,7 +356,9 @@ fn backup_copy_rebinds_writing_session_and_author_handoff_contract() {
         "structureRefs":[{"target":{"project":old_project,"document":"map","entry":"arc-1"},"revision":{"number":1}}],
         "progressRef":null,"createdFormalRevision":{"number":1},
         "createdAt":"2026-12-31T00:00:00.000Z","creationOperation":session_operation,
-        "status":"open","closedAt":null,"closeReason":null,"closingOperation":null,"lastConfirmedRevision":null
+        "status":"open","closedAt":null,"closeReason":null,"closingOperation":null,"lastConfirmedRevision":null,
+        "progressPending":true,"pendingProgressRef":{"target":episode,"revision":{"project":old_project,"season":"s1","entry":"ep50","number":1}},
+        "pendingProgressOperation":pending_progress_operation
     }).to_string();
     let mut handoff_value = json!({
         "format":1,"kind":"author_handoff","handoffId":handoff_id,"handoffRevision":1,
@@ -391,6 +394,7 @@ fn backup_copy_rebinds_writing_session_and_author_handoff_contract() {
     let copied_session: Value = serde_json::from_str(shelf.read(&copy_session_target)["text"].as_str().unwrap()).unwrap();
     assert_ne!(copied_session["sessionId"], json!(session_id));
     assert_ne!(copied_session["creationOperation"], json!(session_operation));
+    assert_ne!(copied_session["pendingProgressOperation"], json!(pending_progress_operation));
 
     let mut copy_handoff_target = handoff_target.clone();
     copy_handoff_target["project"] = json!(copy_project);
@@ -419,6 +423,12 @@ fn backup_copy_rebinds_writing_session_and_author_handoff_contract() {
         copied_handoff["authorConfirmation"]["operation"]);
     assert_eq!(copied_twice["authorConfirmation"]["sourceOperation"],
         copied_handoff["authorConfirmation"]["operation"]);
+    let mut second_session_target = session_target.clone();
+    second_session_target["project"] = json!(second_project);
+    let copied_session_twice: Value = serde_json::from_str(
+        shelf.read(&second_session_target)["text"].as_str().unwrap()).unwrap();
+    assert_ne!(copied_session_twice["pendingProgressOperation"],
+        copied_session["pendingProgressOperation"]);
 }
 
 #[test]

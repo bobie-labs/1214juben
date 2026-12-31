@@ -406,9 +406,19 @@ fn rebind_json_value(
                             if strict_metadata { Some(project_map.get(old).ok_or_else(damaged)?) }
                             else { project_map.get(old) }
                         }
-                        "receiptOperation" | "operation" | "creationOperation" | "closingOperation" | "pendingProgressOperation" => {
+                        "receiptOperation" | "operation" | "creationOperation" | "closingOperation" => {
                             if strict_metadata { Some(operation_map.get(old).ok_or_else(damaged)?) }
                             else { operation_map.get(old) }
+                        }
+                        "pendingProgressOperation" => {
+                            if let Some(mapped) = operation_map.get(old) {
+                                Some(mapped)
+                            } else if strict_metadata {
+                                Some(&*identity_map.entry(old.to_owned())
+                                    .or_insert_with(|| uuid::Uuid::new_v4().to_string()))
+                            } else {
+                                None
+                            }
                         }
                         "sessionId" | "sourceSessionId" | "handoffId" | "sourceHandoffId" => {
                             if uuid::Uuid::parse_str(old).is_ok() {

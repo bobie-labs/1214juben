@@ -60,6 +60,15 @@ function validateReference(reference, project) {
   return true
 }
 
+function validateFullRevision(revision) {
+  requireThat(revision && exactKeys(revision, revisionShapes.full) &&
+    typeof revision.project === 'string' && revision.project &&
+    typeof revision.season === 'string' && revision.season &&
+    typeof revision.entry === 'string' && revision.entry &&
+    Number.isSafeInteger(revision.number) && revision.number > 0)
+  return true
+}
+
 // Every save and adoption failure carries the two conclusions the interface projects.
 const saveConclusion = (code, message, context = {}) => {
   const failure = { ...context, message }
@@ -525,12 +534,13 @@ function metadataObject(text, document) {
     if (value.progressPending === true)
       requireThat(value.pendingProgressRef && typeof value.pendingProgressOperation === 'string')
     requireThat(exactKeys(value.seasonRange, ['start', 'end']) &&
-      Number.isSafeInteger(value.seasonRange.start) && Number.isSafeInteger(value.seasonRange.end))
+      Number.isSafeInteger(value.seasonRange.start) && value.seasonRange.start > 0 &&
+      Number.isSafeInteger(value.seasonRange.end) && value.seasonRange.end > 0)
     requireThat(Array.isArray(value.structureRefs) && value.structureRefs.every(reference => validateReference(reference, project)))
     if (value.progressRef) validateReference(value.progressRef, project)
     if (value.pendingProgressRef) validateReference(value.pendingProgressRef, project)
     if (value.createdFormalRevision) requireThat(exactKeys(value.createdFormalRevision, revisionShapes.short) && Number.isSafeInteger(value.createdFormalRevision.number) && value.createdFormalRevision.number > 0)
-    if (value.lastConfirmedRevision) requireThat(exactKeys(value.lastConfirmedRevision, revisionShapes.full) && Number.isSafeInteger(value.lastConfirmedRevision.number) && value.lastConfirmedRevision.number > 0)
+    if (value.lastConfirmedRevision) validateFullRevision(value.lastConfirmedRevision)
     if (value.pendingProgressOperation) operation(value.pendingProgressOperation)
   } else {
     requireThat(Array.isArray(value.sourceRefs) && value.sourceRefs.every(reference => validateReference(reference, project)))
@@ -538,8 +548,7 @@ function metadataObject(text, document) {
       typeof value.authorConfirmation.operation === 'string' &&
       (value.authorConfirmation.sourceOperation === null || typeof value.authorConfirmation.sourceOperation === 'string') &&
       typeof value.authorConfirmation.confirmedAt === 'string' && typeof value.authorConfirmation.contentSha256 === 'string')
-    requireThat(exactKeys(value.authorConfirmation.confirmedFormalRevision, revisionShapes.full) &&
-      Number.isSafeInteger(value.authorConfirmation.confirmedFormalRevision.number))
+    validateFullRevision(value.authorConfirmation.confirmedFormalRevision)
     operation(value.handoffId)
     operation(value.authorConfirmation.operation)
     if (value.sourceSessionId !== null) operation(value.sourceSessionId)
@@ -678,12 +687,18 @@ async function latestFormalEpisodeForSession(shelf, key, session, sessionTarget)
         (position.season === arc.range.start.season && position.episode >= arc.range.start.episode)
       return beforeEnd && afterStart
     })
-    .filter(change => creationVersion === null || change.receipt?.project_version > creationVersion)
+    .filter(change => Number.isSafeInteger(change.project_version) &&
+      (creationVersion === null || change.project_version > creationVersion))
     .sort((left, right) => left.target.season - right.target.season || left.target.episode - right.target.episode)
   const latest = inArc.at(-1)
   if (!latest) return null
   const reference = await readFormalReference(shelf, key.project, {
-    target:{ ...latest.target }, revision:{ ...latest.revision },
+    target:{ ...latest.target }, revision:{
+      project:key.project,
+      season:`s${latest.target.season}`,
+      entry:`ep${latest.target.episode}`,
+      number:latest.base + 1,
+    },
   })
   const current = session.progressRef
   if (current && (current.target.season > reference.target.season ||

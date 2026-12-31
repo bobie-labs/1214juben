@@ -334,7 +334,7 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
       selection?.prompt || typed || (kind==='review'?'对照前文，检查本集有无穿帮。':kind === 'discuss' ? '从人物、因果和连续性看，哪里最值得再想想？' :
         page.text ? '保住明确设定，给这页做一次有针对性的润色。' : '依据已定内容，写出'+label+'。')
     const operation = handoff ? handoff.operation : crypto.randomUUID()
-    const request = { ...key,operation,prompt,kind,revision:page.revision.number,after:last?.operation }
+    const request = { ...key, ...(currentArc?.arcId ? { arcId:currentArc.arcId } : {}), operation,prompt,kind,revision:page.revision.number,after:last?.operation }
     if (handoff) request.proposal = handoff.proposal
     else {
       // Only explicit text typed for a full single-episode compose can become a read-only review requirement.

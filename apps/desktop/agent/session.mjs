@@ -212,10 +212,23 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
         delegationContext = await getHandoffStore().resolveHandoff({ key, request, delegation, read })
       }
       let authorHandoff
-      if (isWriting && input.writingSessionId) {
-        await writingFlow.recoverSessionProgress({ key, sessionId:input.writingSessionId })
-        const writingSession = await writingFlow.readSession({ key, sessionId:input.writingSessionId, closeStale:true })
-        authorHandoff = await writingFlow.readAuthorHandoff({ key, arcId:writingSession.arcId })
+      if (isWriting) {
+        if (input.writingSessionId)
+          await writingFlow.recoverSessionProgress({ key, sessionId:input.writingSessionId })
+        const writingSession = input.writingSessionId
+          ? await writingFlow.readSession({ key, sessionId:input.writingSessionId, closeStale:true })
+          : input.arcId
+            ? await writingFlow.discoverSession({ key, arcId:input.arcId })
+            : null
+        if (!input.writingSessionId && writingSession)
+          throw new RangeError('当前篇章已有 Session，请先恢复或关闭后再写作')
+        if (writingSession) {
+          await writingFlow.recoverSessionProgress({ key, sessionId:writingSession.sessionId })
+          const currentSession = input.writingSessionId
+            ? writingSession
+            : await writingFlow.readSession({ key, sessionId:writingSession.sessionId, closeStale:true })
+          authorHandoff = await writingFlow.readAuthorHandoff({ key, arcId:currentSession.arcId })
+        }
       }
       const prepare = isWriting ? prepareWriting : prepareConversation
       const { target, base, briefBase, dependencies, chatClosing,
@@ -308,6 +321,10 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   async function accept(input) {
     const key = scope(input)
     const selected = journal.find(input.operation)?.turn
+    if (selected?.arcId && !input.writingSessionId && writing.includes(selected.kind)) {
+      const activeSession = await writingFlow.discoverSession({ key, arcId:selected.arcId })
+      if (activeSession) throw new RangeError('当前篇章已有 Session，请先恢复或关闭后再采用')
+    }
     return authorFlow.accept(input, {
       key,
       turn: selected,

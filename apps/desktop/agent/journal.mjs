@@ -21,7 +21,7 @@ export function openJournal(file) {
   const update = db.prepare(`UPDATE turns SET state=?,body=?,meta=? WHERE operation=? AND state='running'`)
   function view({ operation, request, state, body, meta, created }) {
     const payload = JSON.parse(request)
-    const { kind, prompt, base, target, dependencies, responded, after, chatClosing } = payload
+    const { kind, prompt, base, target, dependencies, responded, after, chatClosing, arcId } = payload
     // The summary request is accepted only against the saved brief identified by "after".
     const source = kind === 'summary' && after ? { briefOperation:after } : {}
     const plan = kind === 'episode-plan' ? {
@@ -29,7 +29,7 @@ export function openJournal(file) {
       ...(Array.isArray(payload.episodes) ? { episodes:payload.episodes } : {}),
       ...(payload.annotate !== undefined ? { annotate:payload.annotate } : {}),
     } : kind === 'arc' ? { stageId:payload.stageId } : {}
-    return { operation, kind, prompt, base, target,
+    return { operation, kind, prompt, base, target, ...(arcId ? { arcId } : {}),
       dependencies,
       ...(chatClosing ? { chatClosing } : {}),
       ...(Array.isArray(payload.planReferences) && payload.planReferences.length ? { planReferences:payload.planReferences } : {}),

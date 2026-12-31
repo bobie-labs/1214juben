@@ -110,6 +110,7 @@ fn rebind_json_text(
     target: Target,
     project_map: &HashMap<String, String>,
     operation_map: &HashMap<String, String>,
+    records: &[crate::work::history::Change],
     identity_map: &mut HashMap<String, String>,
 ) -> Result<Option<String>> {
     let mut value: Value = serde_json::from_str(text).map_err(|_| damaged())?;
@@ -132,7 +133,46 @@ fn rebind_json_text(
         .and_then(Value::as_str)
         .map(str::to_owned);
     let strict_metadata = expected_kind.is_some();
-    let changed = rebind_json_value(&mut value, project_map, operation_map, identity_map, strict_metadata)?;
+    let mut pending_operation_map = HashMap::new();
+    if strict_metadata {
+        if let (Some(pending), Some(reference)) = (
+            value.get("pendingProgressOperation").and_then(Value::as_str),
+            value.get("pendingProgressRef").and_then(Value::as_object),
+        ) {
+            if !operation_map.contains_key(pending) {
+                let reference_target: Target = serde_json::from_value(
+                    reference.get("target").cloned().ok_or_else(damaged)?,
+                ).map_err(|_| damaged())?;
+                let revision_number = reference
+                    .get("revision")
+                    .and_then(|revision| revision.get("number"))
+                    .and_then(Value::as_u64)
+                    .ok_or_else(damaged)?;
+                let episode_operation = records.iter().find(|change| {
+                    change.project_version.is_some()
+                        && change.target == reference_target
+                        && change.base + 1 == revision_number
+                }).map(|change| change.operation.to_string());
+                if let Some(original_episode_operation) = episode_operation {
+                    let copied_episode_operation = operation_map
+                        .get(&original_episode_operation)
+                        .ok_or_else(damaged)?;
+                    let copied_target = match reference_target {
+                        Target::Episode { season, episode, .. } =>
+                            format!("{}:{}:{}", new_project_id(project_map)?, season, episode),
+                        _ => return Err(damaged()),
+                    };
+                    pending_operation_map.insert(
+                        pending.to_owned(),
+                        session_progress_operation(copied_episode_operation, &copied_target),
+                    );
+                } else {
+                    return Err(damaged());
+                }
+            }
+        }
+    }
+    let changed = rebind_json_value(&mut value, project_map, operation_map, &pending_operation_map, identity_map, strict_metadata)?;
     if changed {
         if value.get("kind").and_then(Value::as_str) == Some("author_handoff") {
             let original_operation = original_author_operation.ok_or_else(damaged)?;
@@ -150,6 +190,19 @@ fn rebind_json_text(
     } else {
         Ok(None)
     }
+}
+
+fn new_project_id(project_map: &HashMap<String, String>) -> Result<&str> {
+    project_map.values().next().map(String::as_str).ok_or_else(damaged)
+}
+
+fn session_progress_operation(operation: &str, target: &str) -> String {
+    let digest = sha2::Sha256::digest(format!("writing-session-progress:{operation}:{target}").as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Uuid::from_bytes(bytes).to_string()
 }
 
 fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result<()> {
@@ -245,8 +298,8 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
             if target.get("document").is_some() || target.len() != 3 || !safe_positive(target.get("season")) ||
                 !safe_positive(target.get("episode")) ||
                 revision_object.get("project").and_then(Value::as_str).and_then(|value| uuid::Uuid::parse_str(value).ok()).is_none() ||
-                revision_object.get("season").and_then(Value::as_str).is_none() ||
-                revision_object.get("entry").and_then(Value::as_str).is_none() ||
+                revision_object.get("season").and_then(Value::as_str).is_none_or(|value| value.is_empty()) ||
+                revision_object.get("entry").and_then(Value::as_str).is_none_or(|value| value.is_empty()) ||
                 !safe_positive(revision_object.get("number")) { return Err(damaged()) }
         }
         Ok(())
@@ -385,6 +438,7 @@ fn rebind_json_value(
     value: &mut Value,
     project_map: &HashMap<String, String>,
     operation_map: &HashMap<String, String>,
+    pending_operation_map: &HashMap<String, String>,
     identity_map: &mut HashMap<String, String>,
     strict_metadata: bool,
 ) -> Result<bool> {
@@ -392,7 +446,7 @@ fn rebind_json_value(
     match value {
         Value::Array(items) => {
             for item in items {
-                changed |= rebind_json_value(item, project_map, operation_map, identity_map, strict_metadata)?;
+                changed |= rebind_json_value(item, project_map, operation_map, pending_operation_map, identity_map, strict_metadata)?;
             }
         }
         Value::Object(map) => {
@@ -412,6 +466,8 @@ fn rebind_json_value(
                         }
                         "pendingProgressOperation" => {
                             if let Some(mapped) = operation_map.get(old) {
+                                Some(mapped)
+                            } else if let Some(mapped) = pending_operation_map.get(old) {
                                 Some(mapped)
                             } else if strict_metadata {
                                 Some(&*identity_map.entry(old.to_owned())
@@ -433,10 +489,10 @@ fn rebind_json_value(
                         *item = Value::String(next.clone());
                         changed = true;
                     } else {
-                        changed |= rebind_json_value(item, project_map, operation_map, identity_map, strict_metadata)?;
+                        changed |= rebind_json_value(item, project_map, operation_map, pending_operation_map, identity_map, strict_metadata)?;
                     }
                 } else {
-                    changed |= rebind_json_value(item, project_map, operation_map, identity_map, strict_metadata)?;
+                    changed |= rebind_json_value(item, project_map, operation_map, pending_operation_map, identity_map, strict_metadata)?;
                 }
             }
         }
@@ -476,6 +532,7 @@ impl Shelf {
         } = backup.data;
         let previous_project = history.project.id;
         let old_project_id = previous_project.to_string();
+        let records = history.records().to_vec();
         let (mut history, renamed, new_project_id) = history.into_copy(title);
         let mut project_map = HashMap::new();
         project_map.insert(old_project_id, new_project_id.to_string());
@@ -492,7 +549,7 @@ impl Shelf {
             if !embeds_identity(change.target) {
                 continue;
             }
-            if let Some(next) = rebind_json_text(text, change.target, &project_map, &operation_map, &mut identity_map)? {
+            if let Some(next) = rebind_json_text(text, change.target, &project_map, &operation_map, &records, &mut identity_map)? {
                 if next != *text {
                     change.sha256 = digest(next.as_bytes());
                     *text = next;

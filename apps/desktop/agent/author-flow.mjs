@@ -21,6 +21,11 @@ function operation(id) {
   return id
 }
 
+function projectId(id) {
+  requireThat(typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))
+  return id
+}
+
 function authorText(text) {
   requireThat(typeof text === 'string' && text.trim() && text.length <= 48_000)
   return text
@@ -43,7 +48,7 @@ function validateReference(reference, project) {
   requireThat(reference && typeof reference === 'object' && !Array.isArray(reference) &&
     exactKeys(reference, ['target', 'revision']))
   const target = reference.target
-  requireThat(target && typeof target === 'object' && !Array.isArray(target) && target.project === project)
+  requireThat(target && typeof target === 'object' && !Array.isArray(target) && projectId(target.project) === project)
   if (target.document === 'map') {
     requireThat(exactKeys(target, metadataSchema.reference.mapTarget.required) && typeof target.entry === 'string' && target.entry)
     requireThat(exactKeys(reference.revision, metadataSchema.reference.mapRevision.required) &&
@@ -54,7 +59,7 @@ function validateReference(reference, project) {
   requireThat(exactKeys(target, metadataSchema.reference.episodeTarget.required) &&
     Number.isSafeInteger(target.season) && target.season > 0 && Number.isSafeInteger(target.episode) && target.episode > 0)
   requireThat(exactKeys(reference.revision, metadataSchema.reference.episodeRevision.required) &&
-    typeof reference.revision.project === 'string' && typeof reference.revision.season === 'string' &&
+    projectId(reference.revision.project) === project && typeof reference.revision.season === 'string' &&
     typeof reference.revision.entry === 'string' && Number.isSafeInteger(reference.revision.number) &&
     reference.revision.number > 0)
   return true
@@ -62,7 +67,7 @@ function validateReference(reference, project) {
 
 function validateFullRevision(revision) {
   requireThat(revision && exactKeys(revision, revisionShapes.full) &&
-    typeof revision.project === 'string' && revision.project &&
+    projectId(revision.project) &&
     typeof revision.season === 'string' && revision.season &&
     typeof revision.entry === 'string' && revision.entry &&
     Number.isSafeInteger(revision.number) && revision.number > 0)
@@ -105,11 +110,14 @@ const pendingVerify = (extra = {}) => refusal('verify',
   '还不能确认这版集纲是否已保存，候选已保留；请稍后重新打开核对，不要重复提交。', extra)
 
 // The single formal save application action: plans come from pure rules and the works library stays the only source.
-export async function applySave(plan, shelf) {
+export async function applySave(plan, shelf, suppliedCurrent = undefined) {
   const legacy = legacyCountOf(plan)
   let currentResult
-  try { currentResult = await shelf({ action: 'read', target: plan.target }) }
-  catch { return refusal('unavailable', '作品库读取失败，尚未保存。', {}, legacy) }
+  if (suppliedCurrent !== undefined) currentResult = { ok:true, value:suppliedCurrent }
+  else {
+    try { currentResult = await shelf({ action: 'read', target: plan.target }) }
+    catch { return refusal('unavailable', '作品库读取失败，尚未保存。', {}, legacy) }
+  }
   if (!currentResult?.ok)
     return refusal(currentResult?.value?.code ?? 'unavailable',
       currentResult?.value?.message ?? '作品库读取失败，尚未保存。', {}, legacy)
@@ -494,9 +502,10 @@ async function advanceSessionProgress(shelf, key, target, result, operation) {
   } catch (error) {
     let markerError = null
     try {
-      const current = found?.value
-      if (current?.status === 'open') {
-        await saveMetadata(shelf, found.target, {
+      const latest = found && await findSession(shelf, key, key.writingSessionId)
+      const current = latest?.value
+      if (latest && current?.status === 'open') {
+        await saveMetadata(shelf, latest.target, {
           ...current, progressPending:true,
           pendingProgressRef:{ target:{ ...target }, revision:{ ...result.current.revision } },
           pendingProgressOperation:sessionProgressOperation(operation, target),
@@ -526,13 +535,15 @@ function metadataObject(text, document) {
     requireThat(value.format === 1 && value.kind === document &&
       typeof value.sessionId === 'string' && typeof value.arcId === 'string' &&
       ['open', 'closed'].includes(value.status) && typeof value.creationOperation === 'string' &&
-      typeof value.createdAt === 'string' && (value.progressPending === undefined || typeof value.progressPending === 'boolean'))
+      typeof value.createdAt === 'string' && (value.closedAt === null || typeof value.closedAt === 'string') &&
+      (value.closeReason === null || typeof value.closeReason === 'string') &&
+      (value.progressPending === undefined || typeof value.progressPending === 'boolean'))
     operation(value.sessionId)
     operation(value.creationOperation)
     if (value.sourceSessionId !== null) operation(value.sourceSessionId)
     if (value.closingOperation !== null) operation(value.closingOperation)
     if (value.progressPending === true)
-      requireThat(value.pendingProgressRef && typeof value.pendingProgressOperation === 'string')
+    requireThat(value.pendingProgressRef && typeof value.pendingProgressOperation === 'string')
     requireThat(exactKeys(value.seasonRange, ['start', 'end']) &&
       Number.isSafeInteger(value.seasonRange.start) && value.seasonRange.start > 0 &&
       Number.isSafeInteger(value.seasonRange.end) && value.seasonRange.end > 0)
@@ -549,6 +560,7 @@ function metadataObject(text, document) {
       (value.authorConfirmation.sourceOperation === null || typeof value.authorConfirmation.sourceOperation === 'string') &&
       typeof value.authorConfirmation.confirmedAt === 'string' && typeof value.authorConfirmation.contentSha256 === 'string')
     validateFullRevision(value.authorConfirmation.confirmedFormalRevision)
+    requireThat(Number.isSafeInteger(value.handoffRevision) && value.handoffRevision > 0)
     operation(value.handoffId)
     operation(value.authorConfirmation.operation)
     if (value.sourceSessionId !== null) operation(value.sourceSessionId)
@@ -580,7 +592,7 @@ async function saveMetadata(shelf, target, value, operation = randomUUID()) {
   const result = await applySave({
     action: 'save', target, operation, base: current.value.revision,
     text: JSON.stringify(value), dependencies: [], references: [],
-  }, shelf)
+  }, shelf, current.value)
   if (!result.ok) throw new Error(result.value?.message ?? '元数据保存失败')
   return result.current
 }

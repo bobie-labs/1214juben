@@ -444,34 +444,27 @@ function sessionProgressOperation(operation, target) {
   return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`
 }
 
-function sessionProgressRecoveryOperation(sessionId, reference) {
-  const hex = createHash('sha256')
-    .update(`writing-session-progress-recovery:${sessionId}:${JSON.stringify(reference)}`)
-    .digest('hex')
-    .slice(0, 32)
-  const bytes = Buffer.from(hex, 'hex')
-  bytes[6] = (bytes[6] & 0x0f) | 0x50
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
-  const value = bytes.toString('hex')
-  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`
-}
-
 async function advanceSessionProgress(shelf, key, target, result, operation) {
   if (!key?.writingSessionId || !Number.isSafeInteger(target?.episode)) return { ok:true }
+  let found
   try {
-    const current = await readMetadata(shelf, key, 'writing_session')
+    found = await findSession(shelf, key, key.writingSessionId)
+    const current = found?.value
     if (!current || current.sessionId !== key.writingSessionId || current.status !== 'open')
       return refusal('stale_inputs', '篇章 Session 已关闭或不存在，正文已保存，进度待核。', { progressPending:true })
     const progressRef = { target:{ ...target }, revision:{ ...result.current.revision } }
+    const currentSeason = current.progressRef?.target?.season
     const currentEpisode = current.progressRef?.target?.episode
     const currentRevision = current.progressRef?.revision?.number
+    const nextSeason = progressRef.target.season
     const nextEpisode = progressRef.target.episode
     const nextRevision = progressRef.revision.number
-    if (current.progressRef && (currentEpisode > nextEpisode ||
-      (currentEpisode === nextEpisode && currentRevision >= nextRevision)))
+    if (current.progressRef && (currentSeason > nextSeason ||
+      (currentSeason === nextSeason && (currentEpisode > nextEpisode ||
+        (currentEpisode === nextEpisode && currentRevision >= nextRevision)))))
       return { ok:true, value:current }
     const progressOperation = sessionProgressOperation(operation, target)
-    const saved = await saveMetadata(shelf, metadataTarget(key, 'writing_session'), {
+    const saved = await saveMetadata(shelf, found.target, {
       ...current, progressRef, lastConfirmedRevision:progressRef.revision,
       progressPending:false, pendingProgressRef:null, pendingProgressOperation:null,
     }, progressOperation)
@@ -479,13 +472,13 @@ async function advanceSessionProgress(shelf, key, target, result, operation) {
   } catch (error) {
     let markerError = null
     try {
-      const current = await readMetadata(shelf, key, 'writing_session')
+      const current = found?.value
       if (current?.status === 'open') {
-        await saveMetadata(shelf, metadataTarget(key, 'writing_session'), {
+        await saveMetadata(shelf, found.target, {
           ...current, progressPending:true,
           pendingProgressRef:{ target:{ ...target }, revision:{ ...result.current.revision } },
           pendingProgressOperation:sessionProgressOperation(operation, target),
-        }, randomUUID())
+        }, sessionProgressOperation(operation, target))
       }
     } catch (failure) { markerError = failure }
     const message = markerError
@@ -512,6 +505,10 @@ function metadataObject(text, document) {
       typeof value.sessionId === 'string' && typeof value.arcId === 'string' &&
       ['open', 'closed'].includes(value.status) && typeof value.creationOperation === 'string' &&
       typeof value.createdAt === 'string' && (value.progressPending === undefined || typeof value.progressPending === 'boolean'))
+    operation(value.sessionId)
+    operation(value.creationOperation)
+    if (value.sourceSessionId !== null) operation(value.sourceSessionId)
+    if (value.closingOperation !== null) operation(value.closingOperation)
     if (value.progressPending === true)
       requireThat(value.pendingProgressRef && typeof value.pendingProgressOperation === 'string')
     requireThat(exactKeys(value.seasonRange, ['start', 'end']) &&
@@ -530,6 +527,11 @@ function metadataObject(text, document) {
       typeof value.authorConfirmation.confirmedAt === 'string' && typeof value.authorConfirmation.contentSha256 === 'string')
     requireThat(exactKeys(value.authorConfirmation.confirmedFormalRevision, ['project', 'season', 'entry', 'number']) &&
       Number.isSafeInteger(value.authorConfirmation.confirmedFormalRevision.number))
+    operation(value.handoffId)
+    operation(value.authorConfirmation.operation)
+    if (value.sourceSessionId !== null) operation(value.sourceSessionId)
+    if (value.sourceHandoffId !== undefined && value.sourceHandoffId !== null) operation(value.sourceHandoffId)
+    if (value.authorConfirmation.sourceOperation !== null) operation(value.authorConfirmation.sourceOperation)
     for (const field of ['confirmedFacts', 'unresolvedItems', 'downstreamConstraints', 'commitments'])
       requireThat(Array.isArray(value[field]) && value[field].every(item => typeof item === 'string'))
     requireThat(Array.isArray(value.exclusions) && value.exclusions.every(item => item && exactKeys(item, ['candidateId', 'reason']) &&
@@ -605,6 +607,41 @@ async function canonicalSha256(shelf, value) {
   return result.value
 }
 
+async function metadataSeasons(shelf, key, arcId = null) {
+  const page = await shelf({ action:'read', target:{ project:key.project, document:'map' } })
+  if (!page?.ok || page.value.status !== 'saved' || !page.value.text)
+    throw new RangeError('正式引用的故事地图不存在')
+  const map = parseMap(page.value.text, key.project)
+  const entries = arcId ? map.entries.filter(entry => entry.id === arcId) : map.entries
+  const seasons = new Set([key.season])
+  for (const entry of entries) {
+    if (Number.isSafeInteger(entry.range?.start?.season)) seasons.add(entry.range.start.season)
+  }
+  return [...seasons].sort((left, right) => left - right)
+}
+
+async function findMetadata(shelf, key, document, predicate, arcId = null) {
+  for (const season of await metadataSeasons(shelf, key, arcId)) {
+    const target = metadataTarget({ ...key, season }, document)
+    const pages = await metadataHistory(shelf, target)
+    for (const page of [...pages].reverse()) {
+      if (predicate(page.value)) return { target, value:page.value }
+  }
+  }
+  return null
+}
+
+async function findSession(shelf, key, sessionId = null, arcId = null) {
+  const matches = value => value && (sessionId === null || value.sessionId === sessionId) && (!arcId || value.arcId === arcId)
+  const directTarget = metadataTarget(key, 'writing_session')
+  const direct = await shelf({ action:'read', target:directTarget })
+  if (direct?.ok && direct.value.status === 'saved' && direct.value.text) {
+    const value = metadataObject(direct.value.text, 'writing_session')
+    if (matches(value)) return { target:directTarget, value }
+  }
+  return findMetadata(shelf, key, 'writing_session', matches, arcId)
+}
+
 export function openWritingFlow({ shelf }) {
   async function openSession({ key, arcId, seasonStart, seasonEnd, structureRefs = [] }) {
     requireThat(key && typeof key.project === 'string' && Number.isInteger(key.season) && typeof arcId === 'string' && arcId)
@@ -630,7 +667,7 @@ export function openWritingFlow({ shelf }) {
     checkedStructureRefs.push(...await Promise.all([...stageRefs, ...structureRefs]
       .filter((reference, index, all) => all.findIndex(item => JSON.stringify(item.target) === JSON.stringify(reference.target)) === index)
       .map(reference => readFormalReference(shelf, key.project, reference))))
-    const target = metadataTarget(key, 'writing_session')
+    const target = metadataTarget({ ...key, season:arc.range.start.season }, 'writing_session')
     const pages = await metadataHistory(shelf, target)
     if (pages.some(({ value }) => value.status === 'open' && value.arcId === arcId))
       throw new RangeError('同一篇章已有打开的 writing_session')
@@ -647,10 +684,9 @@ export function openWritingFlow({ shelf }) {
   }
 
   async function closeSession({ key, sessionId }) {
-    const target = metadataTarget(key, 'writing_session')
-    const current = await shelf({ action: 'read', target })
-    if (!current?.ok) throw new Error(current?.value?.message ?? 'writing_session 读取失败')
-    const value = metadataObject(current.value.text, target.document)
+    const found = await findSession(shelf, key, sessionId)
+    requireThat(found)
+    const { target, value } = found
     requireThat(value?.sessionId === sessionId && value.status === 'open')
     const closingOperation = randomUUID()
     const closed = { ...value, status: 'closed', closedAt: new Date().toISOString(), closeReason:'author_closed',
@@ -763,7 +799,8 @@ export function openWritingFlow({ shelf }) {
   }
 
   async function readSession({ key, sessionId, closeStale = false }) {
-    const value = await readMetadata(shelf, key, 'writing_session')
+    const found = await findSession(shelf, key, sessionId)
+    const value = found?.value
     requireThat(value?.sessionId === sessionId && value.status === 'open')
     if (value.progressPending === true) throw new RangeError('篇章 Session 进度待核，请先完成正式回执核对')
     try {
@@ -774,7 +811,7 @@ export function openWritingFlow({ shelf }) {
       if (closeStale && stale) {
         const closed = { ...value, status:'closed', closedAt:new Date().toISOString(),
           closeReason:'structure_changed', closingOperation:randomUUID() }
-        await saveMetadata(shelf, metadataTarget(key, 'writing_session'), closed, closed.closingOperation)
+        await saveMetadata(shelf, found.target, closed, closed.closingOperation)
       }
       if (stale) throw new RangeError('篇章结构已变化，当前 Session 已失效，请重新开启')
       if (error instanceof FormalReferenceUnavailable) throw error
@@ -784,25 +821,34 @@ export function openWritingFlow({ shelf }) {
   }
 
   async function recoverSessionProgress({ key, sessionId }) {
-    const current = await readMetadata(shelf, key, 'writing_session')
+    const found = await findSession(shelf, key, sessionId)
+    const current = found?.value
     if (!current || current.sessionId !== sessionId || !current.progressPending) return current
     const pending = current.pendingProgressRef
     requireThat(pending)
     const checked = await readFormalReference(shelf, key.project, pending)
+    const currentSeason = current.progressRef?.target?.season ?? 0
+    const currentEpisode = current.progressRef?.target?.episode ?? 0
     const currentNumber = current.progressRef?.revision?.number ?? 0
+    const pendingSeason = checked.target.season
+    const pendingEpisode = checked.target.episode
     const pendingNumber = checked.revision.number
-    const next = currentNumber >= pendingNumber
+    const next = currentSeason > pendingSeason ||
+      (currentSeason === pendingSeason && (currentEpisode > pendingEpisode ||
+        (currentEpisode === pendingEpisode && currentNumber >= pendingNumber)))
       ? current
       : { ...current, progressRef:checked, lastConfirmedRevision:checked.revision }
-    return saveMetadata(shelf, metadataTarget(key, 'writing_session'), {
+    return saveMetadata(shelf, found.target, {
       ...next, progressPending:false, pendingProgressRef:null, pendingProgressOperation:null,
-    }, sessionProgressRecoveryOperation(sessionId, pending))
+    }, current.pendingProgressOperation)
   }
 
   async function discoverSession({ key, arcId }) {
-    const value = await readMetadata(shelf, key, 'writing_session')
-    if (!value || value.status !== 'open' || value.arcId !== arcId) return null
-    return readSession({ key: { ...key, writingSessionId:value.sessionId }, sessionId:value.sessionId, closeStale:true })
+    const found = await findSession(shelf, key, null, arcId)
+    if (!found || found.value.status !== 'open') return null
+    if (found.value.progressPending === true)
+      await recoverSessionProgress({ key, sessionId:found.value.sessionId })
+    return readSession({ key, sessionId:found.value.sessionId, closeStale:true })
   }
 
   return { openSession, closeSession, confirmAuthorHandoff, readAuthorHandoff, readSession, discoverSession, recoverSessionProgress }

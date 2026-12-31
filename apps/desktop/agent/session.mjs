@@ -37,7 +37,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   const getHandoffStore = () => handoffStore ??= createHandoffStore({ shelf, journal, chiefSupervisorId })
   const authorFlow = openAuthorFlow({ shelf, handoff: getHandoffStore })
   const writingFlow = openWritingFlow({ shelf })
-  const running = session => session.project + '/' + session.season
+  const running = session => session.project + '/' + (session.writingSessionId ?? session.season)
   function enter(channel, id) {
     let settle
     const finished = new Promise(resolve => { settle = resolve })

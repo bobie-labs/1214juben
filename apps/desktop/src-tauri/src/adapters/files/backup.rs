@@ -182,14 +182,26 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
     let nullable_string = |key: &str| -> Result<()> {
         if object.get(key).is_some_and(|value| value.is_null() || value.is_string()) { Ok(()) } else { Err(damaged()) }
     };
+    let reference_schema = schema.get("reference").and_then(Value::as_object).ok_or_else(damaged)?;
+    let fields = |name: &str| -> Result<Vec<&str>> {
+        reference_schema.get(name)
+            .and_then(|item| item.get("required"))
+            .and_then(Value::as_array)
+            .ok_or_else(damaged)
+            .and_then(|items| items.iter().map(|item| item.as_str().ok_or_else(damaged)).collect())
+    };
+    let exact_fields = |value: &Value, expected: &[&str]| -> Result<()> {
+        let object = value.as_object().ok_or_else(damaged)?;
+        if object.len() == expected.len() && object.keys().all(|key| expected.contains(&key.as_str())) { Ok(()) } else { Err(damaged()) }
+    };
     let revision = |value: &Value| -> Result<()> {
         let revision = value.as_object().ok_or_else(damaged)?;
-        if revision.len() == 1 && revision.get("number").and_then(Value::as_u64).is_some() ||
+        if revision.len() == 1 && revision.get("number").and_then(Value::as_u64).is_some_and(|number| number > 0) ||
             revision.len() == 4 &&
                 revision.get("project").and_then(Value::as_str).is_some() &&
                 revision.get("season").and_then(Value::as_str).is_some() &&
                 revision.get("entry").and_then(Value::as_str).is_some() &&
-                revision.get("number").and_then(Value::as_u64).is_some() { Ok(()) } else { Err(damaged()) }
+                revision.get("number").and_then(Value::as_u64).is_some_and(|number| number > 0) { Ok(()) } else { Err(damaged()) }
     };
     let reference = |value: &Value| -> Result<()> {
         let reference = value.as_object().ok_or_else(damaged)?;
@@ -199,18 +211,23 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
         if target.get("project").and_then(Value::as_str).is_none() { return Err(damaged()) }
         let revision_object = reference.get("revision").and_then(Value::as_object).ok_or_else(damaged)?;
         if target.get("document").and_then(Value::as_str) == Some("map") {
-            if target.len() != 3 || target.get("entry").and_then(Value::as_str).is_none() ||
-                target.keys().any(|key| !["project", "document", "entry"].contains(&key.as_str())) ||
-                revision_object.len() != 1 || revision_object.get("number").and_then(Value::as_u64).is_none() { return Err(damaged()) }
+            let target_fields = fields("mapTarget")?;
+            let revision_fields = fields("mapRevision")?;
+            exact_fields(reference.get("target").ok_or_else(damaged)?, &target_fields)?;
+            exact_fields(reference.get("revision").ok_or_else(damaged)?, &revision_fields)?;
+            if target.get("entry").and_then(Value::as_str).is_none() ||
+                revision_object.get("number").and_then(Value::as_u64).is_none_or(|number| number == 0) { return Err(damaged()) }
         } else {
-            if target.len() != 3 || target.get("season").and_then(Value::as_u64).is_none() ||
-                target.get("episode").and_then(Value::as_u64).is_none() ||
-                target.keys().any(|key| !["project", "season", "episode"].contains(&key.as_str())) ||
-                revision_object.len() != 4 ||
+            let target_fields = fields("episodeTarget")?;
+            let revision_fields = fields("episodeRevision")?;
+            exact_fields(reference.get("target").ok_or_else(damaged)?, &target_fields)?;
+            exact_fields(reference.get("revision").ok_or_else(damaged)?, &revision_fields)?;
+            if target.get("document").is_some() || target.len() != 3 || target.get("season").and_then(Value::as_u64).is_none_or(|number| number == 0) ||
+                target.get("episode").and_then(Value::as_u64).is_none_or(|number| number == 0) ||
                 revision_object.get("project").and_then(Value::as_str).is_none() ||
                 revision_object.get("season").and_then(Value::as_str).is_none() ||
                 revision_object.get("entry").and_then(Value::as_str).is_none() ||
-                revision_object.get("number").and_then(Value::as_u64).is_none() { return Err(damaged()) }
+                revision_object.get("number").and_then(Value::as_u64).is_none_or(|number| number == 0) { return Err(damaged()) }
         }
         Ok(())
     };
@@ -226,11 +243,26 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
     match kind {
         "writing_session" => {
             let keys = schema_required("writing_session")?;
-            required(&keys)?;
+            let allowed = schema
+                .get("writing_session")
+                .and_then(|item| item.get("allowed"))
+                .and_then(Value::as_array)
+                .ok_or_else(damaged)?
+                .iter()
+                .map(|item| item.as_str().ok_or_else(damaged))
+                .collect::<Result<Vec<_>>>()?;
+            if object.keys().any(|key| !allowed.contains(&key.as_str())) ||
+                keys.iter().any(|key| !object.contains_key(*key)) { return Err(damaged()) }
             if object.get("format") != Some(&Value::from(1)) || object.get("kind") != Some(&Value::from(kind)) { return Err(damaged()) }
             for key in ["sessionId", "arcId", "createdAt", "creationOperation"] { string(key)?; }
             for key in ["sourceSessionId", "closedAt", "closeReason", "closingOperation"] { nullable_string(key)?; }
             if !matches!(object.get("status").and_then(Value::as_str), Some("open") | Some("closed")) { return Err(damaged()) }
+            if let Some(progress_pending) = object.get("progressPending") {
+                if !progress_pending.is_boolean() { return Err(damaged()) }
+                if progress_pending.as_bool() == Some(true) &&
+                    (object.get("pendingProgressRef").is_none_or(Value::is_null) ||
+                     object.get("pendingProgressOperation").and_then(Value::as_str).is_none()) { return Err(damaged()) }
+            }
             let range = object.get("seasonRange").and_then(Value::as_object).ok_or_else(damaged)?;
             if range.len() != 2 || range.get("start").and_then(Value::as_u64).is_none() || range.get("end").and_then(Value::as_u64).is_none() { return Err(damaged()) }
             references("structureRefs")?;
@@ -238,6 +270,8 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
                 if let Some(value) = object.get(key) { if !value.is_null() { revision(value)?; } }
             }
             if let Some(value) = object.get("progressRef") { if !value.is_null() { reference(value)?; } }
+            if let Some(value) = object.get("pendingProgressRef") { if !value.is_null() { reference(value)?; } }
+            if let Some(value) = object.get("pendingProgressOperation") { if !value.is_null() && value.as_str().is_none() { return Err(damaged()) } }
         }
         "author_handoff" => {
             let required_fields = schema_required("author_handoff")?;

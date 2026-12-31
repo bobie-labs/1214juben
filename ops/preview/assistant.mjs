@@ -74,7 +74,9 @@ export async function serveAssistant(path, request, agent, res, reply, offlineSa
       const key = { project:request.project, season:request.season,
         ...(typeof request.writingSessionId === 'string' ? { writingSessionId:request.writingSessionId } : {}) }
       const input = { ...request, key }
-      const result = request?.action === 'close'
+      const result = request?.action === 'read'
+        ? await agent.readWritingSession({ key, arcId:request.arcId })
+        : request?.action === 'close'
         ? await agent.closeWritingSession(input)
         : await agent.openWritingSession(input)
       return reply(res,200,result)

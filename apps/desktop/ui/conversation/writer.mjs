@@ -109,19 +109,7 @@ function turnView(t, page, current, enabled, open) {
 
 export async function writer({ root, book, season, target, page, keptInput, dirty, onDraft, open, update, handoff }) {
   const part = target.episode ?? target.document
-  let writingSessionId = null
-  if (Number.isSafeInteger(Number(target.episode))) {
-    const formal = await shelf('read', { target:{ project:target.project, season, document:'writing_session' } })
-    if (formal.status === 'saved' && formal.text && formal.receipt?.target?.document === 'writing_session') {
-      const value = JSON.parse(formal.text)
-      const mapPage = await shelf('read', { target:{ project:target.project, document:'map' } })
-      const arc = boundArcAt(parseMap(mapPage.text, target.project), season, Number(target.episode))
-      const structure = value.structureRefs?.find(reference => reference.target?.entry === arc?.entry.id)
-      if (value.status === 'open' && arc?.entry.id === value.arcId &&
-        structure?.revision?.number === arc.entry.revision) writingSessionId = value.sessionId
-    }
-  }
-  let key = { project:target.project,season,part, ...(writingSessionId ? { writingSessionId } : {}) }
+  let key = { project:target.project,season,part }
   let session = await room({...key,market:book.project.market})
   if (root.isConnected && session.offline) notice(session.offline)
   if (!root.isConnected || (!session.enabled && !session.turns.length && !session.archiveOnly)) return
@@ -155,12 +143,11 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
   let currentArc = null
   let sessionState = null
   async function readSession() {
-    const page = await shelf('read', { target:{ project:target.project, season, document:'writing_session' } })
-    if (page.status !== 'saved' || !page.text) return null
-    const value = JSON.parse(page.text)
-    if (value.arcId !== currentArc?.arcId) return null
-    const structure = value.structureRefs?.find(reference => reference.target?.entry === currentArc.arcId)
-    return structure?.revision?.number === currentArc.entryRevision ? value : { ...value, structureStale:true }
+    if (!currentArc?.arcId) return null
+    const value = await writingSession('read', { project:target.project, season, arcId:currentArc.arcId })
+    if (!value) return null
+    key = { ...key, writingSessionId:value.sessionId }
+    return value
   }
   async function toggleSession(button) {
     button.disabled = true
@@ -242,6 +229,10 @@ export async function writer({ root, book, season, target, page, keptInput, dirt
     const sessionButton = basis.querySelector('[data-writing-session]')
     if (sessionButton) {
       sessionState = await readSession()
+      if (sessionState?.status === 'open') {
+        session = await room({...key,market:book.project.market})
+        display(session.turns)
+      }
       sessionButton.textContent = sessionState?.status === 'open' ? '关闭本篇 Session' : '开启本篇 Session'
       sessionButton.onclick = () => toggleSession(sessionButton)
     }

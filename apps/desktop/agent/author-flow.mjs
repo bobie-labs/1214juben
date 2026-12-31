@@ -14,6 +14,8 @@ function requireThat(valid) {
   if (!valid) throw new RangeError('操作与当前作品不一致')
 }
 
+class FormalReferenceUnavailable extends Error {}
+
 function operation(id) {
   requireThat(typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))
   return id
@@ -42,14 +44,15 @@ function validateReference(reference, project) {
   const target = reference.target
   requireThat(target && typeof target === 'object' && !Array.isArray(target) && target.project === project)
   if (target.document === 'map') {
-    requireThat(exactKeys(target, metadataSchema.reference.mapTarget) && typeof target.entry === 'string' && target.entry)
-    requireThat(exactKeys(reference.revision, metadataSchema.reference.mapRevision) &&
+    requireThat(exactKeys(target, metadataSchema.reference.mapTarget.required) && typeof target.entry === 'string' && target.entry)
+    requireThat(exactKeys(reference.revision, metadataSchema.reference.mapRevision.required) &&
       Number.isSafeInteger(reference.revision.number) && reference.revision.number > 0)
     return true
   }
-  requireThat(exactKeys(target, metadataSchema.reference.episodeTarget) &&
-    Number.isSafeInteger(target.season) && Number.isSafeInteger(target.episode))
-  requireThat(exactKeys(reference.revision, metadataSchema.reference.episodeRevision) &&
+  requireThat(target.document === undefined)
+  requireThat(exactKeys(target, metadataSchema.reference.episodeTarget.required) &&
+    Number.isSafeInteger(target.season) && target.season > 0 && Number.isSafeInteger(target.episode) && target.episode > 0)
+  requireThat(exactKeys(reference.revision, metadataSchema.reference.episodeRevision.required) &&
     typeof reference.revision.project === 'string' && typeof reference.revision.season === 'string' &&
     typeof reference.revision.entry === 'string' && Number.isSafeInteger(reference.revision.number) &&
     reference.revision.number > 0)
@@ -236,7 +239,9 @@ export function openAuthorFlow({ shelf, handoff = null }) {
       ['brief','summary','premise','structure','arc','episode-plan'].includes(turn.kind)
     requireThat(turn.state === 'written' && allowed)
     const { operation: id } = turn
-    const target = asBrief ? { ...key, document:'brief' } : turn.target
+    const target = asBrief
+      ? (({ writingSessionId: _writingSessionId, ...formalKey }) => ({ ...formalKey, document:'brief' }))(key)
+      : turn.target
     const base = asBrief ? turn.meta.briefBase : turn.base
     if (internalMap !== undefined)
       requireThat(!isDelegated && planningLabel(turn.kind) && target?.project === key.project && target?.document === 'map')
@@ -439,6 +444,18 @@ function sessionProgressOperation(operation, target) {
   return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`
 }
 
+function sessionProgressRecoveryOperation(sessionId, reference) {
+  const hex = createHash('sha256')
+    .update(`writing-session-progress-recovery:${sessionId}:${JSON.stringify(reference)}`)
+    .digest('hex')
+    .slice(0, 32)
+  const bytes = Buffer.from(hex, 'hex')
+  bytes[6] = (bytes[6] & 0x0f) | 0x50
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const value = bytes.toString('hex')
+  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`
+}
+
 async function advanceSessionProgress(shelf, key, target, result, operation) {
   if (!key?.writingSessionId || !Number.isSafeInteger(target?.episode)) return { ok:true }
   try {
@@ -453,12 +470,28 @@ async function advanceSessionProgress(shelf, key, target, result, operation) {
     if (current.progressRef && (currentEpisode > nextEpisode ||
       (currentEpisode === nextEpisode && currentRevision >= nextRevision)))
       return { ok:true, value:current }
+    const progressOperation = sessionProgressOperation(operation, target)
     const saved = await saveMetadata(shelf, metadataTarget(key, 'writing_session'), {
       ...current, progressRef, lastConfirmedRevision:progressRef.revision,
-    }, sessionProgressOperation(operation, target))
+      progressPending:false, pendingProgressRef:null, pendingProgressOperation:null,
+    }, progressOperation)
     return { ok:true, value:saved }
   } catch (error) {
-    return refusal('verify', `正文已保存，但篇章 Session 进度待核：${error?.message ?? '作品库写入失败'}`, {
+    let markerError = null
+    try {
+      const current = await readMetadata(shelf, key, 'writing_session')
+      if (current?.status === 'open') {
+        await saveMetadata(shelf, metadataTarget(key, 'writing_session'), {
+          ...current, progressPending:true,
+          pendingProgressRef:{ target:{ ...target }, revision:{ ...result.current.revision } },
+          pendingProgressOperation:sessionProgressOperation(operation, target),
+        }, randomUUID())
+      }
+    } catch (failure) { markerError = failure }
+    const message = markerError
+      ? `正文已保存，但篇章 Session 进度待核，待核标记也未能落库：${error?.message ?? '作品库写入失败'}；${markerError.message ?? '作品库写入失败'}`
+      : `正文已保存，但篇章 Session 进度待核：${error?.message ?? '作品库写入失败'}`
+    return refusal('verify', message, {
       progressPending:true, savedRevision:result.current.revision?.number,
     })
   }
@@ -475,12 +508,20 @@ function metadataObject(text, document) {
   const project = value.structureRefs?.[0]?.target?.project ?? value.sourceRefs?.[0]?.target?.project
   requireThat(typeof project === 'string' && project)
   if (document === 'writing_session') {
+    requireThat(value.format === 1 && value.kind === document &&
+      typeof value.sessionId === 'string' && typeof value.arcId === 'string' &&
+      ['open', 'closed'].includes(value.status) && typeof value.creationOperation === 'string' &&
+      typeof value.createdAt === 'string' && (value.progressPending === undefined || typeof value.progressPending === 'boolean'))
+    if (value.progressPending === true)
+      requireThat(value.pendingProgressRef && typeof value.pendingProgressOperation === 'string')
     requireThat(exactKeys(value.seasonRange, ['start', 'end']) &&
       Number.isSafeInteger(value.seasonRange.start) && Number.isSafeInteger(value.seasonRange.end))
     requireThat(Array.isArray(value.structureRefs) && value.structureRefs.every(reference => validateReference(reference, project)))
     if (value.progressRef) validateReference(value.progressRef, project)
-    if (value.createdFormalRevision) requireThat(exactKeys(value.createdFormalRevision, ['number']) && Number.isSafeInteger(value.createdFormalRevision.number))
-    if (value.lastConfirmedRevision) requireThat(exactKeys(value.lastConfirmedRevision, ['project', 'season', 'entry', 'number']) && Number.isSafeInteger(value.lastConfirmedRevision.number))
+    if (value.pendingProgressRef) validateReference(value.pendingProgressRef, project)
+    if (value.createdFormalRevision) requireThat(exactKeys(value.createdFormalRevision, ['number']) && Number.isSafeInteger(value.createdFormalRevision.number) && value.createdFormalRevision.number > 0)
+    if (value.lastConfirmedRevision) requireThat(exactKeys(value.lastConfirmedRevision, ['project', 'season', 'entry', 'number']) && Number.isSafeInteger(value.lastConfirmedRevision.number) && value.lastConfirmedRevision.number > 0)
+    if (value.pendingProgressOperation) operation(value.pendingProgressOperation)
   } else {
     requireThat(Array.isArray(value.sourceRefs) && value.sourceRefs.every(reference => validateReference(reference, project)))
     requireThat(exactKeys(value.authorConfirmation, metadataSchema.author_handoff.authorConfirmation) &&
@@ -532,7 +573,8 @@ async function readFormalReference(shelf, project, reference) {
   const expected = referenceNumber(reference)
   if (target.document === 'map' && typeof target.entry === 'string' && target.entry) {
     const page = await shelf({ action:'read', target:{ project, document:'map' } })
-    if (!page?.ok || page.value.status !== 'saved' || !page.value.text)
+    if (!page?.ok) throw new FormalReferenceUnavailable(page?.value?.message ?? '作品库暂时无法读取故事地图')
+    if (page.value.status !== 'saved' || !page.value.text)
       throw new RangeError('正式引用的故事地图不存在')
     const map = parseMap(page.value.text, project)
     const entry = map.entries.find(item => item.id === target.entry)
@@ -541,7 +583,8 @@ async function readFormalReference(shelf, project, reference) {
     return { target:{ ...target }, revision:{ number:entry.revision } }
   }
   const page = await shelf({ action:'read', target })
-  if (!page?.ok || page.value.status !== 'saved' || !page.value.text)
+  if (!page?.ok) throw new FormalReferenceUnavailable(page?.value?.message ?? '作品库暂时无法读取正式稿')
+  if (page.value.status !== 'saved' || !page.value.text)
     throw new RangeError('正式引用的稿件不存在')
   if (page.value.revision?.number !== expected) throw new RangeError('正式引用版本已变化')
   return { target:{ ...target }, revision:{ ...page.value.revision } }
@@ -576,10 +619,13 @@ export function openWritingFlow({ shelf }) {
       target:{ project:key.project, document:'map', entry:arcId },
       revision:{ number:arc.revision },
     })]
+    const beforeOrAt = (left, right) => left.season < right.season ||
+      (left.season === right.season && left.episode <= right.episode)
+    const afterOrAt = (left, right) => left.season > right.season ||
+      (left.season === right.season && left.episode >= right.episode)
     const stageRefs = map.entries.filter(entry => entry.layer === 'structure' && entry.kind === 'stage' &&
       entry.range?.start && entry.range?.end &&
-      entry.range.start.season <= arc.range.end.season && entry.range.end.season >= arc.range.start.season &&
-      entry.range.start.episode <= arc.range.end.episode && entry.range.end.episode >= arc.range.start.episode)
+      beforeOrAt(entry.range.start, arc.range.end) && afterOrAt(entry.range.end, arc.range.start))
       .map(entry => ({ target:{ project:key.project, document:'map', entry:entry.id }, revision:{ number:entry.revision } }))
     checkedStructureRefs.push(...await Promise.all([...stageRefs, ...structureRefs]
       .filter((reference, index, all) => all.findIndex(item => JSON.stringify(item.target) === JSON.stringify(reference.target)) === index)
@@ -595,6 +641,7 @@ export function openWritingFlow({ shelf }) {
       createdFormalRevision: checkedStructureRefs.at(-1)?.revision ?? null,
       createdAt:new Date().toISOString(), creationOperation,
       status: 'open', closedAt: null, closeReason:null, closingOperation:null, lastConfirmedRevision: null,
+      progressPending:false, pendingProgressRef:null, pendingProgressOperation:null,
     }
     return saveMetadata(shelf, target, value, creationOperation)
   }
@@ -718,6 +765,7 @@ export function openWritingFlow({ shelf }) {
   async function readSession({ key, sessionId, closeStale = false }) {
     const value = await readMetadata(shelf, key, 'writing_session')
     requireThat(value?.sessionId === sessionId && value.status === 'open')
+    if (value.progressPending === true) throw new RangeError('篇章 Session 进度待核，请先完成正式回执核对')
     try {
       for (const reference of value.structureRefs ?? [])
         await readFormalReference(shelf, key.project, reference)
@@ -729,10 +777,33 @@ export function openWritingFlow({ shelf }) {
         await saveMetadata(shelf, metadataTarget(key, 'writing_session'), closed, closed.closingOperation)
       }
       if (stale) throw new RangeError('篇章结构已变化，当前 Session 已失效，请重新开启')
+      if (error instanceof FormalReferenceUnavailable) throw error
       throw error
     }
     return value
   }
 
-  return { openSession, closeSession, confirmAuthorHandoff, readAuthorHandoff, readSession }
+  async function recoverSessionProgress({ key, sessionId }) {
+    const current = await readMetadata(shelf, key, 'writing_session')
+    if (!current || current.sessionId !== sessionId || !current.progressPending) return current
+    const pending = current.pendingProgressRef
+    requireThat(pending)
+    const checked = await readFormalReference(shelf, key.project, pending)
+    const currentNumber = current.progressRef?.revision?.number ?? 0
+    const pendingNumber = checked.revision.number
+    const next = currentNumber >= pendingNumber
+      ? current
+      : { ...current, progressRef:checked, lastConfirmedRevision:checked.revision }
+    return saveMetadata(shelf, metadataTarget(key, 'writing_session'), {
+      ...next, progressPending:false, pendingProgressRef:null, pendingProgressOperation:null,
+    }, sessionProgressRecoveryOperation(sessionId, pending))
+  }
+
+  async function discoverSession({ key, arcId }) {
+    const value = await readMetadata(shelf, key, 'writing_session')
+    if (!value || value.status !== 'open' || value.arcId !== arcId) return null
+    return readSession({ key: { ...key, writingSessionId:value.sessionId }, sessionId:value.sessionId, closeStale:true })
+  }
+
+  return { openSession, closeSession, confirmAuthorHandoff, readAuthorHandoff, readSession, discoverSession, recoverSessionProgress }
 }

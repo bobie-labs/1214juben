@@ -234,7 +234,14 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
     };
     let uuid_string = |key: &str| -> Result<()> {
         let value = object.get(key).and_then(Value::as_str).ok_or_else(damaged)?;
-        uuid::Uuid::parse_str(value).map(|_| ()).map_err(|_| damaged())
+        let parsed = uuid::Uuid::parse_str(value).map_err(|_| damaged())?;
+        if parsed.to_string() == value { Ok(()) } else { Err(damaged()) }
+    };
+    let uuid_value = |value: Option<&Value>| -> bool {
+        value.and_then(Value::as_str)
+            .and_then(|value| uuid::Uuid::parse_str(value).ok()
+                .filter(|parsed| parsed.to_string() == value))
+            .is_some()
     };
     let safe_positive = |value: Option<&Value>| -> bool {
         value.and_then(Value::as_u64).is_some_and(|number| number > 0 && number <= 9_007_199_254_740_991)
@@ -271,7 +278,7 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
     let full_revision = |value: &Value| -> Result<()> {
         let revision = value.as_object().ok_or_else(damaged)?;
         if revision.len() == full_revision_fields.len() && revision.keys().all(|key| full_revision_fields.contains(&key.as_str())) &&
-            revision.get("project").and_then(Value::as_str).and_then(|value| uuid::Uuid::parse_str(value).ok()).is_some() &&
+            uuid_value(revision.get("project")) &&
             revision.get("season").and_then(Value::as_str).is_some_and(|value| !value.is_empty()) &&
             revision.get("entry").and_then(Value::as_str).is_some_and(|value| !value.is_empty()) &&
             safe_positive(revision.get("number")) { Ok(()) } else { Err(damaged()) }
@@ -281,7 +288,7 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
         if reference.len() != 2 || reference.keys().any(|key| !["target", "revision"].contains(&key.as_str())) ||
             !reference.contains_key("target") || !reference.contains_key("revision") { return Err(damaged()) }
         let target = reference.get("target").and_then(Value::as_object).ok_or_else(damaged)?;
-        if target.get("project").and_then(Value::as_str).and_then(|value| uuid::Uuid::parse_str(value).ok()).is_none() { return Err(damaged()) }
+        if !uuid_value(target.get("project")) { return Err(damaged()) }
         let revision_object = reference.get("revision").and_then(Value::as_object).ok_or_else(damaged)?;
         if target.get("document").and_then(Value::as_str) == Some("map") {
             let target_fields = fields("mapTarget")?;
@@ -297,7 +304,7 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
             exact_fields(reference.get("revision").ok_or_else(damaged)?, &revision_fields)?;
             if target.get("document").is_some() || target.len() != 3 || !safe_positive(target.get("season")) ||
                 !safe_positive(target.get("episode")) ||
-                revision_object.get("project").and_then(Value::as_str).and_then(|value| uuid::Uuid::parse_str(value).ok()).is_none() ||
+                !uuid_value(revision_object.get("project")) ||
                 revision_object.get("season").and_then(Value::as_str).is_none_or(|value| value.is_empty()) ||
                 revision_object.get("entry").and_then(Value::as_str).is_none_or(|value| value.is_empty()) ||
                 !safe_positive(revision_object.get("number")) { return Err(damaged()) }
@@ -330,8 +337,8 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
             for key in ["arcId", "createdAt"] { string(key)?; }
             for key in ["sessionId", "creationOperation"] { uuid_string(key)?; }
             for key in ["closedAt", "closeReason"] { nullable_string(key)?; }
-            if !object.get("sourceSessionId").is_some_and(|value| value.is_null() || value.as_str().and_then(|value| uuid::Uuid::parse_str(value).ok()).is_some()) { return Err(damaged()) }
-            for key in ["closingOperation"] { if !object.get(key).is_some_and(|value| value.is_null() || value.as_str().and_then(|value| uuid::Uuid::parse_str(value).ok()).is_some()) { return Err(damaged()) } }
+            if !object.get("sourceSessionId").is_some_and(|value| value.is_null() || uuid_value(Some(value))) { return Err(damaged()) }
+            for key in ["closingOperation"] { if !object.get(key).is_some_and(|value| value.is_null() || uuid_value(Some(value))) { return Err(damaged()) } }
             if !matches!(object.get("status").and_then(Value::as_str), Some("open") | Some("closed")) { return Err(damaged()) }
             if let Some(progress_pending) = object.get("progressPending") {
                 if !progress_pending.is_boolean() { return Err(damaged()) }
@@ -346,7 +353,7 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
             if let Some(value) = object.get("lastConfirmedRevision") { if !value.is_null() { full_revision(value)?; } }
             if let Some(value) = object.get("progressRef") { if !value.is_null() { reference(value)?; } }
             if let Some(value) = object.get("pendingProgressRef") { if !value.is_null() { reference(value)?; } }
-            if let Some(value) = object.get("pendingProgressOperation") { if !value.is_null() && value.as_str().and_then(|value| uuid::Uuid::parse_str(value).ok()).is_none() { return Err(damaged()) } }
+            if let Some(value) = object.get("pendingProgressOperation") { if !value.is_null() && !uuid_value(Some(value)) { return Err(damaged()) } }
         }
         "author_handoff" => {
             let required_fields = schema_required("author_handoff")?;
@@ -363,8 +370,8 @@ fn validate_metadata_shape(value: &Value, expected_kind: Option<&str>) -> Result
             if object.get("format") != Some(&Value::from(1)) || object.get("kind") != Some(&Value::from(kind)) { return Err(damaged()) }
             for key in ["fromArcId", "toArcId"] { string(key)?; }
             uuid_string("handoffId")?;
-            if !object.get("sourceSessionId").is_some_and(|value| value.is_null() || value.as_str().and_then(|value| uuid::Uuid::parse_str(value).ok()).is_some()) { return Err(damaged()) }
-            if let Some(value) = object.get("sourceHandoffId") { if !value.is_null() && value.as_str().and_then(|value| uuid::Uuid::parse_str(value).ok()).is_none() { return Err(damaged()) } }
+            if !object.get("sourceSessionId").is_some_and(|value| value.is_null() || uuid_value(Some(value))) { return Err(damaged()) }
+            if let Some(value) = object.get("sourceHandoffId") { if !value.is_null() && !uuid_value(Some(value)) { return Err(damaged()) } }
             if !safe_positive(object.get("handoffRevision")) { return Err(damaged()) }
             references("sourceRefs")?;
             for key in ["confirmedFacts", "unresolvedItems", "downstreamConstraints", "commitments"] { strings(key)?; }

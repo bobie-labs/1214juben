@@ -55,6 +55,23 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   }
 
   const trials=comparisons({journal,read,authorFlow,write,methods,memory,taskUsage})
+
+  async function resolveWritingSession(input, selected = null) {
+    if (typeof shelf !== 'function') return null
+    const sessionId = input.writingSessionId ?? selected?.writingSessionId
+    const arcId = input.arcId ?? selected?.arcId
+    if (sessionId) {
+      await writingFlow.recoverSessionProgress({ key:{ project:input.project, season:input.season }, sessionId })
+      return writingFlow.readSession({
+        key:{ project:input.project, season:input.season, writingSessionId:sessionId },
+        sessionId, closeStale:true,
+      })
+    }
+    if (arcId) return writingFlow.discoverSession({
+      key:{ project:input.project, season:input.season }, arcId,
+    })
+    return writingFlow.discoverActiveSession({ key:{ project:input.project, season:input.season } })
+  }
   function comparison(input) {
     const key=scope(input)
     requireThat(input.action==='status' || !active.has(running(key)))
@@ -114,6 +131,7 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
     const promptText = delegation && input.prompt == null ? '' : authorText(input.prompt)
     const request = { ...key, operation:operation(input.operation), kind, prompt:promptText,
       after:input.after == null ? null : operation(input.after),
+      ...(input.arcId == null ? {} : { arcId:input.arcId }),
       ...(delegation ? { delegation } : {}) }
     if (kind === 'premise' || kind === 'structure') request.part = 'map'
     if (kind === 'arc') {
@@ -213,21 +231,11 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
       }
       let authorHandoff
       if (isWriting) {
-        if (input.writingSessionId)
-          await writingFlow.recoverSessionProgress({ key, sessionId:input.writingSessionId })
-        const writingSession = input.writingSessionId
-          ? await writingFlow.readSession({ key, sessionId:input.writingSessionId, closeStale:true })
-          : input.arcId
-            ? await writingFlow.discoverSession({ key, arcId:input.arcId })
-            : null
+        const writingSession = await resolveWritingSession(input)
         if (!input.writingSessionId && writingSession)
           throw new RangeError('当前篇章已有 Session，请先恢复或关闭后再写作')
         if (writingSession) {
-          await writingFlow.recoverSessionProgress({ key, sessionId:writingSession.sessionId })
-          const currentSession = input.writingSessionId
-            ? writingSession
-            : await writingFlow.readSession({ key, sessionId:writingSession.sessionId, closeStale:true })
-          authorHandoff = await writingFlow.readAuthorHandoff({ key, arcId:currentSession.arcId })
+          authorHandoff = await writingFlow.readAuthorHandoff({ key, arcId:writingSession.arcId })
         }
       }
       const prepare = isWriting ? prepareWriting : prepareConversation
@@ -321,9 +329,13 @@ export function studioAgent({ shelf, journal, write, research, methods, memory, 
   async function accept(input) {
     const key = scope(input)
     const selected = journal.find(input.operation)?.turn
-    if (selected?.arcId && !input.writingSessionId && writing.includes(selected.kind)) {
-      const activeSession = await writingFlow.discoverSession({ key, arcId:selected.arcId })
-      if (activeSession) throw new RangeError('当前篇章已有 Session，请先恢复或关闭后再采用')
+    if (selected && writing.includes(selected.kind)) {
+      const sessionId = input.writingSessionId ?? selected.writingSessionId
+      const arcId = input.arcId ?? selected.arcId
+      if (sessionId || arcId) {
+        const activeSession = await resolveWritingSession({ ...input, writingSessionId:sessionId, arcId }, selected)
+        if (!sessionId && activeSession) throw new RangeError('当前篇章已有 Session，请先恢复或关闭后再采用')
+      }
     }
     return authorFlow.accept(input, {
       key,

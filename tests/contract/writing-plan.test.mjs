@@ -64,6 +64,7 @@ async function setup(t) {
         JSON.stringify(item.receipt.target) === JSON.stringify(target))
       return page ? { ok:true, value:page } : { ok:false, value:{ code:'unknown' } }
     }
+    if (action === 'history') return { ok:true, value:[] }
     if (action === 'episodes') {
       return { ok:true, value:[...pages.values()].flatMap(page =>
         page.receipt?.target?.episode !== undefined ? [{
